@@ -141,3 +141,21 @@ MVP'nin uçtan uca kabulü değildir. Commit, push veya harici otomasyon eklenme
   `.env`, geçici araçlar, bağımlılıklar, cache ve derleme/test çıktıları yok sayılır.
 - `devplan.md` başlangıç yönergesi, depodaki mevcut iskelet üzerinden geliştirme
   yapılacak şekilde güncellendi. İş davranışı veya yeni entegrasyon eklenmedi.
+
+## 2026-09-07: GitHub eşitlemesi tamamlandı
+
+- `5b1f1fd` (`Add Python, FastAPI and React scaffold with development docs`)
+  commit'i 56 dosyayla `origin/main` dalına gönderildi. GitHub API üzerinden
+  `devplan.md`, `src/`, `web/`, kilit dosyaları ve diğer iskelet yollarının
+  varsayılan dalda bulunduğu doğrulandı.
+- #1-#6 issue açıklamaları mevcut Python/API/web yapısı, iki paket ortamı,
+  güncel Make komutları ve tarayıcı testi eksiğiyle eşitlendi. Yalnız yerelde
+  bulunan, gönderilmemiş bir iskelet varsayımı kaldırıldı.
+- Güncellemeden önce issue metinlerinin hazırlık sırasında okunan sürümlerle
+  aynı olduğu kontrol edildi. Sonrasında altı gövdenin tamamı tekrar okunup
+  hazırlanan metinlerle karşılaştırıldı; başlıklar ve açık durumlar korundu.
+- Çekirdek kabul ölçütleri ve bağımlılıklar değiştirilmedi. Sunum iskeleti
+  çekirdek MVP'nin tamamlanması olarak sayılmadı; sıradaki uygulama işi #1.
+- `web/tests/` eksikliği hem yayımlanan belgelerde hem issue bağlamında açıktır.
+  Bu işlem sırasında yeni test sonucu, veritabanı bağlantısı veya sayısal
+  hesaplama başarısı iddia edilmedi.
