@@ -1,0 +1,9 @@
+# Shared, secret-free template. Keep machine-specific credentials outside the repo.
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+[mcp_servers.github]
+# Replace with a verified GitHub MCP endpoint before enabling this connection.
+url = "https://github-mcp.example.invalid/mcp"
+bearer_token_env_var = "GITHUB_MCP_TOKEN"
+enabled = false

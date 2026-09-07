@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "swing-trade"
+version = "0.1.0"
+description = "Scaffold for a reproducible swing-trade decision-support system"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi>=0.128,<1",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic>=2.12,<3",
+    "uvicorn>=0.40,<1",
+]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.23,<5",
+    "mypy>=1.18,<2",
+    "packaging>=25,<27",
+    "ruff>=0.12,<1",
+    "types-jsonschema>=4.23,<5",
+]
+
+[tool.uv]
+required-version = "==0.12.10"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/swing"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = [".tools", ".local", "artifacts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src", "scripts", "tests/typecheck"]
+mypy_path = "src"
+warn_unused_ignores = true

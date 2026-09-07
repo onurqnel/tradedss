@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:swing-trade:schema:extracted-raw-data:v1",
+  "title": "Draft untrusted extracted-claim envelope",
+  "description": "Shape only. Evidence, rights, timestamps, and symbols still require code validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_revision_id",
+    "extraction_run_id",
+    "raw_value_text",
+    "evidence_start",
+    "evidence_end",
+    "published_at",
+    "received_at"
+  ],
+  "properties": {
+    "source_revision_id": {"type": "string", "minLength": 1},
+    "extraction_run_id": {"type": "string", "minLength": 1},
+    "raw_value_text": {"type": "string"},
+    "evidence_start": {"type": "integer", "minimum": 0},
+    "evidence_end": {"type": "integer", "minimum": 0},
+    "published_at": {"type": ["string", "null"], "format": "date-time"},
+    "received_at": {"type": "string", "format": "date-time"}
+  }
+}

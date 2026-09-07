@@ -1,0 +1,47 @@
+# Local configuration and credentials; examples must contain no secrets.
+.env
+.env.*
+!.env.example
+.envrc
+*.local.toml
+*.local.yaml
+*.local.yml
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+.codex/*
+!.codex/config.toml
+
+# Python, tools, and generated output.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage*
+htmlcov/
+.cache/
+.tools/
+.local/
+artifacts/
+build/
+dist/
+*.log
+
+# Frontend dependencies and generated browser-test output.
+node_modules/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Editor and operating-system state.
+.idea/
+.vscode/
+.DS_Store
+*~
