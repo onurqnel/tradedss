@@ -13,5 +13,8 @@
   çalıştırma/veri/setup kökenini ekleyin.
 - Split, toplam getiri ve ham dolar hacmi fiyat esaslarını ayrı tutun. Hassasiyeti,
   yuvarlamayı ve eşitlik bozmayı sürümlü hesaplama sözleşmelerinde sabitleyin.
+- `numeric.py` (`decimal-v1`) ve `timebase.py` (`utc-v1`) bu sözleşmelerin tek
+  uygulamasıdır; ikinci bir Decimal context veya zaman ayrıştırıcısı yazmayın,
+  bunları çağırın.
 - Gelecekteki kuralları prompt'larda veya bu dosyada değil, sürümlü setup
   dosyalarında saklayın.

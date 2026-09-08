@@ -16,8 +16,9 @@ Güncel komutlar [README](README.md), iş sırası [geliştirme planı](devplan.
 kapsam değişiklikleri [mimari kararlar](docs/architecture-decisions.md) ve
 gerçek doğrulamalar [çalışma kaydı](docs/worklog.md) içinde tutulur. React/API
 iskeleti öne alınmıştır; Decimal context/quantize ve tz-aware UTC kararları #1
-öncesinde sabitlenmiştir. Push/PR için yalnız `make check` doğrulayan minimum CI
-eklenmiştir; canlı veri, LLM, diğer GitHub Actions ve Cloud otomasyonu ertelenmiştir.
+öncesinde sabitlenmiş, politika modülleri ve sözleşme testleri `main`'e inmiştir.
+Push/PR için `make check` ve `make test` çalıştıran minimum CI eklenmiştir; canlı
+veri, LLM, diğer GitHub Actions ve Cloud otomasyonu ertelenmiştir.
 Belgedeki ilk hafta ve pilot süreleri geliştirme tahminleridir.
 
 ## 1. Sistem mimarisi
@@ -294,7 +295,7 @@ Bilanço ve haber kaynaklı gap riski bu göstergelerle çözülmez. İlk sürü
 
 Bu bölüm ilk tasarımın operasyon önerilerini içerir. Güncel kapsam için
 [kök kurallar](AGENTS.md) ve [mimari kararlar](docs/architecture-decisions.md)
-geçerlidir: minimum `make check` CI'ı dışındaki GitHub Actions, Cloud otomasyonu
+geçerlidir: minimum CI (`make check` ve `make test`) dışındaki GitHub Actions, Cloud otomasyonu
 ve özel review skill'i ertelenmiştir; veritabanı ve piyasa verisi MCP sunucusu
 eklenmez. Aşağıdaki otomasyon önerileri uygulanmış özellik veya bu aşama için
 çalışma talimatı değildir.
@@ -442,10 +443,10 @@ Bu teslimat piyasa başarısını veya sağlayıcı entegrasyonunu kanıtlamaz. 
 
 React/FastAPI iskeleti bu teslimattan önce kurulmuştur. Sunum doğrulamaları,
 aşağıdaki sayısal ve veritabanı kabul ölçütlerini tamamlamaz. Güncel çalışan
-komutlar `make install`, `make check`, `make api-dev`, `make web-dev` ve
-`make web-build` olarak README'de belgelenir. `make web-test` hedefi ve Playwright
+komutlar `make install`, `make check`, `make test`, `make api-dev`, `make web-dev`
+ve `make web-build` olarak README'de belgelenir. `make web-test` hedefi ve Playwright
 yapılandırması vardır; ancak `web/tests/` senaryoları mevcut çalışma ağacında
-yoktur. `make dev` yalnız eski statik rapor yer tutucusunu sunar.
+yoktur ([#8](https://github.com/onurqnel/swing-trade/issues/8)). `make dev` yalnız eski statik rapor yer tutucusunu sunar.
 
 Kesin kapsam:
 
@@ -492,10 +493,11 @@ docs/architecture-decisions.md
 docs/worklog.md
 ```
 
-Bu liste tamamlanmış teslimat değildir: migration'lar, demo veri kümesi,
-`setups/base_reclaim_v1.json` ve bağımsız sayısal testler henüz yoktur.
-`web/tests/` yapılandırmada hedeflenir, fakat güncel çalışma ağacında bulunmaz.
-Review skill'i ertelenmiştir. CI kapsamı, kurulum sonrası yalnız `make check`
+Bu liste tamamlanmış teslimat değildir: migration'lar, demo veri kümesi ve
+`setups/base_reclaim_v1.json` henüz yoktur; `tests/reference/` yalnız `decimal-v1`/`utc-v1`
+politika sözleşme testlerini içerir, motor veya replay için iş davranışı testi yoktur.
+`web/tests/` yapılandırmada hedeflenir, fakat güncel çalışma ağacında bulunmaz ([#8](https://github.com/onurqnel/swing-trade/issues/8)).
+Review skill'i ertelenmiştir. CI kapsamı, kurulum sonrası `make check` ve `make test`
 çalıştıran tek push/PR workflow'udur.
 
 **Kabul ölçütleri:**
@@ -510,9 +512,10 @@ Review skill'i ertelenmiştir. CI kapsamı, kurulum sonrası yalnız `make check
 8. Şema dışı çıkarım reddedilir; kaynak komut metni hiçbir aracı çalıştıramaz.
 9. Kurulum indirmeleri hariç demo, hedef 2 vCPU/4 GB ortamda 10 saniye içinde tamamlanır; gerçek süre raporlanır.
 
-Çekirdek MVP için oluşturulacak CLI sözleşmesi aşağıdadır. **`swing` komutları
-ve pytest altyapısı henüz uygulanmış veya çalıştırılarak doğrulanmış değildir.**
-Bugünkü kurulum ve sunum komutları için README kullanılmalıdır.
+Çekirdek MVP için oluşturulacak CLI sözleşmesi aşağıdadır. **`swing` komutları henüz
+uygulanmış veya çalıştırılarak doğrulanmış değildir**; listeden yalnız `uv run pytest -q`
+(`make test`) bugün çalışır ve politika sözleşme testlerini koşar. Bugünkü kurulum ve
+sunum komutları için README kullanılmalıdır.
 
 ```bash
 uv run swing db upgrade

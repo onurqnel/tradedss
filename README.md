@@ -2,7 +2,8 @@
 
 [Tasarım belgesinde](swingtrade-system-design.md) tanımlanan karar destek
 sistemi için MVP iskeleti. Hesaplama motoru Python'dır. Bu depo şu anda tipleri,
-modül yer tutucularını, yerel altyapıyı, React/FastAPI sunum iskeletini ve
+modül yer tutucularını, `decimal-v1`/`utc-v1` politika modüllerini ve sözleşme
+testlerini, yerel altyapıyı, minimum CI'ı, React/FastAPI sunum iskeletini ve
 geliştirici kontrollerini içerir. Henüz hesaplama veya veri alma davranışı yoktur.
 
 Sıradaki uygulama hedefi tasarımın 9. bölümüdür: yerel sentetik veri, Python CLI,
@@ -12,9 +13,9 @@ PostgreSQL, deterministik replay ve statik HTML/JSON raporları.
 
 | Katman | Hazır olan | Eksik olan |
 |---|---|---|
-| Sunum | `web/` React ekranı, `src/swing/api/` FastAPI servisi, bağlantı kontrolü ve Playwright yapılandırması | Gerçek izleme listesi/sinyal sonuçları; `web/tests/` senaryoları mevcut çalışma ağacında yok |
-| Geliştirme altyapısı | Python/npm kilit dosyaları, statik kontroller, web derlemesi ve PostgreSQL Compose ayarları | Uygulama tabloları ve veritabanı adapter'ı |
-| Çekirdek | Modül sınırları, ham/hesaplanmış veri tipleri ve çıkarım şeması taslağı | Veri yükleme, sayısal hesaplama, replay ve rapor üretimi |
+| Sunum | `web/` React ekranı, `src/swing/api/` FastAPI servisi, bağlantı kontrolü ve Playwright yapılandırması | Gerçek izleme listesi/sinyal sonuçları; `web/tests/` senaryoları mevcut çalışma ağacında yok ([#8](https://github.com/onurqnel/swing-trade/issues/8)) |
+| Geliştirme altyapısı | Python/npm kilit dosyaları, statik kontroller, `make test` pytest sözleşme testleri, push/PR için `make check` ve `make test` çalıştıran CI, web derlemesi ve PostgreSQL Compose ayarları | Uygulama tabloları ve veritabanı adapter'ı |
+| Çekirdek | Modül sınırları, ham/hesaplanmış veri tipleri, `numeric.py` (`decimal-v1`) ve `timebase.py` (`utc-v1`) politika modülleri, çıkarım şeması taslağı | Politika fonksiyonlarının giriş sınırına bağlanması (#1), sürümlü seans takvimi ([#7](https://github.com/onurqnel/swing-trade/issues/7)), veri yükleme, sayısal hesaplama, replay ve rapor üretimi |
 
 İş sırası [geliştirme planında](devplan.md), kararlar
 [mimari kararlar belgesinde](docs/architecture-decisions.md) tutulur.
@@ -41,7 +42,9 @@ Prettier kontrollerini kapsar; yalnız statik kontrollerdir.
 testlerini pytest ile çalıştırır. Bu hedef bilerek `make check`'e bağlı değildir;
 testler başarısız olursa ya da hiç test toplanmazsa (pytest çıkış kodu 5)
 başarısız olur. Geçen testler sayısal motoru, veritabanını veya replay'i
-doğrulamaz; yalnız iki politika modülünün sözleşmesini sabitler.
+doğrulamaz; yalnız iki politika modülünün sözleşmesini sabitler. Aynı üç adım
+(`make install`, `make check`, `make test`) push ve pull request için
+`.github/workflows/ci.yml` içinde çalışır.
 `make web-build`, `web/dist/` çıktısını üretir.
 Kurulumdan sonra bu kontroller harici servislere ihtiyaç duymaz.
 Yalnız bir ortamı kurmak için `make python-install` veya `make web-install`
@@ -84,8 +87,10 @@ yalnız HTTP servisinin çalıştığını belirtir. PostgreSQL, ingestion veya 
 hazır sayılmaz; izleme listesi/sinyal endpoint'i ve uydurma piyasa verisi yoktur.
 Tarayıcı yanıtı Zod ile doğrular; bağlantı kontrolünün zaman aşımı 5 saniyedir.
 
-Playwright yapılandırması hazırdır; ancak bu doküman kontrolünde `web/tests/`
-dizini bulunmamıştır. Test listeleme komutu `No tests found` döndürür. Önceki
+Playwright yapılandırması hazırdır; ancak `web/tests/` dizini yoktur. 2026-09-08'de
+`make web-test` fiilen çalıştırıldı: Playwright API sunucusunu başlattı, sonra
+`Error: No tests found` ile sıfır dışı çıkış verdi. Senaryoların yazımı
+[#8](https://github.com/onurqnel/swing-trade/issues/8) içinde izlenir. Önceki
 8 başarılı senaryo [çalışma kaydında](docs/worklog.md) tarihsel sonuç olarak
 korunur; bugünkü çalışma ağacının test kapsamı sayılmaz.
 
@@ -115,7 +120,9 @@ veritabanı parolası girin ve `docker compose up -d db` çalıştırın. Verita
 tabloları ve migration çalıştırıcısı henüz uygulanmadı. Yerel veriyi silmek
 istemiyorsanız `docker compose down -v` komutundan kaçının. `docker compose`
 eklentisi kurulu değilse bağımsız bir Compose ikilisi `COMPOSE` ile verilebilir;
-yalnız yapılandırma doğrulanır, container başlatılmaz.
+yalnız yapılandırma doğrulanır, container başlatılmaz. Eklenti, sağlama toplamı
+doğrulanmış bir Compose ikilisinin `~/.docker/cli-plugins/docker-compose` yoluna
+kopyalanmasıyla da kurulabilir; Docker CLI bu kullanıcı dizinini otomatik tanır.
 
 Araç konumlarını `UV`, `NPM`, `COMPOSE` ile ezebilirsiniz. Bu çalışma alanında
 geçici araçlarla örnek:
@@ -125,6 +132,7 @@ make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cl
 make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' check
 make UV=.tools/bootstrap/bin/uv api-dev
 make NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' web-dev
+# docker compose eklentisi yoksa:
 make COMPOSE=.tools/docker-compose-linux-x86_64 compose-check
 ```
 

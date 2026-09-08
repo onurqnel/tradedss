@@ -90,9 +90,9 @@ kontrol tarihi 2026-09-07. Şablon kullanıcının mevcut model seçimini korur.
 
 **Minimum CI dışındaki GitHub Actions ve Codex Cloud otomasyonu ertelendi**:
 zamanlanmış review'lar, `codex-action`, Dependabot ve üretim işleri buna dahildir.
-Kullanıcının 2026-09-08 tarihli isteğiyle push/PR üzerinde yalnız `make check`
-doğrulaması yapan tek workflow bu ertelemeden çıkarıldı; aşağıdaki CI kararı
-kapsamını tanımlar.
+Kullanıcının 2026-09-08 tarihli isteğiyle push/PR üzerinde `make check` ve `make test`
+çalıştıran tek workflow bu ertelemeden çıkarıldı; aşağıdaki CI kararı kapsamını
+tanımlar.
 
 Çalışma zamanı CLI'ı, veritabanı şeması/çalıştırıcısı, fixture üretimi, sayısal kurallar,
 reclaim durum makinesi, rapor üretimi, canlı feed'ler, LLM çağrıları, sosyal
@@ -254,3 +254,30 @@ Kurulum, resmî [uv GitHub Actions kılavuzunu](https://docs.astral.sh/uv/guides
 ve [setup-node kullanımını](https://github.com/actions/setup-node) izler.
 Belge kontrol tarihi: 2026-09-08. Gerçekte çalıştırılan kontroller ve GitHub
 çalıştırma durumu [çalışma kaydında](worklog.md) tutulur.
+
+## Politika kodunun durumu ve utc-v1 metin dilbilgisi (2026-09-08)
+
+**Karar:** `decimal-v1` ve `utc-v1` kararlarının kodu ve bağımsız referans testleri
+#1 başlamadan `main`'e indi (`2f23115`, `c2044d8`): `src/swing/calculation/numeric.py`,
+`src/swing/calculation/timebase.py` ve `tests/reference/` altında elle yazılmış 111 test.
+Yukarıdaki iki bölümün "#1'de kurulmalıdır / #1 uygulamalıdır" ifadeleri bu tarihten
+sonra yalnız **bağlama** için geçerlidir: #1 politika fonksiyonlarını giriş sınırında
+çağırır ve `types.py` nominal sözleşmelerini korur. Politika fonksiyonlarını çağıran
+üretim kodu bu kayıt tarihinde yoktur. İki bölümün metni değiştirilmemiştir.
+
+`utc-v1` metin girişi `parse_instant_text()` ile tek dilbilgisine bağlıdır:
+`YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm|-hh:mm)`. Altıdan fazla kesir basamağı, offset taşımayan
+metin, boşluk ayırıcı, virgül kesri, temel biçim (`20260908T134530Z`), hafta tarihi,
+saniyesiz saat, `24:00` ve `+05:60` gibi `fromisoformat`'ın sessizce yeniden yazacağı
+değerler `TimePolicyError` ile reddedilir; altıdan az kesir basamağı ondalık kesir olarak
+okunur (`.1` = 100000 µs) ve `-00:00` UTC olarak kabul edilir. Boşluk ayırıcının reddi
+bilinçlidir: utc-v1 tek bir değişim biçimi tanımlar ve ham metin korunduğu için ret
+kayıpsızdır. `to_utc_instant()`, `astimezone` taşmasını (`OverflowError`, bir
+`ArithmeticError`) `TimePolicyError`'a çevirir. Gerekçe olan ölçümler
+[çalışma kaydının](worklog.md) 2026-09-08 girişlerindedir.
+
+Sürümlü seans takvimi, `America/New_York` saat dilimi verisi ve manifestteki
+`calendar_version`/`tzdata_version` alanlarının uygulaması [#7](https://github.com/onurqnel/swing-trade/issues/7) issue'sundadır;
+ölçülen engel (`tzdata` paketi yok, `/usr/share/zoneinfo` içinde `+VERSION` yok) orada
+kayıtlıdır. Tarayıcı senaryolarının (`web/tests/`) geri getirilmesi [#8](https://github.com/onurqnel/swing-trade/issues/8)
+issue'sundadır.
