@@ -320,3 +320,24 @@ MVP'nin uçtan uca kabulü değildir. Commit, push veya harici otomasyon eklenme
   tzdata sürümlemesi ayrı göreve bırakıldı; `docker compose` eklentisi kurulmadı,
   yerel Compose ikilisiyle ezildi. Politika fonksiyonlarını çağıran üretim kodu
   hâlâ yok.
+
+### Commit, push ve ilk GitHub Actions çalışması
+
+- Çalışma ağacı dosya bazında beş commit'e bölündü (`git add -A` kullanılmadı;
+  `.obsidian/` `.gitignore` ile dışarıda kaldı): `ac89209` Ignore Obsidian editor
+  state; `90575f6` Record decimal-v1, utc-v1 and minimum CI decisions; `2f23115`
+  Add decimal-v1 and utc-v1 policy modules with an ISO 8601 parser; `c2044d8` Add
+  pytest reference tests for the decimal-v1 and utc-v1 contracts; `7c0df93` Add a
+  minimal CI test step and document the policy work. Tam doğrulama protokolü yalnız
+  son durumda çalıştırıldı; ara commit'ler tek tek doğrulanmadı (3. commit'te
+  `make test` hedefi henüz yoktur).
+- `git push origin main` çıkış kodu 0 (`f264f53..7c0df93`). İlk gerçek CI
+  çalışması: <https://github.com/onurqnel/swing-trade/actions/runs/34268012035>,
+  `conclusion: success`, iş `make check` 19:16:42Z–19:17:12Z (30 s). Adımlar
+  `Install dependencies`, `Check`, `Test` ayrı ayrı `success`. Runner log'u:
+  `Using CPython 3.14.7`, `Success: no issues found in 21 source files`,
+  `collected 111 items`, `111 passed in 0.44s`. Yani ayrı `Test` adımı GitHub
+  runner'ında ilk kez çalıştı ve yerel sayıyla aynı 111 testi topladı.
+- Bu kayıt push'tan sonra yazıldığı için ayrı bir commit olarak eklendi ve ikinci
+  bir CI çalışması tetikledi; o çalışmanın sonucu bu girişe eklenmemiştir, bir
+  sonraki kayıt sahibi Actions sayfasından okumalıdır.
