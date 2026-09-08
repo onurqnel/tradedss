@@ -411,3 +411,18 @@ MVP'nin uçtan uca kabulü değildir. Commit, push veya harici otomasyon eklenme
   uygulaması yapılmadı (#7); `types.py` giriş doğrulaması #1'de. Bu girişten sonraki
   commit/push'un tetiklediği CI çalışmasının sonucu, önceki desenle, bir sonraki girişe
   yazılır.
+
+### Compose sistem paketi ve üçüncü CI çalışması
+
+- Kullanıcı `sudo pacman -S docker-compose` çalıştırdı: `docker-compose 5.5.1-1` kuruldu
+  (`/usr/lib/docker/cli-plugins/docker-compose` ve `/usr/bin/docker-compose`). Kurulumdan
+  hemen sonra `docker compose version` hâlâ `v5.5.0` verdi, çünkü Docker CLI
+  `~/.docker/cli-plugins/` dizinini sistem dizininden önce arar; bu oturumda kopyalanan
+  kullanıcı düzeyi dosya ve boşalan `~/.docker/cli-plugins/`, `~/.docker/` dizinleri
+  kaldırıldı (`rm`, `rmdir`; `~/.docker` oturum öncesinde de yoktu). Sonra
+  `docker compose version` → `Docker Compose version 5.5.1`, varsayılan `make compose-check`
+  çıkış 0, `/usr/bin/docker-compose version` → 5.5.1. `.tools/docker-compose-linux-x86_64`
+  yerinde duruyor; `COMPOSE` ezmesi bu makinede artık gerekmiyor.
+- Bir önceki bölümün açık bıraktığı CI çalışması:
+  <https://github.com/onurqnel/swing-trade/actions/runs/34270949964> (`585c991`), `success`.
+  Bu kayıt commit'inin tetikleyeceği çalışmanın sonucu bir sonraki girişe yazılır.
