@@ -341,3 +341,73 @@ MVP'nin uçtan uca kabulü değildir. Commit, push veya harici otomasyon eklenme
 - Bu kayıt push'tan sonra yazıldığı için ayrı bir commit olarak eklendi ve ikinci
   bir CI çalışması tetikledi; o çalışmanın sonucu bu girişe eklenmemiştir, bir
   sonraki kayıt sahibi Actions sayfasından okumalıdır.
+
+## 2026-09-08: Compose eklentisi, #7/#8 issue'ları, doküman ve issue senkronu
+
+- Kullanıcı kararları (AskUserQuestion ile alındı): `docker compose` eklentisi kullanıcı
+  düzeyi CLI eklentisi olarak kurulur; B2 (Playwright senaryoları) `[MVP P1]` issue olur;
+  önceki turda ertelenen takvim/tzdata işi `[MVP P0]` issue olur (#1'e bağlı, #4'ün ön
+  koşulu); issue #1 gövdesi düzenlenir ve #1–#6'ya tek bir durum yorumu bırakılır.
+- Compose: Arch Linux'ta `extra/docker-compose` 5.5.1-1 paketi kurulu değildi ve `sudo`
+  parola istediği için bu oturumda kurulamadı. sha256'sı `.tools/` içindeki kayıtla
+  doğrulanan `.tools/docker-compose-linux-x86_64` (v5.5.0) dosyası
+  `~/.docker/cli-plugins/docker-compose` yoluna kopyalandı (mod 755); kopyanın sha256'sı
+  `c57ab918…efafcd4b` ile aynı. `docker compose version` artık `v5.5.0` verir ve
+  varsayılan `make compose-check` `COMPOSE` ezmesi olmadan geçer. İleride
+  `sudo pacman -S docker-compose` kurulursa kullanıcı düzeyi dosya kaldırılmalıdır;
+  Docker CLI kullanıcı dizinini sistem dizinlerinden önce arar.
+- Açılan issue'lar (bu sırayla, P0 önce): [#7 — Version the session calendar and
+  time-zone data for America/New_York sessions](https://github.com/onurqnel/swing-trade/issues/7)
+  ve [#8 — Restore Playwright browser scenarios under web/tests/](https://github.com/onurqnel/swing-trade/issues/8).
+  Gövdeler mevcut altı issue'nun İngilizce şablonuyla yazıldı. #7 ölçülen engeli taşır
+  (`tzdata` paketi yok, `zoneinfo.TZPATH == ('/usr/share/zoneinfo',)`, `+VERSION` yok);
+  #8 bu oturumdaki `make web-test` ölçümünü taşır (`Error: No tests found`, çıkış 2).
+- Issue #1 gövdesinde dört eski cümle düzenlendi: iskelet bağlamındaki `make check`
+  maddesine `make test` eklendi; "`pyproject.toml` has no pytest dependency … `tests/reference/`
+  contains only a README" maddesi güncel durumla değiştirildi (`[project.scripts]` hâlâ yok);
+  In scope'taki pytest maddesi üstü çizilerek "landed on `main` (c2044d8)" notu ve #1'in
+  gerçek işi (politika fonksiyonlarını giriş sınırına bağlama, DB/migration testleri)
+  yazıldı; Definition of done'daki "#1's separate local pytest target" → `make test`.
+  #1–#6'ya "Scaffold state as of `main` cde09ba" yorumu bırakıldı; #4'teki yorum #7'yi yeni
+  ön koşul olarak belirtir. Yorumlar: `issuecomment-5590848043` (#1), `…8269` (#2),
+  `…8530` (#3), `…9488` (#4), `…8849` (#5), `…9152` (#6).
+- Doküman taraması 16 `.md` dosyasını kapsadı. Düzeltilen eski ifadeler:
+  `swingtrade-system-design.md` durum başlığı, operasyon notu ve teslimat listesindeki üç
+  "yalnız `make check`" ifadesi → `make check` ve `make test`; güncel komut listesine
+  `make test`; "bağımsız sayısal testler henüz yoktur" → politika sözleşme testleri var,
+  motor/replay iş davranışı testi yok; "pytest altyapısı henüz uygulanmış değildir" →
+  yalnız `swing` komutları için. `docs/architecture-decisions.md`: "Henüz uygulanmayanlar"
+  içindeki "yalnız `make check`" (aynı dosyanın Minimum CI bölümüyle çelişiyordu)
+  düzeltildi; `decimal-v1`/`utc-v1` bölümlerinin metni **değiştirilmedi**, bunun yerine
+  "Politika kodunun durumu ve utc-v1 metin dilbilgisi (2026-09-08)" ek bölümü eklendi
+  (kodun #1 öncesi indiği, `parse_instant_text` dilbilgisi ve ret kuralları, #7/#8
+  bağlantıları). `devplan.md`: "#1 bunları kod ve bağımsız kontrollerle uygular" → indi /
+  #1 bağlar; hazır temel tablosuna politika modülleri ve `make test`; #8 bağlantıları;
+  4. satır ön koşulu `#1–#3, #7`; 7 ve 8 satırları; "henüz mevcut değiller" cümlesi
+  daraltıldı. `README.md`: giriş sayımı, durum tablosu, `make test` paragrafına CI cümlesi,
+  `web-test` paragrafı (fiilen çalıştırıldı, #8), Compose eklenti kurulum notu ve ezme
+  bloğunda "eklenti yoksa" yorumu. `src/swing/calculation/AGENTS.md`: `numeric.py` ve
+  `timebase.py`'ın tek uygulama olduğunu söyleyen madde. Doğru kalan ifadeler (tüm
+  "`web/tests/` yok" cümleleri, README'deki bağlama #1'in işi notu, ADR'deki nominal
+  sözleşme cümleleri, UV/NPM ezmeleri) bilerek korundu; eski worklog girişleri değişmedi.
+- Önceki girişin açık bıraktığı ikinci CI çalışması:
+  <https://github.com/onurqnel/swing-trade/actions/runs/34268195530> (`cde09ba`), `success`.
+
+### Doğrulama (çıkış kodlarıyla)
+
+| Komut | Çıkış kodu | Sonuç |
+|---|---|---|
+| `sha256sum ~/.docker/cli-plugins/docker-compose` | 0 | `c57ab918…efafcd4b`, `.tools/docker-compose-linux-x86_64.sha256` ile aynı |
+| `docker compose version` | 0 | `Docker Compose version v5.5.0` |
+| `make compose-check` (varsayılan `docker compose`) | 0 | `config --quiet` sessiz geçti |
+| `make install` | 0 | `Checked 32 packages`; `npm ci` 36 paket |
+| `make check` | 0 | Ruff lint + format, **21 kaynak dosyasında** strict mypy `Success`, TOML/şema, web statik kontrolleri |
+| `make test` | 0 | `collected 111 items` → `111 passed in 0.06s` |
+| `uv lock --check --offline` | 0 | `Resolved 34 packages` |
+| `git diff --check` | 0 | Boşluk hatası yok |
+
+- Yapılmayanlar: `docker-compose` sistem paketi kurulmadı (sudo parolası bu oturumda
+  girilemez; komut yukarıda); `web/tests/` senaryoları yazılmadı (#8); takvim/tzdata
+  uygulaması yapılmadı (#7); `types.py` giriş doğrulaması #1'de. Bu girişten sonraki
+  commit/push'un tetiklediği CI çalışmasının sonucu, önceki desenle, bir sonraki girişe
+  yazılır.
