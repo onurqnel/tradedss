@@ -1,6 +1,6 @@
 # Swing Trade sistem tasarımı
 
-## Uygulama durumu (07.09.2026)
+## Uygulama durumu (08.09.2026)
 
 Python geliştirme temeli ile `web/` altındaki React/TypeScript ve
 `src/swing/api/` altındaki FastAPI sunum iskeleti hazırdır. Çalışan bağlantı,
@@ -15,8 +15,10 @@ bölümleri bu hedefi tanımlar; tamamlanmış özellik listesi değildir.
 Güncel komutlar [README](README.md), iş sırası [geliştirme planı](devplan.md),
 kapsam değişiklikleri [mimari kararlar](docs/architecture-decisions.md) ve
 gerçek doğrulamalar [çalışma kaydı](docs/worklog.md) içinde tutulur. React/API
-iskeleti öne alınmıştır; canlı veri, LLM, GitHub Actions ve Cloud otomasyonu
-ertelenmiştir. Belgedeki ilk hafta ve pilot süreleri geliştirme tahminleridir.
+iskeleti öne alınmıştır; Decimal context/quantize ve tz-aware UTC kararları #1
+öncesinde sabitlenmiştir. Push/PR için yalnız `make check` doğrulayan minimum CI
+eklenmiştir; canlı veri, LLM, diğer GitHub Actions ve Cloud otomasyonu ertelenmiştir.
+Belgedeki ilk hafta ve pilot süreleri geliştirme tahminleridir.
 
 ## 1. Sistem mimarisi
 
@@ -292,9 +294,10 @@ Bilanço ve haber kaynaklı gap riski bu göstergelerle çözülmez. İlk sürü
 
 Bu bölüm ilk tasarımın operasyon önerilerini içerir. Güncel kapsam için
 [kök kurallar](AGENTS.md) ve [mimari kararlar](docs/architecture-decisions.md)
-geçerlidir: GitHub Actions, Cloud otomasyonu ve özel review skill'i ertelenmiştir;
-veritabanı ve piyasa verisi MCP sunucusu eklenmez. Aşağıdaki otomasyon önerileri
-uygulanmış özellik veya bu aşama için çalışma talimatı değildir.
+geçerlidir: minimum `make check` CI'ı dışındaki GitHub Actions, Cloud otomasyonu
+ve özel review skill'i ertelenmiştir; veritabanı ve piyasa verisi MCP sunucusu
+eklenmez. Aşağıdaki otomasyon önerileri uygulanmış özellik veya bu aşama için
+çalışma talimatı değildir.
 
 İlk tasarım hazırlanırken depoda README ve brief vardı; proje iskeleti henüz
 yoktu. O denetimde kaydedilen CLI **0.153.4** ve **read-only + never** sınırı
@@ -492,7 +495,8 @@ docs/worklog.md
 Bu liste tamamlanmış teslimat değildir: migration'lar, demo veri kümesi,
 `setups/base_reclaim_v1.json` ve bağımsız sayısal testler henüz yoktur.
 `web/tests/` yapılandırmada hedeflenir, fakat güncel çalışma ağacında bulunmaz.
-Review skill'i ve CI workflow'u mevcut iskelet kapsamına dahil değildir.
+Review skill'i ertelenmiştir. CI kapsamı, kurulum sonrası yalnız `make check`
+çalıştıran tek push/PR workflow'udur.
 
 **Kabul ölçütleri:**
 
@@ -522,8 +526,8 @@ Karşılaştırılan hash; yeni çalıştırmanın saatini veya UUID’sini değ
 
 React/FastAPI iskeleti hazırdır; saklanmış hesaplama sonuçlarının API ve arayüze
 bağlanması çekirdek MVP'yi bekler. Canlı feed, otomatik X/YouTube içerik işleme,
-gerçek LLM çağrıları, vektör arama, MCP etkinleştirme, GitHub Actions ve Cloud
-otomasyonları, 13F ve çok kullanıcılı erişim ertelenmiştir.
+gerçek LLM çağrıları, vektör arama, MCP etkinleştirme, minimum CI dışındaki
+GitHub Actions ve Cloud otomasyonları, 13F ve çok kullanıcılı erişim ertelenmiştir.
 
 Çekirdek demo sonrasındaki tahmini yol: 2–3. haftalarda lisanslı veri adapter’ı
 ve gerçek veri kalite kontrolleri; 4–5. haftalarda mevcut React/FastAPI iskeletine

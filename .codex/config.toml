@@ -7,3 +7,9 @@ approval_policy = "on-request"
 url = "https://github-mcp.example.invalid/mcp"
 bearer_token_env_var = "GITHUB_MCP_TOKEN"
 enabled = false
+
+[mcp_servers.context7]
+# Library documentation lookup only; no database, market-data, or write access.
+# Keyless use is rate-limited. If a key becomes necessary, supply it from the
+# Codex process environment, never from this file.
+url = "https://mcp.context7.com/mcp"
