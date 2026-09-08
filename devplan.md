@@ -20,6 +20,7 @@ başlayın; bu issue'lar için yeni bir proje iskeleti oluşturmayın.
 | Hazır temel | Kapsam |
 |---|---|
 | Python iskeleti | Paket sınırları, ham/hesaplanmış tip ayrımı ve yerel kontroller |
+| Minimum CI | Push/PR için tek workflow; kurulum sonrası `make check` ve `make test` |
 | API iskeleti | `src/swing/api/`, `/api/health`, OpenAPI ve API dokümanı; veritabanı bağlantısı yok |
 | Web iskeleti | `web/`, React/TypeScript, Vite proxy'si, bağlantı ve veri yokluğu durumları |
 | Sunum doğrulama araçları | Web derlemesi, strict TypeScript ve masaüstü/mobil Playwright yapılandırması |
@@ -35,6 +36,7 @@ doğrulaması açık bir eksiktir; önceki test sonuçları çalışma kaydında
 - Tek hesap motoru `src/swing/calculation/` altında kalır. Güncel değerlendirme ve geçmiş çalışmayı tekrar yürütme (replay) aynı kodu kullanır.
 - PostgreSQL 17, psycopg 3 ve numaralı SQL migration’ları kullanılır. Ham dosyalar yerelde tutulur; Python bağımlılıkları `uv.lock`, web bağımlılıkları `web/package-lock.json` ile sabitlenir.
 - Sayısal sonuçları kod hesaplar. `LLMExtractedRawData` ve `ComputedNumericResult` ayrı tipler olarak korunur; dış metin komut olarak çalıştırılmaz.
+- Decimal context/quantize (`decimal-v1`) ve tz-aware UTC (`utc-v1`) kararları #1 öncesinde [mimari kararlar](docs/architecture-decisions.md) içinde sabitlendi; #1 bunları kod ve bağımsız kontrollerle uygular.
 - İlk hesaplama çıktıları komut satırı ve statik HTML/JSON raporlarıyla doğrulanır.
 - FastAPI ve React hazır sonuçları sunar; gösterge, sıralama veya sinyal hesaplamaz. API health yanıtı veritabanı veya motor hazırlığı belirtmez.
 
@@ -42,7 +44,7 @@ doğrulaması açık bir eksiktir; önceki test sonuçları çalışma kaydında
 
 | Sıra / issue | Yapılacak iş ve bitiş ölçütü | Ön koşul |
 |---|---|---|
-| 1 — [Veritabanı ve ortak veri kuralları](https://github.com/onurqnel/swing-trade/issues/1) | `calculation/types.py` genişletilir; zaman, veri sürümü ve Decimal hassasiyeti netleştirilir. `migrations/` içine ilk gerçek SQL migration’ı eklenir. `infrastructure/database.py`, mevcut Compose veritabanına bağlanır. Küçük CLI ve pytest altyapısı kurulur. Migration ikinci çalıştırmada tekrar değişiklik yapmaz. | İskeletin erişilebilir olması. |
+| 1 — [Veritabanı ve ortak veri kuralları](https://github.com/onurqnel/swing-trade/issues/1) | `calculation/types.py` genişletilir; kararlaştırılmış `decimal-v1` ve `utc-v1` sözleşmeleri doğrulama ve bağımsız testlerle uygulanır, veri sürümü sözleşmesi kurulur. `migrations/` içine ilk gerçek SQL migration’ı eklenir. `infrastructure/database.py`, mevcut Compose veritabanına bağlanır. Küçük CLI kurulur; pytest altyapısı ile `decimal-v1`/`utc-v1` politika modülleri (ISO 8601 metin ayrıştırıcısı `parse_instant_text` dahil) ve sözleşme testleri #1 öncesinde indi, #1 bunları giriş sınırına bağlar. Migration ikinci çalıştırmada tekrar değişiklik yapmaz. | İskeletin erişilebilir olması; Decimal ve tz-aware kararlarının kayıtlı olması. |
 | 2 — [Örnek veri ve güvenli yükleme](https://github.com/onurqnel/swing-trade/issues/2) | `fixtures/demo/`: 12 yapay hisse, iki sektör göstergesi, bir piyasa göstergesi, 260 günlük seans ve küçük dakikalık örnekler. `ingestion/` ve ham arşiv bağlantısı tamamlanır. Metin örneği `schemas/extraction.schema.json` ile doğrulanır. Aynı veri iki kez yüklenince çoğalmaz; düzeltmeler eski sürümü silmez. | #1 |
 | 3 — [Günlük eleme ve tek işlem kuralı](https://github.com/onurqnel/swing-trade/issues/3) | `calculation/` içinde sektör → lider hisse → sıkışma → fiyat/hacim birikim göstergesi → işlem koşulları uygulanır. `setups/base_reclaim_v1.json` oluşturulur. Sonraki seansın pivotu ve eşikleri sabitlenir. Sonuçlar bağımsız referans değerlerle doğrulanır; eksik veri açıkça belirtilir. | #1–#2 |
 | 4 — [Kapanmış mumlar ve replay](https://github.com/onurqnel/swing-trade/issues/4) | Aynı motor dakikalık veriden 30 dakikalık mumları üretir. Pivot üstü → altı → yeniden üstü sırası tek reclaim olayı oluşturur; ilk kırılım tek başına yetmez. `replay/`, kayıtlı veri ve kural sürümleriyle aynı sonucu üretir. Açık veya eksik mum tetikleme yapamaz. | #1–#3 |
@@ -56,7 +58,7 @@ Yukarıdaki yeni dosya ve komutlar hedef çıktılardır; henüz mevcut değille
 ## Her adımın tamamlanma koşulu
 
 - İlgili testler aynı issue içinde `tests/reference/` altına eklenir. Testler #6’ya bırakılmaz; beklenen sayılar üretim motorundan kopyalanmaz.
-- `make check` Python ve web statik kontrollerini kapsar; negatif tip fixture'ı mypy ile denetlenir. #1’de eklenecek pytest testleri ayrıca çalıştırılır.
+- `make check` yerelde ve tek CI workflow'unda Python/web statik kontrollerini kapsar; DTZ ve negatif tip fixture'ı denetlenir. `make test`, `tests/reference/` altındaki pytest testlerini ayrı bir adımda çalıştırır.
 - Sunum veya API sözleşmesi değişirse `make web-build` ve `make web-test` çalıştırılır. Eksik test dizini veya `No tests found` sonucu başarı sayılmaz. Playwright sonuçları sayısal referans testlerinin yerine geçmez.
 - Bağımlılık değişirse ilgili `uv.lock` veya `web/package-lock.json` güncellenir ve `make install` doğrulanır. Compose ayarları değişirse `make compose-check` geçer; bu kontrol gerçek veritabanı testinin yerine geçmez.
 - Kullanılabilir komutlar `README.md` dosyasına, yeni kararlar mimari karar belgesine, yapılan kontroller çalışma kaydına yazılır.
@@ -64,9 +66,9 @@ Yukarıdaki yeni dosya ve komutlar hedef çıktılardır; henüz mevcut değille
 ## Bu aşamanın dışında
 
 Canlı veri ve LLM bağlantıları, gerçek sonuç API'leri, bildirimler, bulut/üretim servisleri,
-GitHub Actions ve Codex Cloud otomasyonu ertelendi. Otomatik alım-satım emirleri
-ürün kapsamında değil. İlk uygulama işi **#1**; yeni özellik eklemeden önce bu
-yerel demo tamamlanacak.
+minimum CI dışındaki GitHub Actions ve Codex Cloud otomasyonu ertelendi. Otomatik
+alım-satım emirleri ürün kapsamında değil. İlk uygulama işi **#1**; yeni özellik
+eklemeden önce bu yerel demo tamamlanacak.
 
 React `web/`, FastAPI `src/swing/api/` altında hazırlanmıştır. Bu iskelet #1-#6
 kabul ölçütlerini tamamlamaz; gerçek sonuçların API ve UI'a bağlanması çekirdek

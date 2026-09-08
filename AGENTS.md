@@ -18,6 +18,9 @@
 - Kaynak revizyonlarını, alınma/hazır olma zamanlarını ve çalıştırma manifestlerini
   koruyun. Hesabın `as_of` zamanından sonra öğrenilen veriyi veya açık barı
   hiçbir zaman kullanmayın.
+- Decimal context/quantize ve tz-aware UTC sözleşmelerini
+  `docs/architecture-decisions.md` içindeki `decimal-v1` ve `utc-v1` kararlarına
+  göre uygulayın. Naive zamanları varsayılan saat dilimiyle tamamlamayın.
 - Bilinmeyen veya eksik veri açık kalmalıdır; bunları makul fiyatlar, sıfır
   değerler, geçen filtreler veya uydurma sinyallerle değiştirmeyin.
 - Kaynak ingestion, saf hesaplama, replay, raporlama ve depolama adapter'larını
@@ -26,7 +29,9 @@
   React/FastAPI sunum bağlantısı. Hesaplama, veri alma ve depolama davranışını
   ancak sonraki bir görev isterse ekleyin.
 - İskelet bakımı kapsamında canlı piyasa/LLM çağrıları, broker entegrasyonu,
-  üretim işleri, GitHub Actions veya Codex Cloud otomasyonu eklemeyin.
+  üretim işleri veya Codex Cloud otomasyonu eklemeyin. GitHub Actions kapsamı,
+  push/PR için kurulum sonrası `make check` ve `make test` çalıştıran tek
+  workflow'dur.
 - React/TypeScript `web/`, FastAPI `src/swing/api/` altındadır. Sunum iskeleti
   yalnız API bağlantısını doğrular; gösterge, sıralama veya sinyal hesaplamaz.
 - Sırları kaynakta, dokümanlarda, fixture'larda, komut çıktılarında ve issue
@@ -35,7 +40,9 @@
   değişkenine konmalıdır.
 - Veritabanı veya piyasa verisi MCP sunucusu eklemeyin.
 - Kurulum için `make install`; lint, biçimlendirme, strict typing ve yapılandırma
-  kontrolleri için `make check` çalıştırın. Compose düzenlemelerinden sonra
+  kontrolleri için `make check` çalıştırın. `tests/reference/` altındaki sözleşme
+  testleri için `make test` çalıştırın; bu hedef `check`'e bağlı değildir ve hiç
+  test toplanmazsa başarısız olur. Compose düzenlemelerinden sonra
   `make compose-check` çalıştırın.
 - `make dev`, yalnız loopback üzerinde çalışan statik yer tutucu sunucuyu başlatır.
   Uygulamanın, veritabanının, ingestion'ın veya hesaplama motorunun çalıştığını

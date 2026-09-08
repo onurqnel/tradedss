@@ -159,3 +159,164 @@ MVP'nin uçtan uca kabulü değildir. Commit, push veya harici otomasyon eklenme
 - `web/tests/` eksikliği hem yayımlanan belgelerde hem issue bağlamında açıktır.
   Bu işlem sırasında yeni test sonucu, veritabanı bağlantısı veya sayısal
   hesaplama başarısı iddia edilmedi.
+
+## 2026-09-08: #1 öncesi sayısal/zaman kararları ve minimum CI
+
+- `decimal-v1`: 28 anlamlı basamak, açık context/trap listesi, `ROUND_HALF_EVEN`,
+  sözleşme sınırında sekiz ondalık basamak ve kanonik JSON/hash gösterimi
+  kararlaştırıldı. `utc-v1`: tz-aware zorunluluğu, naive reddi, UTC normalizasyonu,
+  sabit mikrosaniye gösterimi ve DST sınırı kaydedildi. Çalışma zamanı uygulaması
+  ile bağımsız referans kontrolleri #1'in motor öncesi kabul koşuludur.
+- Ruff'a `DTZ` eklendi. Tek `.github/workflows/ci.yml`, push/PR üzerinde
+  kilitli `make install` sonrası yalnız `make check` çalıştıracak şekilde eklendi.
+  Kök kurallar, geliştirme planı ve sistem tasarımı bu dar CI kapsamıyla eşitlendi.
+- `make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' install`
+  geçti. İlk deneme sandbox DNS kısıtıyla PyPI'a ulaşamadı; onaylı ağ erişimiyle
+  tekrar çalıştırma başarılı oldu. Kilit dosyaları değişmedi.
+- Aynı UV/NPM araç ezmeleriyle `make check` geçti: Ruff lint/format, 17 kaynak
+  dosyasında strict mypy, TOML/şema ve TypeScript/Oxlint/Prettier kontrolleri.
+  Yerel Node.js sürümü 20.20.2'dir; CI yapılandırması Node.js 24 kullanır.
+- Ruff'a stdin üzerinden verilen üç naive örnek beklenen `DTZ001`, `DTZ005`,
+  `DTZ003` hatalarını üretti; `datetime.now(UTC)` örneği geçti. Bunlar linter
+  yapılandırmasının kontrolleridir, veri tiplerinin çalışma zamanı testi değildir.
+- `node web/node_modules/prettier/bin/prettier.cjs --check .github/workflows/ci.yml`
+  YAML ayrıştırma/biçimlendirme kontrolünü geçti. `git diff --check` geçti;
+  kök `AGENTS.md` 54 satırla sınırın altındadır.
+- GitHub runner'ında workflow çalıştırılmadı; commit/push veya issue güncellemesi
+  yapılmadı. #1'in uygulamasına başlanmadı. Mevcut README değişikliği ve
+  `.obsidian/` korundu. Web/Compose değişmediğinden derleme, tarayıcı ve Compose
+  kontrolleri yeniden çalıştırılmadı.
+
+## 2026-09-08: `decimal-v1` ve `utc-v1` politika kodu, pytest altyapısı
+
+- İki karar koda çevrildi. `src/swing/calculation/numeric.py`: `numeric_context()`
+  (prec 28, `ROUND_HALF_EVEN`, beş trap), `numeric_localcontext()`,
+  `to_policy_decimal()`, `quantize_contract_value()`, `canonical_numeric_text()`.
+  `src/swing/calculation/timebase.py`: `to_utc_instant()`,
+  `to_optional_utc_instant()`, `canonical_instant_text()`,
+  `reject_ambiguous_local_time()`. `types.py` değiştirilmedi.
+- Kodu yazmadan önce CPython 3.14.7 üzerinde ölçülen ve tasarımı belirleyen üç
+  davranış: (1) `Decimal("NaN").quantize(...)` politika context'inde **hata
+  vermez**, sessizce `NaN` döndürür — bu yüzden `is_finite()` reddi açık yazıldı;
+  (2) `decimal.InvalidOperation` bir `ArithmeticError`'dır, `ValueError` değildir —
+  bu yüzden her `DecimalException` `NumericPolicyError`'a çevrilir; (3)
+  `astimezone(UTC)`, belirsiz veya var olmayan yerel saatleri sessizce `fold=0`
+  ile çözer — bu yüzden PEP 495 kontrolü ayrı bir fonksiyona alındı.
+- pytest 8.4.2 `[dependency-groups] dev` içine eklendi. `uv lock` 34 paket çözdü
+  ve `colorama`, `iniconfig`, `pluggy`, `pygments`, `pytest` ekledi.
+  `[tool.pytest.ini_options]`: `minversion = "8.4"`, `testpaths = ["tests"]`,
+  `addopts = ["--strict-markers", "--strict-config"]`. Maskeleme kullanılmadı.
+- `make test` hedefi eklendi ve `.PHONY` listesine yazıldı. `check` hedefine
+  **bağlanmadı**: `check` bu depoda statik kontrol kapısı olarak belgelenmiştir ve
+  çalışma zamanı testlerini içine gizlemek CI log'unda hata atfını kaybettirir.
+  `.github/workflows/ci.yml` ayrı bir `Test` adımı aldı.
+- `[tool.mypy] files` listesine `tests/reference` eklendi. `warn_unused_ignores`
+  sayesinde iki `# type: ignore[arg-type]` satırı canlı statik iddia oldu:
+  `to_policy_decimal(1.5)` ve `to_policy_decimal(raw.raw_value_text)`. İkincisi
+  `tests/typecheck/trust_boundary.py`'a eklendi; mevcut üç negatif satır
+  değiştirilmedi. Bu ret, `MarketDecimalText` `NewType`'ı sayesinde çalışıyor.
+
+### Doğrulama (yerel UV/NPM araç ezmeleriyle, çıkış kodlarıyla)
+
+| Komut | Çıkış kodu | Sonuç |
+|---|---|---|
+| `make install` | 0 | pytest 8.4.2 dahil 5 paket kuruldu; `npm ci` 36 paket |
+| `make check` | 0 | Ruff lint + format, **21 kaynak dosyasında** strict mypy `Success`, TOML/şema, web statik kontrolleri |
+| `make test` | 0 | `collected 58 items` → `58 passed in 0.09s` |
+| `uv lock --check --offline` | 0 | `Resolved 34 packages` |
+| `git diff --check` | 0 | Boşluk hatası yok |
+
+- Kabul ölçütü olarak boş toplama bir kez fiilen denendi: iki test dosyası geçici
+  olarak taşındıktan sonra `make test` çıktısı `collected 0 items` /
+  `no tests ran` ve `make: *** [Makefile:24: test] Error 5` oldu; `make` çıkış
+  kodu 2, ham pytest çıkış kodu 5 ölçüldü. Dosyalar hemen geri konuldu ve
+  `make test` yeniden 58 test topladı. Yani boş test ağacı CI'da başarısızlıktır.
+- Sürümler: CPython 3.14.7, uv 0.12.10, pytest 8.4.2, Ruff 0.16.6, mypy 1.20.2,
+  yerel Node.js 20.20.2 (CI Node.js 24 kullanır).
+- İlk `make check` denemesi iki `E501` ve bir `ruff format` farkıyla başarısız
+  oldu; düzeltildikten sonra geçti. Bu kayıt yalnız ilk geçen çalıştırmayı değil,
+  gerçekte olan sırayı gösterir.
+- Web, Compose ve tarayıcı tarafı değişmediğinden `make web-build`,
+  `make web-test` ve `make compose-check` yeniden çalıştırılmadı. GitHub
+  runner'ında workflow çalıştırılmadı; commit veya push yapılmadı.
+- Bu testler politika sözleşmesini sabitler. Sayısal motor, ingestion, veritabanı,
+  replay ve rapor davranışı hâlâ yoktur; `tests/reference/` içinde iş davranışı
+  testi bulunmuyor.
+
+## 2026-09-08: `utc-v1` ISO 8601 ayrıştırıcısı, ertelenmiş kontroller, commit ve CI
+
+- `src/swing/calculation/timebase.py` iki değişiklik aldı. (1) `parse_instant_text()`:
+  `YYYY-MM-DDThh:mm:ss[.f](Z|±hh:mm)` metnini tek bir çapalı düzenli ifadeyle
+  (`re.fullmatch`) denetler, sonra `datetime.fromisoformat` ile takvimi doğrular ve
+  `to_utc_instant()` ile UTC'ye normalize eder. Altıdan fazla kesir basamağı,
+  offset taşımayan metin ve dilbilgisi dışı her biçim `TimePolicyError` verir;
+  `fromisoformat`'ın `ValueError`'ı da aynı tipe çevrilir (`from error`).
+  (2) `to_utc_instant()` içindeki `astimezone(UTC)` çağrısı `OverflowError`'ı
+  `TimePolicyError`'a çevirir. `types.py`, `tests/typecheck/trust_boundary.py` ve
+  ADR'nin `decimal-v1`/`utc-v1` metinleri değiştirilmedi. Fonksiyon henüz hiçbir
+  yerden çağrılmıyor; ingestion sınırına bağlanması #1'in işi.
+- Kodu yazmadan önce CPython 3.14.7 üzerinde ölçülen ve tasarımı belirleyen
+  davranışlar: (1) `fromisoformat("…30.1234567Z")` ve dokuz basamaklı kesir sessizce
+  `microsecond=123456` verir — bu yüzden kesir basamağı `fromisoformat`'tan önce
+  sayılır; (2) boşluk ayırıcı, virgül kesri (`,123456`), saniyesiz `T13:45Z`, temel
+  biçim `20260908T134530Z`, hafta tarihi `2026-W37-2T…`, `+0530`, `+05` ve
+  `+05:30:15` offset'leri kabul edilir — hepsi dilbilgisi dışı sayılıp reddedildi;
+  (3) `+05:60` sessizce `+06:00`, `T24:00:00Z` sessizce ertesi gün `00:00` olur —
+  düzenli ifade saati 00–23, offset dakikasını 00–59 ile sınırlar; (4)
+  `9999-12-31T23:59:59.999999-01:00` ve `0001-01-01T00:00:00+01:00` ayrışır ama
+  `astimezone(UTC)` `OverflowError` fırlatır; `OverflowError` bir
+  `ArithmeticError`'dır, `ValueError` değil — mevcut `to_utc_instant()` bunu
+  sızdırıyordu, bu oturumda kapatıldı; (5) `-00:00` UTC olarak okunur ve kabul
+  edildi, çünkü an belirlidir (RFC 3339 yalnız yerel offset'in bilinmediğini söyler).
+- Boşluk ayırıcı kararı: **reddedilir**. `utc-v1` tek bir değişim dilbilgisi tanımlar;
+  boşluk kanonik biçim değildir ve ISO 8601'in kendisinde yoktur (yalnız RFC 3339
+  tolere eder), ham metin korunduğu için reddetmek kayıpsızdır. Testle sabitlendi.
+  Altıdan az kesir basamağı ondalık kesir olarak kabul edilir (`.1` → 100000 µs);
+  bu kesme değil, kesrin anlamıdır.
+- Testler TDD sırasıyla yazıldı ve her adım fiilen izlendi. Kırmızı 1: taşma testi
+  mevcut kodla `OverflowError: date value out of range` ile düştü (`2 failed, 17
+  passed`). Yeşil 1: koruma eklendi, `19 passed`. Kırmızı 2: ayrıştırıcı testleri
+  `ImportError: cannot import name 'parse_instant_text'` ile toplanamadı. Yeşil 2:
+  fonksiyon yazıldı, dosyada `70 passed`. Toplam 58 → 111 (utc 17 → 70; decimal 41
+  değişmedi). Beklenen değerler elle yazıldı; yalnız tek bir test `fromisoformat`'ın
+  kesme davranışını CPython için sabitler ve bunu docstring'inde söyler.
+- Kullanıcı kararları (AskUserQuestion ile alındı): C1 `types.py` giriş doğrulaması
+  #1'de kalır — bu oturumda dataclass'lar ve statik sınır değişmedi. C2 sürümlü seans
+  takvimi ve tzdata sürümlemesi ayrı göreve bırakıldı; bu oturumdaki ölçüm: `tzdata`
+  PyPI paketi kurulu değil, `zoneinfo.TZPATH == ('/usr/share/zoneinfo',)`, `+VERSION`
+  dosyası yok, `ZoneInfo("America/New_York")` yükleniyor ama IANA sürümü yerelde
+  keşfedilemiyor. C3 birkaç mantıklı commit + push seçildi; `.obsidian/` `.gitignore`'a
+  eklendi (`git check-ignore` doğruladı).
+- README'ye `parse_instant_text` davranışı ve `COMPOSE` ezme örneği eklendi; dosya
+  sonunda önceki oturumdan kalan, girintili ve satır sonu olmayan üç satırlık tekrar
+  parçası silindi. `tests/reference/README.md` utc maddesi ve `devplan.md` #1 satırı
+  güncellendi. `.codex/config.toml` içindeki `context7` bloğu ADR'de belgelenmiş
+  önceki oturum işi olarak commit setine alındı.
+
+### Ertelenmiş kontroller (bu oturumda ilk kez çalıştırıldı, çıkış kodlarıyla)
+
+| Komut | Çıkış kodu | Sonuç |
+|---|---|---|
+| `make NPM=… web-build` | 0 | `tsc --noEmit` + Vite 8.2.2; 1824 modül, `dist/assets/index-*.js` 254.32 kB |
+| `make NPM=… web-test` | 2 (Playwright 1) | Playwright uvicorn'u 18001'de başlattı, sonra `Error: No tests found`; `web/tests/` yok. **Başarı sayılmaz**; senaryo yazılmadı, yazılması kullanıcıya soruldu |
+| `make COMPOSE=.tools/docker-compose-linux-x86_64 compose-check` | 0 | Compose v5.5.0 `config --quiet` sessiz geçti |
+| `make compose-check` (varsayılan `docker compose`) | 2 (docker 125) | `docker: unknown command: docker compose`; Docker 29.7.2 kurulu, Compose eklentisi yok |
+
+### Doğrulama (yerel UV/NPM araç ezmeleriyle, çıkış kodlarıyla)
+
+| Komut | Çıkış kodu | Sonuç |
+|---|---|---|
+| `make install` | 0 | `Checked 32 packages`; `npm ci` 36 paket |
+| `make check` | 0 | Ruff lint + format (37 dosya değişmedi), **21 kaynak dosyasında** strict mypy `Success`, TOML/şema, web statik kontrolleri |
+| `make test` | 0 | `collected 111 items` → `111 passed in 0.06s` |
+| `uv lock --check --offline` | 0 | `Resolved 34 packages` |
+| `git diff --check` | 0 | Boşluk hatası yok |
+
+- Sürümler: CPython 3.14.7, uv 0.12.10, pytest 8.4.2, Ruff 0.16.6, mypy 1.20.2,
+  yerel Node.js 20.20.2 (CI Node.js 24 kullanır), Vite 8.2.2, Playwright 1.63.0,
+  Docker 29.7.2, Compose v5.5.0.
+- Yapılmayanlar: `web/tests/` senaryoları yazılmadı ve tarayıcı testi başarı
+  sayılmadı; `types.py` giriş doğrulaması #1'e bırakıldı; sürümlü seans takvimi ve
+  tzdata sürümlemesi ayrı göreve bırakıldı; `docker compose` eklentisi kurulmadı,
+  yerel Compose ikilisiyle ezildi. Politika fonksiyonlarını çağıran üretim kodu
+  hâlâ yok.

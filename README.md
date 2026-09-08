@@ -29,17 +29,33 @@ doğrulamak veya ileride veritabanı üzerinde çalışmak için gerekir.
 ```sh
 make install
 make check
+make test
 make web-build
 ```
 
 `make install`, Python için `uv.lock` ile donmuş kurulum, web için
 `web/package-lock.json` üzerinden `npm ci` çalıştırır; paket indirebilir.
 `make check`, Ruff, strict mypy, yapılandırma, strict TypeScript, Oxlint ve
-Prettier kontrollerini kapsar. `make web-build`, `web/dist/` çıktısını üretir.
+Prettier kontrollerini kapsar; yalnız statik kontrollerdir.
+`make test`, `tests/reference/` altındaki `decimal-v1` ve `utc-v1` sözleşme
+testlerini pytest ile çalıştırır. Bu hedef bilerek `make check`'e bağlı değildir;
+testler başarısız olursa ya da hiç test toplanmazsa (pytest çıkış kodu 5)
+başarısız olur. Geçen testler sayısal motoru, veritabanını veya replay'i
+doğrulamaz; yalnız iki politika modülünün sözleşmesini sabitler.
+`make web-build`, `web/dist/` çıktısını üretir.
 Kurulumdan sonra bu kontroller harici servislere ihtiyaç duymaz.
 Yalnız bir ortamı kurmak için `make python-install` veya `make web-install`
 kullanılabilir. `make check` tarayıcı testlerini çalıştırmaz; bunların komutu
 `make web-test` olur.
+
+Metinden zaman okuyan tek `utc-v1` girişi `timebase.py` içindeki
+`parse_instant_text` fonksiyonudur. Yalnız `YYYY-MM-DDThh:mm:ss[.f](Z|±hh:mm)`
+biçimini kabul eder ve sonucu UTC'ye normalize eder. Altıdan fazla kesir basamağı,
+offset taşımayan (naive) metin, boşluk ayırıcı, virgül kesri, temel biçim, saniyesiz
+saat, `24:00` ve `+05:60` gibi sessizce yeniden yazılacak değerler `TimePolicyError`
+ile reddedilir; hiçbir girdi kesilmez, tamamlanmaz veya düzeltilmez ve ham metin
+çağıranda kalır. Bu fonksiyon henüz ingestion sınırına bağlanmamıştır; bağlama #1'in
+işidir.
 
 İki ayrı terminalde, depo kökünden:
 
@@ -97,7 +113,9 @@ doğrular ve container başlatmaz. İleride veritabanı geliştirmesi için
 `.env.example` dosyasını izlenmeyen `.env` dosyasına kopyalayın, özel bir yerel
 veritabanı parolası girin ve `docker compose up -d db` çalıştırın. Veritabanı
 tabloları ve migration çalıştırıcısı henüz uygulanmadı. Yerel veriyi silmek
-istemiyorsanız `docker compose down -v` komutundan kaçının.
+istemiyorsanız `docker compose down -v` komutundan kaçının. `docker compose`
+eklentisi kurulu değilse bağımsız bir Compose ikilisi `COMPOSE` ile verilebilir;
+yalnız yapılandırma doğrulanır, container başlatılmaz.
 
 Araç konumlarını `UV`, `NPM`, `COMPOSE` ile ezebilirsiniz. Bu çalışma alanında
 geçici araçlarla örnek:
@@ -107,6 +125,7 @@ make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cl
 make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' check
 make UV=.tools/bootstrap/bin/uv api-dev
 make NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' web-dev
+make COMPOSE=.tools/docker-compose-linux-x86_64 compose-check
 ```
 
 `.tools/` Git'e dahil değildir; yeni bir checkout'ta normal araç kurulumunu kullanın.
@@ -116,14 +135,15 @@ make NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' web-dev
 | Yol | Sorumluluk |
 |---|---|
 | `src/swing/ingestion/` | Piyasa/metin adapter sınırları; güvenilmeyen girdi kuralları |
-| `src/swing/calculation/` | Saf Python motor sınırı ve ayrı ham/hesaplanmış tipler |
+| `src/swing/calculation/` | Saf Python motor sınırı, ayrı ham/hesaplanmış tipler, `numeric.py` (`decimal-v1`) ve `timebase.py` (`utc-v1`) politika modülleri |
 | `src/swing/replay/` | Gelecekte aynı motorun manifest tabanlı yeniden kullanımı |
 | `src/swing/reporting/` | Gelecekte rapor üretimi; statik geliştirme yer tutucusu |
 | `src/swing/infrastructure/` | Sade veritabanı ve yerel arşiv adapter sınırları |
 | `src/swing/api/` | FastAPI uygulama fabrikası, liveness route'u ve HTTP şemaları |
 | `web/` | React/TypeScript, Vite proxy'si, HTTP istemcisi ve Playwright yapılandırması |
 | `migrations/`, `schemas/` | Veritabanı migration kuralları ve taslak çıkarım şeması |
-| `setups/`, `fixtures/demo/`, `tests/reference/` | Gelecekteki kurallar ve bağımsız fixture'lar için belgelenmiş konumlar |
+| `setups/`, `fixtures/demo/` | Gelecekteki kurallar ve bağımsız fixture'lar için belgelenmiş konumlar |
+| `tests/reference/` | Elle yazılmış beklenen değerlerle `decimal-v1`/`utc-v1` sözleşme testleri; motor davranışı testi yok |
 | `tests/typecheck/`, `scripts/` | Statik tip sınırı ve yapılandırma kontrolleri |
 | `web/tests/` | Playwright yapılandırmasının beklediği senaryo dizini; şu anda mevcut değil |
 | `compose.yaml`, `.env.example` | Yerel PostgreSQL ve sır içermeyen yapılandırma şablonu |
