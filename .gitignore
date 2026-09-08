@@ -43,5 +43,6 @@ test-results/
 # Editor and operating-system state.
 .idea/
 .vscode/
+.obsidian/
 .DS_Store
 *~
