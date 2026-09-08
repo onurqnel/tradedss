@@ -20,6 +20,7 @@ dev = [
     "jsonschema>=4.23,<5",
     "mypy>=1.18,<2",
     "packaging>=25,<27",
+    "pytest>=8.4,<9",
     "ruff>=0.12,<1",
     "types-jsonschema>=4.23,<5",
 ]
@@ -36,11 +37,16 @@ line-length = 100
 extend-exclude = [".tools", ".local", "artifacts"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "DTZ"]
+
+[tool.pytest.ini_options]
+minversion = "8.4"
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config"]
 
 [tool.mypy]
 python_version = "3.14"
 strict = true
-files = ["src", "scripts", "tests/typecheck"]
+files = ["src", "scripts", "tests/typecheck", "tests/reference"]
 mypy_path = "src"
 warn_unused_ignores = true

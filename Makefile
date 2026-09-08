@@ -6,7 +6,7 @@ WEB_PORT ?= 5173
 export UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 
-.PHONY: install python-install web-install check lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
+.PHONY: install python-install web-install check test lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
 
 install: python-install web-install
 
@@ -17,6 +17,11 @@ web-install:
 	$(NPM) --prefix web ci --no-audit --no-fund
 
 check: lint typecheck config-check web-check
+
+# Runtime reference tests, deliberately separate from the static `check` gate.
+# pytest exits 5 when it collects nothing, so an empty test tree fails this target.
+test:
+	$(UV) run --frozen --offline pytest
 
 lint:
 	$(UV) run --frozen --offline ruff check .
