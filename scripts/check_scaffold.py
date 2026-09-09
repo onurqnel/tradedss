@@ -8,13 +8,21 @@ from jsonschema import Draft202012Validator
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
+TOML_PATHS = ("pyproject.toml", "uv.lock")
+JSON_PATHS = (".claude/settings.json",)
+
 
 def main() -> None:
     """Parse checked-in configuration only; make no network or database calls."""
     root = Path(__file__).resolve().parents[1]
-    for relative_path in ("pyproject.toml", "uv.lock", ".codex/config.toml"):
+    for relative_path in TOML_PATHS:
         with (root / relative_path).open("rb") as manifest_file:
             tomllib.load(manifest_file)
+
+    for relative_path in JSON_PATHS:
+        settings = json.loads((root / relative_path).read_text(encoding="utf-8"))
+        if not isinstance(settings, dict):
+            raise SystemExit(f"{relative_path}: expected a JSON object at the top level")
 
     with (root / "pyproject.toml").open("rb") as project_file:
         project = tomllib.load(project_file)
@@ -32,7 +40,8 @@ def main() -> None:
         Draft202012Validator.check_schema(schema)
 
     print(
-        f"Validated 3 TOML files, dependency declarations, and {len(schema_paths)} JSON schema(s)."
+        f"Validated {len(TOML_PATHS)} TOML file(s), {len(JSON_PATHS)} JSON settings file(s), "
+        f"dependency declarations, and {len(schema_paths)} JSON schema(s)."
     )
 
 

@@ -78,20 +78,19 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
 - `compose.yaml`: PostgreSQL only, a named local volume, an internal network,
   a loopback-bound port and a locally supplied password. Skeleton verification
   never connects to the database or starts a container.
-- The requested `.codex/config.toml` uses `workspace-write` and `on-request`.
-  Its GitHub MCP block is disabled: it carries a reserved `.invalid` URL
-  placeholder and `bearer_token_env_var = "GITHUB_MCP_TOKEN"`. Before enabling
-  it, replace the URL with a verified GitHub MCP endpoint and supply the token
-  from the Codex process environment; no token is written to disk and the MCP
-  connection is not tested. The `context7` block (2026-09-08) only queries
-  library documentation and works without a key; a key, if ever needed, comes
-  from the Codex environment. The same endpoint was verified through the
-  Claude Code plugin; the Codex connection was not tested separately.
-- These configuration fields and the disabled-by-default template were
-  prepared with the OpenAI docs:
-  [MCP configuration](https://learn.chatgpt.com/docs/extend/mcp) and the
-  [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference),
-  checked 2026-09-07. The template keeps the user's current model choice.
+- `.claude/settings.json` is committed and secret-free. Its permission rules
+  allow the repository's own verification commands (`make install`,
+  `make check`, `make test`, `make compose-check`, `make web-build`,
+  `make web-test`, `make config-check`, `uv run --frozen --offline pytest`,
+  `uv lock --check`) and read-only `git` and `gh issue`/`gh run` queries, and
+  deny reading `.env`, `.env.local`, `.envrc`, `secrets/`, `credentials/`,
+  `*.pem` and `*.key`. `.claude/settings.local.json` and `.claude/*.local.*`
+  are ignored by git. `scripts/check_scaffold.py` parses the file as JSON.
+- `.claude/skills/work-issue/SKILL.md` is the only project skill. It fixes
+  the reading order, the measure-first and hand-computed-expected-value
+  steps, the verification command set with exit codes, the worklog entry
+  shape and the Done / Not done report for one GitHub issue. Only the user
+  triggers it (`disable-model-invocation: true`). No hooks, no subagents.
 - No database or market-data MCP server. Any API token stays in the process
   environment, never in a file the agent reads.
 
@@ -99,7 +98,7 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
 
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
-  jobs.
+  jobs. Claude Code hooks and subagents (2026-09-09 below).
 - The runtime CLI, database schema and migration runner, fixture generation,
   numeric rules, the reclaim state machine, report generation, live feeds, LLM
   calls, social ingestion, real result APIs, systemd/VPS deployment, queue
@@ -108,8 +107,9 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   [`design/06-mvp-scope.md`](design/06-mvp-scope.md)). Broker orders are
   outside the product scope.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
-  until real verification scripts exist for it to run; the `AGENTS.md`
-  files carry the concrete rules.
+  until real verification scripts exist for it to run. The `/work-issue`
+  skill added on 2026-09-09 is a working protocol for one issue, not a
+  review tool; the `CLAUDE.md` files carry the concrete rules.
 - Observability and cost guards: live bar age, close-to-evaluation and
   notification latency (initial target p95 ≤ 120 s, distinct from #6's
   ≤ 10 s demo target), the data-quality and ingestion-quality counters, the
@@ -127,6 +127,8 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   are design requirements without an owning issue.
 - Licensing and provider choices; they do not block the synthetic skeleton.
   The open decisions are listed in `design/06-mvp-scope.md`.
+- Nothing from the removed `.codex/` directory is carried forward
+  (2026-09-09 below).
 
 Working boundary: dependency downloads and explicitly requested GitHub issue
 operations are setup activities. No external market or LLM provider is called.
@@ -286,6 +288,48 @@ LLM calls, browser tests or separate build job. This narrow workflow replaces
 the earlier blanket deferral of GitHub Actions; every other automation stays
 deferred. A green run is not numeric correctness or replay acceptance; run
 status is recorded in the [worklog](worklog.md).
+
+## Claude Code replaces Codex (2026-09-09)
+
+**Decision:** Claude Code is the only agent tooling for this repository; the
+Codex configuration is removed rather than kept alongside it. The project
+rules are tool-independent and were only ever carried by the instruction
+files, so nothing in the design or the code changes.
+
+What changed on 2026-09-09, uncommitted until the owner reviews:
+
+- Every `AGENTS.md` became `CLAUDE.md` by `git mv`: the root file,
+  `src/swing/{calculation,ingestion,replay,api}/` and `web/`. The root file
+  was rewritten in English (under 150 lines) with every earlier rule kept in
+  meaning, plus the durable agent rules of the retired design section 8:
+  broker orders and credentials out of scope; a directory `CLAUDE.md` only
+  where rules diverge, with the root rules still applying inside it; read-only
+  access does not prevent secret reading, so an agent runner never gets a
+  production `.env`, broker key, broad cloud identity or the Docker socket; a
+  `tests/reference/` expected value is never changed in the same change as
+  the code it checks; a script beats an MCP server for fixed-input jobs; one
+  file owner and acceptance criteria per parallel task; exit 0 or a green run
+  is not proof of a correct result, and a result arriving for review does not
+  approve the side effects that produced it; the ADR and worklog, not a
+  session summary, are the record. The working protocol (`/work-issue`,
+  measure first, tests with hand-computed values, exit codes, Done / Not
+  done) is in the same file.
+- `.codex/config.toml` removed (`git rm`). `.gitignore`: the `.codex/*` and
+  `!.codex/config.toml` lines replaced by `.claude/settings.local.json` and
+  `.claude/*.local.*`. `scripts/check_scaffold.py`: the TOML list is now
+  `pyproject.toml` and `uv.lock`, `.claude/settings.json` is parsed as JSON,
+  and the printed counts are computed, not hard-coded. `.env.example` no
+  longer names a Codex token variable; any API token stays in the process
+  environment.
+- Added `.claude/settings.json` and `.claude/skills/work-issue/SKILL.md`,
+  described under "Local infrastructure and agent tooling" above.
+
+What stays deferred: hooks (a hook is a convenience, not a security
+boundary), subagents, hosted or scheduled agent automation, review actions,
+Dependabot, and any database or market-data MCP server. The disabled GitHub
+MCP template that `.codex/config.toml` carried is not recreated; `gh` is
+used directly. Worklog history entries keep their Codex references as
+written.
 
 ## English design set (2026-09-09)
 

@@ -12,8 +12,8 @@ credentials/
 *.key
 *.p12
 *.pfx
-.codex/*
-!.codex/config.toml
+.claude/settings.local.json
+.claude/*.local.*
 
 # Python, tools, and generated output.
 .venv/
