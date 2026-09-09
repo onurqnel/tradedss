@@ -7,7 +7,7 @@ presented as applied.
 
 Start with instruments, sessions, raw objects, immutable bar revisions, setup
 versions, dataset/run manifests, and result/event provenance. Add the other
-tables from the data model (section 2 of `swingtrade-system-design.md`) only when the
+tables from the [data model](../docs/design/02-data-model.md) only when the
 related MVP work requires them.
 
 Record applied version/checksum pairs, reject a previously applied migration if

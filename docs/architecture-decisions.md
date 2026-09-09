@@ -1,20 +1,22 @@
 # Architecture decisions
 
-Source: `swingtrade-system-design.md` as a whole, especially sections 1, 2,
-5, 8 and 9. This file
+Source: the English design set under [`design/`](design/README.md),
+translated and condensed on 2026-09-09 from the Turkish design document kept
+in git history (`git show 7f767f1:swingtrade-system-design.md`). This file
 records what the design fixes, which tools the skeleton chose, and what is
 deliberately deferred. The runnable demo of
-section 9 is the next
+[`design/06-mvp-scope.md`](design/06-mvp-scope.md) is the next
 implementation target, not a finished delivery. The work order is GitHub
-issues #1–#8 together with `devplan.md`;
+issues #1–#8 together with the work-order table in `design/06-mvp-scope.md`;
 real verification runs are in the [worklog](worklog.md).
 
 ## Fixed by the design
 
 - **The calculation engine is Python.**
-  Sections 1 and 5 of the design
+  [`design/01-architecture.md`](design/01-architecture.md) and
+  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md)
   define one Python numeric package shared by live evaluation and historical
-  replay; section 9 specifies a
+  replay; [`design/06-mvp-scope.md`](design/06-mvp-scope.md) specifies a
   Python CLI. The design pins neither the Python implementation nor the
   minor version.
 - Keep the modular application, PostgreSQL, versioned raw data, run manifests
@@ -23,7 +25,7 @@ real verification runs are in the [worklog](worklog.md).
   trade decisions. Source commentary starts with a ranking weight of zero, and
   the trade decision stays with the human user.
 - FastAPI and React/TypeScript are the presentation layer proposed in
-  section 5 of the design.
+  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md).
   The design deferred them; at the user's explicit request only the
   presentation skeleton was brought forward (2026-09-07 below). Real result
   endpoints wait for the core MVP. TypeScript is not the engine language.
@@ -41,7 +43,7 @@ real verification runs are in the [worklog](worklog.md).
 | React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
 | Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
 | Playwright | Desktop and mobile configuration against the real local API/proxy. `web/tests/` does not exist in the working tree ([#8](https://github.com/onurqnel/swing-trade/issues/8)); an earlier passing run is history, not current coverage. |
-| Local raw files | Enough for the section 9 fixtures. Parquet, DuckDB and object storage wait for real data volume. |
+| Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
 | Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
 
 ## Type boundary
@@ -103,7 +105,7 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   calls, social ingestion, real result APIs, systemd/VPS deployment, queue
   workers, notifications, multi-user access and provider SDKs. The local demo
   is the issue backlog (#1–#8; the work order is in
-  section 9 of the design and `devplan.md`). Broker orders are
+  [`design/06-mvp-scope.md`](design/06-mvp-scope.md)). Broker orders are
   outside the product scope.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run; the `AGENTS.md`
@@ -113,7 +115,7 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   ≤ 10 s demo target), the data-quality and ingestion-quality counters, the
   warn-at-80%-of-budget / controlled-stop rule and retention-job latency
   listed in
-  section 7 of the design.
+  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md).
   They start with the first real data integration; no issue owns them.
 - Off-host backup and monthly restore drills against the production targets
   RPO ≤ 15 min / RTO ≤ 4 h; leased job locks and queue workers for the future
@@ -124,7 +126,7 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   precision and extraction quality on human-labelled held-out samples. Both
   are design requirements without an owning issue.
 - Licensing and provider choices; they do not block the synthetic skeleton.
-  The open decisions are listed in section 6 of the design.
+  The open decisions are listed in `design/06-mvp-scope.md`.
 
 Working boundary: dependency downloads and explicitly requested GitHub issue
 operations are setup activities. No external market or LLM provider is called.
@@ -284,3 +286,51 @@ LLM calls, browser tests or separate build job. This narrow workflow replaces
 the earlier blanket deferral of GitHub Actions; every other automation stays
 deferred. A green run is not numeric correctness or replay acceptance; run
 status is recorded in the [worklog](worklog.md).
+
+## English design set (2026-09-09)
+
+**Decision:** the Turkish design document is replaced by an English set of
+six files under [`design/`](design/README.md), translated and condensed on
+2026-09-09. The Turkish original stays only in git history,
+`git show 7f767f1:swingtrade-system-design.md` (545 lines); the working-tree
+copy `docs/swingtrade-system-design.md` is deleted. Each English file names
+its former section, describes the target design rather than implementation
+status, links this file instead of restating the `decimal-v1`, `utc-v1` and
+minimum CI parameters, and ends with a "Clarifications added in the English
+edition" list for the owner to review.
+
+| Turkish source (lines) | English file |
+|---|---|
+| Status preamble (1–23) and section 1 (24–71) | [`design/01-architecture.md`](design/01-architecture.md) |
+| Section 2 (72–114) | [`design/02-data-model.md`](design/02-data-model.md) |
+| Section 3 (115–157) | [`design/03-funnel-and-reclaim.md`](design/03-funnel-and-reclaim.md) |
+| Section 4 (158–205) | [`design/04-source-ingestion.md`](design/04-source-ingestion.md) |
+| Sections 5 (206–234) and 7 (264–293) | [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md) |
+| Section 6 (235–263), cost estimate | Dropped. Its **Decision needed** licensing and budget items are the Open decisions of `design/06-mvp-scope.md`; the 2026-09-07 price survey stays in history. |
+| Section 8 (294–437), Codex operations plan | Dropped. Its durable agent rules are in the root `CLAUDE.md`; the six priority numeric checks of 8.7 (lines 427–432) are in [`tests/reference/README.md`](../tests/reference/README.md). |
+| Section 9 (438–545) and the open decisions | [`design/06-mvp-scope.md`](design/06-mvp-scope.md) |
+
+- `README.md` was recreated in English and condensed as the setup and
+  status entry point. `devplan.md` was not recreated: its ordering table is
+  the "Work order" table in `design/06-mvp-scope.md`, and GitHub issues
+  #1–#8 are the single work order. The issues stay the source for procedure
+  and definition of done; the design files are the source for numbers and
+  rules, and where an issue is more precise the English file adopts the
+  issue's precision and says so.
+- `design/README.md` carries the section-to-file mapping above and the
+  per-issue reading list, because every live pointer in the issues is by
+  section number.
+- The post-MVP requirements of
+  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md)
+  (observability, cost guards, backup/restore, leased job locks, the
+  human-review queue, the gap-risk review field, extraction-quality
+  measurement) are recorded under "Deferred" above so their absence from
+  #1–#8 is explicit.
+- This file's own references now point at the English files. The
+  `decimal-v1`, `utc-v1`, minimum CI and presentation skeleton sections are
+  unchanged apart from those references and the glossary term `watchlist`.
+- **Stage count (2026-09-09).** The funnel has six stages: 1–5 are the daily
+  funnel and the frozen setup (#3), 6 is the intraday 30-minute reclaim (#4),
+  as `design/03-funnel-and-reclaim.md` numbers them. Issue #3's title and
+  "Design coverage" line are corrected to "stages 1–5 of the six-stage
+  funnel"; the design files are unchanged.

@@ -28,9 +28,9 @@ correctness.
 
 ## Priority numeric checks
 
-The six priority checks of the design (section 8.7 of
-`swingtrade-system-design.md`, lines 427–432; the acceptance criteria they feed
-are in section 9) are the
+The six priority checks of the design (formerly section 8.7 of the Turkish
+design document, lines 427–432; the acceptance criteria they feed are in
+[`docs/design/06-mvp-scope.md`](../../docs/design/06-mvp-scope.md)) are the
 first business-behaviour tests this directory must gain. None of them exists
 yet. The owning issue writes the expected values by hand and never changes an
 existing expected value in the same change as the code it checks.

@@ -4,8 +4,8 @@ Chronological verification record, one file per session under
 [`docs/worklog/`](worklog/). Commands, tool versions, and counts describe the
 run they belong to. The current setup guide is in the [README](../README.md),
 the current scope in the [architecture decisions](architecture-decisions.md),
-and the work order in the [development plan](../devplan.md) together with
-GitHub issues #1–#8.
+and the work order in [`design/06-mvp-scope.md`](design/06-mvp-scope.md)
+together with GitHub issues #1–#8.
 
 | Date | Entry |
 |---|---|

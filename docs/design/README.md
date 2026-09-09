@@ -1,0 +1,65 @@
+# Design index
+
+The English design set for the swing-trade decision-support system. It was
+translated and condensed on 2026-09-09 from the Turkish design document, which
+stays in git history (`git show 7f767f1:swingtrade-system-design.md`). Each file
+fits one agent read (at most 250 lines and 15,000 characters), opens with its
+former section number and a "Read this for" line, and ends with the
+clarifications the English edition added, so every addition can be reviewed.
+
+Target flow: Python computes → PostgreSQL stores → FastAPI serves → React
+displays. Today only the React → FastAPI `/api/health` link exists; the
+decimal-v1 and utc-v1 policy modules are landed but uncalled; ingestion,
+tables, the funnel, replay, the CLI and reports are targets, not features.
+Implementation state is recorded in the
+[architecture decisions](../architecture-decisions.md) and the
+[worklog](../worklog.md), never in these files.
+
+Conventions: **Unverified**, **Decision needed** and **Assumption:** are kept
+as markers; dates are ISO (`accessed 2026-09-07`); decimal points, not commas;
+British spelling as in the ADR. The design files are the source for numbers
+and rules; GitHub issues #1–#8 are the source for procedure and definition of
+done; the ADR is the source for fixed decisions and their parameters.
+
+## Files
+
+| File | Contents |
+|---|---|
+| [01-architecture.md](01-architecture.md) | System proposal and scope assumptions, the two corrected strategy statements, data flow, component boundaries with their MVP subset, candidate snapshot and intraday hand-off, deterministic ranking, "why here" text and zero social weight, terminology, implementation status |
+| [02-data-model.md](02-data-model.md) | Store revisions and runs; table vocabulary with the first-migration subset; bar logical key and the two hash families; the three kinds of time; run modes; point-in-time and price-basis rules; manifest fields |
+| [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md) | Notation, initial universe, the six stages with thresholds, sector proxies and 13F, the frozen setup, the stage-6 reclaim state machine, sessions and bars, evaluation output, calibration and allowed metrics |
+| [04-source-ingestion.md](04-source-ingestion.md) | Rights decision, the six-step text pipeline with its #1–#8 status, validity and intraday handling, untrusted text and prompt injection, retention and deletion, the deferred source catalogue and X/YouTube access limits |
+| [05-technology-and-risks.md](05-technology-and-risks.md) | Technology choices with alternatives and current state, provider and storage notes, the archive decision, the risk table with owners, post-MVP observability and recovery targets |
+| [06-mvp-scope.md](06-mvp-scope.md) | Deliverable and fixed scope, the work order for #1–#8 (replaces the former development plan), target layout, the nine acceptance criteria, the CLI contract, the phases after the MVP, open decisions |
+
+## Where the former sections went
+
+| Turkish section (lines) | Now |
+|---|---|
+| Implementation status (1–23) | 01, "Implementation status"; per-decision state in the ADR |
+| 1 System architecture (24–71) | 01 |
+| 2 Data model (72–114) | 02 |
+| 3 Funnel stages (115–157) | 03 |
+| 4 Source ingestion (158–205) | 04 |
+| 5 Technology choices (206–234) | 05 |
+| 6 Cost estimate (235–263) | Dropped. The licence decision and the no-paid-service boundary are in 06, "Open decisions"; the price survey stays in git history |
+| 7 Risks (264–293) | 05 |
+| 8 Agent operations plan (294–437) | Dropped. Its durable agent rules and the independent-evidence rule are in the root [CLAUDE.md](../../CLAUDE.md), linked from 06; the six priority numeric checks (8.7) are in [tests/reference/README.md](../../tests/reference/README.md) |
+| 9 Core MVP (438–545) | 06; the day-by-day table and week estimates are dropped, the ordering survives as the work order |
+
+## Which files to read per issue
+
+| Issue | Read | Also |
+|---|---|---|
+| [#1](https://github.com/onurqnel/swing-trade/issues/1) contracts and schema | 02, 05 (technology table), 06 | ADR decimal-v1 and utc-v1 |
+| [#2](https://github.com/onurqnel/swing-trade/issues/2) fixtures and ingestion | 02, 04, 06 | 03 for the initial-universe thresholds the fixtures must satisfy |
+| [#3](https://github.com/onurqnel/swing-trade/issues/3) daily funnel and setup | 01, 02, 03, 06 | `setups/README.md` |
+| [#4](https://github.com/onurqnel/swing-trade/issues/4) aggregation and reclaim | 02, 03, 06 | #7's calendar contract |
+| [#5](https://github.com/onurqnel/swing-trade/issues/5) demo CLI and reports | 01, 02, 06 | 04 for HTML escaping of source notes |
+| [#6](https://github.com/onurqnel/swing-trade/issues/6) acceptance suite | 06, 03, 02 | `tests/reference/README.md` |
+| [#7](https://github.com/onurqnel/swing-trade/issues/7) session calendar | 03, "Sessions and bars" | ADR utc-v1 |
+| [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | ADR "Presentation skeleton" | `web/CLAUDE.md`, `web/playwright.config.ts` |
+
+The working protocol for an issue (read order, measuring first, test first,
+verification commands, worklog entry, report) is in the root
+[CLAUDE.md](../../CLAUDE.md) and runs as `/work-issue N`.
