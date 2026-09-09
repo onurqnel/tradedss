@@ -25,6 +25,8 @@
   derive or complete a computed number from an LLM answer. Bar fetching, the
   session calendar, corporate-action adjustments, calculation, the funnel,
   retries, cost limits and notification are plain code, never a model task.
+  An LLM grade of a watchlist row is stored proposal data shown beside the
+  ranking, never a ranking, filter or state input (ADR 2026-09-09).
 - Keep `LLMExtractedRawData` and `ComputedNumericResult` separate. No implicit
   conversion, cast or `Any` crosses that boundary.
 - Keep source ingestion, pure calculation, replay, reporting and storage

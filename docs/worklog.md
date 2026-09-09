@@ -20,3 +20,4 @@ together with GitHub issues #1–#8.
 | 2026-09-08 | [Architecture decisions translated and condensed](worklog/2026-09-08-architecture-decisions-english.md) |
 | 2026-09-09 | [English design set, Claude Code setup and README](worklog/2026-09-09-english-design-set-and-claude-code.md) |
 | 2026-09-09 | [Design-set follow-up, issue bodies and commits](worklog/2026-09-09-design-set-follow-up.md) |
+| 2026-09-09 | [LLM watchlist-grade decision](worklog/2026-09-09-llm-grade-decision.md) |

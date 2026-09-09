@@ -25,7 +25,7 @@ done; the ADR is the source for fixed decisions and their parameters.
 
 | File | Contents |
 |---|---|
-| [01-architecture.md](01-architecture.md) | System proposal and scope assumptions, the two corrected strategy statements, data flow, component boundaries with their MVP subset, candidate snapshot and intraday hand-off, deterministic ranking, "why here" text and zero social weight, terminology, implementation status |
+| [01-architecture.md](01-architecture.md) | System proposal and scope assumptions, the two corrected strategy statements, data flow, component boundaries with their MVP subset, candidate snapshot and intraday hand-off, deterministic ranking, "why here" text, zero social weight and the LLM grade column, terminology, implementation status |
 | [02-data-model.md](02-data-model.md) | Store revisions and runs; table vocabulary with the first-migration subset; bar logical key and the two hash families; the three kinds of time; run modes; point-in-time and price-basis rules; manifest fields |
 | [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md) | Notation, initial universe, the six stages with thresholds, sector proxies and 13F, the frozen setup, the stage-6 reclaim state machine, sessions and bars, evaluation output, calibration and allowed metrics |
 | [04-source-ingestion.md](04-source-ingestion.md) | Rights decision, the six-step text pipeline with its #1–#8 status, validity and intraday handling, untrusted text and prompt injection, retention and deletion, the deferred source catalogue and X/YouTube access limits |

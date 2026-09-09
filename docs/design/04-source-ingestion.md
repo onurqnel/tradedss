@@ -56,6 +56,8 @@ current work.
 - Keep both the raw transcript and the distilled rule when storage rights
   allow. The LLM produces drafts only. Statements that cannot be quantified
   stay recorded as uncertainty; the model never invents a threshold for them.
+  The post-MVP watchlist grade is a draft of the same kind: stored, displayed
+  beside the rank, never a ranking input (ADR 2026-09-09).
 - The text extractor process has no access to SQL, shell, broker or
   data-provider tools (component table in
   [01-architecture.md](01-architecture.md)).
@@ -92,7 +94,7 @@ current work.
 The classifications below are initial inferences from the primary material
 that could be accessed. Full account histories and video transcripts were not
 reviewed, and no source's trading success was verified. Social content has
-zero elimination and ranking weight in v1
+zero elimination and ranking weight in v1, as does the LLM watchlist grade
 ([01-architecture.md](01-architecture.md)). The catalogue is six assessed
 sources plus two unverified, not eight usable sources. "Funnel stage" refers to
 stages 1–6 of 03-funnel-and-reclaim.md.

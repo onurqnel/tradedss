@@ -23,7 +23,8 @@ real verification runs are in the [worklog](worklog.md).
   and deterministic HTML/JSON explanations.
 - LLMs extract untrusted claims only. They never compute indicators or make
   trade decisions. Source commentary starts with a ranking weight of zero, and
-  the trade decision stays with the human user.
+  the trade decision stays with the human user. The LLM watchlist grade of
+  2026-09-09 below is a displayed column with the same zero weight.
 - FastAPI and React/TypeScript are the presentation layer proposed in
   [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md).
   The design deferred them; at the user's explicit request only the
@@ -125,6 +126,9 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   review (never an emitted "no risk"), and the measurement of symbol
   precision and extraction quality on human-labelled held-out samples. Both
   are design requirements without an owning issue.
+- The LLM watchlist grade column (2026-09-09 below): a post-MVP grade per
+  watchlist row, stored as proposal data and shown beside the deterministic
+  rank, never a ranking input. No owning issue.
 - Licensing and provider choices; they do not block the synthetic skeleton.
   The open decisions are listed in `design/06-mvp-scope.md`.
 - Nothing from the removed `.codex/` directory is carried forward
@@ -378,3 +382,54 @@ edition" list for the owner to review.
   as `design/03-funnel-and-reclaim.md` numbers them. Issue #3's title and
   "Design coverage" line are corrected to "stages 1–5 of the six-stage
   funnel"; the design files are unchanged.
+
+## LLM watchlist grade (2026-09-09)
+
+**Decision:** once the daily funnel and the deterministic ranking of
+[`design/01-architecture.md`](design/01-architecture.md) have produced the
+watchlist, a tool-free LLM call may grade each watchlist row. The grade is
+stored as proposal data on an extraction run and displayed as its own column
+beside the deterministic rank. It has zero weight in the funnel, the ranking
+order, the reason codes, the setup definition and the stage-6 reclaim, and the
+trade decision stays with the human user. The fixed zero-weight rule above is
+unchanged; this section takes the decision the design left open about how the
+LLM is used once the watchlist exists.
+
+Origin: on 2026-09-08 the owner put three roles to the owner's mentor, in
+rising risk order: a per-stock rationale note that does not touch the
+ranking; a flag on stocks with negative claims; the LLM as one of the ranking
+criteria. The mentor answered on 2026-09-09 that the final decision stays
+human for now and that the system should rank and grade for the humans, who
+decide. The owner read that answer on 2026-09-09 as a displayed grade column,
+not as a ranking input; "rank" is satisfied by the display order of the grade
+column in the report and the UI, never by the engine's ranking.
+
+The grade inherits the design's rules for every other extraction:
+
+- Input is the row's computed values, reason codes and the validated dated
+  source context for that `as_of`; nothing learned after `as_of`.
+- The five prompt-injection controls of
+  [`design/04-source-ingestion.md`](design/04-source-ingestion.md) apply
+  together, and the grading process has no SQL, shell, broker or
+  data-provider tools.
+- The grade is stored on an `extraction_run` with model identity, prompt and
+  schema version and input/output hashes
+  ([`design/02-data-model.md`](design/02-data-model.md)). Replay renders the
+  stored grade and never calls the model again.
+- A missing or failed grade is shown as missing, never as a neutral or
+  passing grade.
+- The grade is rendered apart from the computed reasons, like social
+  commentary, with server-side HTML escaping (#5's rule).
+- Any future ranking weight for the grade is a separate dated decision,
+  reachable only through a versioned rule after its contribution has been
+  measured on the time-ordered validation that
+  [`design/03-funnel-and-reclaim.md`](design/03-funnel-and-reclaim.md)
+  prescribes, never a random split. That measurement is the Deferred
+  extraction-quality item above.
+
+**Decision needed:** the grade scale and the schema field set, decided when
+a real extraction run exists.
+
+Status: post-MVP with no owning issue; no model call and no grade field
+in issues #1–#8. The mentor's reply was recorded from the owner's summary;
+the exchange itself is not in the repository.

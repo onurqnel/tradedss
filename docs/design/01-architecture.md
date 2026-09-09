@@ -75,6 +75,8 @@ flowchart TD
     C --> K
     K --> W["PostgreSQL: watchlist and signal events"]
     E --> W
+    W --> G["Tool-free LLM grade of the watchlist (post-MVP)"]
+    G --> W
     W --> P["Static HTML/JSON report (MVP, #5)"]
     W --> A["FastAPI: serve stored results (post-MVP)"]
     A --> U["React: reasons, data cutoff, human decision (post-MVP)"]
@@ -84,10 +86,12 @@ The MVP path (#1–#6) is fixtures → raw archive → calculation → PostgreSQ
 static HTML/JSON report. No provider and no model is called in #1–#8; the MVP
 text slice is a prepared fixture payload recorded with `extractor_type=fixture`
 on the run, not an LLM run ([04-source-ingestion.md](04-source-ingestion.md)).
-Two edges carry information found nowhere else: validation forks into a dated
-source context (kept as a source note beside the computed result) and human
-review (a rule proposal), and the versioned setup definition feeds back into
-the calculation. The remaining nodes map one-to-one onto the ADR
+Three edges carry information found nowhere else: validation forks into a
+dated source context (kept as a source note beside the computed result) and
+human review (a rule proposal), the versioned setup definition feeds back into
+the calculation, and the watchlist grade loops from the stored watchlist back
+into storage without ever reaching the calculation. The remaining nodes map
+one-to-one onto the ADR
 [directory mapping](../architecture-decisions.md#directory-mapping).
 
 ## Component boundaries
@@ -96,7 +100,7 @@ the calculation. The remaining nodes map one-to-one onto the ADR
 |---|---|---|
 | Collector | API access, pagination, retry, recording raw responses, backfilling missing ranges. | Post-MVP shape. #2 implements idempotent local-file ingestion only (`src/swing/ingestion/`): raw bytes hashed and retained, revisions and receipt/readiness times recorded. |
 | Normalisation and calculation | Calendar, price adjustments, bar production, indicators, ranking and state transitions in one pure calculation package that needs no network access. | `src/swing/calculation/`: #3 daily stages, #4 aggregation and reclaim, #7 session calendar. Today only the decimal-v1/utc-v1 policy modules exist. |
-| Text extractor | Education/signal split, horizon, symbol candidates and evidence-linked claims (fields in [02-data-model.md](02-data-model.md)). Has no access to SQL, shell, broker or data-provider tools. | Post-MVP; no model call in #1–#8. #2 validates a fixture payload against `schemas/extraction.schema.json`. |
+| Text extractor | Education/signal split, horizon, symbol candidates and evidence-linked claims (fields in [02-data-model.md](02-data-model.md)) and, post-MVP, the watchlist grade (ADR 2026-09-09). Has no access to SQL, shell, broker or data-provider tools. | Post-MVP; no model call in #1–#8. #2 validates a fixture payload against `schemas/extraction.schema.json`. |
 | Rule review workflow | A human evaluates the LLM proposal and turns it into a versioned setup (`setup_version`). This is the only path from an extracted claim to a setup definition. | Post-MVP, no owning issue. `setups/base_reclaim_v1.json` is authored directly in #3 with the approval metadata [setups/README.md](../../setups/README.md) requires. |
 | API and UI | `src/swing/api/` and `web/` serve stored results and hold user notes and review records (where the rule review above is captured); they never recompute indicators. Evidence display here is post-MVP. | Only the `/api/health` link exists. For #1–#8 the evidence surface is #5's static HTML/JSON; #5 forbids real-result wiring in the FastAPI/React skeleton, and #8 covers the health and no-data browser states only. |
 | Job scheduler and notification | Start jobs by the exchange calendar; deliver a deduplicated notification only when the data is sufficient. | Deferred ([ADR](../architecture-decisions.md#deferred)); `job`/`outbox` in 02. The deduplication key survives as #4's stable idempotency key, "only when the data is sufficient" as #4's no-trigger rules. |
@@ -130,6 +134,13 @@ Social commentary is a separate source note, rendered apart from the computed
 reasons. In the first version social content has exactly zero elimination and
 ranking weight. It may be added later only through a versioned rule, and only
 after its contribution has been measured.
+
+After the ranking, a tool-free LLM call may grade each watchlist row. The
+grade is its own displayed column beside the deterministic rank, stored on an
+extraction run and replayed from storage like every other extraction, with
+the same zero elimination and ranking weight as social content; the human
+user takes the decision
+([ADR](../architecture-decisions.md#llm-watchlist-grade-2026-09-09)).
 
 ## Processes and permissions
 
