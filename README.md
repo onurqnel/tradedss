@@ -1,31 +1,34 @@
 # swing-trade
 
-[Tasarım belgesinde](swingtrade-system-design.md) tanımlanan karar destek
-sistemi için MVP iskeleti. Hesaplama motoru Python'dır. Bu depo şu anda tipleri,
-modül yer tutucularını, `decimal-v1`/`utc-v1` politika modüllerini ve sözleşme
-testlerini, yerel altyapıyı, minimum CI'ı, React/FastAPI sunum iskeletini ve
-geliştirici kontrollerini içerir. Henüz hesaplama veya veri alma davranışı yoktur.
+MVP skeleton for the decision-support system described in the English
+[design set](docs/design/README.md); the calculation engine is Python. The
+repository holds types, module placeholders, the `decimal-v1` and `utc-v1`
+policy modules with their contract tests, local infrastructure, a minimum CI,
+the React/FastAPI presentation skeleton and the developer checks; there is no
+calculation or ingestion behaviour yet. The next target is the local demo of
+[06-mvp-scope.md](docs/design/06-mvp-scope.md). GitHub issues
+[#1–#8](https://github.com/onurqnel/swing-trade/issues) are the work order,
+the [architecture decisions](docs/architecture-decisions.md) hold the dated
+decisions and the [worklog](docs/worklog.md) the real verification runs.
 
-Sıradaki uygulama hedefi tasarımın 9. bölümüdür: yerel sentetik veri, Python CLI,
-PostgreSQL, deterministik replay ve statik HTML/JSON raporları.
+## Current status
 
-## Mevcut durum
-
-| Katman | Hazır olan | Eksik olan |
+| Layer | Ready | Missing |
 |---|---|---|
-| Sunum | `web/` React ekranı, `src/swing/api/` FastAPI servisi, bağlantı kontrolü ve Playwright yapılandırması | Gerçek izleme listesi/sinyal sonuçları; `web/tests/` senaryoları mevcut çalışma ağacında yok ([#8](https://github.com/onurqnel/swing-trade/issues/8)) |
-| Geliştirme altyapısı | Python/npm kilit dosyaları, statik kontroller, `make test` pytest sözleşme testleri, push/PR için `make check` ve `make test` çalıştıran CI, web derlemesi ve PostgreSQL Compose ayarları | Uygulama tabloları ve veritabanı adapter'ı |
-| Çekirdek | Modül sınırları, ham/hesaplanmış veri tipleri, `numeric.py` (`decimal-v1`) ve `timebase.py` (`utc-v1`) politika modülleri, çıkarım şeması taslağı | Politika fonksiyonlarının giriş sınırına bağlanması (#1), sürümlü seans takvimi ([#7](https://github.com/onurqnel/swing-trade/issues/7)), veri yükleme, sayısal hesaplama, replay ve rapor üretimi |
+| Presentation | `web/` React screen, `src/swing/api/` FastAPI service, connection check and Playwright configuration | Real watchlist/signal results; the browser suite is missing, `web/tests/` is absent from the working tree ([#8](https://github.com/onurqnel/swing-trade/issues/8)) |
+| Development infrastructure | Python/npm lock files, static checks, `make test` pytest contract tests, CI running `make check` and `make test` on push/PR, web build and PostgreSQL Compose configuration | Application tables and the database adapter |
+| Core | Module boundaries, raw/computed data types, `numeric.py` (`decimal-v1`) and `timebase.py` (`utc-v1`) policy modules, draft extraction schema | The policy modules landed but no production code calls them; wiring them into the input boundary is [#1](https://github.com/onurqnel/swing-trade/issues/1); versioned session calendar and time-zone data ([#7](https://github.com/onurqnel/swing-trade/issues/7)); ingestion, numeric calculation, replay and report generation |
 
-İş sırası [geliştirme planında](devplan.md), kararlar
-[mimari kararlar belgesinde](docs/architecture-decisions.md) tutulur.
+Target data flow: Python computes → PostgreSQL stores → FastAPI serves → React
+displays; today only the React → FastAPI link works, and the API and web hold
+no second implementation of the numeric engine. The design's future
+`swing demo`, `swing replay` and `swing verify` CLI commands are not recorded
+in `pyproject.toml` and not implemented.
 
-## Yerel geliştirme
+## Local development
 
-CPython 3.14, uv 0.12.10 ve `web/package.json` içindeki
-`^20.19.0 || >=22.12.0` aralığını karşılayan Node.js ile uyumlu npm kullanın.
-Docker ve Compose yalnız veritabanı yapılandırmasını
-doğrulamak veya ileride veritabanı üzerinde çalışmak için gerekir.
+Use CPython 3.14, uv 0.12.10 and a Node.js that satisfies the
+`^20.19.0 || >=22.12.0` range in `web/package.json`, with a compatible npm.
 
 ```sh
 make install
@@ -34,135 +37,84 @@ make test
 make web-build
 ```
 
-`make install`, Python için `uv.lock` ile donmuş kurulum, web için
-`web/package-lock.json` üzerinden `npm ci` çalıştırır; paket indirebilir.
-`make check`, Ruff, strict mypy, yapılandırma, strict TypeScript, Oxlint ve
-Prettier kontrollerini kapsar; yalnız statik kontrollerdir.
-`make test`, `tests/reference/` altındaki `decimal-v1` ve `utc-v1` sözleşme
-testlerini pytest ile çalıştırır. Bu hedef bilerek `make check`'e bağlı değildir;
-testler başarısız olursa ya da hiç test toplanmazsa (pytest çıkış kodu 5)
-başarısız olur. Geçen testler sayısal motoru, veritabanını veya replay'i
-doğrulamaz; yalnız iki politika modülünün sözleşmesini sabitler. Aynı üç adım
-(`make install`, `make check`, `make test`) push ve pull request için
-`.github/workflows/ci.yml` içinde çalışır.
-`make web-build`, `web/dist/` çıktısını üretir.
-Kurulumdan sonra bu kontroller harici servislere ihtiyaç duymaz.
-Yalnız bir ortamı kurmak için `make python-install` veya `make web-install`
-kullanılabilir. `make check` tarayıcı testlerini çalıştırmaz; bunların komutu
-`make web-test` olur.
+`make install` runs a frozen `uv sync` for Python and `npm ci` from
+`web/package-lock.json` for the web app; it may download packages.
+`make check` runs Ruff, strict mypy, the configuration check, strict
+TypeScript, Oxlint and Prettier: static only, no browser test. `make test`
+runs the `decimal-v1` and `utc-v1` contract tests under `tests/reference/`
+with pytest; it is independent of `make check` and fails when a test fails or
+nothing is collected (pytest exit code 5). Passing tests pin the two policy
+contracts only: not the numeric engine, the database or replay. All three run
+in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on push and pull
+request. `make web-build` writes `web/dist/`. No check needs a service after
+installation; `make python-install`/`make web-install` install one side only.
 
-Metinden zaman okuyan tek `utc-v1` girişi `timebase.py` içindeki
-`parse_instant_text` fonksiyonudur. Yalnız `YYYY-MM-DDThh:mm:ss[.f](Z|±hh:mm)`
-biçimini kabul eder ve sonucu UTC'ye normalize eder. Altıdan fazla kesir basamağı,
-offset taşımayan (naive) metin, boşluk ayırıcı, virgül kesri, temel biçim, saniyesiz
-saat, `24:00` ve `+05:60` gibi sessizce yeniden yazılacak değerler `TimePolicyError`
-ile reddedilir; hiçbir girdi kesilmez, tamamlanmaz veya düzeltilmez ve ham metin
-çağıranda kalır. Bu fonksiyon henüz ingestion sınırına bağlanmamıştır; bağlama #1'in
-işidir.
+`parse_instant_text` in `timebase.py`, the only `utc-v1` entry point that
+reads time from text, accepts `YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm|-hh:mm)` only
+and raises `TimePolicyError` rather than truncate or complete a value (grammar
+in the [ADR](docs/architecture-decisions.md)); wiring it into ingestion is #1.
 
-İki ayrı terminalde, depo kökünden:
+Run the API and the web app in two terminals from the repository root:
 
 ```sh
-make api-dev
+make api-dev   # http://127.0.0.1:8001/api/health, /api/openapi.json, /api/docs
+make web-dev   # http://127.0.0.1:5173/
 ```
 
-```sh
-make web-dev
-```
+Both listen on loopback only and are not production servers; stop them with
+Ctrl-C. Swagger UI on `/api/docs` loads its assets from a CDN. If a port is
+taken, use `make API_PORT=8002 api-dev` and
+`make API_PORT=8002 WEB_PORT=5174 web-dev`; Vite does not move to another port
+on its own. React sends relative `/api` requests through the Vite proxy,
+validates the response with Zod and retries after an error or the 5-second
+timeout. The `status=ok`, `scope=api`, `mode=scaffold` response means only
+that the HTTP service is running, not that PostgreSQL, ingestion or
+calculation is ready; there is no watchlist/signal endpoint and no fabricated
+market data.
 
-- Arayüz: `http://127.0.0.1:5173/`
-- API liveness: `http://127.0.0.1:8001/api/health`
-- OpenAPI: `http://127.0.0.1:8001/api/openapi.json`
-- API dokümanı: `http://127.0.0.1:8001/api/docs` (Swagger UI varlıkları CDN'den yüklenir)
+The Playwright configuration exists, but `web/tests/` does not. On 2026-09-08
+`make web-test` was actually run: Playwright started the API server and then
+exited non-zero with `Error: No tests found`. The scenarios are tracked in
+[#8](https://github.com/onurqnel/swing-trade/issues/8); the earlier eight
+passing scenarios are history recorded in the
+[worklog](docs/worklog/2026-09-07-presentation-skeleton.md), not current
+coverage. Once scenarios exist, install Chromium with
+`npm --prefix web exec -- playwright install chromium` and run `make web-test`.
+Playwright starts the API with the `.venv` Python on port 18001 and Vite on
+15173, stops both afterwards and never reuses a running server, so both ports
+must be free (`API_PORT` and `WEB_PORT` affect only the development commands).
+Output goes to `web/test-results/`; presentation tests do not verify the engine.
 
-Sunucuları Ctrl-C ile durdurun. İkisi de yalnız loopback dinler; üretim sunucusu
-değildir. Port doluysa `make API_PORT=8002 api-dev` ve
-`make API_PORT=8002 WEB_PORT=5174 web-dev` kullanın. Vite dolu porttan otomatik
-olarak başka porta geçmez.
-
-React, göreli `/api` isteklerini Vite proxy'si üzerinden FastAPI'ye gönderir.
-UI bağlantı kontrolü, hata/yeniden deneme ve gerçek veri bulunmadığını belirten
-bir görünüm içerir. API'nin `status=ok`, `scope=api`, `mode=scaffold` yanıtı
-yalnız HTTP servisinin çalıştığını belirtir. PostgreSQL, ingestion veya hesaplama
-hazır sayılmaz; izleme listesi/sinyal endpoint'i ve uydurma piyasa verisi yoktur.
-Tarayıcı yanıtı Zod ile doğrular; bağlantı kontrolünün zaman aşımı 5 saniyedir.
-
-Playwright yapılandırması hazırdır; ancak `web/tests/` dizini yoktur. 2026-09-08'de
-`make web-test` fiilen çalıştırıldı: Playwright API sunucusunu başlattı, sonra
-`Error: No tests found` ile sıfır dışı çıkış verdi. Senaryoların yazımı
-[#8](https://github.com/onurqnel/swing-trade/issues/8) içinde izlenir. Önceki
-8 başarılı senaryo [çalışma kaydında](docs/worklog.md) tarihsel sonuç olarak
-korunur; bugünkü çalışma ağacının test kapsamı sayılmaz.
-
-Senaryolar `web/tests/` altında tekrar mevcut olduğunda, Chromium kurulumu ve
-tarayıcı testi için:
-
-```sh
-npm --prefix web exec -- playwright install chromium
-make web-test
-```
-
-Playwright, `.venv` içindeki Python ile API'yi `18001`, Vite'ı `15173` portunda
-başlatıp test bitince kapatacak şekilde yapılandırılmıştır. Senaryoların
-masaüstü/mobil görünüm, gerçek proxy/API bağlantısı, hata sonrası yeniden deneme,
-yanıt doğrulaması ve zaman aşımını kapsaması beklenir. Çıktı konumu
-`web/test-results/` olur; sunum testleri çekirdek motoru doğrulamaz.
-Test portlarının ikisi de boş olmalıdır; Playwright mevcut bir sunucuyu yeniden
-kullanmaz. `API_PORT` ve `WEB_PORT` yalnız geliştirme komutlarını etkiler.
-
-Eski `make dev` komutu hâlâ `http://127.0.0.1:8000/` üzerinde yalnız
-`src/swing/reporting/static/` yer tutucusunu sunar. React veya API'yi başlatmaz.
-
-`make compose-check`, veritabanı yapılandırmasını gizli olmayan bir test değeriyle
-doğrular ve container başlatmaz. İleride veritabanı geliştirmesi için
-`.env.example` dosyasını izlenmeyen `.env` dosyasına kopyalayın, özel bir yerel
-veritabanı parolası girin ve `docker compose up -d db` çalıştırın. Veritabanı
-tabloları ve migration çalıştırıcısı henüz uygulanmadı. Yerel veriyi silmek
-istemiyorsanız `docker compose down -v` komutundan kaçının. `docker compose`
-eklentisi kurulu değilse bağımsız bir Compose ikilisi `COMPOSE` ile verilebilir;
-yalnız yapılandırma doğrulanır, container başlatılmaz. Eklenti, sağlama toplamı
-doğrulanmış bir Compose ikilisinin `~/.docker/cli-plugins/docker-compose` yoluna
-kopyalanmasıyla da kurulabilir; Docker CLI bu kullanıcı dizinini otomatik tanır.
-
-Araç konumlarını `UV`, `NPM`, `COMPOSE` ile ezebilirsiniz. Bu çalışma alanında
-geçici araçlarla örnek:
+`make compose-check` validates the database configuration with a non-secret
+test value and starts no container. For future database work copy
+`.env.example` to the ignored `.env`, set a private local password and run
+`docker compose up -d db`; tables and the migration runner do not exist yet,
+and `docker compose down -v` deletes the local data. `UV`, `NPM` and `COMPOSE`
+override the tool locations; example with this workspace's temporary tools in
+the ignored `.tools/` directory (use a normal installation on a fresh checkout):
 
 ```sh
 make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' install
 make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' check
-make UV=.tools/bootstrap/bin/uv api-dev
-make NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' web-dev
-# docker compose eklentisi yoksa:
-make COMPOSE=.tools/docker-compose-linux-x86_64 compose-check
+make COMPOSE=.tools/docker-compose-linux-x86_64 compose-check  # no plugin
 ```
 
-`.tools/` Git'e dahil değildir; yeni bir checkout'ta normal araç kurulumunu kullanın.
+## Layout
 
-## Yerleşim
-
-| Yol | Sorumluluk |
+| Path | Responsibility |
 |---|---|
-| `src/swing/ingestion/` | Piyasa/metin adapter sınırları; güvenilmeyen girdi kuralları |
-| `src/swing/calculation/` | Saf Python motor sınırı, ayrı ham/hesaplanmış tipler, `numeric.py` (`decimal-v1`) ve `timebase.py` (`utc-v1`) politika modülleri |
-| `src/swing/replay/` | Gelecekte aynı motorun manifest tabanlı yeniden kullanımı |
-| `src/swing/reporting/` | Gelecekte rapor üretimi; statik geliştirme yer tutucusu |
-| `src/swing/infrastructure/` | Sade veritabanı ve yerel arşiv adapter sınırları |
-| `src/swing/api/` | FastAPI uygulama fabrikası, liveness route'u ve HTTP şemaları |
-| `web/` | React/TypeScript, Vite proxy'si, HTTP istemcisi ve Playwright yapılandırması |
-| `migrations/`, `schemas/` | Veritabanı migration kuralları ve taslak çıkarım şeması |
-| `setups/`, `fixtures/demo/` | Gelecekteki kurallar ve bağımsız fixture'lar için belgelenmiş konumlar |
-| `tests/reference/` | Elle yazılmış beklenen değerlerle `decimal-v1`/`utc-v1` sözleşme testleri; motor davranışı testi yok |
-| `tests/typecheck/`, `scripts/` | Statik tip sınırı ve yapılandırma kontrolleri |
-| `web/tests/` | Playwright yapılandırmasının beklediği senaryo dizini; şu anda mevcut değil |
-| `compose.yaml`, `.env.example` | Yerel PostgreSQL ve sır içermeyen yapılandırma şablonu |
-| `AGENTS.md`, `.codex/config.toml` | Kapsamlı Codex kuralları ve devre dışı GitHub MCP şablonu |
+| `src/swing/ingestion/` | Market/text adapter boundaries; untrusted-input rules |
+| `src/swing/calculation/` | Pure Python engine boundary, separate raw/computed types, `numeric.py` (`decimal-v1`) and `timebase.py` (`utc-v1`) policy modules |
+| `src/swing/replay/`, `src/swing/reporting/` | Future manifest-based reuse of the same engine; future report generation and the static placeholder that the legacy `make dev` serves on `http://127.0.0.1:8000/` |
+| `src/swing/infrastructure/` | Plain database and local archive adapter boundaries |
+| `src/swing/api/` | FastAPI application factory, liveness route and HTTP schemas |
+| `web/` | React/TypeScript, Vite proxy, HTTP client and Playwright configuration; the `web/tests/` directory it expects is currently absent |
+| `migrations/`, `schemas/`, `setups/`, `fixtures/demo/` | Migration rules, the draft extraction schema, and documented locations for future rules and independent fixtures |
+| `tests/reference/`, `tests/typecheck/`, `scripts/` | `decimal-v1`/`utc-v1` contract tests with hand-written expected values (no engine behaviour test); static type boundary and configuration checks |
+| `compose.yaml`, `.env.example` | Local PostgreSQL and a secret-free configuration template |
+| `docs/design/`, `docs/architecture-decisions.md`, `docs/worklog/` | English design set, dated decisions, one verification entry per session |
+| `CLAUDE.md`, directory `CLAUDE.md` files, `.claude/` | Agent rules for the repository and within `src/swing/*/` and `web/`; `.claude/settings.json` permissions and the `work-issue` skill |
 
-Sabit tasarım seçimleri, varsayımlar ve ertelenen bileşenler için
-[mimari kararlar](docs/architecture-decisions.md) belgesine; gerçek doğrulama
-sonuçları için [çalışma kaydına](docs/worklog.md) bakın. Tasarımdaki gelecekteki
-`swing demo`, `swing replay` ve `swing verify` CLI komutları henüz kaydedilmedi
-ve uygulanmadı.
-
-Hedef veri akışı: Python hesaplar → PostgreSQL saklar → FastAPI sunar → React
-gösterir. Şu anda yalnız React → FastAPI bağlantısı çalışır; kalan oklar çekirdek
-MVP uygulamasını bekler. API ve web, sayısal motorun ikinci bir uygulamasını içermez.
+Claude Code sessions follow [CLAUDE.md](CLAUDE.md) and the `CLAUDE.md` of every
+directory they touch; `/work-issue N` runs the issue protocol in
+`.claude/skills/work-issue/SKILL.md`. No agent commits or pushes unless asked.

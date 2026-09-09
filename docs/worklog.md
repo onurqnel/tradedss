@@ -18,3 +18,5 @@ together with GitHub issues #1–#8.
 | 2026-09-08 | [ISO 8601 parser, deferred checks, commits and first CI run](worklog/2026-09-08-iso8601-parser-and-first-ci.md) |
 | 2026-09-08 | [Compose plugin, issues #7/#8, document and issue sync](worklog/2026-09-08-compose-plugin-and-issue-sync.md) |
 | 2026-09-08 | [Architecture decisions translated and condensed](worklog/2026-09-08-architecture-decisions-english.md) |
+| 2026-09-09 | [English design set, Claude Code setup and README](worklog/2026-09-09-english-design-set-and-claude-code.md) |
+| 2026-09-09 | [Design-set follow-up, issue bodies and commits](worklog/2026-09-09-design-set-follow-up.md) |
