@@ -79,6 +79,7 @@
      `scripts/check_scaffold.py`, ADR "Claude Code replaces Codex" section.
   5. `README.md`, `devplan.md` removed, the two 2026-09-09 worklog entries
      and their index rows: the commit that contains this entry.
+  Pushed to `origin/main` on the owner's instruction after the rebuild.
   Remaining cross-commit gap: the design files link the root `CLAUDE.md`
   and `CLAUDE.md` links the design files, so between commits 2 and 3 one
   direction dangles whichever comes first; no intermediate design-file
@@ -107,11 +108,13 @@
 | Turkish-letter grep (the seven letters absent from English, both cases) over `docs/design/`, `CLAUDE.md`, `README.md`, the ADR, the worklog index and the 2026-09-09 entries | 1 (no match) | 0 hits |
 | Relative-link check over every tracked and untracked `*.md` (scratchpad script, not committed; skips code notation such as `(Z\|+hh:mm\|-hh:mm)`) | 0 | 160 relative links, 0 missing, run again after this entry |
 | `gh issue edit` ×8, `gh issue comment` ×8 | 0 each | bodies re-read and compared; #3 title confirmed |
+| `git push origin main` (`1b8f99e..4f8a26d`, five commits) | 0 | fast-forward |
+| GitHub Actions run 34414385337 for `4f8a26d` (`gh run watch --exit-status`) | 0 | job `make check` success: Install dependencies, Check, Test all success; pytest `111 passed in 0.15s` |
 | Relative-link check at each rebuilt commit (temporary worktrees) | 0 / 1 / 1 / 1 | `e4e494f`: 39 links, 0 missing; `ffa5005`: 6 links from `docs/design/` to the root `CLAUDE.md`, which arrives at `34c7e80`; `34c7e80` and `642c68b`: the Turkish `README.md` and `devplan.md` still link the removed `swingtrade-system-design.md`, closed by the final commit; the final tree has 0 missing |
 
 ## Not done
 
-- No push, by the owner's decision; the four commits are local.
-- The CI run for the pushed history is still unrecorded (no push happened).
+- The CI run for the commit that records this push (the one after
+  `4f8a26d`) is unrecorded, as with every worklog-only commit.
 - The `make web-test` failure is #8's work; nothing was added under
   `web/tests/`.
