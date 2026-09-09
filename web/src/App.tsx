@@ -6,9 +6,9 @@ import { fetchHealth } from "./api/client";
 type Connection = "checking" | "connected" | "unavailable";
 
 const connectionLabels: Record<Connection, string> = {
-  checking: "Bağlantı kontrol ediliyor",
-  connected: "API bağlantısı açık",
-  unavailable: "API bağlantısı kurulamadı",
+  checking: "Checking connection",
+  connected: "API connection active",
+  unavailable: "API connection failed",
 };
 
 export function App() {
@@ -42,15 +42,15 @@ export function App() {
             </span>
             <span>Swing Trade</span>
           </div>
-          <span className="environment">Yerel çalışma alanı</span>
+          <span className="environment">Local workspace</span>
         </div>
       </header>
 
       <main className="workspace">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">Günlük değerlendirme</p>
-            <h1>İzleme listesi</h1>
+            <p className="eyebrow">Daily review</p>
+            <h1>Watchlist</h1>
           </div>
           <div className="connection-tools">
             <output className={`connection connection-${connection}`}>
@@ -62,8 +62,8 @@ export function App() {
               className="icon-button"
               onClick={refreshConnection}
               disabled={connection === "checking"}
-              aria-label="Bağlantıyı yenile"
-              title="Bağlantıyı yenile"
+              aria-label="Refresh connection"
+              title="Refresh connection"
             >
               <RefreshCw
                 size={17}
@@ -74,35 +74,35 @@ export function App() {
           </div>
         </div>
 
-        <dl className="run-context" aria-label="Son değerlendirme">
+        <dl className="run-context" aria-label="Latest review">
           <div>
-            <dt>Son hesaplama</dt>
-            <dd>Henüz yok</dd>
+            <dt>Last calculation</dt>
+            <dd>Not yet available</dd>
           </div>
           <div>
-            <dt>Veri zamanı</dt>
-            <dd>Bilinmiyor</dd>
+            <dt>Data timestamp</dt>
+            <dd>Unknown</dd>
           </div>
           <div>
-            <dt>Kural sürümü</dt>
-            <dd>Belirlenmedi</dd>
+            <dt>Rule version</dt>
+            <dd>Not determined</dd>
           </div>
         </dl>
 
         <section className="watchlist" aria-labelledby="candidates-heading">
           <div className="section-heading">
-            <h2 id="candidates-heading">Aday hisseler</h2>
-            <span className="data-status">Veri bekleniyor</span>
+            <h2 id="candidates-heading">Candidate stocks</h2>
+            <span className="data-status">Awaiting data</span>
           </div>
           <div className="empty-state">
             <ListFilter size={36} strokeWidth={1.4} aria-hidden="true" />
-            <h3>Henüz bir izleme listesi yok</h3>
-            <p>Piyasa verisi ve hesaplama sonucu bulunmuyor.</p>
+            <h3>No watchlist yet</h3>
+            <p>No market data or calculation results available.</p>
           </div>
         </section>
         <footer className="workspace-footer">
-          <span>Hesaplama bekleniyor</span>
-          <span>Veri kaynağı bağlı değil</span>
+          <span>Awaiting calculation</span>
+          <span>Data source not connected</span>
         </footer>
       </main>
     </div>

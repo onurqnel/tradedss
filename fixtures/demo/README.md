@@ -1,11 +1,16 @@
-# Yerel demo fixture'ları
+# Local demo fixtures
 
-Tasarımın 9. bölümündeki gelecek fixture hedefi: 12 sentetik hisse, iki sektör
-vekili, bir benchmark, 260 günlük seans ve normal seans ile erken kapanış seansı
-için küçük dakika veri kümeleri. Gerçek zaman damgalarını, fiyat esaslarını,
-hash'leri ve kapsamı bir manifestte kaydedin. Henüz veri kümesi veya hesaplanmış
-beklenen değer yoktur.
+Future fixture target from
+section 9 of `swingtrade-system-design.md`
+([#2](https://github.com/onurqnel/swing-trade/issues/2)): 12 synthetic
+stocks, two sector proxies, one benchmark, 260 daily sessions, and small minute
+datasets for a regular session and an early-close session. Stocks meant to
+pass the funnel must meet the initial-universe thresholds in
+section 3 of `swingtrade-system-design.md`
+(raw close ≥ $5, 20-session median raw dollar volume ≥ $20 million, at least
+200 sessions). Record real timestamps, price bases, hashes, and coverage in a
+manifest. There is no dataset or computed expected value yet.
 
-Bir özgün not ve açıkça etiketlenmiş `extractor_type=fixture` örneği ekleyin.
-Sağlayıcı kimlik bilgisi veya indirilmiş sosyal içerik kullanmayın. Kaynak benzeri
-metni test fixture'ı olsa bile güvenilmeyen veri olarak tutun.
+Add one original note and a clearly labelled `extractor_type=fixture` example.
+Do not use provider credentials or downloaded social content. Treat source-like
+text as untrusted data even when it is a test fixture.

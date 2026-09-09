@@ -1,18 +1,21 @@
-# Veritabanı migration'ları
+# Database migrations
 
-PostgreSQL 17 ve açık bir psycopg migration çalıştırıcısı ile `0001_core.sql`
-gibi numaralı, incelenmiş SQL dosyaları kullanın. Çalıştırıcı ve ilk migration
-ilk MVP uygulama issue'suna aittir; boş bir migration uygulanmış gibi sunulmaz.
+Use PostgreSQL 17 and an explicit psycopg migration runner with numbered,
+reviewed SQL files such as `0001_core.sql`. The runner and the first migration
+belong to the first MVP implementation issue; an empty migration is not
+presented as applied.
 
-Enstrümanlar, seanslar, ham nesneler, değişmez bar revizyonları, setup sürümleri,
-veri kümesi/çalıştırma manifestleri ve sonuç/olay kökeniyle başlayın. Bölüm 2'deki
-diğer tabloları yalnız ilgili MVP işi gerektirdiğinde ekleyin.
+Start with instruments, sessions, raw objects, immutable bar revisions, setup
+versions, dataset/run manifests, and result/event provenance. Add the other
+tables from the data model (section 2 of `swingtrade-system-design.md`) only when the
+related MVP work requires them.
 
-Uygulanan sürüm/checksum çiftlerini kaydedin, daha önce uygulanmış migration
-değişirse reddedin ve desteklenen yerlerde transaction kullanın. Import sırasında
-veya veritabanı başlangıcında otomatik migration çalıştırmaktan kaçının.
-`compose.yaml` herhangi bir uygulama tablosu oluşturmaz.
+Record applied version/checksum pairs, reject a previously applied migration if
+it changes, and use transactions where supported. Avoid running migrations
+automatically at import time or database startup. `compose.yaml` does not
+create any application tables.
 
-Sunum iskeletindeki FastAPI henüz PostgreSQL'e bağlanmaz ve migration çalıştırmaz.
-`/api/health` yanıtının başarılı olması bu dizinin veya veritabanının hazır
-olduğunu göstermez. Yerel kurulum komutları [ana README'dedir](../README.md).
+The FastAPI service in the presentation skeleton does not yet connect to
+PostgreSQL or run migrations. A successful `/api/health` response does not show
+that this directory or the database is ready. Local setup commands are in the
+[main README](../README.md).

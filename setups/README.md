@@ -1,7 +1,8 @@
-# Sürümlü setup'lar
+# Versioned setups
 
-`base_reclaim_v1.json` dosyasını tasarımın 3. bölümünden gelecek incelenmiş ve
-çalıştırılabilir tanım için ayırın. Bu iskelet bilinçli olarak aktif setup veya
-strateji eşiği sağlamaz. Uygulama issue'su önce şemayı, sürüm/hash bilgisini,
-onay metadata'sını, geçerlilik sınırlarını ve deterministik eşitlik bozmayı
-netleştirmelidir.
+Reserve `base_reclaim_v1.json` for the future reviewed and runnable definition
+from section 3 of `swingtrade-system-design.md`
+([#3](https://github.com/onurqnel/swing-trade/issues/3)). This skeleton
+deliberately provides no active setup or strategy threshold. The
+implementation issue must first clarify the schema, version/hash information,
+approval metadata, validity bounds, and deterministic tie-breaking.

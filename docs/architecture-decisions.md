@@ -1,166 +1,176 @@
-# MVP iskelet kararları
+# Architecture decisions
 
-Kaynak: `swingtrade-system-design.md` dosyasının tamamı, özellikle 1, 2, 5, 8 ve
-9. bölümler. Bu çalışma geliştirme temelini oluşturur; 9. bölümdeki çalışan demo
-bir sonraki uygulama hedefidir, tamamlanmış teslimat değildir.
+Source: `swingtrade-system-design.md` as a whole, especially sections 1, 2,
+5, 8 and 9. This file
+records what the design fixes, which tools the skeleton chose, and what is
+deliberately deferred. The runnable demo of
+section 9 is the next
+implementation target, not a finished delivery. The work order is GitHub
+issues #1–#8 together with `devplan.md`;
+real verification runs are in the [worklog](worklog.md).
 
-## Tasarımın sabitledikleri
+## Fixed by the design
 
-**Hesaplama motorunun dili/çalışma zamanı Python'dır.** 1. ve 5. bölümler, güncel
-değerlendirme ile tarihsel replay'in paylaştığı tek bir Python sayısal paketi
-tanımlar; 9. bölüm Python CLI belirtir. Bu bir varsayım değil, sabit tasarım
-kararıdır. Belge Python uygulamasını veya minör sürümü sabitlemez.
+- **The calculation engine is Python.**
+  Sections 1 and 5 of the design
+  define one Python numeric package shared by live evaluation and historical
+  replay; section 9 specifies a
+  Python CLI. The design pins neither the Python implementation nor the
+  minor version.
+- Keep the modular application, PostgreSQL, versioned raw data, run manifests
+  and deterministic HTML/JSON explanations.
+- LLMs extract untrusted claims only. They never compute indicators or make
+  trade decisions. Source commentary starts with a ranking weight of zero, and
+  the trade decision stays with the human user.
+- FastAPI and React/TypeScript are the presentation layer proposed in
+  section 5 of the design.
+  The design deferred them; at the user's explicit request only the
+  presentation skeleton was brought forward (2026-09-07 below). Real result
+  endpoints wait for the core MVP. TypeScript is not the engine language.
 
-Modüler uygulamayı, PostgreSQL'i, sürümlü ham veriyi, çalıştırma manifestlerini ve
-deterministik HTML/JSON açıklamalarını koruyun. LLM'ler güvenilmeyen iddiaları
-çıkarabilir; gösterge hesaplayamaz veya işlem kararı veremez. Kaynak yorumunun
-başlangıçtaki sıralama ağırlığı sıfırdır. İşlem kararı insan kullanıcılarda kalır.
+## Tool choices left open by the design
 
-FastAPI ve React/TypeScript, 5. bölümde API/sunum katmanı için önerilir.
-9. bölümdeki erteleme kararı ilk iskelette korunmuştu. Kullanıcının sonraki açık
-isteğiyle yalnız sunum iskeleti öne alındı; aşağıdaki sunum kararı bu dar kapsamı
-tanımlar. Gerçek sonuç endpoint'leri çekirdek MVP'yi bekler. TypeScript hesaplama
-motorunun dili değildir.
-
-## Tasarımın açık bırakıldığı araç seçimleri
-
-| Seçim | Gerekçe ve sınır |
+| Choice | Reason and limit |
 |---|---|
-| CPython 3.14 | Mevcut yerel çalışma zamanı ile uyumlu. Minör sürüm uygulama seçimidir; Python'un kendisi tasarımla sabittir. |
-| uv 0.12.10 ve Hatchling | Tasarım zaten `pyproject.toml` ve `uv.lock` ister; küçük, kurulabilir bir `src/` paketi kullanılır ve bağımlılıklar kilitlenir. |
-| PostgreSQL 17 ve psycopg 3 | Tek veritabanı ve sade SQL adapter'ları; numaralı SQL migration'ları bu aşamada ORM veya migration framework'ü eklemeyi önler. |
-| Standart kütüphane sayısal tipleri | `Decimal` kullanılır; context ve quantize politikası aşağıdaki `decimal-v1` kararıyla sabittir. Array kütüphanesi seçilmedi. |
-| Ruff ve strict mypy | Yalnız statik doğrulama. DTZ kuralları zaman dilimsiz saat üretimini denetler; negatif tip fixture'ı LLM iddialarıyla hesaplanmış sonuçların ayrımını korur. |
-| FastAPI, Pydantic ve Uvicorn | `src/swing/api/` altında HTTP sözleşmesi ve yerel sunucu; bağımlılıklar Python ortamındadır. API liveness, veritabanı veya hesaplama doğrulaması değildir. |
-| React/TypeScript ve Vite | `web/` altında ayrı npm paketi; göreli `/api` istekleri geliştirme proxy'sinden geçer. Web sayısal motor içermez. |
-| Zod, Oxlint ve Prettier | HTTP yanıt doğrulaması, web lint ve biçimlendirme; TypeScript strict kontrolünü tamamlar. |
-| Playwright | Gerçek yerel API/proxy ile masaüstü ve mobil test yapılandırması. Güncel çalışma ağacında `web/tests/` senaryoları yoktur; önceki test kaydı mevcut kapsamın yerine geçmez. |
-| Yerel ham dosyalar | 9. bölüm fixture'ları için yeterli. Parquet, DuckDB ve nesne deposu gerçek veri hacmini bekler. |
-| Loopback statik geliştirme sunucusu | Eski `make dev`, Python'un `http.server` modülüyle rapor yer tutucusunu sunar. React/API sunucularından bağımsızdır; iş yürütmesini doğrulamaz. |
+| CPython 3.14 | Matches the local runtime; the minor version is an implementation choice. |
+| uv 0.12.10 and Hatchling | The design already asks for `pyproject.toml` and `uv.lock`; a small installable `src/` package with locked dependencies. |
+| PostgreSQL 17 and psycopg 3 | One database, plain SQL adapters and numbered SQL migrations; no ORM or migration framework at this stage. |
+| Standard-library `Decimal` | Context and quantize policy fixed by `decimal-v1` below. No array library chosen. |
+| Ruff and strict mypy | Static verification only. The `DTZ` rules flag naive datetime construction; `tests/typecheck/trust_boundary.py` is the negative fixture for the raw/computed type boundary. |
+| FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
+| React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
+| Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
+| Playwright | Desktop and mobile configuration against the real local API/proxy. `web/tests/` does not exist in the working tree ([#8](https://github.com/onurqnel/swing-trade/issues/8)); an earlier passing run is history, not current coverage. |
+| Local raw files | Enough for the section 9 fixtures. Parquet, DuckDB and object storage wait for real data volume. |
+| Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
 
-`LLMExtractedRawData` ve `ComputedNumericResult` ayrı, final ve frozen
-dataclass'lardır. Ham sayısal iddia metin olarak kalır; dönüşüm fonksiyonu,
-aritmetik metot veya ortak sayısal taban sınıfı yoktur. Bunlar statik sözleşmelerdir;
-çalışma zamanı güvenlik sınırı veya gelecekteki doğrulamanın yerine geçmez.
+## Type boundary
 
-## Dizin eşlemesi
+`LLMExtractedRawData` and `ComputedNumericResult` in
+`src/swing/calculation/types.py` are separate, final, frozen dataclasses. A raw
+numeric claim stays text: no conversion function, arithmetic method or shared
+numeric base class. These are static contracts, not a runtime safety boundary;
+input validation is #1's work.
 
-| Tasarım sorumluluğu | İskelet yolu |
+## Directory mapping
+
+| Design responsibility | Path |
 |---|---|
-| Piyasa ve izinli metin toplama | `src/swing/ingestion/` |
-| Tek saf sayısal paket | `src/swing/calculation/` |
-| Aynı motorla tarihsel replay | `src/swing/replay/` |
-| Açıklamalar ve HTML/JSON raporları | `src/swing/reporting/` |
-| PostgreSQL ve ham arşiv adapter'ları | `src/swing/infrastructure/` |
-| HTTP sunum katmanı | `src/swing/api/` |
-| React/TypeScript arayüzü | `web/` |
-| Sürümlü veritabanı, çıkarım ve setup sözleşmeleri | `migrations/`, `schemas/`, `setups/` |
-| Sentetik demo ve bağımsız beklenen sonuçlar | `fixtures/demo/`, `tests/reference/` |
+| Market and licensed text collection | `src/swing/ingestion/` |
+| The single pure numeric package | `src/swing/calculation/` |
+| Historical replay with the same engine | `src/swing/replay/` |
+| Explanations and HTML/JSON reports | `src/swing/reporting/` |
+| PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
+| HTTP presentation layer | `src/swing/api/` |
+| React/TypeScript interface | `web/` |
+| Versioned database, extraction and setup contracts | `migrations/`, `schemas/`, `setups/` |
+| Synthetic demo and independent expected results | `fixtures/demo/`, `tests/reference/` |
 
-Kullanıcı açıkça `calculation/` istediği için bu ad, ilk taslaktaki `engine/`
-yolunun yerini aldı; tasarım belgesinin dizinleri de güncellendi. İkinci bir motor
-yoktur. Çekirdek kaynak dosyalar yer tutucu
-veya tiptir. Çalıştırılabilir strateji, ingestion yolu, şema migration'ı veya CLI
-komutu varmış gibi gösterilmez. Geliştirici belgeleri bu isteğe uygun olarak
-Türkçeye çevrilmiştir; özgün Türkçe tasarım korunur.
+`calculation/` replaced the first draft's `engine/` at the user's request; the
+design document uses the same name. There is no second engine. Apart from the
+two policy modules below, the core source files are placeholders or types.
+Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
 
-## Altyapı ve Codex
+## Local infrastructure and agent tooling
 
-Compose yalnız PostgreSQL, adlandırılmış yerel volume, internal network ve
-loopback'e bağlı port içerir. Yerel olarak sağlanan parola gerektirir. İskelet
-doğrulamasının parçası olarak veritabanı bağlantısı kurulmaz ve container
-başlatılmaz.
+- `compose.yaml`: PostgreSQL only, a named local volume, an internal network,
+  a loopback-bound port and a locally supplied password. Skeleton verification
+  never connects to the database or starts a container.
+- The requested `.codex/config.toml` uses `workspace-write` and `on-request`.
+  Its GitHub MCP block is disabled: it carries a reserved `.invalid` URL
+  placeholder and `bearer_token_env_var = "GITHUB_MCP_TOKEN"`. Before enabling
+  it, replace the URL with a verified GitHub MCP endpoint and supply the token
+  from the Codex process environment; no token is written to disk and the MCP
+  connection is not tested. The `context7` block (2026-09-08) only queries
+  library documentation and works without a key; a key, if ever needed, comes
+  from the Codex environment. The same endpoint was verified through the
+  Claude Code plugin; the Codex connection was not tested separately.
+- These configuration fields and the disabled-by-default template were
+  prepared with the OpenAI docs:
+  [MCP configuration](https://learn.chatgpt.com/docs/extend/mcp) and the
+  [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference),
+  checked 2026-09-07. The template keeps the user's current model choice.
+- No database or market-data MCP server. Any API token stays in the process
+  environment, never in a file the agent reads.
 
-İstenen `.codex/config.toml`, `workspace-write` ve `on-request` kullanır. GitHub
-MCP bloğu devre dışıdır; ayrılmış `.invalid` URL yer tutucusu ve
-`bearer_token_env_var = "GITHUB_MCP_TOKEN"` kullanır. Etkinleştirmeden önce URL'yi
-doğrulanmış bir GitHub MCP endpoint'iyle değiştirin ve token'ı Codex sürecinin
-ortamından sağlayın. Diske token yazılmaz ve MCP bağlantısı test edilmez.
-`context7` bloğu (2026-09-08) yalnız kütüphane dokümanı sorgular ve anahtarsız
-çalışır; gerekirse anahtar Codex ortamından verilir. Aynı endpoint Claude Code
-plugin'i üzerinden doğrulandı, Codex bağlantısı ayrıca test edilmedi.
-Veritabanı veya piyasa verisi MCP sunucusu yoktur.
+## Deferred
 
-Bu yapılandırma alanları ve varsayılan olarak devre dışı şablon OpenAI Docs ile
-hazırlandı: [MCP yapılandırması](https://learn.chatgpt.com/docs/extend/mcp) ve
-[yapılandırma referansı](https://learn.chatgpt.com/docs/config-file/config-reference),
-kontrol tarihi 2026-09-07. Şablon kullanıcının mevcut model seçimini korur.
+- GitHub Actions beyond the minimum CI below and every hosted or scheduled
+  agent automation: scheduled reviews, review actions, Dependabot, production
+  jobs.
+- The runtime CLI, database schema and migration runner, fixture generation,
+  numeric rules, the reclaim state machine, report generation, live feeds, LLM
+  calls, social ingestion, real result APIs, systemd/VPS deployment, queue
+  workers, notifications, multi-user access and provider SDKs. The local demo
+  is the issue backlog (#1–#8; the work order is in
+  section 9 of the design and `devplan.md`). Broker orders are
+  outside the product scope.
+- A point-in-time review skill (the design's `point-in-time-replay-review`),
+  until real verification scripts exist for it to run; the `AGENTS.md`
+  files carry the concrete rules.
+- Observability and cost guards: live bar age, close-to-evaluation and
+  notification latency (initial target p95 ≤ 120 s, distinct from #6's
+  ≤ 10 s demo target), the data-quality and ingestion-quality counters, the
+  warn-at-80%-of-budget / controlled-stop rule and retention-job latency
+  listed in
+  section 7 of the design.
+  They start with the first real data integration; no issue owns them.
+- Off-host backup and monthly restore drills against the production targets
+  RPO ≤ 15 min / RTO ≤ 4 h; leased job locks and queue workers for the future
+  job table; the human-review queue of the ingestion pipeline. None of these
+  is in #1–#8.
+- The earnings- and news-driven gap risk as an open field requiring user
+  review (never an emitted "no risk"), and the measurement of symbol
+  precision and extraction quality on human-labelled held-out samples. Both
+  are design requirements without an owning issue.
+- Licensing and provider choices; they do not block the synthetic skeleton.
+  The open decisions are listed in section 6 of the design.
 
-## Henüz uygulanmayanlar
+Working boundary: dependency downloads and explicitly requested GitHub issue
+operations are setup activities. No external market or LLM provider is called.
+HTTP checks against the local presentation skeleton are inside this boundary.
+Record every check and its real limit in the worklog.
 
-**Minimum CI dışındaki GitHub Actions ve Codex Cloud otomasyonu ertelendi**:
-zamanlanmış review'lar, `codex-action`, Dependabot ve üretim işleri buna dahildir.
-Kullanıcının 2026-09-08 tarihli isteğiyle push/PR üzerinde `make check` ve `make test`
-çalıştıran tek workflow bu ertelemeden çıkarıldı; aşağıdaki CI kararı kapsamını
-tanımlar.
+## Presentation skeleton (2026-09-07)
 
-Çalışma zamanı CLI'ı, veritabanı şeması/çalıştırıcısı, fixture üretimi, sayısal kurallar,
-reclaim durum makinesi, rapor üretimi, canlı feed'ler, LLM çağrıları, sosyal
-ingestion, gerçek sonuç API'leri, systemd/VPS dağıtımı, queue worker'ları, bildirimler,
-çok kullanıcılı erişim ve sağlayıcı SDK'ları da ertelenmiştir. Ana yerel demo
-uygulaması öncelikli issue backlog'undadır. Broker emirleri ürün kapsamı dışında
-kalır.
+At the user's explicit request `web/` and `src/swing/api/` were built before
+the core demo. The numeric engine, the PostgreSQL schema and real result
+reading stayed out of scope. The target flow remains Python → PostgreSQL →
+FastAPI → React; only the HTTP link between the last two layers exists.
 
-8. bölümde tanımlanan point-in-time review skill'i, çalıştıracağı gerçek doğrulama
-script'leri olana kadar ertelenmiştir; şu anda somut kuralları kapsamlı `AGENTS.md`
-dosyaları sağlar. Lisans ve sağlayıcı seçimleri sentetik yerel iskeleti bloke
-etmez.
+- The FastAPI factory `create_app` builds without touching any external
+  system. `/api/health` returns `status=ok`, `scope=api`, `mode=scaffold`: API
+  liveness only, not database or calculation readiness. There is no business
+  endpoint and no fake watchlist presented as an empty result.
+- HTTP schemas live in `api/schemas.py`; the raw-claim and computed-result
+  dataclasses stay separate. The API runs no calculation or ingestion module.
+- React, Vite and strict TypeScript. The client uses relative `/api` and
+  validates the response with Zod. A healthy connection is shown only after
+  the response passes schema validation; on an error or the 5-second timeout
+  the user can retry.
+- The development proxy forwards `127.0.0.1:5173` to `127.0.0.1:8001`. No
+  broad CORS; Vite file access is limited to `web/`. `SWING_API_PROXY_TARGET`
+  configures the Vite process only and never reaches the browser. Ports are
+  Makefile variables; the defaults are loopback.
+- `make api-dev` and `make web-dev` are the new commands; `make dev` remains
+  the legacy static placeholder. No Compose service or production deployment.
+- `uv.lock` and `web/package-lock.json` pin dependencies. `make install`
+  installs both, `make check` adds TypeScript, Oxlint and Prettier to the
+  Python checks, and `make web-build` and `make web-test` are separate.
+- The UI bundles local assets; only the optional Swagger page loads FastAPI's
+  default CDN assets.
 
-Bağımlılık indirmeleri ve açıkça istenen GitHub issue işlemleri kurulum
-etkinlikleridir. Haricî piyasa ve LLM sağlayıcılarına çağrı yapılmaz. Yerel sunum
-iskeletinin HTTP bağlantı kontrolleri bu sınırın içindedir. Kontrolleri ve gerçek
-sınırlarını `docs/worklog.md` dosyasına kaydedin.
+## decimal-v1: Decimal context and quantize policy (2026-09-08)
 
-## Sunum iskeleti (2026-09-07)
+**Decision: `decimal-v1`**, fixed before #1 started. It is the precondition for
+the daily calculation and replay producing the same canonical result hash.
 
-Kullanıcı aynı depoda `web/` ve `src/swing/api/` oluşturulmasını açıkça istedi.
-React/TypeScript arayüzü ve FastAPI HTTP servisi bu nedenle çekirdek demo öncesinde
-kuruldu. Sayısal motor, PostgreSQL şeması ve gerçek sonuç okuma akışı bu isteğin
-kapsamına alınmadı. Hedef akış Python → PostgreSQL → FastAPI → React olarak kalır;
-şimdilik yalnız son iki katmanın HTTP bağlantısı uygulanmıştır.
-
-- FastAPI uygulama fabrikası `create_app`, dış sistemlere bağlanmadan kurulur.
-  `/api/health`, `scope=api` ve `mode=scaffold` ile yalnız API liveness bildirir.
-  İş endpoint'i ve boş sonuçmuş gibi sunulan sahte izleme listesi yoktur.
-- HTTP şemaları `api/schemas.py` altındadır; ham iddia ve hesaplanmış sonuç
-  dataclass'ları korunur. API, hesaplama veya ingestion modüllerini çalıştırmaz.
-- React, Vite ve strict TypeScript ile kurulur. HTTP istemcisi göreli `/api`
-  kullanır ve yanıtı Zod ile doğrular. Sağlıklı bağlantı yalnız doğru HTTP yanıtı
-  ve şema doğrulaması sonrası gösterilir; hata ve 5 saniyelik zaman aşımında
-  kullanıcı yeniden deneyebilir. Piyasa verisi ve hesaplamalar eksik kalır.
-- Geliştirme proxy'si `127.0.0.1:5173` üzerinden `127.0.0.1:8001` adresine
-  yönlenir. Geniş CORS izni eklenmez; Vite dosya erişimi `web/` ile sınırlandırılır.
-  `SWING_API_PROXY_TARGET` yalnız Vite sürecinin ayarıdır, tarayıcıya aktarılmaz.
-  Portlar Makefile üzerinden değiştirilebilir; varsayılanlar loopback'tir.
-- `make dev` eski statik rapor yer tutucusu olarak korunur. Yeni komutlar
-  `api-dev` ve `web-dev` olur; Compose'a servis veya üretim dağıtımı eklenmez.
-- Python bağımlılıkları `uv.lock`, frontend bağımlılıkları `web/package-lock.json`
-  ile sabitlenir. `make install` ikisini kurar; `make check` Python kontrollerine
-  TypeScript, Oxlint ve Prettier ekler. Ayrı `web-build` ve `web-test` hedefleri
-  derleme ve gerçek API/proxy ile Playwright doğrulamasını sağlar.
-
-Güncel doküman kontrolünde `web/tests/` dizini bulunmamıştır; test listeleme
-komutu sıfır test ve `No tests found` bildirir. Yapılandırma ve `web-test` hedefi
-korunmaktadır. Senaryolar yeniden mevcut olmadan bu hedefin çalışır kabul
-seti olduğu söylenemez; önceki 8 test sonucu çalışma kaydında tarihsel kalır.
-
-Vite kurulumu ve proxy modeli resmî [başlangıç](https://vite.dev/guide/) ve
-[sunucu seçenekleri](https://vite.dev/config/server-options) belgelerini izler.
-Araç seçimi [resmî React/TypeScript şablonuyla](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts)
-uyumludur. Kontrol tarihi: 2026-09-07. UI üretimi yerel varlıklar kullanır;
-isteğe bağlı Swagger dokümanı FastAPI'nin varsayılan CDN varlıklarını yükler.
-
-## Decimal context ve quantize politikası (2026-09-08)
-
-**Karar: `decimal-v1`.** #1 başlamadan sabitlenen bu sözleşme, günlük hesap ile
-replay'in aynı kanonik sonuç hash'ini üretmesinin ön koşuludur.
-
-- Sayısal girdiler doğrulanmış piyasa verisinin ondalık metninden veya `int`
-  değerinden `Decimal` olarak alınır. `float` üzerinden dönüşüm yapılmaz;
-  `LLMExtractedRawData.raw_value_text` bu yolla hesaplanmış sonuca çevrilmez.
-- Her saf hesap çağrısı aşağıdaki tam context'in yeni bir kopyasını
-  `localcontext(...)` ile kullanır. Global `getcontext()` / `DefaultContext`
-  değiştirilmez ve çağıranın context'ine güvenilmez:
+- Numeric inputs enter as `Decimal` from the decimal text of validated market
+  data or from `int`. Nothing passes through `float`, and
+  `LLMExtractedRawData.raw_value_text` is never turned into a computed result.
+- Every pure calculation runs under a fresh copy of the context below via
+  `localcontext(...)`. The global `getcontext()` / `DefaultContext` are never
+  modified and the caller's context is never trusted:
 
   ```python
   Context(
@@ -175,109 +185,102 @@ replay'in aynı kanonik sonuç hash'ini üretmesinin ön koşuludur.
   )
   ```
 
-  Yalnız listelenen trap'ler açıktır; `Inexact` ve `Rounded` sonlu hassasiyetli
-  bölme ve quantize için hata oluşturmaz. Bayraklar her çağrıda temiz başlar.
-- Ham girdiler korunur; ara işlemler 28 anlamlı basamakla yürür ve ara adımlarda
-  quantize yapılmaz. Nihai özellik, eşik ve setup değerleri sözleşme sınırında
-  `value.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_EVEN, context=ctx)`
-  ile sekiz ondalık basamağa sabitlenir. Filtre/sıralama ve saklanan pivot/ε'yi
-  sonraki seansa taşıyan hesaplar bu değerleri kullanır. Günlük tarama ve replay
-  bu sınırın `src/swing/calculation/` içindeki tek uygulamasını kullanmalıdır.
-- JSON/hash gösterimi, quantize edilmiş değerin `format(value, "f")` çıktısıdır:
-  üs gösterimi kullanılmaz, sekiz basamak korunur; yalnız sayısal sıfırın eksi
-  işareti kaldırılır. Ham kaynak arşivinin metni ve hash'i değiştirilmez.
-- `NaN`/sonsuz değerler reddedilir; geçersiz işlem, taşma veya quantize hatası
-  başarılı sonuç sayılmaz. Eksik veri `UNKNOWN`/`None` kalır, sıfıra çevrilmez.
-- Manifest `numeric_policy_version=decimal-v1` ile bu parametreleri sabitler.
-  Hassasiyet, quantum veya yuvarlama değişirse politika sürümü ve bağımsız
-  referans gerekçesi de değişir; eski replay eski sözleşmeyi kullanır.
+  Only the listed traps are on; `Inexact` and `Rounded` do not raise for
+  finite-precision division and quantize. Flags start clean on every call.
+- Raw inputs are preserved and intermediate steps run at 28 significant digits
+  without quantizing. Final feature, threshold and setup values are fixed at
+  the contract boundary to eight decimal places with
+  `value.quantize(Decimal("0.00000001"), rounding=ROUND_HALF_EVEN, context=ctx)`.
+  Filtering, ranking and the stored pivot/ε carried into the next session use
+  these values. The daily scan and replay must use the single implementation
+  in `src/swing/calculation/`.
+- The JSON/hash form is `format(value, "f")` of the quantized value: no
+  exponent notation, eight digits kept, only the minus sign of a numeric zero
+  removed. The raw source archive's text and hash never change.
+- `NaN` and infinities are rejected; an invalid operation, overflow or quantize
+  error is never a successful result. Missing data stays `UNKNOWN`/`None`,
+  never zero.
+- The manifest pins these parameters with `numeric_policy_version=decimal-v1`.
+  A change of precision, quantum or rounding changes the policy version and
+  the independent reference rationale; an old replay uses the old contract.
 
-#1'de, motor özelliklerinden önce bu sözleşmenin kodu ve bağımsız referans
-kontrolleri kurulmalıdır: değişmiş dış context, pozitif/negatif yarım değerler,
-farklı Decimal ölçekleri, işaretli sıfır, sonlu olmayan değerler ve taşma.
-Bu kayıt hesaplama motorunun uygulandığı veya referans testlerinin geçtiği
-anlamına gelmez. Context/quantize davranışının kaynağı:
+Status: implemented in `src/swing/calculation/numeric.py` (`numeric_context`,
+`numeric_localcontext`, `to_policy_decimal`, `quantize_contract_value`,
+`canonical_numeric_text`) with hand-written tests in `tests/reference/`, landed
+on `main` before #1 (commits `2f23115`, `c2044d8`). Trapped signals raise
+`NumericPolicyError`, because `DecimalException` is an `ArithmeticError`, not a
+`ValueError`. No production code calls these functions yet; #1 calls them at
+the input boundary and keeps `types.py` nominal. Source:
 [Python 3.14 decimal](https://docs.python.org/3.14/library/decimal.html).
 
-## Zaman dilimi zorunluluğu (2026-09-08)
+## utc-v1: time-zone policy (2026-09-08)
 
-**Karar: `utc-v1`.** `as_of`, bar başlangıç/bitişi, olay, yayın, alınma ve hazır
-olma zamanları dahil bütün anlar tz-aware `datetime` olmak zorundadır.
+**Decision: `utc-v1`.** Every instant, including `as_of`, bar start/end, event,
+publication, receipt and readiness times, must be a tz-aware `datetime`.
 
-- `value.tzinfo is None` veya `value.utcoffset() is None` ise girdi reddedilir.
-  Opsiyonel zamanın bilinmemesi `None` olarak korunur. Naive değere UTC veya
-  makinenin yerel saat dilimi varsayılmaz; `replace(tzinfo=UTC)` ile tamamlanmaz.
-- Kaynakta açık offset taşıyan an, giriş sınırında `astimezone(UTC)` ile
-  normalleştirilir. Hesaplama karşılaştırmaları, depolama ve hash UTC kullanır.
-  Saat okuması gereken adapter `datetime.now(UTC)` kullanır; saf motor saat
-  okumaz, `as_of` parametresini alır.
-- Seans tarihi ayrı bir `date` alanıdır. Yerel seans hesabı sürümlü takvim ve
-  `America/New_York` saat dilimi verisiyle yapılır; belirsiz veya var olmayan
-  DST saati kaynakta çözülemiyorsa reddedilir, `fold` değeri tahmin edilmez.
-- Kanonik zaman metni `YYYY-MM-DDTHH:MM:SS.ffffffZ` biçimindedir: UTC ve sabit
-  altı mikrosaniye basamağı. Daha hassas girdi sessizce kesilmez; v1 sınırında
-  reddedilir ve ham kaynak korunur. Aynı anın farklı offset gösterimleri aynı
-  hash girdisini üretir. Manifest `time_policy_version=utc-v1` ile takvim ve
-  saat dilimi veri sürümlerini taşır. Yeni çalıştırmanın saati/UUID'si sonuç
-  hash'ine girmez; tasarımdaki kanonik aday/değer/olay kapsamı korunur.
+- If `value.tzinfo is None` or `value.utcoffset() is None`, the input is
+  rejected. An unknown optional time stays `None`. A naive value is never
+  assumed to be UTC or the machine's local zone and never completed with
+  `replace(tzinfo=UTC)`.
+- An instant with an explicit offset is normalised with `astimezone(UTC)` at
+  the input boundary. Comparisons, storage and hashes use UTC. Adapters that
+  need a clock use `datetime.now(UTC)`; the pure engine reads no clock and
+  takes `as_of` as a parameter.
+- The session date is a separate `date` field. Local session arithmetic uses a
+  versioned calendar and `America/New_York` time-zone data. An ambiguous or
+  non-existent DST time the source cannot resolve is rejected; `fold` is never
+  guessed.
+- Canonical time text is `YYYY-MM-DDTHH:MM:SS.ffffffZ`: UTC with exactly six
+  microsecond digits. Finer input is rejected, not truncated, and the raw
+  source is kept. Different offset renderings of one instant give the same
+  hash input. The manifest carries `time_policy_version=utc-v1` with the
+  calendar and time-zone data versions. A run's own clock time and UUID never
+  enter the result hash.
+- Text enters through one grammar, `parse_instant_text()`:
+  `YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm|-hh:mm)`. Everything `fromisoformat` would
+  silently rewrite raises `TimePolicyError`: more than six fraction digits,
+  offset-less text, a space separator, a comma fraction, basic format
+  (`20260908T134530Z`), week dates, seconds-less times, `24:00` and `+05:60`.
+  Fewer than six fraction digits are a decimal fraction (`.1` = 100000 µs);
+  `-00:00` is accepted as UTC. The space separator is rejected on purpose:
+  utc-v1 defines one interchange form, and because raw text is preserved the
+  rejection is lossless. `to_utc_instant()` turns the `OverflowError` from
+  `astimezone` (an `ArithmeticError`) into `TimePolicyError`.
 
-Ruff'ın `DTZ` ailesi şimdi etkinleştirilmiştir. DTZ ve `datetime` anotasyonu,
-dışarıdan gelen bir değerin tz-aware olduğunu çalışma zamanında kanıtlamaz.
-Mevcut dataclass'lar nominal sözleşmedir; #1 bunların giriş doğrulamasında naive
-reddini ve UTC normalizasyonunu, motor yazılmadan önce uygulamalıdır. #1'in
-kabul kontrolleri naive değerleri, offset döndürmeyen `tzinfo` nesnelerini,
-eşdeğer offset'leri ve DST sınırlarını kapsar; #4 aynı manifestle replay hash
-eşitliğini doğrular.
+Ruff's `DTZ` family is enabled, but neither `DTZ` nor a `datetime` annotation
+proves at runtime that an external value is tz-aware; the dataclasses remain
+nominal contracts.
 
-Kaynaklar: [Python aware/naive tanımı](https://docs.python.org/3.14/library/datetime.html#determining-if-an-object-is-aware-or-naive),
-[Ruff DTZ kuralları](https://docs.astral.sh/ruff/rules/#flake8-datetimez-dtz).
+Status: implemented in `src/swing/calculation/timebase.py` (`to_utc_instant`,
+`to_optional_utc_instant`, `canonical_instant_text`, `parse_instant_text`,
+`reject_ambiguous_local_time`) with tests in `tests/reference/`, landed with
+the decimal-v1 code. The CPython measurements behind each rejection are in the
+[2026-09-08 worklog entry](worklog/2026-09-08-iso8601-parser-and-first-ci.md).
+No production code calls these functions yet. #1 wires naive rejection and UTC
+normalisation into input validation before the engine is written, with
+acceptance checks for naive values, `tzinfo` objects that return no offset,
+equivalent offsets and DST boundaries; #4 verifies replay hash equality with
+the same manifest. The versioned session calendar, the `America/New_York` data
+and the manifest's `calendar_version`/`tzdata_version` fields are
+[#7](https://github.com/onurqnel/swing-trade/issues/7), together with the
+measured blocker (no `tzdata` package, no `+VERSION` under
+`/usr/share/zoneinfo`). Sources:
+[aware and naive objects](https://docs.python.org/3.14/library/datetime.html#determining-if-an-object-is-aware-or-naive),
+[Ruff DTZ rules](https://docs.astral.sh/ruff/rules/#flake8-datetimez-dtz).
 
 ## Minimum CI (2026-09-08)
 
-**Karar:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), push ve
-pull request için tek job çalıştırır. CPython `.python-version` dosyasından,
-uv 0.12.10 ve Node.js 24 açık sürüm seçimleriyle kurulur. Action referansları
-commit SHA'larına sabittir. `make install` iki kilit dosyasından bağımlılıkları
-kurar; doğrulama adımları `make check` ve ardından `make test` olur. Böylece
-yereldeki Ruff (DTZ dahil), biçimlendirme, strict mypy, yapılandırma ve web statik
-kontrolleri ile `tests/reference/` sözleşme testleri CI'da da aynı giriş
-noktalarını kullanır. `make test`, testler başarısız olursa ve hiç test
-toplanmazsa (pytest çıkış kodu 5) workflow'u başarısız yapar.
+**Decision:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs
+one job on push and pull request: CPython from `.python-version`, uv 0.12.10,
+Node.js 24, actions pinned to commit SHAs, then `make install`, `make check`
+and `make test`. Local and CI share the same entry points: Ruff including
+`DTZ`, formatting, strict mypy, configuration and web static checks, then the
+`tests/reference/` contract tests. `make test` fails the workflow when a test
+fails and when nothing is collected (pytest exit code 5).
 
-Yetki `contents: read` ile sınırlıdır, checkout kimlik bilgisini saklamaz ve
-işin süresi 10 dakikayla sınırlıdır. Servis, üretim işi, zamanlama, LLM çağrısı,
-tarayıcı testi veya ayrı build job'u eklenmez. Bu dar workflow önceki genel
-GitHub Actions ertelemesinin yerini alır; diğer otomasyonlar ertelenmeye devam
-eder. Başarılı `make check`, sayısal doğruluk veya replay kabulü değildir.
-
-Kurulum, resmî [uv GitHub Actions kılavuzunu](https://docs.astral.sh/uv/guides/integration/github/)
-ve [setup-node kullanımını](https://github.com/actions/setup-node) izler.
-Belge kontrol tarihi: 2026-09-08. Gerçekte çalıştırılan kontroller ve GitHub
-çalıştırma durumu [çalışma kaydında](worklog.md) tutulur.
-
-## Politika kodunun durumu ve utc-v1 metin dilbilgisi (2026-09-08)
-
-**Karar:** `decimal-v1` ve `utc-v1` kararlarının kodu ve bağımsız referans testleri
-#1 başlamadan `main`'e indi (`2f23115`, `c2044d8`): `src/swing/calculation/numeric.py`,
-`src/swing/calculation/timebase.py` ve `tests/reference/` altında elle yazılmış 111 test.
-Yukarıdaki iki bölümün "#1'de kurulmalıdır / #1 uygulamalıdır" ifadeleri bu tarihten
-sonra yalnız **bağlama** için geçerlidir: #1 politika fonksiyonlarını giriş sınırında
-çağırır ve `types.py` nominal sözleşmelerini korur. Politika fonksiyonlarını çağıran
-üretim kodu bu kayıt tarihinde yoktur. İki bölümün metni değiştirilmemiştir.
-
-`utc-v1` metin girişi `parse_instant_text()` ile tek dilbilgisine bağlıdır:
-`YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm|-hh:mm)`. Altıdan fazla kesir basamağı, offset taşımayan
-metin, boşluk ayırıcı, virgül kesri, temel biçim (`20260908T134530Z`), hafta tarihi,
-saniyesiz saat, `24:00` ve `+05:60` gibi `fromisoformat`'ın sessizce yeniden yazacağı
-değerler `TimePolicyError` ile reddedilir; altıdan az kesir basamağı ondalık kesir olarak
-okunur (`.1` = 100000 µs) ve `-00:00` UTC olarak kabul edilir. Boşluk ayırıcının reddi
-bilinçlidir: utc-v1 tek bir değişim biçimi tanımlar ve ham metin korunduğu için ret
-kayıpsızdır. `to_utc_instant()`, `astimezone` taşmasını (`OverflowError`, bir
-`ArithmeticError`) `TimePolicyError`'a çevirir. Gerekçe olan ölçümler
-[çalışma kaydının](worklog.md) 2026-09-08 girişlerindedir.
-
-Sürümlü seans takvimi, `America/New_York` saat dilimi verisi ve manifestteki
-`calendar_version`/`tzdata_version` alanlarının uygulaması [#7](https://github.com/onurqnel/swing-trade/issues/7) issue'sundadır;
-ölçülen engel (`tzdata` paketi yok, `/usr/share/zoneinfo` içinde `+VERSION` yok) orada
-kayıtlıdır. Tarayıcı senaryolarının (`web/tests/`) geri getirilmesi [#8](https://github.com/onurqnel/swing-trade/issues/8)
-issue'sundadır.
+Permissions are `contents: read`, checkout does not persist credentials, and
+the job times out after 10 minutes. No services, production jobs, schedules,
+LLM calls, browser tests or separate build job. This narrow workflow replaces
+the earlier blanket deferral of GitHub Actions; every other automation stays
+deferred. A green run is not numeric correctness or replay acceptance; run
+status is recorded in the [worklog](worklog.md).

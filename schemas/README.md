@@ -1,17 +1,19 @@
-# Şemalar
+# Schemas
 
-`extraction.schema.json`, `LLMExtractedRawData` tipine karşılık gelen taslak bir
-ham iddia zarfıdır. Sayısal iddialar string olarak kalır ve bilinmeyen alanlar
-reddedilir. Bu dosya henüz tam bir çıkarım servisi sözleşmesi veya çalıştırılabilir
-setup değildir.
+`extraction.schema.json` is a draft raw-claim envelope corresponding to the
+`LLMExtractedRawData` type. Numeric claims stay as strings and unknown fields
+are rejected. This file is not yet a complete extraction service contract or a
+runnable setup.
 
-`make config-check`, yerel kurulu JSON Schema uygulamasıyla şema söz dizimini
-doğrular; `$schema` URL'lerini indirmez. Ingestion uygulanırken açık tarih/saat
-kontrolleri, kaynağa göre kanıt sınırları, hak kontrolleri ve sembol çözümleme
-eklenmelidir. JSON biçimi tek başına doğruluk kanıtlamaz.
+`make config-check` validates the schema syntax with the locally installed JSON
+Schema implementation; it does not download `$schema` URLs. Explicit date/time
+checks, per-source evidence limits, entitlement checks, and symbol resolution
+must be added when ingestion is implemented. JSON format alone does not prove
+correctness.
 
-HTTP yanıtları bu dizindeki çıkarım şemasından ayrıdır:
-[API şemaları](../src/swing/api/schemas.py) Pydantic ile,
-[web istemcisi](../web/src/api/client.ts) Zod ile tanımlanır. Mevcut HTTP
-sözleşmesi yalnız `/api/health` yanıtıdır; LLM iddiasını hesaplanmış sonuca
-dönüştürmez. OpenAPI, çalışan FastAPI servisinin `/api/openapi.json` yolundadır.
+HTTP responses are separate from the extraction schema in this directory:
+[API schemas](../src/swing/api/schemas.py) are defined with Pydantic and the
+[web client](../web/src/api/client.ts) with Zod. The current HTTP contract is
+only the `/api/health` response; it does not convert an LLM claim into a
+computed result. OpenAPI is served by the running FastAPI service at
+`/api/openapi.json`.
