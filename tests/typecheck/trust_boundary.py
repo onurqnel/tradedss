@@ -4,6 +4,8 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from jsonschema import Draft202012Validator
+
 from swing.calculation.contracts import make_bar_revision
 from swing.calculation.numeric import MarketDecimalText, to_policy_decimal
 from swing.calculation.types import (
@@ -12,6 +14,7 @@ from swing.calculation.types import (
     LLMExtractedRawData,
     QualityStatus,
 )
+from swing.ingestion.text import validate_claim_payload
 
 if TYPE_CHECKING:
 
@@ -41,4 +44,10 @@ if TYPE_CHECKING:
             received_at=instant,
             ready_at=instant,
             raw_object_hash="0" * 64,
+        )
+
+    def _check_claim_boundary(validator: Draft202012Validator, payload: object) -> None:
+        # A validated claim is still the raw type; passing the schema authorizes no number.
+        _accepted: ComputedNumericResult = validate_claim_payload(  # type: ignore[assignment]
+            payload, validator=validator, source_text=""
         )

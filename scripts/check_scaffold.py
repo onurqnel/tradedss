@@ -10,6 +10,10 @@ from packaging.specifiers import SpecifierSet
 
 TOML_PATHS = ("pyproject.toml", "uv.lock")
 JSON_PATHS = (".claude/settings.json",)
+PAYLOAD_PATHS = (
+    ("fixtures/demo/manifest.json", "dataset-manifest.schema.json"),
+    ("fixtures/demo/text/note-0001.claim.json", "extraction.schema.json"),
+)
 
 
 def main() -> None:
@@ -35,13 +39,27 @@ def main() -> None:
         Requirement(dependency)
 
     schema_paths = sorted((root / "schemas").glob("*.schema.json"))
+    schemas: dict[str, Draft202012Validator] = {}
     for schema_path in schema_paths:
         schema = json.loads(schema_path.read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(schema)
+        schemas[schema_path.name] = Draft202012Validator(schema)
+
+    # Payload checks: the shipped manifest and claim must fit their schemas, not only exist.
+    # Hash agreement, evidence offsets and file bytes are the ingestion tests' job.
+    for relative_path, schema_name in PAYLOAD_PATHS:
+        payload = json.loads((root / relative_path).read_text(encoding="utf-8"))
+        errors = sorted(schemas[schema_name].iter_errors(payload), key=lambda e: e.json_path)
+        if errors:
+            raise SystemExit(
+                f"{relative_path}: {errors[0].json_path}: {errors[0].message} "
+                f"({len(errors)} error(s) against {schema_name})"
+            )
 
     print(
         f"Validated {len(TOML_PATHS)} TOML file(s), {len(JSON_PATHS)} JSON settings file(s), "
-        f"dependency declarations, and {len(schema_paths)} JSON schema(s)."
+        f"dependency declarations, {len(schema_paths)} JSON schema(s), and "
+        f"{len(PAYLOAD_PATHS)} payload(s)."
     )
 
 

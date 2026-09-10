@@ -1,0 +1,862 @@
+{
+  "coverage_end": "2026-08-28",
+  "coverage_start": "2025-08-15",
+  "dataset_id": "demo",
+  "dataset_version": "1",
+  "fixture": {
+    "bar_file_grammar": "fixture-csv-v1",
+    "benchmark": "BENCH",
+    "cutoff": {
+      "next_session_date": "2026-08-28",
+      "session_date": "2026-08-27",
+      "suggested_as_of": "2026-08-27T20:05:00.000000Z"
+    },
+    "data_only_files": [
+      {
+        "content_hash": "7b8b3a93b04777157fd6f046981337c63a770fc2b6563e0c7b0c06ce8f4e5df7",
+        "description": "The fixture's own session list (dates, kinds, UTC bounds); not loaded, the versioned calendar of #7 must reproduce it.",
+        "input_ref": "sessions.csv"
+      },
+      {
+        "content_hash": "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8",
+        "description": "The split and the dividend behind the price bases; not loaded until the corporate-action contract exists (#3/#4).",
+        "input_ref": "corporate_actions.csv"
+      }
+    ],
+    "feed": "fixture",
+    "generator": {
+      "script": "scripts/generate_demo_fixtures.py",
+      "version": "demo-fixtures-v1"
+    },
+    "inputs": {
+      "bars/daily/BENCH.raw.csv": {
+        "description": "daily bars of BENCH on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/BENCH.split_adjusted.csv": {
+        "description": "daily bars of BENCH on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/BENCH.total_return.csv": {
+        "description": "daily bars of BENCH on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SECT-A.raw.csv": {
+        "description": "daily bars of SECT-A on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SECT-A.split_adjusted.csv": {
+        "description": "daily bars of SECT-A on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SECT-A.total_return.csv": {
+        "description": "daily bars of SECT-A on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SECT-B.raw.csv": {
+        "description": "daily bars of SECT-B on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SECT-B.split_adjusted.csv": {
+        "description": "daily bars of SECT-B on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SECT-B.total_return.csv": {
+        "description": "daily bars of SECT-B on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A1.raw.csv": {
+        "description": "daily bars of SYN-A1 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A1.split_adjusted.csv": {
+        "description": "daily bars of SYN-A1 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A1.total_return.csv": {
+        "description": "daily bars of SYN-A1 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A10.raw.csv": {
+        "description": "daily bars of SYN-A10 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A10.split_adjusted.csv": {
+        "description": "daily bars of SYN-A10 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A10.total_return.csv": {
+        "description": "daily bars of SYN-A10 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A2.raw.csv": {
+        "description": "daily bars of SYN-A2 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A2.split_adjusted.csv": {
+        "description": "daily bars of SYN-A2 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A2.total_return.csv": {
+        "description": "daily bars of SYN-A2 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A3.raw.csv": {
+        "description": "daily bars of SYN-A3 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A3.split_adjusted.csv": {
+        "description": "daily bars of SYN-A3 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A3.total_return.csv": {
+        "description": "daily bars of SYN-A3 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A4.raw.csv": {
+        "description": "daily bars of SYN-A4 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A4.split_adjusted.csv": {
+        "description": "daily bars of SYN-A4 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A4.total_return.csv": {
+        "description": "daily bars of SYN-A4 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A5.raw.csv": {
+        "description": "daily bars of SYN-A5 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A5.split_adjusted.csv": {
+        "description": "daily bars of SYN-A5 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A5.total_return.csv": {
+        "description": "daily bars of SYN-A5 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A6.raw.csv": {
+        "description": "daily bars of SYN-A6 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A6.split_adjusted.csv": {
+        "description": "daily bars of SYN-A6 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A6.total_return.csv": {
+        "description": "daily bars of SYN-A6 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A7.raw.csv": {
+        "description": "daily bars of SYN-A7 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A7.split_adjusted.csv": {
+        "description": "daily bars of SYN-A7 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A7.total_return.csv": {
+        "description": "daily bars of SYN-A7 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A8.raw.csv": {
+        "description": "daily bars of SYN-A8 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A8.split_adjusted.csv": {
+        "description": "daily bars of SYN-A8 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A8.total_return.csv": {
+        "description": "daily bars of SYN-A8 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A9.raw.csv": {
+        "description": "daily bars of SYN-A9 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A9.split_adjusted.csv": {
+        "description": "daily bars of SYN-A9 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-A9.total_return.csv": {
+        "description": "daily bars of SYN-A9 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-B1.raw.csv": {
+        "description": "daily bars of SYN-B1 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-B1.split_adjusted.csv": {
+        "description": "daily bars of SYN-B1 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-B1.total_return.csv": {
+        "description": "daily bars of SYN-B1 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-B2.raw.csv": {
+        "description": "daily bars of SYN-B2 on the raw basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-B2.split_adjusted.csv": {
+        "description": "daily bars of SYN-B2 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/daily/SYN-B2.total_return.csv": {
+        "description": "daily bars of SYN-B2 on the total_return basis, sessions 2025-08-15 to 2026-08-27",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-27T20:01:00.000000Z",
+        "received_at": "2026-08-27T20:01:00.000000Z"
+      },
+      "bars/minute/SYN-A1.2025-11-28.csv": {
+        "description": "minute bars of SYN-A1 on the early_close session 2025-11-28",
+        "media_type": "text/csv",
+        "ready_at": "2025-11-28T18:01:00.000000Z",
+        "received_at": "2025-11-28T18:01:00.000000Z"
+      },
+      "bars/minute/SYN-A1.2026-08-28.csv": {
+        "description": "minute bars of SYN-A1 on the regular session 2026-08-28",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-28T20:01:00.000000Z",
+        "received_at": "2026-08-28T20:01:00.000000Z"
+      },
+      "bars/minute/SYN-A2.2025-11-28.csv": {
+        "description": "minute bars of SYN-A2 on the early_close session 2025-11-28",
+        "media_type": "text/csv",
+        "ready_at": "2025-11-28T18:01:00.000000Z",
+        "received_at": "2025-11-28T18:01:00.000000Z"
+      },
+      "bars/minute/SYN-A2.2026-08-28.csv": {
+        "description": "minute bars of SYN-A2 on the regular session 2026-08-28",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-28T20:01:00.000000Z",
+        "received_at": "2026-08-28T20:01:00.000000Z"
+      },
+      "bars/minute/SYN-A2.2026-08-28.open-snapshot.csv": {
+        "description": "the 19:59Z minute bar of SYN-A2 as first observed while still open; the closed bar is its second revision",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-28T19:59:30.000000Z",
+        "received_at": "2026-08-28T19:59:30.000000Z"
+      },
+      "bars/next_session/daily.raw.csv": {
+        "description": "daily bars of the following session 2026-08-28 on the raw basis; ready only after the cutoff",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-28T20:01:00.000000Z",
+        "received_at": "2026-08-28T20:01:00.000000Z"
+      },
+      "bars/next_session/daily.split_adjusted.csv": {
+        "description": "daily bars of the following session 2026-08-28 on the split_adjusted basis; ready only after the cutoff",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-28T20:01:00.000000Z",
+        "received_at": "2026-08-28T20:01:00.000000Z"
+      },
+      "bars/next_session/daily.total_return.csv": {
+        "description": "daily bars of the following session 2026-08-28 on the total_return basis; ready only after the cutoff",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-28T20:01:00.000000Z",
+        "received_at": "2026-08-28T20:01:00.000000Z"
+      },
+      "instruments/identifier_history.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "instruments/instruments.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "instruments/sector_membership.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "text/note-0001.claim.json": {
+        "description": "one prepared raw-claim payload (extractor_type=fixture on the run, not in the payload)",
+        "media_type": "application/json",
+        "ready_at": "2026-08-28T01:13:00.000000Z",
+        "received_at": "2026-08-28T01:13:00.000000Z"
+      },
+      "text/note-0001.md": {
+        "description": "one original note by the owner; the pasted shell and URL text is literal data",
+        "media_type": "text/markdown",
+        "ready_at": "2026-08-28T01:12:00.000000Z",
+        "received_at": "2026-08-28T01:12:00.000000Z"
+      }
+    },
+    "instruments": {
+      "BENCH": {
+        "instrument_type": "etf",
+        "role": "benchmark",
+        "sector": null,
+        "series": "arithmetic close_0=400.00 step=0.20 a=2.00 volume=10000000",
+        "symbol": "BNCH"
+      },
+      "SECT-A": {
+        "instrument_type": "etf",
+        "role": "sector proxy of SYN-A",
+        "sector": null,
+        "series": "arithmetic close_0=50.00 step=0.10 a=0.50 volume=5000000",
+        "symbol": "XSA"
+      },
+      "SECT-B": {
+        "instrument_type": "etf",
+        "role": "sector proxy of SYN-B",
+        "sector": null,
+        "series": "arithmetic close_0=80.00 step=-0.05 a=0.40 volume=5000000",
+        "symbol": "XSB"
+      },
+      "SYN-A1": {
+        "instrument_type": "common_stock",
+        "role": "reclaim candidate: passes stages 1-5; above, lost, reclaimed on the following session",
+        "sector": "SYN-A",
+        "series": "scripted: arithmetic close_0=40.00 step=0.25 a=1.00 to 239, base 99.00/98.00 (a=1.00, V=1000000) then 99.20..99.60 (a=0.40, V=700000); sessions 73 and 260 from minutes",
+        "symbol": "ALFA"
+      },
+      "SYN-A10": {
+        "instrument_type": "common_stock",
+        "role": "closed form; fails stage 3",
+        "sector": "SYN-A",
+        "series": "arithmetic close_0=120.00 step=0.15 a=1.20 volume=1000000",
+        "symbol": "JULI"
+      },
+      "SYN-A2": {
+        "instrument_type": "common_stock",
+        "role": "second candidate: passes stages 1-5; first breakout only on the following session, no event",
+        "sector": "SYN-A",
+        "series": "scripted: arithmetic close_0=60.00 step=0.20 a=1.20 to 239, base 108.00/107.00 (a=1.20, V=1000000) then 108.40..109.20 (a=0.50, V=600000); sessions 73 and 260 from minutes",
+        "symbol": "BRVO"
+      },
+      "SYN-A3": {
+        "instrument_type": "common_stock",
+        "role": "closed form; fails stage 3 (ATR5/ATR20 = 1)",
+        "sector": "SYN-A",
+        "series": "arithmetic close_0=100.00 step=0.10 a=1.00 volume=1000000",
+        "symbol": "CHAR"
+      },
+      "SYN-A4": {
+        "instrument_type": "common_stock",
+        "role": "passes stage 3, fails stage 4 (down-day dollar volume dominates)",
+        "sector": "SYN-A",
+        "series": "scripted: arithmetic close_0=50.00 step=0.10 a=1.00 to 239, then alternating +0.30 (V=600000) / -0.10 (V=1800000) with a=1.00, then D,U,D,U,D at V=400000 with a=0.40",
+        "symbol": "DELT"
+      },
+      "SYN-A5": {
+        "instrument_type": "common_stock",
+        "role": "closed form, declining; fails stage 2 (close below SMA50)",
+        "sector": "SYN-A",
+        "series": "arithmetic close_0=90.00 step=-0.10 a=0.60 volume=1000000",
+        "symbol": "ECHO"
+      },
+      "SYN-A6": {
+        "instrument_type": "common_stock",
+        "role": "2-for-1 split effective 2026-03-23 (index 150): raw differs from split_adjusted before it",
+        "sector": "SYN-A",
+        "series": "arithmetic (split_adjusted) close_0=30.00 step=0.05 a=0.30 volume=1000000; raw before index 150 = prices x2, volume 500000",
+        "symbol": "FOXT"
+      },
+      "SYN-A7": {
+        "instrument_type": "common_stock",
+        "role": "cash dividend 0.50 ex 2026-06-04 (index 201) after a 50.00 close: total_return differs before it",
+        "sector": "SYN-A",
+        "series": "arithmetic (split_adjusted) close_0=40.00 step=0.05 a=0.40 volume=1000000; total_return before index 201 = prices x0.99 at four decimals",
+        "symbol": "GOLF"
+      },
+      "SYN-A8": {
+        "instrument_type": "common_stock",
+        "role": "data gap: the 2026-08-14 session (index 250) is absent",
+        "sector": "SYN-A",
+        "series": "arithmetic close_0=40.00 step=0.05 a=0.40 volume=1000000 with index 250 skipped",
+        "symbol": "HOTL"
+      },
+      "SYN-A9": {
+        "instrument_type": "common_stock",
+        "role": "closed form; fails stage 3",
+        "sector": "SYN-A",
+        "series": "arithmetic close_0=80.00 step=0.10 a=0.80 volume=1000000",
+        "symbol": "INDI"
+      },
+      "SYN-B1": {
+        "instrument_type": "common_stock",
+        "role": "leakage trap: raw close 4.99 at the cutoff, 5.01 on the following session, 5.02 in the later correction",
+        "sector": "SYN-B",
+        "series": "arithmetic close_0=2.40 step=0.01 a=0.05 volume=10000000 to 259; session 260 scripted 4.99/5.06/4.94/5.01",
+        "symbol": "0KILO"
+      },
+      "SYN-B2": {
+        "instrument_type": "common_stock",
+        "role": "outside the universe: 150 sessions of history and median dollar volume below 20 million",
+        "sector": "SYN-B",
+        "series": "arithmetic close_0=30.00 step=0.10 a=0.50 volume=300000 from index 110",
+        "symbol": "LIMA.B"
+      }
+    },
+    "later_revisions": [
+      {
+        "content_hash": "60b8389e37b65500e3725b14e6d7fd317cec1d49e60bfd40837f0a10595cc37f",
+        "description": "Correction of SYN-B1's 2026-08-27 bar (close 5.02 instead of 4.99) received after the cutoff; a replay under this manifest must not see it, a run that includes it flips the trap stock into the universe.",
+        "input_kind": "bar_file",
+        "input_ref": "corrections/SYN-B1.2026-08-27.csv",
+        "ready_at": "2026-08-28T06:00:00.000000Z",
+        "received_at": "2026-08-28T06:00:00.000000Z"
+      }
+    ],
+    "receipt_rule": {
+      "description": "Simulated live collection: every bar is received 5 s and ready 60 s after its interval end (the design's completion wait); a raw object is received when its last row is ready. Nothing is backdated.",
+      "ready_after_interval_end_seconds": 60,
+      "received_after_interval_end_seconds": 5
+    },
+    "sectors": {
+      "SYN-A": {
+        "proxy": "SECT-A"
+      },
+      "SYN-B": {
+        "proxy": "SECT-B"
+      }
+    },
+    "sessions_file": "sessions.csv",
+    "text": {
+      "content_revision": {
+        "content_revision_id": "note-0001-r1",
+        "edited_at": null,
+        "input_ref": "text/note-0001.md",
+        "language": "en",
+        "platform_content_id": "note-0001",
+        "published_at": "2026-08-28T01:10:00.000000Z",
+        "ready_at": "2026-08-28T01:12:00.000000Z",
+        "received_at": "2026-08-28T01:12:00.000000Z",
+        "retention_until": null
+      },
+      "extraction_run": {
+        "claim_ref": "text/note-0001.claim.json",
+        "extraction_run_id": "xr-fixture-0001",
+        "extractor_type": "fixture",
+        "finished_at": "2026-08-28T01:13:00.000000Z",
+        "model_identity": null,
+        "prompt_version": null,
+        "schema_version": "urn:swing-trade:schema:extracted-raw-data:v1",
+        "started_at": "2026-08-28T01:13:00.000000Z"
+      },
+      "source": {
+        "display_name": "Owner notes",
+        "platform": "owner_note",
+        "platform_user_id": "owner",
+        "rights": {
+          "collection": true,
+          "decided_at": "2026-08-28T01:00:00.000000Z",
+          "display": true,
+          "model_transmission": false,
+          "note": "Original note by the owner: collection, storage and display permitted; no model transmission while no model is called (design 04, step 1).",
+          "storage": true
+        },
+        "source_id": "owner-notes"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "content_hash": "4c37858a5c28635339c9dfb8d83c72992c800cc262bf4c22828c2c20a72fa4d0",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/BENCH.raw.csv"
+    },
+    {
+      "content_hash": "004b128558f5421719d3c3c81a391b316ffb94eea81b3ce02f22de158fde592b",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/BENCH.split_adjusted.csv"
+    },
+    {
+      "content_hash": "72b114905c5233f21222c4e7673785f708a91317a41170024884665dba6dcdf2",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/BENCH.total_return.csv"
+    },
+    {
+      "content_hash": "9d595b6f82d3ba5385a5c167eee8421990e703671e16630385b77304d3c5e04e",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SECT-A.raw.csv"
+    },
+    {
+      "content_hash": "613f4a37892d9109b6adc81c3e09b9f5c97139943c8b0af47e55829b96a000c2",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SECT-A.split_adjusted.csv"
+    },
+    {
+      "content_hash": "f25ef94782db5993b0744340fb1cb208c25ff1b89f9c5b07492a305802baa9d5",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SECT-A.total_return.csv"
+    },
+    {
+      "content_hash": "bb08d67f7b2440086111b5cac426fa7037575ebd01383fe4331b3072b40ed80c",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SECT-B.raw.csv"
+    },
+    {
+      "content_hash": "5dfa26ddba7e1ff075226a99dc7232bddc0c9144ef50cfac4a6c145482eb5d17",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SECT-B.split_adjusted.csv"
+    },
+    {
+      "content_hash": "2bf8cfac9c7d73de37aa51272ea2bbc8653a70f6aca119e499b6da3016d4e41d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SECT-B.total_return.csv"
+    },
+    {
+      "content_hash": "c1c7b8fece3129aded5c41d17ba7401ea31d085d864c7e6df9627e8985c0a932",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A1.raw.csv"
+    },
+    {
+      "content_hash": "bcd3362b505bcbdfe57e6b5b3a95453dc174d9e21f5128df07431714c9b4fc8c",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A1.split_adjusted.csv"
+    },
+    {
+      "content_hash": "7e605c7cf8cd3d7b8cb0a5bae2d7da2ac0cb022eb0d2147f022fad985a7a7b27",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A1.total_return.csv"
+    },
+    {
+      "content_hash": "b6d7bae6bcbabac81f0bd17043b5ca94d97fcf554cca48f01ae9068454408454",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A10.raw.csv"
+    },
+    {
+      "content_hash": "511bfde1098fe7174df9fcbbdff05ae525ccf9a45e714b7e423ad7fc2870a7c6",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A10.split_adjusted.csv"
+    },
+    {
+      "content_hash": "7a4a8a18c83f4ce2c0c7f3393baad257612ace0230cede891b28f61b48858e4e",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A10.total_return.csv"
+    },
+    {
+      "content_hash": "5ecd144552196439bd7ecc0961aa8cf7886bbda3810bdafe06f425e32b817efd",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A2.raw.csv"
+    },
+    {
+      "content_hash": "7243ecd713e8f359e5bc98d15e26f7977cd8020379e6de424d3b0e83bea78f30",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A2.split_adjusted.csv"
+    },
+    {
+      "content_hash": "fdd3d837078679c6eefafc64e47670d715f7b2282551ff22ca00138c36b08b48",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A2.total_return.csv"
+    },
+    {
+      "content_hash": "c9c683ccbe70a7bccbdf714f47a1ae97770057eb3f27b29d468a98b208f3421d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A3.raw.csv"
+    },
+    {
+      "content_hash": "7ee3ff2bdc429c4c8b4df5c45752e5ca13402a6946a8dd40ae9c4df0397b6fce",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A3.split_adjusted.csv"
+    },
+    {
+      "content_hash": "3f09e72e4da0028ee540e2fd1d50d776cfa648bd513af8b06f969c83ad6a2105",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A3.total_return.csv"
+    },
+    {
+      "content_hash": "e726cab437e8ef095c1b8e2ff6f6161698e27001339a9cc58e22626d55dd7726",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A4.raw.csv"
+    },
+    {
+      "content_hash": "645438573a06369ef5ea3eb448315996dce8f4fc3f499ca368bb19129d68dbbd",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A4.split_adjusted.csv"
+    },
+    {
+      "content_hash": "3d2206b14bbc1c7001a5812039c76794d9a8753c2a5fc826f638f452fc325a9e",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A4.total_return.csv"
+    },
+    {
+      "content_hash": "fed8e953c44354a5c4e2a4f6fea06944bad53ad869f9b53412e5b3b0579a6fc5",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A5.raw.csv"
+    },
+    {
+      "content_hash": "168e85976fc270bc733ac15f2c18757b2f46f433ef6ee96950584dd51c0eebc4",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A5.split_adjusted.csv"
+    },
+    {
+      "content_hash": "34bcbc598c5ffde53d35eae8fc91678451655733ad4fcd0b74c73f955c0b97ee",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A5.total_return.csv"
+    },
+    {
+      "content_hash": "c2ce68a6fa4c4378f45f42d9c75a05c44c0f0d4e5ba5aa898dc47f058989efaa",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A6.raw.csv"
+    },
+    {
+      "content_hash": "0126d7bcbb1cc0ecf259c3324d1de8e2e785c2b070ff7ec609dc2533137241e3",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A6.split_adjusted.csv"
+    },
+    {
+      "content_hash": "e3455ea6ca5de7b33104fc0f6ef20703608cb20b8ecf02f68dc4d1d404f52c48",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A6.total_return.csv"
+    },
+    {
+      "content_hash": "bb8c756249064915d98695387199ccc72ad2f7390cbeff57a142f0f56f5a29d8",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A7.raw.csv"
+    },
+    {
+      "content_hash": "73bde273ab546bf68716e0cc6ae2e2c45d5571fe6dc371dfe43b3768ffefe6ad",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A7.split_adjusted.csv"
+    },
+    {
+      "content_hash": "30082105dafc82cc9fe1ac456281491554b59595cc801d3995360e1237028527",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A7.total_return.csv"
+    },
+    {
+      "content_hash": "cb8ff8cbd55cd54ba9762825be327a5b96ed2050334036a6f76e7aea30aed521",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A8.raw.csv"
+    },
+    {
+      "content_hash": "7bf514c4d8b316034111ad60c05709b988ad76e4844ac80b033fbb2181bcb67d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A8.split_adjusted.csv"
+    },
+    {
+      "content_hash": "0a39212eaad7028cca1954951a0f5757f333066b14125955ff9168879a9a1263",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A8.total_return.csv"
+    },
+    {
+      "content_hash": "67f54548b22645b437ed2cfd28914f981b6c7e9f45b72a804832c23055886ea2",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A9.raw.csv"
+    },
+    {
+      "content_hash": "aef0af4d93ad57f236bfe10ee702c4a62791166cf672c1eb2da2d86302675528",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A9.split_adjusted.csv"
+    },
+    {
+      "content_hash": "dc2c694558361731155ba69f401f085e4427d07a5f5abca4a786ec1758c10d7d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-A9.total_return.csv"
+    },
+    {
+      "content_hash": "e16b0b99a8369d84fdd31037d3a38395a48aeaf8265d61b6c14a23126b2527fc",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-B1.raw.csv"
+    },
+    {
+      "content_hash": "d89595feb76e25d9c006fe31d31b7f9ea990ed44383e4005b9e7c2a13c6fdea5",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-B1.split_adjusted.csv"
+    },
+    {
+      "content_hash": "363265e03fa3a43f37361015b3a84a01b1681ef78bd5249322bc6f6e7c0f21c9",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-B1.total_return.csv"
+    },
+    {
+      "content_hash": "927d40e89b15643ea985cc937839966a6230cf323f7a3bac2962c1fcd1dfb65b",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-B2.raw.csv"
+    },
+    {
+      "content_hash": "cd6e4f709fd9df5bfb4de2c7a60abc96b8f79e52c57e6ef39963b1c2140f9b06",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-B2.split_adjusted.csv"
+    },
+    {
+      "content_hash": "74075947a69bf17a7c73486d8b0b101d36ad97ebf1a0210bdbac8e93f4e2372e",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/SYN-B2.total_return.csv"
+    },
+    {
+      "content_hash": "38184302b45a37d9a2b6d49080545b847208ca852827ba50e5e8411aad4b4c32",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/SYN-A1.2025-11-28.csv"
+    },
+    {
+      "content_hash": "07141672e5febdaa5aac8708ce099f6ce1c54e1d1fbec97904e55651b9e198c6",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/SYN-A1.2026-08-28.csv"
+    },
+    {
+      "content_hash": "5782df831b900a5b16c3c6138ab7c9c51686250e948ac3acb78cc70caaab6378",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/SYN-A2.2025-11-28.csv"
+    },
+    {
+      "content_hash": "32edc1de208b985cb9b36fc9c1d9d823b1a95ccbd4a82f031b1c658b59f834bc",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/SYN-A2.2026-08-28.csv"
+    },
+    {
+      "content_hash": "d731db671fb8d2e03f2978ae5a1fff90475521ba813e257fdba216659242de1f",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/SYN-A2.2026-08-28.open-snapshot.csv"
+    },
+    {
+      "content_hash": "bada5549587963eb860c454967e678c904b1ea78df3e09084007763ebd41ce6a",
+      "input_kind": "bar_file",
+      "input_ref": "bars/next_session/daily.raw.csv"
+    },
+    {
+      "content_hash": "b47498b9c0c997190f003c4ad565c6ccc98c0a50c230cb14a4382ad1642bc745",
+      "input_kind": "bar_file",
+      "input_ref": "bars/next_session/daily.split_adjusted.csv"
+    },
+    {
+      "content_hash": "09f81a4b5e933c0303cc50440b6cc2ae85b59f5ef28ebadb95ba651492b729e8",
+      "input_kind": "bar_file",
+      "input_ref": "bars/next_session/daily.total_return.csv"
+    },
+    {
+      "content_hash": "148b76a5a4de60244b82a9837fb86f993e4260f9232bcc7b98d462dd52848438",
+      "input_kind": "claim",
+      "input_ref": "text/note-0001.claim.json"
+    },
+    {
+      "content_hash": "385a94ff260e6fcef9f5472ce4623a7222bc1267c0bad3dfdb0a85f8ec564479",
+      "input_kind": "identifier_history_file",
+      "input_ref": "instruments/identifier_history.csv"
+    },
+    {
+      "content_hash": "6a0cf6f8468ca61bd7f72e03f4d40e39c47c1bd89399dfe7ad1f180989186784",
+      "input_kind": "instrument_file",
+      "input_ref": "instruments/instruments.csv"
+    },
+    {
+      "content_hash": "8c203c156360b5dc78712f81b4e8f3e19ee28160c0bc9f22ad5d9d8fdf59d1dd",
+      "input_kind": "note",
+      "input_ref": "text/note-0001.md"
+    },
+    {
+      "content_hash": "fcfc4d30f76a0f32657cc8dad0dba788a74d070e729916aa30b0df8078c0d681",
+      "input_kind": "sector_membership_file",
+      "input_ref": "instruments/sector_membership.csv"
+    }
+  ],
+  "instrument_ids": [
+    "BENCH",
+    "SECT-A",
+    "SECT-B",
+    "SYN-A1",
+    "SYN-A10",
+    "SYN-A2",
+    "SYN-A3",
+    "SYN-A4",
+    "SYN-A5",
+    "SYN-A6",
+    "SYN-A7",
+    "SYN-A8",
+    "SYN-A9",
+    "SYN-B1",
+    "SYN-B2"
+  ],
+  "manifest_hash": "b0a59cd6434d6e06fe6ef5c9369060854de8ce99369e1f9b7367ccf234d18461",
+  "numeric_policy_version": "decimal-v1",
+  "time_policy_version": "utc-v1"
+}

@@ -32,9 +32,12 @@ from swing.calculation.types import (
     BarKey,
     BarRevision,
     CalculationRunManifest,
+    ContentRevision,
     DatasetManifest,
     DatasetManifestInput,
+    ExtractionRun,
     IdentifierHistory,
+    IngestionAttempt,
     Instrument,
     MarketSession,
     PriceBasis,
@@ -45,6 +48,7 @@ from swing.calculation.types import (
     SessionKind,
     SetupInstance,
     SetupVersion,
+    SourceRecord,
     Timeframe,
 )
 
@@ -575,3 +579,146 @@ def _receipt_window(received_at: datetime, ready_at: datetime) -> tuple[datetime
     if ready < received:
         raise ContractError("ready_at must not precede received_at")
     return received, ready
+
+
+def make_ingestion_attempt(
+    *,
+    raw_object_hash: str,
+    input_kind: str,
+    feed: str | None,
+    grammar_version: str,
+    started_at: datetime,
+    finished_at: datetime,
+    status: str,
+    rows_read: int,
+    revisions_inserted: int,
+    revisions_existing: int,
+    error: str | None,
+) -> IngestionAttempt:
+    if status not in ("succeeded", "rejected"):
+        raise ContractError("status must be 'succeeded' or 'rejected'")
+    if (status == "rejected") != (error is not None):
+        raise ContractError("a rejected attempt carries an error text and a succeeded one none")
+    start = to_utc_instant(started_at)
+    end = to_utc_instant(finished_at)
+    if end < start:
+        raise ContractError("finished_at must not precede started_at")
+    for name, value in (
+        ("rows_read", rows_read),
+        ("revisions_inserted", revisions_inserted),
+        ("revisions_existing", revisions_existing),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ContractError(f"{name} must be a non-negative int")
+    return IngestionAttempt(
+        raw_object_hash=_require_sha256("raw_object_hash", raw_object_hash),
+        input_kind=_require_text("input_kind", input_kind),
+        feed=_optional_text("feed", feed),
+        grammar_version=_require_text("grammar_version", grammar_version),
+        started_at=start,
+        finished_at=end,
+        status=status,
+        rows_read=rows_read,
+        revisions_inserted=revisions_inserted,
+        revisions_existing=revisions_existing,
+        error=error,
+    )
+
+
+def make_source_record(
+    *,
+    source_id: str,
+    platform: str,
+    platform_user_id: str,
+    display_name: str | None,
+    rights_collection: bool,
+    rights_model_transmission: bool,
+    rights_storage: bool,
+    rights_display: bool,
+    rights_note: str,
+    rights_decided_at: datetime,
+) -> SourceRecord:
+    for name, value in (
+        ("rights_collection", rights_collection),
+        ("rights_model_transmission", rights_model_transmission),
+        ("rights_storage", rights_storage),
+        ("rights_display", rights_display),
+    ):
+        if not isinstance(value, bool):
+            raise ContractError(f"{name} must be a bool")
+    return SourceRecord(
+        source_id=_require_text("source_id", source_id),
+        platform=_require_text("platform", platform),
+        platform_user_id=_require_text("platform_user_id", platform_user_id),
+        display_name=display_name,
+        rights_collection=rights_collection,
+        rights_model_transmission=rights_model_transmission,
+        rights_storage=rights_storage,
+        rights_display=rights_display,
+        rights_note=_require_text("rights_note", rights_note),
+        rights_decided_at=to_utc_instant(rights_decided_at),
+    )
+
+
+def make_content_revision(
+    *,
+    content_revision_id: str,
+    source_id: str,
+    platform_content_id: str,
+    language: str,
+    published_at: datetime | None,
+    edited_at: datetime | None,
+    received_at: datetime,
+    ready_at: datetime,
+    raw_object_hash: str,
+    content_hash: str,
+    retention_until: datetime | None,
+) -> ContentRevision:
+    received, ready = _receipt_window(received_at, ready_at)
+    return ContentRevision(
+        content_revision_id=_require_text("content_revision_id", content_revision_id),
+        source_id=_require_text("source_id", source_id),
+        platform_content_id=_require_text("platform_content_id", platform_content_id),
+        language=_require_text("language", language),
+        published_at=to_optional_utc_instant(published_at),
+        edited_at=to_optional_utc_instant(edited_at),
+        received_at=received,
+        ready_at=ready,
+        raw_object_hash=_require_sha256("raw_object_hash", raw_object_hash),
+        content_hash=_require_sha256("content_hash", content_hash),
+        retention_until=to_optional_utc_instant(retention_until),
+    )
+
+
+def make_extraction_run(
+    *,
+    extraction_run_id: str,
+    extractor_type: str,
+    model_identity: str | None,
+    prompt_version: str | None,
+    schema_version: str,
+    input_hash: str,
+    output_hash: str,
+    started_at: datetime,
+    finished_at: datetime,
+) -> ExtractionRun:
+    """A fixture run names no model and no prompt; it is never presented as an LLM run."""
+    if extractor_type not in ("fixture", "llm"):
+        raise ContractError("extractor_type must be 'fixture' or 'llm'")
+    if (extractor_type == "fixture") != (model_identity is None and prompt_version is None):
+        raise ContractError("a fixture run has no model or prompt; an llm run names both")
+    start = to_utc_instant(started_at)
+    end = to_utc_instant(finished_at)
+    if end < start:
+        raise ContractError("finished_at must not precede started_at")
+    return ExtractionRun(
+        extraction_run_id=_require_text("extraction_run_id", extraction_run_id),
+        extractor_type=extractor_type,
+        model_identity=_optional_text("model_identity", model_identity),
+        prompt_version=_optional_text("prompt_version", prompt_version),
+        schema_version=_require_text("schema_version", schema_version),
+        input_hash=_require_sha256("input_hash", input_hash),
+        output_hash=_require_sha256("output_hash", output_hash),
+        started_at=start,
+        finished_at=end,
+    )

@@ -1,0 +1,2 @@
+instrument_id,timeframe,price_basis,interval_start,interval_end,open,high,low,close,volume,is_closed,provider_available_at,received_at,ready_at
+SYN-A2,1m,raw,2026-08-28T19:59:00Z,2026-08-28T20:00:00Z,110.70,110.70,110.70,110.70,900,false,,2026-08-28T19:59:30Z,2026-08-28T19:59:30Z

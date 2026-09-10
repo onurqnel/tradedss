@@ -244,3 +244,72 @@ class CalculationRunManifest:
     tzdata_version: str | None
     canonical_output_contract_version: str
     manifest_hash: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class IngestionAttempt:
+    """One attempt to load one raw object; a rejected file keeps its object and its error."""
+
+    raw_object_hash: str
+    input_kind: str
+    feed: str | None
+    grammar_version: str
+    started_at: datetime
+    finished_at: datetime
+    status: str
+    rows_read: int
+    revisions_inserted: int
+    revisions_existing: int
+    error: str | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SourceRecord:
+    """A text source with its four recorded rights decisions (design 04, step 1)."""
+
+    source_id: str
+    platform: str
+    platform_user_id: str
+    display_name: str | None
+    rights_collection: bool
+    rights_model_transmission: bool
+    rights_storage: bool
+    rights_display: bool
+    rights_note: str
+    rights_decided_at: datetime
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ContentRevision:
+    """One observed revision of one piece of content; the bytes are the raw object."""
+
+    content_revision_id: str
+    source_id: str
+    platform_content_id: str
+    language: str
+    published_at: datetime | None
+    edited_at: datetime | None
+    received_at: datetime
+    ready_at: datetime
+    raw_object_hash: str
+    content_hash: str
+    retention_until: datetime | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ExtractionRun:
+    """Run-level extraction metadata; `extractor_type=fixture` names no model or prompt."""
+
+    extraction_run_id: str
+    extractor_type: str
+    model_identity: str | None
+    prompt_version: str | None
+    schema_version: str
+    input_hash: str
+    output_hash: str
+    started_at: datetime
+    finished_at: datetime

@@ -46,6 +46,15 @@ CORE_TABLES = {
     "signal_event",
 }
 
+# migrations/0002_ingestion_text.sql (issue #2).
+INGESTION_TEXT_TABLES = {
+    "ingestion_attempt",
+    "source",
+    "content_revision",
+    "extraction_run",
+    "claim",
+}
+
 
 def _tables(connection: Connection[tuple[Any, ...]]) -> set[str]:
     rows = connection.execute(
@@ -76,7 +85,7 @@ def _applied(connection: Connection[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
 
 def test_discovery_reads_the_repository_migrations() -> None:
     migrations = discover_migrations(MIGRATIONS_DIR)
-    assert [(m.version, m.name) for m in migrations] == [(1, "core")]
+    assert [(m.version, m.name) for m in migrations] == [(1, "core"), (2, "ingestion_text")]
     assert migrations[0].checksum == hashlib.sha256(migrations[0].path.read_bytes()).hexdigest()
     assert "BEGIN" not in migrations[0].sql.upper().split()
     assert "COMMIT" not in migrations[0].sql.upper().split()
@@ -120,10 +129,19 @@ def test_a_missing_directory_is_a_discovery_error(tmp_path: Path) -> None:
 def test_upgrade_creates_the_core_tables(db_connection: Connection[tuple[Any, ...]]) -> None:
     assert _tables(db_connection) == set()
     outcomes = apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
-    assert [(o.version, o.name, o.status) for o in outcomes] == [(1, "core", "applied")]
-    assert _tables(db_connection) == CORE_TABLES | {"schema_migration"}
-    expected_checksum = hashlib.sha256((MIGRATIONS_DIR / "0001_core.sql").read_bytes()).hexdigest()
-    assert _applied(db_connection) == [(1, "core", expected_checksum)]
+    assert [(o.version, o.name, o.status) for o in outcomes] == [
+        (1, "core", "applied"),
+        (2, "ingestion_text", "applied"),
+    ]
+    assert _tables(db_connection) == CORE_TABLES | INGESTION_TEXT_TABLES | {"schema_migration"}
+    assert _applied(db_connection) == [
+        (
+            version,
+            name,
+            hashlib.sha256((MIGRATIONS_DIR / f"{version:04d}_{name}.sql").read_bytes()).hexdigest(),
+        )
+        for version, name in ((1, "core"), (2, "ingestion_text"))
+    ]
 
 
 @pytest.mark.postgres
@@ -133,7 +151,7 @@ def test_a_second_run_changes_nothing(db_connection: Connection[tuple[Any, ...]]
     columns_before = _columns(db_connection)
     applied_before = _applied(db_connection)
     outcomes = apply_migrations(db_connection, migrations)
-    assert [o.status for o in outcomes] == ["skipped"]
+    assert [o.status for o in outcomes] == ["skipped", "skipped"]
     assert _columns(db_connection) == columns_before
     assert _applied(db_connection) == applied_before
     assert len(columns_before) > 0

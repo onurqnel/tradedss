@@ -78,3 +78,64 @@ def test_db_upgrade_applies_to_the_isolated_database(
     assert "0001 core applied" in capsys.readouterr().out
     assert swing.cli.main(["db", "upgrade"]) == 0
     assert "0001 core skipped" in capsys.readouterr().out
+
+
+def test_ingest_help_runs_without_a_database() -> None:
+    completed = _run("ingest", "--help")
+    assert completed.returncode == 0
+    assert "--manifest" in completed.stdout
+    assert "--raw-dir" in completed.stdout
+    assert "--schema-dir" in completed.stdout
+    assert completed.stderr == ""
+
+
+def test_ingest_without_configuration_exits_two_without_a_traceback() -> None:
+    completed = _run("ingest", "--manifest", "fixtures/demo/manifest.json")
+    assert completed.returncode == 2
+    assert "POSTGRES_PASSWORD" in completed.stderr
+    assert "Traceback" not in completed.stderr
+    assert completed.stdout == ""
+
+
+@pytest.mark.postgres
+def test_ingest_loads_the_demo_fixtures_and_reports_each_input(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Any,
+) -> None:
+    monkeypatch.setenv("POSTGRES_HOST", isolated_database.host)
+    monkeypatch.setenv("POSTGRES_PORT", str(isolated_database.port))
+    monkeypatch.setenv("POSTGRES_DB", isolated_database.dbname)
+    monkeypatch.setenv("POSTGRES_USER", isolated_database.user)
+    monkeypatch.setenv("POSTGRES_PASSWORD", isolated_database.password)
+    assert swing.cli.main(["ingest", "--manifest", "fixtures/demo/manifest.json"]) == 1
+    assert "swing db upgrade" in capsys.readouterr().err
+    assert swing.cli.main(["db", "upgrade"]) == 0
+    capsys.readouterr()
+    raw_dir = str(tmp_path / "raw")
+    assert (
+        swing.cli.main(
+            ["ingest", "--manifest", "fixtures/demo/manifest.json", "--raw-dir", raw_dir]
+        )
+        == 0
+    )
+    first = capsys.readouterr().out.splitlines()
+    assert len(first) == 58 + 1
+    assert first[0].startswith("bar_file bars/daily/BENCH.raw.csv rows=260 inserted=260 existing=0")
+    assert first[-1].startswith("dataset demo 1 manifest_hash=")
+    assert (
+        swing.cli.main(
+            ["ingest", "--manifest", "fixtures/demo/manifest.json", "--raw-dir", raw_dir]
+        )
+        == 0
+    )
+    second = capsys.readouterr().out.splitlines()
+    assert "inserted=0 existing=260" in second[0]
+    assert (
+        swing.cli.main(
+            ["ingest", "--manifest", "fixtures/absent/manifest.json", "--raw-dir", raw_dir]
+        )
+        == 1
+    )
+    assert "absent" in capsys.readouterr().err

@@ -30,10 +30,16 @@ Rules of the runner:
 instant is `timestamptz` and sessions run with `TimeZone=UTC`; every number is
 an unconstrained `numeric`; vocabularies (`price_basis`, `timeframe`,
 `quality_status`, `session_kind`, `run_mode`, `status`) are `CHECK`
-constraints matching the enums in `src/swing/calculation/types.py`. Add the
-other tables only when the related MVP work requires them, as a new numbered
-file.
+constraints matching the enums in `src/swing/calculation/types.py`.
+`0002_ingestion_text.sql` (issue #2) adds `ingestion_attempt` (one row per
+attempt to load one raw object, with the error text of a rejected file),
+`source` (the four recorded rights decisions), `content_revision`,
+`extraction_run` (`extractor_type` `fixture` or `llm`; a fixture run names no
+model or prompt) and `claim` (the seven-field envelope plus review status, one
+row per run and payload hash). Add the other tables only when the related MVP
+work requires them, as a new numbered file.
 
 Local setup commands are in the [main README](../README.md); the
-`tests/reference/test_migrations.py` and `test_core_storage.py` suites exercise
-the runner and the schema against an isolated database.
+`tests/reference/test_migrations.py`, `test_core_storage.py` and
+`test_fixture_ingestion.py` suites exercise the runner and the schema against
+an isolated database.

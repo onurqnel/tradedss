@@ -1,0 +1,16 @@
+instrument_id,instrument_type,currency,issuer_name
+BENCH,etf,USD,Synthetic Benchmark Trust
+SECT-A,etf,USD,Synthetic Sector A Proxy Trust
+SECT-B,etf,USD,Synthetic Sector B Proxy Trust
+SYN-A1,common_stock,USD,Alfa Synthetic Inc.
+SYN-A2,common_stock,USD,Bravo Synthetic Inc.
+SYN-A3,common_stock,USD,Charlie Synthetic Inc.
+SYN-A4,common_stock,USD,Delta Synthetic Inc.
+SYN-A5,common_stock,USD,Echo Synthetic Inc.
+SYN-A6,common_stock,USD,Foxtrot Synthetic Inc.
+SYN-A7,common_stock,USD,Golf Synthetic Inc.
+SYN-A8,common_stock,USD,Hotel Synthetic Inc.
+SYN-A9,common_stock,USD,India Synthetic Inc.
+SYN-A10,common_stock,USD,Juliett Synthetic Inc.
+SYN-B1,common_stock,USD,Kilo Synthetic Inc.
+SYN-B2,common_stock,USD,Lima Synthetic Class B Inc.

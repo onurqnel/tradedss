@@ -9,8 +9,9 @@ clarifications the English edition added, so every addition can be reviewed.
 
 Target flow: Python computes → PostgreSQL stores → FastAPI serves → React
 displays. Today the React → FastAPI `/api/health` link, the #1 contracts,
-schema, migration runner and `swing db upgrade` exist; ingestion, the funnel,
-replay, the demo CLI commands and reports are targets, not features.
+schema, migration runner and `swing db upgrade`, and the #2 synthetic dataset
+with its file-only ingestion (`swing ingest`) exist; the funnel, replay, the
+demo CLI commands and reports are targets, not features.
 Implementation state is recorded in the
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md), never in these files.

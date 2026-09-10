@@ -34,7 +34,24 @@ This directory pins the contract policies and the #1 contracts:
   point. Tests marked `postgres` need `POSTGRES_*` for a local PostgreSQL and
   create one throwaway database per test; without the variables they are
   reported as skipped with a reason, and `SWING_REQUIRE_DATABASE=1` turns that
-  skip into a failure. A skip is never evidence of a working database.
+  skip into a failure. A skip is never evidence of a working database. Run
+  them with `--tb=short`: a failed connection's long traceback prints the
+  connection parameters.
+- Issue #2: `test_raw_archive.py` (content-addressed store, `sha256sum`
+  values), `test_bar_csv_grammar.py` (the `fixture-csv-v1` grammar, reordered
+  columns, every rejection, the #1 bar hash), `test_text_fixture.py` (the
+  shipped note and claim, every out-of-schema or unverifiable payload, the
+  import scan of the ingestion path), `test_demo_fixture_manifest.py` (the
+  manifest against its schema and the #1 contract, file hashes, the session
+  window, row counts, price bases, minute/daily consistency, universe
+  thresholds and the two traps), `test_fixture_reference_examples.py` (the
+  hand-derived closed-form values for #3 and #4, checked by plain `Decimal`
+  arithmetic over the fixture rows, never by the engine),
+  `test_demo_fixture_generator.py` (the checked-in tree equals the generator's
+  output) and the `postgres` suite `test_fixture_ingestion.py` (identical bytes
+  twice, changed bytes as a second revision, archive-to-row links, a rejected
+  file, the open-bar snapshot, symbol and offset round trips, no network or
+  process call during ingestion).
 
 There is still no business behaviour test for the numeric engine or replay;
 these tests do not prove return, indicator, ranking, or replay correctness.
@@ -44,18 +61,18 @@ these tests do not prove return, indicator, ranking, or replay correctness.
 The six priority checks of the design (formerly section 8.7 of the Turkish
 design document, lines 427–432; the acceptance criteria they feed are in
 [`docs/design/06-mvp-scope.md`](../../docs/design/06-mvp-scope.md)) are the
-first business-behaviour tests this directory must gain. None of them exists
-yet. The owning issue writes the expected values by hand and never changes an
-existing expected value in the same change as the code it checks.
+first business-behaviour tests this directory must gain. Only the #2 halves
+named below exist. The owning issue writes the expected values by hand and never
+changes an existing expected value in the same change as the code it checks.
 
 | Check | Owning issue |
 |---|---|
-| Return, ATR and dollar volume against hand-computed OHLCV examples | [#3](https://github.com/onurqnel/swing-trade/issues/3); the independently documented examples come from [#2](https://github.com/onurqnel/swing-trade/issues/2) |
+| Return, ATR and dollar volume against hand-computed OHLCV examples | [#3](https://github.com/onurqnel/swing-trade/issues/3); the independently documented examples come from [#2](https://github.com/onurqnel/swing-trade/issues/2) (`test_fixture_reference_examples.py`, since 2026-09-10) |
 | Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | #3 for the daily rules, with fixtures from #2; [#4](https://github.com/onurqnel/swing-trade/issues/4) for the intraday veto |
 | Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | [#7](https://github.com/onurqnel/swing-trade/issues/7) for the calendar and DST boundaries; #4 for open bars and session tests |
 | Appending future data never changes a past result | #3 for the pinned daily evaluation; [#6](https://github.com/onurqnel/swing-trade/issues/6) end to end |
 | A later correction never changes a replay under the old manifest | #4 for the replay contract; #6 end to end |
-| Identical inputs give identical candidate order, events and canonical result hash | #2 for identical bytes creating no duplicate revision; #4 for the canonical comparison and idempotency key; #6 end to end |
+| Identical inputs give identical candidate order, events and canonical result hash | #2 for identical bytes creating no duplicate revision (`test_fixture_ingestion.py`, since 2026-09-10); #4 for the canonical comparison and idempotency key; #6 end to end |
 
 Verification responsibilities live in separate places:
 

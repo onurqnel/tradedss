@@ -73,9 +73,10 @@ runtime validation of external values is the `contracts.py` module of the
 
 `calculation/` replaced the first draft's `engine/` at the user's request; the
 design document uses the same name. There is no second engine. Apart from the
-two policy modules below and the #1 contracts, schema, runner and CLI of
-2026-09-10, the core source files are placeholders or types. Nothing pretends
-to be a runnable strategy, ingestion path or demo.
+two policy modules below, the #1 contracts, schema, runner and CLI of
+2026-09-10 and the #2 archive, ingestion modules and dataset of the same day,
+the core source files are placeholders or types. Nothing pretends to be a
+runnable strategy or demo; the ingestion path loads local files only.
 
 ## Local infrastructure and agent tooling
 
@@ -112,14 +113,15 @@ to be a runnable strategy, ingestion path or demo.
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
   jobs. Claude Code hooks and subagents (2026-09-09 below).
-- The demo, replay and verify CLI commands, fixture generation, numeric
-  rules, the reclaim state machine, report generation, live feeds, LLM calls,
-  social ingestion, real result APIs, systemd/VPS deployment, queue workers,
-  notifications, multi-user access and provider SDKs. The local demo is the
-  issue backlog (#2–#8; the work order is in
+- The demo, replay and verify CLI commands, numeric rules, the reclaim state
+  machine, report generation, live feeds, LLM calls, social ingestion, real
+  result APIs, systemd/VPS deployment, queue workers, notifications,
+  multi-user access and provider SDKs. The local demo is the issue backlog
+  (#3–#8; the work order is in
   [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
-  migration runner and `swing db upgrade` left this list on 2026-09-10.
-  Broker orders are outside the product scope.
+  migration runner and `swing db upgrade` left this list on 2026-09-10, and
+  fixture generation with file-only ingestion (`swing ingest`) later that day
+  (#2 below). Broker orders are outside the product scope.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run. The `/work-issue`
   skill added on 2026-09-09 is a working protocol for one issue, not a
@@ -527,3 +529,102 @@ Status: implemented and verified on 2026-09-10 (worklog entry of that date);
 two connections in one process. The producers of `code_revision`,
 `dependency_lock_hash` and `configuration_hash` are #5's; the calendar values
 are #7's; the remaining tables of design 02 arrive with #2–#4.
+
+## Synthetic fixtures and file-only ingestion (2026-09-10)
+
+**Decision:** issue #2 is implemented on the #1 contracts. The four choices the
+design left open were put to the owner on 2026-09-10 and taken as recorded
+here; scope leaving Deferred: fixture generation and the local ingestion entry
+point. No provider, model, network or subprocess is involved anywhere in it.
+
+- **Closed-form stocks are arithmetic series.** The #2 comment of 2026-09-10
+  proposed constant-drift geometric series; `close_0 · (1 + g)^n` has no finite
+  decimal form, so two-decimal price files would break the exact closed form.
+  The subset uses `close_n = close_0 + n · step` with a constant half-range and
+  volume, so every return, SMA, ATR and dollar volume terminates in decimal and
+  `tests/reference/test_fixture_reference_examples.py` records the literals
+  (`fixtures/demo/README.md` has the parameter table).
+- **Three price bases per instrument, with one split and one dividend.**
+  Every instrument ships `raw`, `split_adjusted` and `total_return` daily files;
+  `SYN-A6` carries a 2-for-1 split (raw = 2 × adjusted before 2026-03-23, raw
+  volume halved) and `SYN-A7` a 0.50 dividend after a 50.00 close (total return
+  = 0.99 × adjusted before 2026-06-04, four decimals), so the bases really
+  differ where design 02 says they must. `corporate_actions.csv` ships as data
+  only: the `corporate_action_revision` table and contract stay with #3/#4 as
+  design 03 already records, so "unresolved split" still has no data source.
+- **Real NYSE session dates, hand-listed.** 260 sessions 2025-08-15 to
+  2026-08-27 plus the following session 2026-08-28; the holidays, the 13:00
+  early closes (2025-11-28 is the minute early-close session) and the UTC
+  offsets per DST period are written in the generator by hand, with no
+  `zoneinfo` or `tzdata` dependency. `fixtures/demo/sessions.csv` is the
+  fixture's own list, not loaded into `market_session` (whose version columns
+  are #7's); #7's calendar must reproduce it, which is a #7 test.
+- **Migration `0002_ingestion_text.sql`** adds `ingestion_attempt`, `source`
+  (four recorded rights, `rights_model_transmission` false while no model is
+  called), `content_revision`, `extraction_run` (`extractor_type` `fixture` |
+  `llm`; a fixture run names no model or prompt, enforced by CHECK) and `claim`
+  (the seven envelope fields, `payload_hash`, `review_status`, unique per run
+  and payload). `swing ingest --manifest PATH [--raw-dir] [--schema-dir]` is the
+  callable entry point; #5 reuses `swing.ingestion.dataset.ingest_dataset`.
+- **Raw archive.** `SWING_RAW_DIR/<hh>/<sha256>`, written once through a
+  temporary file and rename, never rewritten; an existing object is re-hashed
+  on store and read, and a mismatch is an error, not a replacement. The
+  `raw_object.uri` is the source identity
+  `fixture://<dataset_id>/<dataset_version>/<input_ref>`; the archive location
+  follows from the hash.
+- **Bar file grammar `fixture-csv-v1`.** Header-matched columns (reordered
+  columns give identical revisions; a missing, extra or duplicate column, a
+  wrong-width row, a duplicate logical key in one file or an invalid value
+  rejects the whole file); prices `^(0|[1-9][0-9]*)(\.[0-9]{1,8})?$`, volume
+  `^(0|[1-9][0-9]*)$` (so `123.0`, `1e3`, `012345` are rejected, never
+  reinterpreted, because the content hash is over the text); `is_closed`
+  `true|false`; instants only through `parse_instant_text`; an empty
+  `provider_available_at` is `None`; a missing session is absent, never a zero
+  bar. A rejected file keeps its `raw_object` and a `rejected`
+  `ingestion_attempt` with the error text and writes no row.
+- **Manifest file.** `fixtures/demo/manifest.json` carries the #1 hashed fields
+  (inputs of kind `instrument_file`, `identifier_history_file`,
+  `sector_membership_file`, `bar_file`, `note`, `claim`, `input_ref` relative
+  to the manifest, `content_hash` = sha256 of the file), `manifest_hash`, and a
+  `fixture` block outside the hash (generator, receipt rule, cutoff, sectors
+  and benchmark, per-instrument parameters, per-input receipt times, later
+  revisions, data-only files, the text source/revision/run). It validates
+  against `schemas/dataset-manifest.schema.json`, and `scripts/check_scaffold.py`
+  now validates that payload and the claim payload, not only the schemas.
+  `ingest_dataset` checks every file's bytes against the manifest before the
+  first write, loads inputs kind by kind (instruments before bars, the note
+  before the claim), one transaction per input, and registers
+  `dataset_manifest` last.
+- **Simulated receipt and readiness.** `received_at = interval_end + 5 s`,
+  `ready_at = interval_end + 60 s` (the completion wait of design 03) on every
+  bar; a raw object is received when its last row is ready; nothing is
+  backdated. The following session's rows and the correction file are ready
+  only after the suggested cutoff `2026-08-27T20:05:00Z`.
+- **Discriminating traps** (per the #2 and #6 comments of 2026-09-10): `SYN-B1`
+  closes at 4.99 on the cutoff, 5.01 on the following session and 5.02 in the
+  later correction (`corrections/`, listed under `fixture.later_revisions`,
+  never under `inputs`), so a future-bar or newest-revision leak flips it into
+  the universe. `SYN-A2`'s last minute bar ships first as an open snapshot,
+  then closed: two revisions of one logical key.
+- **Text slice.** The claim is validated by the strict schema first and then by
+  code: instants through `parse_instant_text`, evidence as a non-empty span
+  inside the note counted in code points; the result is the nominal
+  `LLMExtractedRawData` only, and `tests/typecheck/trust_boundary.py` gains the
+  case that assigning it to `ComputedNumericResult` is a type error. The note
+  with shell, `curl` and "ignore previous instructions" text is archived
+  byte-identical; the ingestion path is scanned for network and process imports
+  and runs under monkeypatched `socket`, `subprocess` and `os.system`.
+- **`jsonschema` is a runtime dependency** (the claim and manifest validators
+  use it); `types-jsonschema` stays in the dev group. `uv lock --offline` could
+  not resolve the moved dependency from the cache (no registry metadata for
+  the unchanged packages), so the lock was refreshed online once; no version
+  changed.
+- **Leader rule sizing.** Sector `SYN-A` has exactly ten universe members so
+  that "top 20%" is two stocks under any rounding; `SYN-B` holds the two
+  excluded stocks (the trap and the short, thin `LIMA.B`). #3 still defines
+  and versions the rounding.
+
+Status: implemented and verified on 2026-09-10 (worklog entry of that date):
+63 fixture files, 58 manifest inputs, 12,613 bar revisions, 2 migrations, 311
+tests. The corporate-action contract, the calendar values and the demo
+orchestration stay with #3/#4, #7 and #5.

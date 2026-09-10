@@ -81,11 +81,13 @@ small CLI module (#1); `fixtures/demo/manifest.json` and the dataset (#2);
 
 As of 2026-09-09 none of the to-be-created paths existed (on 2026-09-10 #1
 added `migrations/0001_core.sql`, the runner, `src/swing/cli.py` and the
-`[project.scripts]` entry): migrations, the demo
-dataset and `setups/base_reclaim_v1.json` do not exist; `tests/reference/`
-holds only the decimal-v1/utc-v1 contract tests, with no engine or replay
-behaviour test; `web/tests/` is configured in `web/playwright.config.ts` but
-absent — on 2026-09-08 `make web-test` started the API server, then reported
+`[project.scripts]` entry; later that day #2 added `fixtures/demo/manifest.json`
+with the dataset, `migrations/0002_ingestion_text.sql`, `swing ingest` and the
+first hand-documented expected examples): `setups/base_reclaim_v1.json` does
+not exist; `tests/reference/` holds the policy, contract, migration, storage,
+fixture and ingestion tests, with no engine or replay behaviour test;
+`web/tests/` is configured in `web/playwright.config.ts` but absent — on
+2026-09-08 `make web-test` started the API server, then reported
 `Error: No tests found` and exited nonzero (#8).
 
 ## Acceptance criteria
@@ -136,9 +138,10 @@ are listed in [tests/reference/README.md](../../tests/reference/README.md).
 
 ## CLI contract
 
-The `swing` entry point exists since #1 (2026-09-10) with `db upgrade` only;
+The `swing` entry point exists since #1 (2026-09-10) with `db upgrade`, and
+since #2 (same day) with `ingest --manifest fixtures/demo/manifest.json`;
 `demo`, `replay` and `verify` are a contract, not working commands. `make test`
-runs the policy, contract, migration and storage tests.
+runs the policy, contract, migration, storage, fixture and ingestion tests.
 
 ```bash
 uv run --frozen --offline swing db upgrade

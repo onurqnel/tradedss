@@ -1,8 +1,9 @@
 """The `swing` console entry point.
 
-`db upgrade` is the only command; #5 adds the application commands to this same parser.
-Importing this module and printing help open no database connection; settings are read
-from the process environment only when a command runs.
+`db upgrade` applies migrations and `ingest` loads a dataset manifest (#2); #5 adds the demo,
+replay and verify commands to this same parser. Importing this module and printing help open
+no database connection; settings are read from the process environment only when a command
+runs.
 """
 
 import argparse
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import psycopg
 
+from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.database import connect
 from swing.infrastructure.migrations import (
     MigrationError,
@@ -20,8 +22,12 @@ from swing.infrastructure.migrations import (
     discover_migrations,
 )
 from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
+from swing.ingestion.dataset import IngestionError, ingest_dataset
 
 DEFAULT_MIGRATIONS_DIR = Path("migrations")
+DEFAULT_SCHEMA_DIR = Path("schemas")
+DEFAULT_RAW_DIR = Path(".local/raw")
+RAW_DIR_VARIABLE = "SWING_RAW_DIR"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,6 +54,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory of NNNN_name.sql files (default: ./migrations)",
     )
     upgrade.set_defaults(handler=_db_upgrade)
+    ingest = commands.add_parser(
+        "ingest",
+        help="load a dataset manifest's local files into the raw archive and the database",
+        description=(
+            "Read the manifest, check every input file against its recorded hash, store the "
+            "bytes content-addressed under the raw directory, load the rows idempotently and "
+            "register the dataset. Identical bytes on a second run create nothing new; a "
+            "malformed file is rejected as a whole with its raw object and error kept."
+        ),
+    )
+    ingest.add_argument(
+        "--manifest",
+        type=Path,
+        required=True,
+        help="dataset manifest JSON (fixtures/demo/manifest.json)",
+    )
+    ingest.add_argument(
+        "--raw-dir",
+        type=Path,
+        default=None,
+        help=f"raw archive root (default: ${RAW_DIR_VARIABLE} or {DEFAULT_RAW_DIR})",
+    )
+    ingest.add_argument(
+        "--schema-dir",
+        type=Path,
+        default=DEFAULT_SCHEMA_DIR,
+        help="directory of the manifest and claim schemas (default: ./schemas)",
+    )
+    ingest.set_defaults(handler=_ingest)
     return parser
 
 
@@ -61,6 +96,29 @@ def _db_upgrade(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _ingest(arguments: argparse.Namespace) -> int:
+    settings = DatabaseSettings.from_environment(os.environ)
+    raw_dir = arguments.raw_dir
+    if raw_dir is None:
+        raw_dir = Path(os.environ.get(RAW_DIR_VARIABLE) or DEFAULT_RAW_DIR)
+    archive = RawArchive(raw_dir)
+    with connect(settings) as connection:
+        report = ingest_dataset(
+            connection, archive, arguments.manifest, schema_dir=arguments.schema_dir
+        )
+    for item in report.inputs:
+        print(
+            f"{item.input_kind} {item.input_ref} rows={item.rows_read} inserted={item.inserted} "
+            f"existing={item.existing} raw={'stored' if item.raw_created else 'present'}"
+        )
+    print(
+        f"dataset {report.dataset_id} {report.dataset_version} "
+        f"manifest_hash={report.manifest_hash} "
+        f"{'registered' if report.dataset_registered else 'already registered'}"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
@@ -69,7 +127,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigurationError as error:
         print(f"swing: {error}", file=sys.stderr)
         return 2
-    except MigrationError as error:
+    except (MigrationError, IngestionError) as error:
         print(f"swing: {error}", file=sys.stderr)
         return 1
     except psycopg.OperationalError as error:
