@@ -24,3 +24,4 @@ together with GitHub issue #9 first, then #1–#8.
 | 2026-09-09 | [Claude Code setup audit, issue #9 and the work order](worklog/2026-09-09-claude-code-audit-issue-9.md) |
 | 2026-09-10 | [Issue #9 decisions, settings hygiene (P1) and user-scope cleanup (P2)](worklog/2026-09-10-issue-9-settings-hygiene.md) |
 | 2026-09-10 | [Issue #1: core contracts, schema, migration runner and the `swing` CLI](worklog/2026-09-10-issue-1-core-contracts.md) |
+| 2026-09-10 | [Issue #1 commit, push, CI run and close](worklog/2026-09-10-issue-1-commit-and-close.md) |
