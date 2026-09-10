@@ -7,8 +7,8 @@ see [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for: the deliverable, the fixed scope, the work order and the nine
-acceptance criteria that issues #1–#6 implement; #7 and #8 read it for their
-place in the work order. Agent rules are in [CLAUDE.md](../../CLAUDE.md).
+acceptance criteria that issues #1–#6 implement; #7, #8 and #9 read it for
+their place in the work order. Agent rules are in [CLAUDE.md](../../CLAUDE.md).
 
 ## Deliverable
 
@@ -50,6 +50,7 @@ numbers below are [01](01-architecture.md), [02](02-data-model.md),
 
 | Issue | Title | Prerequisite | Read first |
 |---|---|---|---|
+| [#9](https://github.com/onurqnel/swing-trade/issues/9) | [MVP P0] Claude Code setup readiness before development (audit 2026-09-09) | none; closed before #1 starts, changes no source file | root `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/work-issue/SKILL.md`; ADR "Local infrastructure and agent tooling" and "Claude Code replaces Codex" |
 | [#1](https://github.com/onurqnel/swing-trade/issues/1) | [MVP P0] Define data/time contracts and the core PostgreSQL schema | the scaffold on `main` | 02, 05, 06; ADR decimal-v1 and utc-v1 |
 | [#2](https://github.com/onurqnel/swing-trade/issues/2) | [MVP P0] Add synthetic fixtures and idempotent local ingestion | #1 | 02, 04, 06; 03 for the initial-universe thresholds |
 | [#3](https://github.com/onurqnel/swing-trade/issues/3) | [MVP P0] Implement the daily Python funnel (stages 1–5 of the six-stage funnel) and versioned setup | #1–#2 | 01, 02, 03, 06 |

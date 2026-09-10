@@ -7,7 +7,7 @@ records what the design fixes, which tools the skeleton chose, and what is
 deliberately deferred. The runnable demo of
 [`design/06-mvp-scope.md`](design/06-mvp-scope.md) is the next
 implementation target, not a finished delivery. The work order is GitHub
-issues #1–#8 together with the work-order table in `design/06-mvp-scope.md`;
+issue #9 first, then #1–#8, with the work-order table in `design/06-mvp-scope.md`;
 real verification runs are in the [worklog](worklog.md).
 
 ## Fixed by the design

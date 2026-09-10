@@ -7,7 +7,7 @@ policy modules with their contract tests, local infrastructure, a minimum CI,
 the React/FastAPI presentation skeleton and the developer checks; there is no
 calculation or ingestion behaviour yet. The next target is the local demo of
 [06-mvp-scope.md](docs/design/06-mvp-scope.md). GitHub issues
-[#1–#8](https://github.com/onurqnel/swing-trade/issues) are the work order,
+[#9, then #1–#8](https://github.com/onurqnel/swing-trade/issues) are the work order,
 the [architecture decisions](docs/architecture-decisions.md) hold the dated
 decisions and the [worklog](docs/worklog.md) the real verification runs.
 

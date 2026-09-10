@@ -5,7 +5,7 @@ Chronological verification record, one file per session under
 run they belong to. The current setup guide is in the [README](../README.md),
 the current scope in the [architecture decisions](architecture-decisions.md),
 and the work order in [`design/06-mvp-scope.md`](design/06-mvp-scope.md)
-together with GitHub issues #1–#8.
+together with GitHub issue #9 first, then #1–#8.
 
 | Date | Entry |
 |---|---|
@@ -21,3 +21,4 @@ together with GitHub issues #1–#8.
 | 2026-09-09 | [English design set, Claude Code setup and README](worklog/2026-09-09-english-design-set-and-claude-code.md) |
 | 2026-09-09 | [Design-set follow-up, issue bodies and commits](worklog/2026-09-09-design-set-follow-up.md) |
 | 2026-09-09 | [LLM watchlist-grade decision](worklog/2026-09-09-llm-grade-decision.md) |
+| 2026-09-09 | [Claude Code setup audit, issue #9 and the work order](worklog/2026-09-09-claude-code-audit-issue-9.md) |

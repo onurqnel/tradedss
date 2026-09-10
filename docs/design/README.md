@@ -18,7 +18,7 @@ Implementation state is recorded in the
 Conventions: **Unverified**, **Decision needed** and **Assumption:** are kept
 as markers; dates are ISO (`accessed 2026-09-07`); decimal points, not commas;
 British spelling as in the ADR. The design files are the source for numbers
-and rules; GitHub issues #1–#8 are the source for procedure and definition of
+and rules; GitHub issues #9 and #1–#8 are the source for procedure and definition of
 done; the ADR is the source for fixed decisions and their parameters.
 
 ## Files
@@ -30,7 +30,7 @@ done; the ADR is the source for fixed decisions and their parameters.
 | [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md) | Notation, initial universe, the six stages with thresholds, sector proxies and 13F, the frozen setup, the stage-6 reclaim state machine, sessions and bars, evaluation output, calibration and allowed metrics |
 | [04-source-ingestion.md](04-source-ingestion.md) | Rights decision, the six-step text pipeline with its #1–#8 status, validity and intraday handling, untrusted text and prompt injection, retention and deletion, the deferred source catalogue and X/YouTube access limits |
 | [05-technology-and-risks.md](05-technology-and-risks.md) | Technology choices with alternatives and current state, provider and storage notes, the archive decision, the risk table with owners, post-MVP observability and recovery targets |
-| [06-mvp-scope.md](06-mvp-scope.md) | Deliverable and fixed scope, the work order for #1–#8 (replaces the former development plan), target layout, the nine acceptance criteria, the CLI contract, the phases after the MVP, open decisions |
+| [06-mvp-scope.md](06-mvp-scope.md) | Deliverable and fixed scope, the work order for #9 and #1–#8 (replaces the former development plan), target layout, the nine acceptance criteria, the CLI contract, the phases after the MVP, open decisions |
 
 ## Where the former sections went
 
@@ -51,6 +51,7 @@ done; the ADR is the source for fixed decisions and their parameters.
 
 | Issue | Read | Also |
 |---|---|---|
+| [#9](https://github.com/onurqnel/swing-trade/issues/9) Claude Code setup readiness | ADR "Local infrastructure and agent tooling" and "Claude Code replaces Codex" | root `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/work-issue/SKILL.md` |
 | [#1](https://github.com/onurqnel/swing-trade/issues/1) contracts and schema | 02, 05 (technology table), 06 | ADR decimal-v1 and utc-v1 |
 | [#2](https://github.com/onurqnel/swing-trade/issues/2) fixtures and ingestion | 02, 04, 06 | 03 for the initial-universe thresholds the fixtures must satisfy |
 | [#3](https://github.com/onurqnel/swing-trade/issues/3) daily funnel and setup | 01, 02, 03, 06 | `setups/README.md` |
