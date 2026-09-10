@@ -22,3 +22,4 @@ together with GitHub issue #9 first, then #1–#8.
 | 2026-09-09 | [Design-set follow-up, issue bodies and commits](worklog/2026-09-09-design-set-follow-up.md) |
 | 2026-09-09 | [LLM watchlist-grade decision](worklog/2026-09-09-llm-grade-decision.md) |
 | 2026-09-09 | [Claude Code setup audit, issue #9 and the work order](worklog/2026-09-09-claude-code-audit-issue-9.md) |
+| 2026-09-10 | [Issue #9 decisions, settings hygiene (P1) and user-scope cleanup (P2)](worklog/2026-09-10-issue-9-settings-hygiene.md) |

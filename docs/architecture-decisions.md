@@ -83,10 +83,16 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
   allow the repository's own verification commands (`make install`,
   `make check`, `make test`, `make compose-check`, `make web-build`,
   `make web-test`, `make config-check`, `uv run --frozen --offline pytest`,
-  `uv lock --check`) and read-only `git` and `gh issue`/`gh run` queries, and
-  deny reading `.env`, `.env.local`, `.envrc`, `secrets/`, `credentials/`,
-  `*.pem` and `*.key`. `.claude/settings.local.json` and `.claude/*.local.*`
-  are ignored by git. `scripts/check_scaffold.py` parses the file as JSON.
+  `uv lock --check`) and read-only `git` and `gh issue`/`gh run` queries
+  (`list`, `view`, `watch`), and deny reading `.env`, `.env.local`,
+  `.env.development`, `.env.production`, `.env.test`, `.env.staging`,
+  `.envrc`, `secrets/`, `credentials/`, `*.pem` and `*.key`. Since
+  2026-09-10 (issue #9, P1) it also denies every tool of the claude.ai
+  Gmail, Google Drive and Google Calendar connectors by server name and sets
+  `disableClaudeAiConnectors`, and disables the user-scope `github`,
+  `supabase`, `vercel`, `stripe`, `sentry` and `resend` plugins for this
+  project. `.claude/settings.local.json` and `.claude/*.local.*` are ignored
+  by git. `scripts/check_scaffold.py` parses the file as JSON.
 - `.claude/skills/work-issue/SKILL.md` is the only project skill. It fixes
   the reading order, the measure-first and hand-computed-expected-value
   steps, the verification command set with exit codes, the worklog entry
