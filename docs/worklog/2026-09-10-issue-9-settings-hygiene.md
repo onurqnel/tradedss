@@ -67,6 +67,11 @@ Exit codes read directly after each command. `uv` is not on `PATH`
 | `grep -c -a disableClaudeAiConnectors <claude 2.1.266 binary>` | 0 | 15 |
 | `grep -rhoE 'mcp__claude_ai_[A-Za-z_]+__' ~/.claude/projects/` | 0 | `Gmail` 13431, `Google_Drive` 4, `Google_Calendar` 4 |
 | `git -C /home/onur/git/nova check-ignore -v .claude/settings.local.json` | 0 | `.gitignore:107` |
+| `git push origin main` | 0 | `ed938ed..8796ee1  main -> main` |
+| `gh issue edit 9 --body-file …` | 0 | 9 boxes ticked (P1, P2, the evidence and definition-of-done items); the P3/P4/P5 boxes stay open |
+| `gh issue comment 9 --body-file …` | 0 | closing comment with the worklog link |
+| `gh issue close 9 --reason completed` | 0 | `state=CLOSED`, still pinned |
+| `gh run watch 34490575664 --exit-status` | 0 | CI for 8796ee1: `Complete job`, conclusion success |
 
 Not run: `make web-build`, `make web-test`, `make compose-check`. No web or
 Compose file changed.
