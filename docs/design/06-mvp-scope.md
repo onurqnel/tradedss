@@ -79,7 +79,9 @@ small CLI module (#1); `fixtures/demo/manifest.json` and the dataset (#2);
 #7's proposed calendar contract; `web/tests/` (#8); behaviour tests under
 `tests/reference/` (#1–#6); run artifacts under the ignored `artifacts/`.
 
-As of 2026-09-09 none of the to-be-created paths exist: migrations, the demo
+As of 2026-09-09 none of the to-be-created paths existed (on 2026-09-10 #1
+added `migrations/0001_core.sql`, the runner, `src/swing/cli.py` and the
+`[project.scripts]` entry): migrations, the demo
 dataset and `setups/base_reclaim_v1.json` do not exist; `tests/reference/`
 holds only the decimal-v1/utc-v1 contract tests, with no engine or replay
 behaviour test; `web/tests/` is configured in `web/playwright.config.ts` but
@@ -134,9 +136,9 @@ are listed in [tests/reference/README.md](../../tests/reference/README.md).
 
 ## CLI contract
 
-The `swing` commands are a contract, not a working CLI: no `[project.scripts]`
-entry exists and nothing has been run. Only `make test` runs today, and it runs
-the policy contract tests.
+The `swing` entry point exists since #1 (2026-09-10) with `db upgrade` only;
+`demo`, `replay` and `verify` are a contract, not working commands. `make test`
+runs the policy, contract, migration and storage tests.
 
 ```bash
 uv run --frozen --offline swing db upgrade

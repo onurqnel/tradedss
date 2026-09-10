@@ -1,0 +1,373 @@
+"""Independent references for the #1 typed contracts.
+
+Every expected value below is written by hand from the utc-v1 and decimal-v1 decisions,
+plain offset arithmetic and `sha256sum` over hand-written bytes (recorded in the
+2026-09-10 worklog), never produced by running the module under test.
+"""
+
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
+from decimal import Decimal
+
+import pytest
+
+from swing.calculation.contracts import (
+    ContractError,
+    bar_content_hash,
+    bar_logical_key_text,
+    contract_value_text,
+    make_bar_key,
+    make_bar_revision,
+    make_identifier_history,
+    make_instrument,
+    make_market_session,
+    make_raw_object_ref,
+    make_setup_instance,
+)
+from swing.calculation.numeric import MarketDecimalText, NumericPolicyError
+from swing.calculation.timebase import TimePolicyError
+from swing.calculation.types import (
+    BarKey,
+    BarRevision,
+    PriceBasis,
+    QualityStatus,
+    RunMode,
+    SessionKind,
+    Timeframe,
+)
+
+MINUS_FOUR = timezone(timedelta(hours=-4))
+MINUS_FIVE = timezone(timedelta(hours=-5))
+HEX64_ZERO = "0" * 64
+
+# sha256sum of the hand-written canonical bytes (worklog 2026-09-10):
+# {"close":"101.50","high":"102.00","is_closed":true,"low":"99.25","open":"100.00","volume":"12345"}
+CLOSED_BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
+# same bytes with "close":"101.55"
+CORRECTED_BAR_HASH = "50a77733c821aedfb003d1b350c9b0b34733668cfa65eb821f4f87d058d403a2"
+# same bytes as the first with "is_closed":false
+OPEN_BAR_HASH = "7b4a08583d0aa1c39e0de02bfe713dfcb95c48680502c25cb0548f8b77ba5579"
+
+
+class _NoOffset(tzinfo):
+    """Aware by attribute but not by contract: tzinfo is set while utcoffset is None."""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
+
+
+def _key(interval_start: datetime) -> BarKey:
+    return make_bar_key(
+        instrument_id="AAPL-SYN",
+        feed="fixture",
+        timeframe=Timeframe.DAY,
+        interval_start=interval_start,
+        price_basis=PriceBasis.SPLIT_ADJUSTED,
+    )
+
+
+START = datetime(2026, 9, 8, 13, 30, tzinfo=UTC)
+END = datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
+RECEIVED = datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
+READY = datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC)
+
+
+def _revision(
+    close_text: str = "101.50",
+    *,
+    is_closed: bool = True,
+    open_text: str = "100.00",
+    high_text: str = "102.00",
+    low_text: str = "99.25",
+    volume_text: str = "12345",
+    interval_end: datetime = END,
+    ready_at: datetime = READY,
+    raw_object_hash: str = HEX64_ZERO,
+) -> BarRevision:
+    return make_bar_revision(
+        _key(START),
+        interval_end=interval_end,
+        open_text=MarketDecimalText(open_text),
+        high_text=MarketDecimalText(high_text),
+        low_text=MarketDecimalText(low_text),
+        close_text=MarketDecimalText(close_text),
+        volume_text=MarketDecimalText(volume_text),
+        is_closed=is_closed,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=RECEIVED,
+        ready_at=ready_at,
+        raw_object_hash=raw_object_hash,
+    )
+
+
+def _revision_with_open(open_text: MarketDecimalText) -> BarRevision:
+    return make_bar_revision(
+        _key(START),
+        interval_end=END,
+        open_text=open_text,
+        high_text=MarketDecimalText("102.00"),
+        low_text=MarketDecimalText("99.25"),
+        close_text=MarketDecimalText("101.50"),
+        volume_text=MarketDecimalText("12345"),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=RECEIVED,
+        ready_at=READY,
+        raw_object_hash=HEX64_ZERO,
+    )
+
+
+def test_vocabularies_are_pinned() -> None:
+    assert {member.value for member in PriceBasis} == {"split_adjusted", "total_return", "raw"}
+    assert {member.value for member in Timeframe} == {"1m", "30m", "1d"}
+    assert {member.value for member in QualityStatus} == {"ok", "suspect", "rejected"}
+    assert {member.value for member in SessionKind} == {"regular", "early_close", "holiday"}
+    assert {member.value for member in RunMode} == {1, 2, 3}
+    assert int(RunMode.ORIGINAL) == 1
+
+
+def test_a_naive_interval_start_is_rejected() -> None:
+    with pytest.raises(TimePolicyError):
+        _key(datetime(2026, 9, 8, 13, 30))  # noqa: DTZ001
+
+
+def test_a_tzinfo_without_an_offset_is_rejected() -> None:
+    with pytest.raises(TimePolicyError):
+        _key(datetime(2026, 9, 8, 13, 30, tzinfo=_NoOffset()))
+
+
+def test_equivalent_offsets_give_equal_keys_in_utc() -> None:
+    from_offset = _key(datetime(2026, 9, 8, 13, 45, 30, tzinfo=MINUS_FOUR))
+    from_utc = _key(datetime(2026, 9, 8, 17, 45, 30, tzinfo=UTC))
+    assert from_offset == from_utc
+    assert from_offset.interval_start.tzinfo is UTC
+    assert from_offset.interval_start == datetime(2026, 9, 8, 17, 45, 30, tzinfo=UTC)
+
+
+def test_the_same_wall_clock_across_a_dst_boundary_gives_different_keys() -> None:
+    """2026-11-01 01:30 exists twice in New York: 05:30Z under EDT and 06:30Z under EST."""
+    first = _key(datetime(2026, 11, 1, 1, 30, tzinfo=MINUS_FOUR))
+    second = _key(datetime(2026, 11, 1, 1, 30, tzinfo=MINUS_FIVE))
+    assert first != second
+    assert first.interval_start == datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+    assert second.interval_start == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+
+
+def test_float_and_bool_ohlcv_texts_are_rejected() -> None:
+    with pytest.raises(NumericPolicyError):
+        _revision_with_open(1.5)  # type: ignore[arg-type]
+    with pytest.raises(NumericPolicyError):
+        _revision_with_open(True)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("text", ["NaN", "Infinity", "-Infinity", "sNaN"])
+def test_non_finite_ohlcv_text_is_rejected(text: str) -> None:
+    with pytest.raises(NumericPolicyError):
+        _revision(text)
+
+
+def test_ohlcv_stays_unquantized() -> None:
+    revision = _revision("100.123456789")
+    assert revision.close == Decimal("100.123456789")
+    assert str(revision.close) == "100.123456789"
+    assert revision.open == Decimal("100.00")
+    assert str(revision.open) == "100.00"
+
+
+def test_unknown_values_stay_none() -> None:
+    assert _revision().provider_available_at is None
+    instrument = make_instrument(
+        instrument_id="AAPL-SYN", instrument_type="common_stock", currency="USD", issuer_name=None
+    )
+    assert instrument.issuer_name is None
+    history = make_identifier_history(
+        instrument_id="AAPL-SYN",
+        symbol="AAPL",
+        exchange="XNAS",
+        valid_from=datetime(2026, 1, 2, 14, 30, tzinfo=UTC),
+        valid_to=None,
+        known_at=datetime(2026, 1, 2, 14, 30, tzinfo=UTC),
+        source="fixture",
+        mapping_version="test-mapping-v0",
+    )
+    assert history.valid_to is None
+
+
+def test_logical_key_equal_while_revisions_differ() -> None:
+    original = _revision("101.50")
+    corrected = _revision("101.55")
+    assert original.key == corrected.key
+    assert original.content_hash != corrected.content_hash
+    assert original != corrected
+    assert original.close == Decimal("101.50")
+    assert corrected.close == Decimal("101.55")
+
+
+def test_bar_content_hash_matches_hand_hashed_bytes() -> None:
+    assert _revision("101.50").content_hash == CLOSED_BAR_HASH
+    assert _revision("101.55").content_hash == CORRECTED_BAR_HASH
+    assert _revision("101.50", is_closed=False).content_hash == OPEN_BAR_HASH
+    direct = bar_content_hash(
+        open_text=MarketDecimalText("100.00"),
+        high_text=MarketDecimalText("102.00"),
+        low_text=MarketDecimalText("99.25"),
+        close_text=MarketDecimalText("101.50"),
+        volume_text=MarketDecimalText("12345"),
+        is_closed=True,
+    )
+    assert direct == CLOSED_BAR_HASH
+
+
+def test_bar_content_hash_is_over_the_source_text_not_the_value() -> None:
+    """ "101.5" and "101.50" are one Decimal value but two source texts and two hashes."""
+    assert _revision("101.5").content_hash != CLOSED_BAR_HASH
+    assert _revision("101.5").close == _revision("101.50").close
+
+
+def test_bar_logical_key_text() -> None:
+    key = _key(datetime(2026, 9, 7, 20, 0, tzinfo=MINUS_FOUR))
+    assert bar_logical_key_text(key) == (
+        "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
+    )
+
+
+def test_ohlc_range_interval_receipt_and_volume_are_checked() -> None:
+    _revision()  # the baseline is valid
+    with pytest.raises(ContractError):
+        _revision(low_text="103.00")  # low above high
+    with pytest.raises(ContractError):
+        _revision(open_text="98.00")  # open below low
+    with pytest.raises(ContractError):
+        _revision("102.50")  # close above high
+    with pytest.raises(ContractError):
+        _revision(interval_end=START)  # end not after start
+    with pytest.raises(ContractError):
+        _revision(ready_at=datetime(2026, 9, 8, 20, 0, 4, tzinfo=UTC))  # ready before receipt
+    with pytest.raises(ContractError):
+        _revision(volume_text="-1")
+    with pytest.raises(ContractError):
+        _revision(raw_object_hash="not-a-hash")
+
+
+def test_market_session_shapes() -> None:
+    regular = make_market_session(
+        exchange="XNYS",
+        session_date=date(2026, 9, 8),
+        session_kind=SessionKind.REGULAR,
+        open_at=datetime(2026, 9, 8, 9, 30, tzinfo=MINUS_FOUR),
+        close_at=datetime(2026, 9, 8, 16, 0, tzinfo=MINUS_FOUR),
+        calendar_version="test-calendar-v0",
+        tzdata_version="test-tzdata-v0",
+    )
+    assert regular.open_at == datetime(2026, 9, 8, 13, 30, tzinfo=UTC)
+    assert regular.close_at == datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
+    holiday = make_market_session(
+        exchange="XNYS",
+        session_date=date(2026, 9, 7),
+        session_kind=SessionKind.HOLIDAY,
+        open_at=None,
+        close_at=None,
+        calendar_version="test-calendar-v0",
+        tzdata_version="test-tzdata-v0",
+    )
+    assert holiday.open_at is None and holiday.close_at is None
+    with pytest.raises(ContractError):
+        make_market_session(
+            exchange="XNYS",
+            session_date=date(2026, 9, 7),
+            session_kind=SessionKind.HOLIDAY,
+            open_at=datetime(2026, 9, 7, 13, 30, tzinfo=UTC),
+            close_at=None,
+            calendar_version="test-calendar-v0",
+            tzdata_version="test-tzdata-v0",
+        )
+    with pytest.raises(ContractError):
+        make_market_session(
+            exchange="XNYS",
+            session_date=date(2026, 9, 8),
+            session_kind=SessionKind.EARLY_CLOSE,
+            open_at=datetime(2026, 9, 8, 13, 30, tzinfo=UTC),
+            close_at=datetime(2026, 9, 8, 13, 30, tzinfo=UTC),
+            calendar_version="test-calendar-v0",
+            tzdata_version="test-tzdata-v0",
+        )
+    with pytest.raises(ContractError):
+        make_market_session(
+            exchange="XNYS",
+            session_date=date(2026, 9, 8),
+            session_kind=SessionKind.REGULAR,
+            open_at=datetime(2026, 9, 8, 13, 30, tzinfo=UTC),
+            close_at=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
+            calendar_version="",
+            tzdata_version="test-tzdata-v0",
+        )
+
+
+def test_raw_object_ref_is_content_addressed() -> None:
+    ref = make_raw_object_ref(
+        content_hash=HEX64_ZERO,
+        uri="file:///raw/example.json",
+        provider="fixture",
+        media_type="application/json",
+        byte_length=0,
+        received_at=datetime(2026, 9, 8, 20, 0, 5, tzinfo=MINUS_FOUR),
+        ready_at=datetime(2026, 9, 9, 0, 0, 5, tzinfo=UTC),
+    )
+    assert ref.received_at == datetime(2026, 9, 9, 0, 0, 5, tzinfo=UTC)
+    assert ref.ready_at == ref.received_at
+    with pytest.raises(ContractError):
+        make_raw_object_ref(
+            content_hash="ABC",
+            uri="file:///raw/example.json",
+            provider="fixture",
+            media_type="application/json",
+            byte_length=0,
+            received_at=ref.received_at,
+            ready_at=ref.ready_at,
+        )
+
+
+def test_setup_instance_values_are_fixed_at_the_contract_boundary() -> None:
+    instance = make_setup_instance(
+        setup_instance_id="inst-1",
+        setup_id="base_reclaim_v1",
+        setup_version="1",
+        instrument_id="AAPL-SYN",
+        calculation_run_id="run-1",
+        pivot_text=MarketDecimalText("12.000000005"),
+        invalidation_boundary_text=MarketDecimalText("11.5"),
+        epsilon_text=MarketDecimalText("0.000000015"),
+        as_of=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
+        created_at=datetime(2026, 9, 8, 20, 0, 7, tzinfo=UTC),
+        expires_at=datetime(2026, 9, 9, 20, 0, tzinfo=UTC),
+    )
+    # Ties go to the even last digit: ...0000 5 -> ...0000 0, ...0001 5 -> ...0002.
+    # Decimal equality compares values; `str` would render 2E-8, so the canonical text
+    # is checked through the decimal-v1 fixed-point form.
+    assert instance.pivot == Decimal("12.00000000")
+    assert contract_value_text(instance.pivot) == "12.00000000"
+    assert instance.invalidation_boundary == Decimal("11.50000000")
+    assert contract_value_text(instance.invalidation_boundary) == "11.50000000"
+    assert instance.epsilon == Decimal("0.00000002")
+    assert contract_value_text(instance.epsilon) == "0.00000002"
+    with pytest.raises(ContractError):
+        make_setup_instance(
+            setup_instance_id="inst-1",
+            setup_id="base_reclaim_v1",
+            setup_version="1",
+            instrument_id="AAPL-SYN",
+            calculation_run_id="run-1",
+            pivot_text=MarketDecimalText("12"),
+            invalidation_boundary_text=MarketDecimalText("11.5"),
+            epsilon_text=MarketDecimalText("0.01"),
+            as_of=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
+            created_at=datetime(2026, 9, 8, 20, 0, 7, tzinfo=UTC),
+            expires_at=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
+        )

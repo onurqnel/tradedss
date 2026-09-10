@@ -1,0 +1,233 @@
+"""Independent references for the dataset and calculation-run manifest contracts.
+
+The canonical JSON bytes below are written by hand and hashed with `sha256sum` in the
+shell (worklog 2026-09-10); the module under test never produced an expected value.
+"""
+
+from datetime import UTC, date, datetime, timedelta, timezone
+
+import pytest
+
+from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_CONTRACT_VERSION,
+    CanonicalValue,
+    ContractError,
+    calculation_run_manifest_document,
+    canonical_json_bytes,
+    dataset_manifest_document,
+    make_calculation_run_manifest,
+    make_dataset_manifest,
+    make_dataset_manifest_input,
+    sha256_hex,
+)
+from swing.calculation.types import CalculationRunManifest, DatasetManifest, RunMode
+
+EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
+BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
+DATASET_HASH = "a8c0be8abc70b311006ba9a19a55c28140abf279f1fafa4cba77bec30a405416"
+RUN_HASH = "054e1a8c86837dca7ff6efa049757733491d6ef4e5c83ef119325d66b2c81f64"
+CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
+MINUS_FOUR = timezone(timedelta(hours=-4))
+
+RUN_DOCUMENT_KEYS = {
+    "as_of",
+    "calendar_version",
+    "canonical_output_contract_version",
+    "code_revision",
+    "code_revision_dirty",
+    "configuration_hash",
+    "dataset_manifest_hash",
+    "dependency_lock_hash",
+    "numeric_policy_version",
+    "run_mode",
+    "setup_definition_hash",
+    "setup_id",
+    "setup_version",
+    "time_policy_version",
+    "tzdata_version",
+}
+
+
+def _dataset(instrument_ids: tuple[str, ...] = ("AAPL-SYN",)) -> DatasetManifest:
+    return make_dataset_manifest(
+        dataset_id="demo",
+        dataset_version="1",
+        coverage_start=date(2026, 9, 8),
+        coverage_end=date(2026, 9, 8),
+        instrument_ids=instrument_ids,
+        inputs=(
+            make_dataset_manifest_input(
+                input_kind="bar_revision", input_ref=BAR_REF, content_hash=BAR_HASH
+            ),
+        ),
+        numeric_policy_version="decimal-v1",
+        time_policy_version="utc-v1",
+    )
+
+
+def _run(
+    *, code_revision_dirty: bool = False, code_revision: str = CODE_REVISION
+) -> CalculationRunManifest:
+    return make_calculation_run_manifest(
+        run_mode=RunMode.ORIGINAL,
+        as_of=datetime(2026, 9, 8, 13, 45, 30, 123456, tzinfo=MINUS_FOUR),
+        dataset_manifest_hash=EMPTY_SHA256,
+        setup_id="base_reclaim_v1",
+        setup_version="1",
+        setup_definition_hash=EMPTY_SHA256,
+        code_revision=code_revision,
+        code_revision_dirty=code_revision_dirty,
+        dependency_lock_hash=EMPTY_SHA256,
+        configuration_hash=EMPTY_SHA256,
+        numeric_policy_version="decimal-v1",
+        time_policy_version="utc-v1",
+        calendar_version=None,
+        tzdata_version=None,
+        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+    )
+
+
+def test_canonical_json_bytes_form() -> None:
+    document: dict[str, CanonicalValue] = {
+        "b": 1,
+        "a": "x",
+        "n": None,
+        "l": [1, "2", True],
+        "u": "é",
+    }
+    assert canonical_json_bytes(document) == (
+        b'{"a":"x","b":1,"l":[1,"2",true],"n":null,"u":"\\u00e9"}'
+    )
+
+
+def test_sha256_hex_of_empty_input() -> None:
+    assert sha256_hex(b"") == EMPTY_SHA256
+
+
+def test_canonical_output_contract_version_is_pinned() -> None:
+    assert CANONICAL_OUTPUT_CONTRACT_VERSION == "canonical-output-v1"
+
+
+def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
+    manifest = _dataset()
+    assert manifest.manifest_hash == DATASET_HASH
+    assert canonical_json_bytes(dataset_manifest_document(manifest)) == (
+        b'{"coverage_end":"2026-09-08","coverage_start":"2026-09-08","dataset_id":"demo",'
+        b'"dataset_version":"1","inputs":[{"content_hash":"' + BAR_HASH.encode() + b'",'
+        b'"input_kind":"bar_revision","input_ref":"' + BAR_REF.encode() + b'"}],'
+        b'"instrument_ids":["AAPL-SYN"],"numeric_policy_version":"decimal-v1",'
+        b'"time_policy_version":"utc-v1"}'
+    )
+
+
+def test_dataset_manifest_sorts_members_and_rejects_duplicates() -> None:
+    sorted_ids = _dataset(("ZZZ-SYN", "AAPL-SYN")).instrument_ids
+    assert sorted_ids == ("AAPL-SYN", "ZZZ-SYN")
+    assert (
+        _dataset(("ZZZ-SYN", "AAPL-SYN")).manifest_hash
+        == _dataset(("AAPL-SYN", "ZZZ-SYN")).manifest_hash
+    )
+    with pytest.raises(ContractError):
+        _dataset(("AAPL-SYN", "AAPL-SYN"))
+    with pytest.raises(ContractError):
+        make_dataset_manifest(
+            dataset_id="demo",
+            dataset_version="1",
+            coverage_start=date(2026, 9, 9),
+            coverage_end=date(2026, 9, 8),
+            instrument_ids=("AAPL-SYN",),
+            inputs=(),
+            numeric_policy_version="decimal-v1",
+            time_policy_version="utc-v1",
+        )
+
+
+def test_calculation_run_manifest_hash_matches_hand_hashed_bytes() -> None:
+    manifest = _run()
+    assert manifest.manifest_hash == RUN_HASH
+    assert manifest.as_of == datetime(2026, 9, 8, 17, 45, 30, 123456, tzinfo=UTC)
+    assert manifest.calendar_version is None
+    assert manifest.tzdata_version is None
+
+
+def test_run_document_carries_exactly_the_hashed_fields() -> None:
+    document = calculation_run_manifest_document(_run())
+    assert set(document) == RUN_DOCUMENT_KEYS
+    assert document["as_of"] == "2026-09-08T17:45:30.123456Z"
+    assert document["run_mode"] == 1
+    assert document["calendar_version"] is None
+
+
+def test_dirty_marker_changes_the_hash_and_stays_visible() -> None:
+    clean = _run()
+    dirty = _run(code_revision_dirty=True)
+    assert dirty.code_revision_dirty is True
+    assert dirty.manifest_hash != clean.manifest_hash
+    assert _run(code_revision="fedcba9876543210fedcba9876543210fedcba98").manifest_hash != (
+        clean.manifest_hash
+    )
+
+
+def test_code_revision_must_be_a_full_commit_hash() -> None:
+    with pytest.raises(ContractError):
+        _run(code_revision="0123456")
+    with pytest.raises(ContractError):
+        _run(code_revision="0123456789ABCDEF0123456789ABCDEF01234567")
+    with pytest.raises(ContractError):
+        _run(code_revision=CODE_REVISION + "-dirty")
+
+
+def test_policy_versions_must_match_the_modules() -> None:
+    with pytest.raises(ContractError):
+        make_calculation_run_manifest(
+            run_mode=RunMode.ORIGINAL,
+            as_of=datetime(2026, 9, 8, 17, 45, 30, tzinfo=UTC),
+            dataset_manifest_hash=EMPTY_SHA256,
+            setup_id="base_reclaim_v1",
+            setup_version="1",
+            setup_definition_hash=EMPTY_SHA256,
+            code_revision=CODE_REVISION,
+            code_revision_dirty=False,
+            dependency_lock_hash=EMPTY_SHA256,
+            configuration_hash=EMPTY_SHA256,
+            numeric_policy_version="decimal-v2",
+            time_policy_version="utc-v1",
+            calendar_version=None,
+            tzdata_version=None,
+            canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+        )
+    with pytest.raises(ContractError):
+        make_dataset_manifest(
+            dataset_id="demo",
+            dataset_version="1",
+            coverage_start=date(2026, 9, 8),
+            coverage_end=date(2026, 9, 8),
+            instrument_ids=("AAPL-SYN",),
+            inputs=(),
+            numeric_policy_version="decimal-v1",
+            time_policy_version="utc-v2",
+        )
+
+
+def test_a_naive_as_of_is_rejected() -> None:
+    from swing.calculation.timebase import TimePolicyError
+
+    with pytest.raises(TimePolicyError):
+        make_calculation_run_manifest(
+            run_mode=RunMode.ORIGINAL,
+            as_of=datetime(2026, 9, 8, 17, 45, 30),  # noqa: DTZ001
+            dataset_manifest_hash=EMPTY_SHA256,
+            setup_id="base_reclaim_v1",
+            setup_version="1",
+            setup_definition_hash=EMPTY_SHA256,
+            code_revision=CODE_REVISION,
+            code_revision_dirty=False,
+            dependency_lock_hash=EMPTY_SHA256,
+            configuration_hash=EMPTY_SHA256,
+            numeric_policy_version="decimal-v1",
+            time_policy_version="utc-v1",
+            calendar_version=None,
+            tzdata_version=None,
+            canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+        )

@@ -1,8 +1,13 @@
-"""Nominal data contracts only; no parsing, conversion, or numeric computation."""
+"""Nominal data contracts only; no parsing, conversion, or numeric computation.
+
+Validated construction lives in `contracts.py`, which binds the decimal-v1 and utc-v1
+policy functions at the input boundary; these classes carry fields and nothing else.
+"""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
+from enum import IntEnum, StrEnum
 from typing import final
 
 
@@ -33,3 +38,209 @@ class ComputedNumericResult:
     dataset_manifest_id: str
     setup_version: str
     as_of: datetime
+
+
+class PriceBasis(StrEnum):
+    """Which basis a bar carries; the three are never mixed (design 02)."""
+
+    SPLIT_ADJUSTED = "split_adjusted"
+    TOTAL_RETURN = "total_return"
+    RAW = "raw"
+
+
+class Timeframe(StrEnum):
+    MINUTE = "1m"
+    THIRTY_MINUTE = "30m"
+    DAY = "1d"
+
+
+class QualityStatus(StrEnum):
+    OK = "ok"
+    SUSPECT = "suspect"
+    REJECTED = "rejected"
+
+
+class SessionKind(StrEnum):
+    REGULAR = "regular"
+    EARLY_CLOSE = "early_close"
+    HOLIDAY = "holiday"
+
+
+class RunMode(IntEnum):
+    """`calculation_run.run_mode`; the MVP writes only ORIGINAL (design 02, run modes)."""
+
+    ORIGINAL = 1
+    NEW_RULE_EXPERIMENT = 2
+    LATER_ACQUIRED_HISTORY = 3
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class Instrument:
+    """Stable identity; the symbol is never the identity."""
+
+    instrument_id: str
+    instrument_type: str
+    currency: str
+    issuer_name: str | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class IdentifierHistory:
+    """A dated symbol/exchange binding; `known_at` is when the binding was learned."""
+
+    instrument_id: str
+    symbol: str
+    exchange: str
+    valid_from: datetime
+    valid_to: datetime | None
+    known_at: datetime
+    source: str
+    mapping_version: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SectorMembership:
+    instrument_id: str
+    sector: str
+    valid_from: datetime
+    valid_to: datetime | None
+    known_at: datetime
+    source: str
+    mapping_version: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class MarketSession:
+    """One exchange session; the local date is separate from the UTC open/close instants."""
+
+    exchange: str
+    session_date: date
+    session_kind: SessionKind
+    open_at: datetime | None
+    close_at: datetime | None
+    calendar_version: str
+    tzdata_version: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RawObjectRef:
+    """A content-addressed raw object; the hash is over the unmodified bytes."""
+
+    content_hash: str
+    uri: str
+    provider: str
+    media_type: str
+    byte_length: int
+    received_at: datetime
+    ready_at: datetime
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class BarKey:
+    """The logical bar key; a revision carries its own identity separately."""
+
+    instrument_id: str
+    feed: str
+    timeframe: Timeframe
+    interval_start: datetime
+    price_basis: PriceBasis
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class BarRevision:
+    """One observed revision of a bar; a correction never replaces its predecessor."""
+
+    key: BarKey
+    interval_end: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+    is_closed: bool
+    quality_status: QualityStatus
+    provider_available_at: datetime | None
+    received_at: datetime
+    ready_at: datetime
+    raw_object_hash: str
+    content_hash: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SetupVersion:
+    setup_id: str
+    setup_version: str
+    definition_hash: str
+    approved_by: str | None
+    effective_from: datetime
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SetupInstance:
+    """A setup on one instrument; pivot, boundary and epsilon are contract-boundary values."""
+
+    setup_instance_id: str
+    setup_id: str
+    setup_version: str
+    instrument_id: str
+    calculation_run_id: str
+    pivot: Decimal
+    invalidation_boundary: Decimal
+    epsilon: Decimal
+    as_of: datetime
+    created_at: datetime
+    expires_at: datetime
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class DatasetManifestInput:
+    input_kind: str
+    input_ref: str
+    content_hash: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class DatasetManifest:
+    dataset_id: str
+    dataset_version: str
+    coverage_start: date
+    coverage_end: date
+    instrument_ids: tuple[str, ...]
+    inputs: tuple[DatasetManifestInput, ...]
+    numeric_policy_version: str
+    time_policy_version: str
+    manifest_hash: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class CalculationRunManifest:
+    """What a run depends on; the run's own id, clock times and result hash stay outside."""
+
+    run_mode: RunMode
+    as_of: datetime
+    dataset_manifest_hash: str
+    setup_id: str
+    setup_version: str
+    setup_definition_hash: str
+    code_revision: str
+    code_revision_dirty: bool
+    dependency_lock_hash: str
+    configuration_hash: str
+    numeric_policy_version: str
+    time_policy_version: str
+    calendar_version: str | None
+    tzdata_version: str | None
+    canonical_output_contract_version: str
+    manifest_hash: str

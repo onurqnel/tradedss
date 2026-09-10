@@ -1,21 +1,39 @@
 # Database migrations
 
-Use PostgreSQL 17 and an explicit psycopg migration runner with numbered,
-reviewed SQL files such as `0001_core.sql`. The runner and the first migration
-belong to the first MVP implementation issue; an empty migration is not
-presented as applied.
+Numbered, reviewed SQL files applied by the explicit psycopg runner in
+`src/swing/infrastructure/migrations.py`; `swing db upgrade` (`make db-upgrade`)
+is its only caller. Nothing applies a migration at import time, on connection,
+when Compose starts, or from the API.
 
-Start with instruments, sessions, raw objects, immutable bar revisions, setup
-versions, dataset/run manifests, and result/event provenance. Add the other
-tables from the [data model](../docs/design/02-data-model.md) only when the
-related MVP work requires them.
+Rules of the runner:
 
-Record applied version/checksum pairs, reject a previously applied migration if
-it changes, and use transactions where supported. Avoid running migrations
-automatically at import time or database startup. `compose.yaml` does not
-create any application tables.
+- File names are `NNNN_name.sql` (`0001_core.sql`), numbered contiguously from
+  `0001`; a gap, a duplicate number, another file name ending in `.sql`, or an
+  empty directory is a discovery error, never "nothing to do".
+- The checksum is the sha256 of the file bytes. The runner keeps
+  `schema_migration(version, name, checksum, applied_at)` itself, and an
+  applied file is immutable: a changed checksum is rejected and nothing is
+  re-run.
+- Each file is applied together with its version record in one transaction
+  under `pg_advisory_xact_lock`, so a failing file leaves neither a partial
+  table nor a version marked as applied. Files contain no `BEGIN`, `COMMIT` or
+  `SET TRANSACTION`; they are sent as one plain string, so several statements
+  and literal `%` characters are fine.
+- The connection must be idle; the runner refuses to work inside a caller's
+  open transaction.
 
-The FastAPI service in the presentation skeleton does not yet connect to
-PostgreSQL or run migrations. A successful `/api/health` response does not show
-that this directory or the database is ready. Local setup commands are in the
-[main README](../README.md).
+`0001_core.sql` holds the first-migration subset of the
+[data model](../docs/design/02-data-model.md): `instrument`,
+`identifier_history`, `sector_membership`, `market_session`, `raw_object`,
+`bar_revision`, `setup_version`, `dataset_manifest`, `dataset_manifest_input`,
+`calculation_run`, `setup_instance`, `feature_value` and `signal_event`. Every
+instant is `timestamptz` and sessions run with `TimeZone=UTC`; every number is
+an unconstrained `numeric`; vocabularies (`price_basis`, `timeframe`,
+`quality_status`, `session_kind`, `run_mode`, `status`) are `CHECK`
+constraints matching the enums in `src/swing/calculation/types.py`. Add the
+other tables only when the related MVP work requires them, as a new numbered
+file.
+
+Local setup commands are in the [main README](../README.md); the
+`tests/reference/test_migrations.py` and `test_core_storage.py` suites exercise
+the runner and the schema against an isolated database.

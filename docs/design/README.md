@@ -8,9 +8,9 @@ former section number and a "Read this for" line, and ends with the
 clarifications the English edition added, so every addition can be reviewed.
 
 Target flow: Python computes → PostgreSQL stores → FastAPI serves → React
-displays. Today only the React → FastAPI `/api/health` link exists; the
-decimal-v1 and utc-v1 policy modules are landed but uncalled; ingestion,
-tables, the funnel, replay, the CLI and reports are targets, not features.
+displays. Today the React → FastAPI `/api/health` link, the #1 contracts,
+schema, migration runner and `swing db upgrade` exist; ingestion, the funnel,
+replay, the demo CLI commands and reports are targets, not features.
 Implementation state is recorded in the
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md), never in these files.

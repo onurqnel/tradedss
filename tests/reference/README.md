@@ -11,7 +11,7 @@ hand from the half-even rounding rule, UTC offset arithmetic, and ISO 8601 text
 rules; only a single test pins `datetime.fromisoformat` behaviour for CPython
 itself.
 
-This directory currently pins only the contract policies:
+This directory pins the contract policies and the #1 contracts:
 
 - `test_decimal_v1_contract.py` verifies the `decimal-v1` context, the
   eight-digit quantize limit, canonical text, `NaN`/infinity rejection, and
@@ -21,10 +21,23 @@ This directory currently pins only the contract policies:
   fraction/offset/grammar rejections and canonical text round-trip for
   `parse_instant_text`, and that an offset exceeding the `datetime` range is a
   `TimePolicyError`.
+- `test_core_contracts.py` and `test_manifest_contract.py` verify the #1
+  contracts in `src/swing/calculation/contracts.py`: policy binding at the
+  input boundary (naive and offset-less rejection, equivalent offsets, a DST
+  wall clock, float/bool/NaN rejection, unquantized OHLCV), the bar logical
+  key versus the revision content hash, session and manifest shapes, and the
+  two manifest hashes. Expected hashes are `sha256sum` over hand-written
+  canonical bytes, recorded in the 2026-09-10 worklog entry.
+- `test_database_settings.py`, `test_migrations.py`, `test_core_storage.py`
+  and `test_cli.py` verify the environment-only settings, the migration
+  runner, the schema's round trips and constraints, and the `swing` entry
+  point. Tests marked `postgres` need `POSTGRES_*` for a local PostgreSQL and
+  create one throwaway database per test; without the variables they are
+  reported as skipped with a reason, and `SWING_REQUIRE_DATABASE=1` turns that
+  skip into a failure. A skip is never evidence of a working database.
 
 There is still no business behaviour test for the numeric engine or replay;
-these policy tests do not prove return, indicator, ranking, or replay
-correctness.
+these tests do not prove return, indicator, ranking, or replay correctness.
 
 ## Priority numeric checks
 

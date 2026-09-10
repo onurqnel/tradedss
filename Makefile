@@ -6,7 +6,14 @@ WEB_PORT ?= 5173
 export UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 
-.PHONY: install python-install web-install check test lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
+# Local database settings for `make test` and `make db-upgrade`: the ignored .env, when it
+# exists, is read by make and only these five names are exported into the recipes. Python
+# reads the process environment and never a file. Keep the values free of $, # and quotes;
+# exporting them in the shell instead (`set -a; . ./.env; set +a`) is equivalent.
+-include .env
+export POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD
+
+.PHONY: install python-install web-install check test db-upgrade lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
 
 install: python-install web-install
 
@@ -22,6 +29,11 @@ check: lint typecheck config-check web-check
 # pytest exits 5 when it collects nothing, so an empty test tree fails this target.
 test:
 	$(UV) run --frozen --offline pytest
+
+# Applies pending numbered migrations from migrations/ to the database named by POSTGRES_*.
+# Nothing else runs migrations: not an import, not Compose, not the API.
+db-upgrade:
+	$(UV) run --frozen --offline swing db upgrade
 
 lint:
 	$(UV) run --frozen --offline ruff check .

@@ -23,6 +23,7 @@ services:
 volumes:
   postgres_data:
 
+# Not `internal`: Docker publishes no host port for an internal-only network, and the
+# host-run CLI and tests reach the database through the loopback port above (#1).
 networks:
-  local:
-    internal: true
+  local: {}

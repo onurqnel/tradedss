@@ -73,6 +73,10 @@
   the Docker socket. API secrets are used by a trusted external service or
   proxy and never enter a file, environment variable, log or tool output the
   model reads.
+- Application code reads `POSTGRES_*` from the process environment only
+  (`swing.infrastructure.settings`); no module parses `.env`, and settings
+  never print the password. The Makefile's `-include .env` exports the five
+  names into `make test` and `make db-upgrade`.
 - Do not add a database, market-data or GitHub MCP server; `gh` is used
   directly. A local sandbox does not narrow a remote MCP server's authority; a
   limit holds only when it is enforced at the server identity and tool layer.

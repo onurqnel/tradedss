@@ -53,7 +53,9 @@ real verification runs are in the [worklog](worklog.md).
 `src/swing/calculation/types.py` are separate, final, frozen dataclasses. A raw
 numeric claim stays text: no conversion function, arithmetic method or shared
 numeric base class. These are static contracts, not a runtime safety boundary;
-input validation is #1's work.
+runtime validation of external values is the `contracts.py` module of the
+2026-09-10 section below, which reads market numbers only as
+`MarketDecimalText`.
 
 ## Directory mapping
 
@@ -71,14 +73,18 @@ input validation is #1's work.
 
 `calculation/` replaced the first draft's `engine/` at the user's request; the
 design document uses the same name. There is no second engine. Apart from the
-two policy modules below, the core source files are placeholders or types.
-Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
+two policy modules below and the #1 contracts, schema, runner and CLI of
+2026-09-10, the core source files are placeholders or types. Nothing pretends
+to be a runnable strategy, ingestion path or demo.
 
 ## Local infrastructure and agent tooling
 
-- `compose.yaml`: PostgreSQL only, a named local volume, an internal network,
-  a loopback-bound port and a locally supplied password. Skeleton verification
-  never connects to the database or starts a container.
+- `compose.yaml`: PostgreSQL only, a named local volume, a project network,
+  a loopback-bound published port and a locally supplied password. The
+  network is no longer `internal` (2026-09-10 below): Docker publishes no host
+  port for an internal-only network. `make check` never connects to the
+  database or starts a container; the `postgres` tests of `make test` do,
+  when `POSTGRES_*` is set.
 - `.claude/settings.json` is committed and secret-free. Its permission rules
   allow the repository's own verification commands (`make install`,
   `make check`, `make test`, `make compose-check`, `make web-build`,
@@ -106,13 +112,14 @@ Nothing pretends to be a runnable strategy, ingestion path, migration or CLI.
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
   jobs. Claude Code hooks and subagents (2026-09-09 below).
-- The runtime CLI, database schema and migration runner, fixture generation,
-  numeric rules, the reclaim state machine, report generation, live feeds, LLM
-  calls, social ingestion, real result APIs, systemd/VPS deployment, queue
-  workers, notifications, multi-user access and provider SDKs. The local demo
-  is the issue backlog (#1–#8; the work order is in
-  [`design/06-mvp-scope.md`](design/06-mvp-scope.md)). Broker orders are
-  outside the product scope.
+- The demo, replay and verify CLI commands, fixture generation, numeric
+  rules, the reclaim state machine, report generation, live feeds, LLM calls,
+  social ingestion, real result APIs, systemd/VPS deployment, queue workers,
+  notifications, multi-user access and provider SDKs. The local demo is the
+  issue backlog (#2–#8; the work order is in
+  [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
+  migration runner and `swing db upgrade` left this list on 2026-09-10.
+  Broker orders are outside the product scope.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run. The `/work-issue`
   skill added on 2026-09-09 is a working protocol for one issue, not a
@@ -439,3 +446,84 @@ a real extraction run exists.
 Status: post-MVP with no owning issue; no model call and no grade field
 in issues #1–#8. The mentor's reply was recorded from the owner's summary;
 the exchange itself is not in the repository.
+
+## Core contracts, schema, migration runner and the `swing` CLI (2026-09-10)
+
+**Decision:** issue #1 is implemented on the scaffold; the choices below are the
+ones the design left open, taken by the owner on 2026-09-10 (the first three by
+explicit question) and recorded here. Scope leaving Deferred: the core schema,
+the migration runner and the runtime CLI entry point.
+
+- **Settings contract.** Python reads `POSTGRES_HOST` (default `127.0.0.1`),
+  `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` from
+  the process environment only (`swing.infrastructure.settings`); an empty
+  value counts as unset, every missing name is reported at once, and the
+  password is excluded from `repr`, `str` and every error text. No module
+  parses `.env`; the Makefile does `-include .env` and exports exactly those
+  five names into `make test` and `make db-upgrade`, so the shell loads the
+  file, never the agent or the application. A present `.env` overrides
+  shell-exported values under `make`; values must stay free of `$`, `#` and
+  quotes, or be exported in the shell instead.
+- **Database.** Compose PostgreSQL 17 stays the local database, published on
+  loopback at `POSTGRES_PORT`; on a host whose own PostgreSQL holds 5432 the
+  owner sets another port in `.env`. The Compose network lost `internal: true`
+  because Docker (measured on 29.7.2) creates no host port binding for an
+  internal-only network, so the documented host-to-Compose connection could
+  not exist. Every connection sets `options=-c TimeZone=UTC` and checks the
+  session parameter, so `timestamptz` values load as `datetime.UTC`; every
+  instant passes `to_utc_instant` before it is bound, because psycopg dumps a
+  naive datetime as `timestamp` and the server completes it silently.
+- **Tests without a database.** Tests marked `postgres` create one throwaway
+  database per test (`CREATE DATABASE swing_test_<pid>_<n>` on an autocommit
+  admin connection, `DROP DATABASE … WITH (FORCE)` afterwards). Without the
+  variables they are reported as skipped with a reason naming them, so the
+  minimum CI stays service-free; `SWING_REQUIRE_DATABASE=1` turns the skip
+  into a failure and is the form the worklog records. A skip is not evidence.
+- **Migration runner.** Files `NNNN_name.sql`, contiguous from `0001`; the
+  checksum is the sha256 of the bytes; the runner owns
+  `schema_migration(version, name, checksum, applied_at)`; each file and its
+  record are one transaction under `pg_advisory_xact_lock(7233001)`; an
+  applied file with a changed checksum is rejected; a file is sent as one
+  plain string (simple query protocol: many statements, literal `%`); the
+  connection must be idle. `swing db upgrade` is the only caller.
+- **Contracts and hashes.** `types.py` stays nominal and gains the enum
+  vocabularies (`PriceBasis`, `Timeframe`, `QualityStatus`, `SessionKind`,
+  `RunMode`) and the frozen dataclasses of the first-migration subset;
+  `contracts.py` holds the validated constructors and is pure. The bar logical
+  key is `(instrument_id, feed, timeframe, interval_start, price_basis)`; the
+  revision identity is `bar_revision_id` plus a content hash over the source
+  texts `close, high, is_closed, low, open, volume` as received, never a
+  quantized value (second hash family of design 02); the same content under
+  the same key is one observation (`ON CONFLICT DO NOTHING`), a corrected
+  value a second row. `raw_object` is content-addressed by its sha256. The
+  canonical document form is JSON with sorted keys, no whitespace and ASCII
+  escapes, hashed with sha256; instants render as `canonical_instant_text`,
+  dates as `YYYY-MM-DD`, contract values as `canonical_numeric_text`. The
+  dataset manifest hashes `coverage_end, coverage_start, dataset_id,
+  dataset_version, inputs[{content_hash, input_kind, input_ref}],
+  instrument_ids, numeric_policy_version, time_policy_version` with members
+  sorted; the calculation-run manifest hashes `as_of, calendar_version,
+  canonical_output_contract_version, code_revision, code_revision_dirty,
+  configuration_hash, dataset_manifest_hash, dependency_lock_hash,
+  numeric_policy_version, run_mode, setup_definition_hash, setup_id,
+  setup_version, time_policy_version, tzdata_version`, never the run id, the
+  clock times or the result hash. `code_revision` is a full 40-hex commit and
+  `code_revision_dirty` a required boolean, so a dirty tree is recorded, not
+  presented as the commit. `calendar_version` and `tzdata_version` stay
+  `None` until #7 supplies values; `canonical_output_contract_version` is
+  `canonical-output-v1`, the name #5/#6 compare under. `run_mode` 1 is the
+  only value the MVP writes.
+- **Entry point.** `[project.scripts] swing = "swing.cli:main"`;
+  `swing --help` and `swing db upgrade [--migrations-dir]` (default
+  `./migrations`). Importing the module opens no connection; a configuration
+  error exits 2 naming the variables, a migration or connection error exits 1,
+  and no successful placeholder command exists. #5 extends this parser.
+- **Machine-local overrides.** An ignored `compose.local.yaml` may pin a
+  container runtime (this host's Docker defaults to an absent nvidia runtime);
+  it is passed with `-f` and never committed.
+
+Status: implemented and verified on 2026-09-10 (worklog entry of that date);
+184 tests, 13 tables plus `schema_migration`; the advisory lock is exercised by
+two connections in one process. The producers of `code_revision`,
+`dependency_lock_hash` and `configuration_hash` are #5's; the calendar values
+are #7's; the remaining tables of design 02 arrive with #2–#4.
