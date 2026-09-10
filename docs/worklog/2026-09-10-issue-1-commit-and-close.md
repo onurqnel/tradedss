@@ -21,11 +21,13 @@
 | `gh run watch 34497154410 --exit-status` | 0 | `completed success`; log: `All checks passed!`, `169 passed, 15 skipped in 1.46s` (CI has no database service by the minimum-CI decision; the 15 skips are the `postgres` tests with their explicit reason) |
 | `gh issue comment 1 --body-file …` | 0 | issuecomment-5621363568 |
 | `gh issue close 1 --reason completed` | 0 | `state=CLOSED`, `closedAt=2026-09-10T15:41:17Z` |
+| `gh run watch 34497355239 --exit-status` (CI for `868a1bc`) | 0 | `completed success` |
+| `gh issue edit 1 --body-file …` (on the owner's instruction, after the close) | 0 | 13 boxes ticked, 0 open; a diff of the body with the boxes unticked against the original was empty |
 
 Not run: `make web-build`, `make web-test`; no web change. The full local
 verification set with the database is in the same-day entry.
 
 ## Not done
 
-- Issue #1's body checkboxes were not ticked; closing was the instruction.
+- The CI run for this record's own commit is not watched.
 - The database tests ran only locally; CI shows them skipped by design.
