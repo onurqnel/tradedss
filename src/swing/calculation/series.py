@@ -42,11 +42,17 @@ def cutoff_index(sessions: Sequence[SessionWindow], as_of: datetime) -> int | No
     return index
 
 
-def select_daily_bars(bars: Iterable[BarRevision], *, as_of: datetime) -> SelectedBars:
-    """Closed, `ok`, ready-at-or-before-`as_of` daily revisions, one per logical key."""
+def select_daily_bars(bars: Iterable[BarRevision], *, as_of: datetime, feed: str) -> SelectedBars:
+    """Closed, `ok`, ready-at-or-before-`as_of` daily revisions of one feed, one per key.
+
+    A bar of another feed is a different logical bar (the key includes the feed) and never
+    competes as a revision; the run names its feed and sees only that (#10).
+    """
     cutoff = to_utc_instant(as_of)
     selected: SelectedBars = {}
     for bar in bars:
+        if bar.key.feed != feed:
+            continue
         if bar.key.timeframe is not Timeframe.DAY or not bar.is_closed:
             continue
         if bar.quality_status.value != "ok" or bar.ready_at > cutoff:

@@ -7,6 +7,7 @@ with #2, in `test_fixture_reference_examples.py`. The fixture files are read thr
 ingestion parsers only; nothing here derives an expectation from the engine under test.
 """
 
+import functools
 import hashlib
 import json
 from collections.abc import Iterable, Sequence
@@ -69,6 +70,7 @@ def _read_bars(relative: str) -> tuple[BarRevision, ...]:
     return parse_bar_file(data, feed="fixture", raw_object_hash=hashlib.sha256(data).hexdigest())
 
 
+@functools.cache
 def _daily_bars() -> tuple[BarRevision, ...]:
     bars: list[BarRevision] = []
     for path in sorted((FIXTURE_DIR / "bars" / "daily").glob("*.csv")):
@@ -100,6 +102,7 @@ def _inputs(extra_bars: Iterable[BarRevision] = ()) -> DailyInputs:
         corporate_actions=parse_corporate_actions_file(
             (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
         ),
+        feed=manifest["fixture"]["feed"],
     )
 
 
@@ -722,7 +725,7 @@ def test_split_resolution_pending_and_unknown_cases() -> None:
         raw: Sequence[BarRevision | None],
         adjusted: Sequence[BarRevision | None],
     ) -> tuple[StageStatus, ReasonCode | None]:
-        return corporate_action_status(
+        result = corporate_action_status(
             actions,
             instrument_id="SPLIT",
             as_of=as_of,
@@ -732,6 +735,7 @@ def test_split_resolution_pending_and_unknown_cases() -> None:
             raw=raw,
             adjusted=adjusted,
         )
+        return result.status, result.reason_code
 
     status, reason = check([_split(date(2026, 3, 18), known)], resolved_raw, adjusted)
     assert (status, reason) == (StageStatus.PASS, None)

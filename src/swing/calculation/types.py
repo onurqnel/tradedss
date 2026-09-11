@@ -390,7 +390,7 @@ class SectorEvaluation:
     """Stage 1 at sector level: relative strength, breadth and the selection outcome."""
 
     sector: str
-    proxy_instrument_id: str
+    proxy_instrument_id: str | None
     status: StageStatus
     reason_code: ReasonCode | None
     selected: bool

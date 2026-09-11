@@ -132,8 +132,9 @@ is pure: no clock, file, database or network. Its inputs are
   sector-to-proxy map and the benchmark id, the ordered session list
   (`SessionWindow` values; today from `fixtures/demo/sessions.csv` through
   `parse_session_file`, later from #7's calendar), every daily `BarRevision` it
-  may consider on the three price bases, and the corporate actions known so far
-  (`None` when no source exists, which makes stage 5 UNKNOWN for every stock);
+  may consider on the three price bases, the corporate actions known so far
+  (`None` when no source exists, which makes stage 5 UNKNOWN for every stock)
+  and the one `feed` the run evaluates (bars of another feed are left out);
 - a `SetupDefinition` from `swing.infrastructure.setups.load_setup_file`, which
   checks `setups/base_reclaim_v1.json` against `schemas/setup.schema.json` and
   recomputes its `definition_hash`;
@@ -152,9 +153,13 @@ stage 2 (relative R60 on the total-return basis, `ceil(0.20 × n)` leaders,
 `C > SMA50 > SMA200`), stage 3 (base width, ATR5/ATR20, volume ratio), stage 4
 (up/down raw dollar volume, flat days excluded) and stage 5 (stages 1-4 passed,
 close at most 3% below `max(H20)`, every known split reflected in the adjusted
-series and none pending for the next session). Every threshold comes from the
-setup file, every comparison uses the eight-decimal contract value, and a stage
-is FAIL when a known component fails, UNKNOWN when one is missing, else PASS.
+series within the adjusted close's own rounding and none pending for the next
+session). Every threshold comes from the setup file, every comparison uses the
+eight-decimal contract value (epsilon and the ATR ratio are rounded once from
+the unquantized ATR), and a stage is FAIL when a known component fails, UNKNOWN
+when one is missing, else PASS. Missing data never raises: a missing benchmark,
+proxy or historical bar makes the affected evaluations UNKNOWN with the name of
+what could not be determined (`prior_stages`, `leader_status`, a feature).
 
 The output is an immutable `CandidateSnapshot`: `as_of`, the cutoff and next
 session dates, run, dataset and setup identity, one `SectorEvaluation` per

@@ -5,7 +5,8 @@ window with a gap never reaches these functions (see `series.py`). Results stay 
 (28 significant digits); the funnel quantizes at the contract boundary. Missing or
 undefined values are `None`, never zero, and no library default replaces a definition:
 ATR is the simple mean of true ranges, the median of an even count is the mean of the two
-middle values, and flat sessions leave the accumulation proxy.
+middle values, and flat sessions leave the accumulation proxy. Each function enters the
+policy context once per window, not per element.
 """
 
 from collections.abc import Sequence
@@ -18,11 +19,7 @@ from swing.calculation.types import BarRevision
 def true_range(bar: BarRevision, previous_close: Decimal) -> Decimal:
     """`max(H - L, |H - previous C|, |L - previous C|)`."""
     with numeric_localcontext():
-        return max(
-            bar.high - bar.low,
-            abs(bar.high - previous_close),
-            abs(bar.low - previous_close),
-        )
+        return _true_range(bar, previous_close)
 
 
 def average_true_range(bars: Sequence[BarRevision]) -> Decimal | None:
@@ -34,9 +31,9 @@ def average_true_range(bars: Sequence[BarRevision]) -> Decimal | None:
         return None
     with numeric_localcontext():
         ranges = [
-            true_range(bar, previous.close) for previous, bar in zip(bars, bars[1:], strict=False)
+            _true_range(bar, previous.close) for previous, bar in zip(bars, bars[1:], strict=False)
         ]
-        return _sum(ranges) / len(ranges)
+        return sum(ranges, Decimal(0)) / len(ranges)
 
 
 def n_session_return(start_close: Decimal, end_close: Decimal) -> Decimal | None:
@@ -51,7 +48,7 @@ def simple_moving_average(values: Sequence[Decimal]) -> Decimal | None:
     if not values:
         return None
     with numeric_localcontext():
-        return _sum(values) / len(values)
+        return sum(values, Decimal(0)) / len(values)
 
 
 def median(values: Sequence[Decimal]) -> Decimal | None:
@@ -70,6 +67,12 @@ def dollar_volume(bar: BarRevision) -> Decimal:
     """Close times volume of one bar; the caller passes a raw-basis bar (design 02)."""
     with numeric_localcontext():
         return bar.close * bar.volume
+
+
+def dollar_volumes(bars: Sequence[BarRevision]) -> list[Decimal]:
+    """Close times volume of every bar, under one context."""
+    with numeric_localcontext():
+        return [bar.close * bar.volume for bar in bars]
 
 
 def base_width(bars: Sequence[BarRevision], close: Decimal) -> Decimal | None:
@@ -119,8 +122,9 @@ def accumulation_ratio(
         return up, down, up / total
 
 
-def _sum(values: Sequence[Decimal]) -> Decimal:
-    total = Decimal(0)
-    for value in values:
-        total += value
-    return total
+def _true_range(bar: BarRevision, previous_close: Decimal) -> Decimal:
+    return max(
+        bar.high - bar.low,
+        abs(bar.high - previous_close),
+        abs(bar.low - previous_close),
+    )

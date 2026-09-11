@@ -12,11 +12,14 @@ inside a window makes the feature UNKNOWN; price bases are raw for the universe 
 every dollar volume, split-adjusted for levels, averages, true range, the base and the
 up/down direction, total-return for the 20- and 60-session returns; a stage is FAIL when a
 known component fails, else UNKNOWN when a component is unknown, else PASS; comparisons,
-ranking and the frozen pivot, boundary and epsilon use the eight-decimal contract values.
+ranking and the frozen pivot, boundary and epsilon use the eight-decimal contract values,
+while a value derived from another (epsilon from ATR20, the ATR ratio) is computed from the
+unquantized intermediate and rounded once (#10). Missing data never raises: every UNKNOWN
+evaluation names what could not be determined.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Final, final
@@ -32,7 +35,7 @@ from swing.calculation.features import (
     accumulation_ratio,
     average_true_range,
     base_width,
-    dollar_volume,
+    dollar_volumes,
     median,
     n_session_return,
     ratio,
@@ -85,11 +88,17 @@ UNIT_USD: Final = "usd"
 UNIT_SESSIONS: Final = "sessions"
 UNIT_COUNT: Final = "count"
 UNIT_FLAG: Final = "flag"
+UNIT_RANK: Final = "rank"
 
 _LEVELS: Final = PriceBasis.SPLIT_ADJUSTED
 _RETURNS: Final = PriceBasis.TOTAL_RETURN
 _DOLLAR: Final = PriceBasis.RAW
 _ZERO: Final = Decimal(0)
+
+MISSING_PRIOR_STAGES: Final = "prior_stages"
+"""Named in `missing` when stage 5 inherits UNKNOWN from stages 1-4."""
+MISSING_LEADER_STATUS: Final = "leader_status"
+"""Named in `missing` when unknown members of the sector leave the cut band undecidable."""
 
 
 @final
@@ -107,8 +116,10 @@ class RunIdentity:
 class DailyInputs:
     """Everything the daily scan may look at; selection by `as_of` happens inside the engine.
 
-    `corporate_actions=None` means no corporate-action source was supplied at all, which
-    makes stage 5 UNKNOWN for every stock; an empty tuple means a source that lists none.
+    `feed` names the one feed this run evaluates; a bar of another feed is not a revision of
+    the same logical bar and is left out (#10). `corporate_actions=None` means no
+    corporate-action source was supplied at all, which makes stage 5 UNKNOWN for every
+    stock; an empty tuple means a source that lists none.
     """
 
     instruments: tuple[Instrument, ...]
@@ -118,15 +129,19 @@ class DailyInputs:
     sessions: tuple[SessionWindow, ...]
     bars: tuple[BarRevision, ...]
     corporate_actions: tuple[CorporateActionRevision, ...] | None
+    feed: str
 
 
 @final
 @dataclass(frozen=True, slots=True)
 class SectorValues:
-    """Computed stage-1 inputs of one sector before the selection rule is applied."""
+    """Computed stage-1 inputs of one sector before the selection rule is applied.
+
+    `proxy_instrument_id` is None for a sector that has members but no proxy mapping.
+    """
 
     sector: str
-    proxy_instrument_id: str
+    proxy_instrument_id: str | None
     relative_strength: Decimal | None
     breadth: Decimal | None
     member_count: int
@@ -147,6 +162,17 @@ class RankingRecord:
     median_dollar_volume: Decimal
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class SplitCheck:
+    """Outcome of the stage-5 corporate-action check with what it could and could not verify."""
+
+    status: StageStatus
+    reason_code: ReasonCode | None
+    checked: int
+    before_window: int
+
+
 @dataclass(frozen=True, slots=True)
 class _Stock:
     instrument_id: str
@@ -161,6 +187,20 @@ class _Context:
     setup: SetupDefinition
     run: RunIdentity
     as_of: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _StageOutcome:
+    evaluation: FunnelEvaluation
+    ranking_key: Decimal | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _SetupValues:
+    pivot: Decimal
+    boundary: Decimal
+    epsilon: Decimal
+    expires_at: datetime
 
 
 # --- entry point -----------------------------------------------------------------------------
@@ -183,15 +223,16 @@ def evaluate_daily(
     next_session = sessions[index + 1] if index + 1 < len(sessions) else None
     context = _Context(setup=setup, run=run, as_of=cutoff)
 
-    selected = select_daily_bars(inputs.bars, as_of=cutoff)
+    selected = select_daily_bars(inputs.bars, as_of=cutoff, feed=inputs.feed)
 
     def series(instrument_id: str, basis: PriceBasis) -> AlignedSeries:
         return align(selected.get((instrument_id, basis)), closed_sessions)
 
+    memberships = _memberships_by_instrument(inputs.sector_memberships)
     stocks = tuple(
         _Stock(
             instrument_id=instrument.instrument_id,
-            sector=_membership_at(inputs.sector_memberships, instrument.instrument_id, cutoff),
+            sector=_membership_at(memberships.get(instrument.instrument_id, ()), cutoff),
             levels=series(instrument.instrument_id, _LEVELS),
             returns=series(instrument.instrument_id, _RETURNS),
             dollar=series(instrument.instrument_id, _DOLLAR),
@@ -201,81 +242,81 @@ def evaluate_daily(
     )
 
     evaluations: list[FunnelEvaluation] = []
-    universe: list[tuple[_Stock, Decimal]] = []
+    members: list[_Stock] = []
+    liquidity_of: dict[str, Decimal] = {}
     for stock in stocks:
         evaluation, liquidity = _evaluate_universe(stock, context)
         evaluations.append(evaluation)
         if evaluation.status is StageStatus.PASS and liquidity is not None:
-            universe.append((stock, liquidity))
-    members = [stock for stock, _ in universe]
-    liquidity_of = {stock.instrument_id: value for stock, value in universe}
+            members.append(stock)
+            liquidity_of[stock.instrument_id] = liquidity
 
+    # Every sector with a proxy and every sector a member names; a sector without proxy is
+    # evaluated too, so its members see one reason in stages 1 and 2.
+    sector_names = sorted(
+        set(inputs.sector_proxies) | {s.sector for s in members if s.sector is not None}
+    )
+    proxy_returns = {
+        sector: series(proxy, _RETURNS) for sector, proxy in inputs.sector_proxies.items()
+    }
     benchmark_returns = series(inputs.benchmark_instrument_id, _RETURNS)
-    sector_values = [
-        _sector_values(
-            sector,
-            proxy,
-            series(proxy, _RETURNS),
-            benchmark_returns,
-            [stock for stock in members if stock.sector == sector],
-            context,
-        )
-        for sector, proxy in sorted(inputs.sector_proxies.items())
-    ]
-    sectors = evaluate_sectors(sector_values, setup)
+    sectors = evaluate_sectors(
+        (
+            _sector_values(
+                sector,
+                inputs.sector_proxies.get(sector),
+                proxy_returns.get(sector, ()),
+                benchmark_returns,
+                [stock for stock in members if stock.sector == sector],
+                context,
+            )
+            for sector in sector_names
+        ),
+        setup,
+    )
     sector_by_name = {sector.sector: sector for sector in sectors}
 
-    stage_one = {
-        stock.instrument_id: _evaluate_membership(stock, sector_by_name, context)
-        for stock in members
-    }
-    stage_two = _evaluate_leaders(
-        members, {s: series(p, _RETURNS) for s, p in inputs.sector_proxies.items()}, context
-    )
-    stage_three = {
-        stock.instrument_id: _evaluate_consolidation(stock, context) for stock in members
-    }
-    stage_four = {stock.instrument_id: _evaluate_accumulation(stock, context) for stock in members}
-    stage_five: dict[str, tuple[FunnelEvaluation, _SetupValues | None]] = {}
-    for stock in members:
-        prior = (
-            stage_one[stock.instrument_id],
-            stage_two[stock.instrument_id][0],
-            stage_three[stock.instrument_id][0],
-            stage_four[stock.instrument_id],
-        )
-        stage_five[stock.instrument_id] = _evaluate_setup(
-            stock, prior, inputs.corporate_actions, closed_sessions, index, next_session, context
-        )
-    for stock in members:
-        evaluations.append(stage_one[stock.instrument_id])
-        evaluations.append(stage_two[stock.instrument_id][0])
-        evaluations.append(stage_three[stock.instrument_id][0])
-        evaluations.append(stage_four[stock.instrument_id])
-        evaluations.append(stage_five[stock.instrument_id][0])
-
-    records = []
+    leaders = _evaluate_leaders(members, proxy_returns, context)
+    records: list[RankingRecord] = []
     setup_values: dict[str, _SetupValues] = {}
     for stock in members:
-        evaluation, values = stage_five[stock.instrument_id]
-        if evaluation.status is not StageStatus.PASS or values is None or stock.sector is None:
+        stage_one = _evaluate_membership(stock, sector_by_name, context)
+        stage_two = leaders[stock.instrument_id]
+        stage_three = _evaluate_consolidation(stock, context)
+        stage_four = _evaluate_accumulation(stock, context)
+        stage_five, frozen = _evaluate_setup(
+            stock,
+            (stage_one, stage_two.evaluation, stage_three.evaluation, stage_four),
+            inputs.corporate_actions,
+            closed_sessions,
+            index,
+            next_session,
+            context,
+        )
+        evaluations.extend(
+            (stage_one, stage_two.evaluation, stage_three.evaluation, stage_four, stage_five)
+        )
+        if stage_five.status is not StageStatus.PASS or frozen is None or stock.sector is None:
             continue
         sector = sector_by_name[stock.sector]
-        relative = stage_two[stock.instrument_id][1]
-        width = stage_three[stock.instrument_id][1]
-        if sector.relative_strength is None or relative is None or width is None:
+        if (
+            sector.relative_strength is None
+            or stage_two.ranking_key is None
+            or stage_three.ranking_key is None
+        ):
             continue
-        setup_values[stock.instrument_id] = values
+        setup_values[stock.instrument_id] = frozen
         records.append(
             RankingRecord(
                 instrument_id=stock.instrument_id,
                 sector=stock.sector,
-                sector_relative_strength=quantize_contract_value(sector.relative_strength),
-                relative_return=relative,
-                base_width=width,
+                sector_relative_strength=sector.relative_strength,
+                relative_return=stage_two.ranking_key,
+                base_width=stage_three.ranking_key,
                 median_dollar_volume=liquidity_of[stock.instrument_id],
             )
         )
+
     ranked, beyond = rank_candidates(records, max_rows=setup.ranking.max_rows)
     watchlist = tuple(
         WatchlistRow(
@@ -323,33 +364,31 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluati
     missing: list[str] = []
     fail: ReasonCode | None = None
 
-    close_bar = stock.dollar[-1] if stock.dollar else None
-    raw_close = None if close_bar is None else quantize_contract_value(close_bar.close)
-    if raw_close is None:
-        missing.append("raw_close")
-    else:
-        values.append(_result("raw_close", raw_close, UNIT_PRICE, stock, context))
-        if raw_close < rule.min_raw_close:
-            fail = fail or ReasonCode.UNIVERSE_PRICE_BELOW_MIN
+    raw_close = _append(
+        values, missing, "raw_close", _last_close(stock.dollar), UNIT_PRICE, stock, context
+    )
+    if raw_close is not None and raw_close < rule.min_raw_close:
+        fail = fail or ReasonCode.UNIVERSE_PRICE_BELOW_MIN
 
-    name = f"median_dollar_volume_{rule.dollar_volume_window}"
     bars = window(stock.dollar, rule.dollar_volume_window)
-    liquidity = None if bars is None else median([dollar_volume(bar) for bar in bars])
-    if liquidity is None:
-        missing.append(name)
-    else:
-        liquidity = quantize_contract_value(liquidity)
-        values.append(_result(name, liquidity, UNIT_USD, stock, context))
-        if liquidity < rule.min_median_dollar_volume:
-            fail = fail or ReasonCode.UNIVERSE_DOLLAR_VOLUME_BELOW_MIN
+    liquidity = _append(
+        values,
+        missing,
+        f"median_dollar_volume_{rule.dollar_volume_window}",
+        None if bars is None else median(dollar_volumes(bars)),
+        UNIT_USD,
+        stock,
+        context,
+    )
+    if liquidity is not None and liquidity < rule.min_median_dollar_volume:
+        fail = fail or ReasonCode.UNIVERSE_DOLLAR_VOLUME_BELOW_MIN
 
     history = sum(
         1
         for slots in zip(stock.levels, stock.returns, stock.dollar, strict=True)
         if all(bar is not None for bar in slots)
     )
-    history_value = quantize_contract_value(Decimal(history))
-    values.append(_result("history_sessions", history_value, UNIT_SESSIONS, stock, context))
+    _append(values, missing, "history_sessions", Decimal(history), UNIT_SESSIONS, stock, context)
     if history < rule.min_history_sessions:
         fail = fail or ReasonCode.UNIVERSE_HISTORY_SHORT
 
@@ -358,15 +397,8 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluati
         _threshold("min_median_dollar_volume", rule.min_median_dollar_volume, UNIT_USD),
         _threshold("min_history_sessions", Decimal(rule.min_history_sessions), UNIT_SESSIONS),
     )
-    evaluation = _evaluation(
-        Stage.UNIVERSE,
-        stock,
-        fail,
-        ReasonCode.BARS_MISSING if missing else None,
-        values,
-        thresholds,
-        missing,
-    )
+    unknown = ReasonCode.BARS_MISSING if missing else None
+    evaluation = _evaluation(Stage.UNIVERSE, stock, fail, unknown, values, thresholds, missing)
     return evaluation, liquidity
 
 
@@ -375,14 +407,14 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluati
 
 def _sector_values(
     sector: str,
-    proxy: str,
+    proxy: str | None,
     proxy_returns: AlignedSeries,
     benchmark_returns: AlignedSeries,
     members: Sequence[_Stock],
     context: _Context,
 ) -> SectorValues:
     rule = context.setup.sector
-    proxy_return = _window_return(proxy_returns, rule.return_window)
+    proxy_return = None if proxy is None else _window_return(proxy_returns, rule.return_window)
     benchmark_return = _window_return(benchmark_returns, rule.return_window)
     relative_strength = None
     if proxy_return is not None and benchmark_return is not None:
@@ -393,11 +425,12 @@ def _sector_values(
     if members:
         above = 0
         for stock in members:
-            close, average = _close_and_sma(stock.levels, rule.breadth_sma_window)
+            close = _last_close(stock.levels)
+            average = _sma(stock.levels, rule.breadth_sma_window)
             if close is None or average is None:
                 above = None
                 break
-            if close > average:
+            if quantize_contract_value(close) > quantize_contract_value(average):
                 above += 1
         if above is not None:
             with numeric_localcontext():
@@ -409,7 +442,7 @@ def _sector_values(
         breadth=breadth,
         member_count=len(members),
         above_count=above,
-        benchmark_missing=benchmark_return is None,
+        benchmark_missing=proxy is not None and benchmark_return is None,
     )
 
 
@@ -427,9 +460,7 @@ def evaluate_sectors(
         _threshold("min_sector_relative_strength", _ZERO, UNIT_RATIO),
         _threshold("min_breadth_share", rule.min_breadth_share, UNIT_RATIO),
     )
-    outcomes: dict[
-        str, tuple[SectorValues, StageStatus, ReasonCode | None, Decimal | None, Decimal | None]
-    ] = {}
+    evaluations: list[SectorEvaluation] = []
     for item in sorted(values, key=lambda v: v.sector):
         strength = (
             None
@@ -452,24 +483,14 @@ def evaluate_sectors(
         elif breadth is None:
             unknown = ReasonCode.SECTOR_BREADTH_UNKNOWN
         status, reason = _status(fail, unknown)
-        outcomes[item.sector] = (item, status, reason, strength, breadth)
-    qualified = sorted(
-        (sector for sector, outcome in outcomes.items() if outcome[1] is StageStatus.PASS),
-        key=lambda sector: (-_known(outcomes[sector][3]), sector),
-    )
-    selected = qualified[: rule.max_sectors]
-    evaluations = []
-    for sector, (item, status, reason, strength, breadth) in outcomes.items():
-        if status is StageStatus.PASS and sector not in selected:
-            status, reason = StageStatus.FAIL, ReasonCode.SECTOR_BEYOND_CAP
         evaluations.append(
             SectorEvaluation(
-                sector=sector,
+                sector=item.sector,
                 proxy_instrument_id=item.proxy_instrument_id,
                 status=status,
                 reason_code=reason,
-                selected=sector in selected,
-                selection_rank=selected.index(sector) + 1 if sector in selected else None,
+                selected=False,
+                selection_rank=None,
                 relative_strength=strength,
                 breadth=breadth,
                 member_count=item.member_count,
@@ -477,7 +498,32 @@ def evaluate_sectors(
                 thresholds=thresholds,
             )
         )
-    return tuple(evaluations)
+    qualified = sorted(
+        (e for e in evaluations if e.status is StageStatus.PASS),
+        key=lambda e: (-_known(e.relative_strength), e.sector),
+    )
+    selected = [e.sector for e in qualified[: rule.max_sectors]]
+    result = []
+    for evaluation in evaluations:
+        if evaluation.sector in selected:
+            result.append(
+                replace(
+                    evaluation,
+                    selected=True,
+                    selection_rank=selected.index(evaluation.sector) + 1,
+                )
+            )
+        elif evaluation.status is StageStatus.PASS:
+            result.append(
+                replace(
+                    evaluation,
+                    status=StageStatus.FAIL,
+                    reason_code=ReasonCode.SECTOR_BEYOND_CAP,
+                )
+            )
+        else:
+            result.append(evaluation)
+    return tuple(result)
 
 
 def _evaluate_membership(
@@ -494,14 +540,8 @@ def _evaluate_membership(
         return _evaluation(
             Stage.SECTOR, stock, None, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN, values, (), missing
         )
-    if sector.relative_strength is None:
-        missing.append(strength_name)
-    else:
-        values.append(_result(strength_name, sector.relative_strength, UNIT_RATIO, stock, context))
-    if sector.breadth is None:
-        missing.append(breadth_name)
-    else:
-        values.append(_result(breadth_name, sector.breadth, UNIT_RATIO, stock, context))
+    _append(values, missing, strength_name, sector.relative_strength, UNIT_RATIO, stock, context)
+    _append(values, missing, breadth_name, sector.breadth, UNIT_RATIO, stock, context)
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
     if sector.status is StageStatus.FAIL:
@@ -516,13 +556,13 @@ def _evaluate_membership(
 
 def _evaluate_leaders(
     members: Sequence[_Stock], proxy_returns: Mapping[str, AlignedSeries], context: _Context
-) -> dict[str, tuple[FunnelEvaluation, Decimal | None]]:
+) -> dict[str, _StageOutcome]:
     rule = context.setup.leader
-    results: dict[str, tuple[FunnelEvaluation, Decimal | None]] = {}
+    results: dict[str, _StageOutcome] = {}
     groups: dict[str, list[_Stock]] = {}
     for stock in members:
         if stock.sector is None:
-            results[stock.instrument_id] = (
+            results[stock.instrument_id] = _StageOutcome(
                 _evaluation(
                     Stage.LEADER,
                     stock,
@@ -531,20 +571,19 @@ def _evaluate_leaders(
                     [],
                     (),
                     [f"relative_return_{rule.return_window}"],
-                ),
-                None,
+                )
             )
         else:
             groups.setdefault(stock.sector, []).append(stock)
     thresholds = (_threshold("leader_share", rule.share, UNIT_RATIO),)
+    return_name = f"return_{rule.return_window}"
     for sector, group in groups.items():
         sector_return = _window_return(proxy_returns.get(sector, ()), rule.return_window)
-        sector_return_q = None if sector_return is None else quantize_contract_value(sector_return)
         relatives: dict[str, Decimal | None] = {}
         returns: dict[str, Decimal | None] = {}
         for stock in group:
             own = _window_return(stock.returns, rule.return_window)
-            returns[stock.instrument_id] = None if own is None else quantize_contract_value(own)
+            returns[stock.instrument_id] = own
             if own is None or sector_return is None:
                 relatives[stock.instrument_id] = None
             else:
@@ -562,55 +601,76 @@ def _evaluate_leaders(
             missing: list[str] = []
             fail: ReasonCode | None = None
             unknown: ReasonCode | None = None
-            own_q = returns[stock.instrument_id]
-            relative = relatives[stock.instrument_id]
-            return_name = f"return_{rule.return_window}"
-            if own_q is None:
-                missing.append(return_name)
-            else:
-                values.append(_result(return_name, own_q, UNIT_RATIO, stock, context))
-            if sector_return_q is None:
-                missing.append(f"sector_{return_name}")
-                unknown = ReasonCode.SECTOR_PROXY_MISSING
-            else:
-                values.append(
-                    _result(f"sector_{return_name}", sector_return_q, UNIT_RATIO, stock, context)
+            _append(
+                values,
+                missing,
+                return_name,
+                returns[stock.instrument_id],
+                UNIT_RATIO,
+                stock,
+                context,
+            )
+            if (
+                _append(
+                    values,
+                    missing,
+                    f"sector_{return_name}",
+                    sector_return,
+                    UNIT_RATIO,
+                    stock,
+                    context,
                 )
+                is None
+            ):
+                unknown = ReasonCode.SECTOR_PROXY_MISSING
+            relative = _append(
+                values,
+                missing,
+                f"relative_{return_name}",
+                relatives[stock.instrument_id],
+                UNIT_RATIO,
+                stock,
+                context,
+            )
             if relative is None:
-                missing.append(f"relative_{return_name}")
                 unknown = unknown or ReasonCode.BARS_MISSING
             else:
-                values.append(
-                    _result(f"relative_{return_name}", relative, UNIT_RATIO, stock, context)
-                )
                 position = positions[stock.instrument_id]
-                values.append(_result("leader_rank", Decimal(position), "rank", stock, context))
+                values.append(_result("leader_rank", Decimal(position), UNIT_RANK, stock, context))
                 if position > count:
                     fail = ReasonCode.LEADER_BELOW_CUT
                 elif position > count - unknown_count:
+                    missing.append(MISSING_LEADER_STATUS)
                     unknown = unknown or ReasonCode.LEADER_CUT_UNKNOWN
             values.append(_result("leader_count", Decimal(count), UNIT_COUNT, stock, context))
-            close, sma_fast = _close_and_sma(stock.levels, rule.sma_fast)
-            _, sma_slow = _close_and_sma(stock.levels, rule.sma_slow)
-            if close is None:
-                missing.append("close")
-            else:
-                values.append(_result("close", close, UNIT_PRICE, stock, context))
-            if sma_fast is None:
-                missing.append(f"sma_{rule.sma_fast}")
-            else:
-                values.append(_result(f"sma_{rule.sma_fast}", sma_fast, UNIT_PRICE, stock, context))
-            if sma_slow is None:
-                missing.append(f"sma_{rule.sma_slow}")
-            else:
-                values.append(_result(f"sma_{rule.sma_slow}", sma_slow, UNIT_PRICE, stock, context))
+            close = _append(
+                values, missing, "close", _last_close(stock.levels), UNIT_PRICE, stock, context
+            )
+            sma_fast = _append(
+                values,
+                missing,
+                f"sma_{rule.sma_fast}",
+                _sma(stock.levels, rule.sma_fast),
+                UNIT_PRICE,
+                stock,
+                context,
+            )
+            sma_slow = _append(
+                values,
+                missing,
+                f"sma_{rule.sma_slow}",
+                _sma(stock.levels, rule.sma_slow),
+                UNIT_PRICE,
+                stock,
+                context,
+            )
             if close is not None and sma_fast is not None and close <= sma_fast:
                 fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50
             if sma_fast is not None and sma_slow is not None and sma_fast <= sma_slow:
                 fail = fail or ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200
             if close is None or sma_fast is None or sma_slow is None:
                 unknown = unknown or ReasonCode.BARS_MISSING
-            results[stock.instrument_id] = (
+            results[stock.instrument_id] = _StageOutcome(
                 _evaluation(Stage.LEADER, stock, fail, unknown, values, thresholds, missing),
                 relative,
             )
@@ -627,32 +687,38 @@ def _leader_count(share: Decimal, member_count: int, rounding: CountRounding) ->
 # --- stage 3: consolidation ---------------------------------------------------------------------
 
 
-def _evaluate_consolidation(
-    stock: _Stock, context: _Context
-) -> tuple[FunnelEvaluation, Decimal | None]:
+def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
     rule = context.setup.consolidation
     values: list[ComputedNumericResult] = []
     missing: list[str] = []
     fail: ReasonCode | None = None
     base = window(stock.levels, rule.window)
-    close = None if not stock.levels or stock.levels[-1] is None else stock.levels[-1].close
-    width_name = f"base_width_{rule.window}"
-    width = None if base is None or close is None else base_width(base, close)
-    width_q = None if width is None else quantize_contract_value(width)
-    if width_q is None:
-        missing.append(width_name)
-    else:
-        values.append(_result(width_name, width_q, UNIT_RATIO, stock, context))
-        if width_q > rule.max_width:
-            fail = fail or ReasonCode.BASE_TOO_WIDE
+    close = _last_close(stock.levels)
+    width = _append(
+        values,
+        missing,
+        f"base_width_{rule.window}",
+        None if base is None or close is None else base_width(base, close),
+        UNIT_RATIO,
+        stock,
+        context,
+    )
+    if width is not None and width > rule.max_width:
+        fail = fail or ReasonCode.BASE_TOO_WIDE
     atr_fast = _atr(stock.levels, rule.atr_fast)
     atr_slow = _atr(stock.levels, rule.atr_slow)
     _append(values, missing, f"atr_{rule.atr_fast}", atr_fast, UNIT_PRICE, stock, context)
     _append(values, missing, f"atr_{rule.atr_slow}", atr_slow, UNIT_PRICE, stock, context)
-    atr_name = f"atr_ratio_{rule.atr_fast}_{rule.atr_slow}"
-    atr_ratio = None if atr_fast is None or atr_slow is None else ratio(atr_fast, atr_slow)
-    atr_ratio_q = _append(values, missing, atr_name, atr_ratio, UNIT_RATIO, stock, context)
-    if atr_ratio_q is not None and atr_ratio_q > rule.max_atr_ratio:
+    atr_ratio = _append(
+        values,
+        missing,
+        f"atr_ratio_{rule.atr_fast}_{rule.atr_slow}",
+        None if atr_fast is None or atr_slow is None else ratio(atr_fast, atr_slow),
+        UNIT_RATIO,
+        stock,
+        context,
+    )
+    if atr_ratio is not None and atr_ratio > rule.max_atr_ratio:
         fail = fail or ReasonCode.ATR_RATIO_ABOVE_MAX
     fast_bars = window(stock.levels, rule.volume_fast)
     slow_bars = window(stock.levels, rule.volume_slow)
@@ -662,12 +728,16 @@ def _evaluate_consolidation(
     volume_slow = (
         None if slow_bars is None else simple_moving_average([b.volume for b in slow_bars])
     )
-    volume_name = f"volume_ratio_{rule.volume_fast}_{rule.volume_slow}"
-    volume_ratio = (
-        None if volume_fast is None or volume_slow is None else ratio(volume_fast, volume_slow)
+    volume_ratio = _append(
+        values,
+        missing,
+        f"volume_ratio_{rule.volume_fast}_{rule.volume_slow}",
+        None if volume_fast is None or volume_slow is None else ratio(volume_fast, volume_slow),
+        UNIT_RATIO,
+        stock,
+        context,
     )
-    volume_ratio_q = _append(values, missing, volume_name, volume_ratio, UNIT_RATIO, stock, context)
-    if volume_ratio_q is not None and volume_ratio_q > rule.max_volume_ratio:
+    if volume_ratio is not None and volume_ratio > rule.max_volume_ratio:
         fail = fail or ReasonCode.VOLUME_RATIO_ABOVE_MAX
     thresholds = (
         _threshold("max_width", rule.max_width, UNIT_RATIO),
@@ -675,9 +745,9 @@ def _evaluate_consolidation(
         _threshold("max_volume_ratio", rule.max_volume_ratio, UNIT_RATIO),
     )
     unknown = ReasonCode.BARS_MISSING if missing else None
-    return (
+    return _StageOutcome(
         _evaluation(Stage.CONSOLIDATION, stock, fail, unknown, values, thresholds, missing),
-        width_q,
+        width,
     )
 
 
@@ -701,35 +771,22 @@ def _evaluate_accumulation(stock: _Stock, context: _Context) -> FunnelEvaluation
         missing.extend(names)
         unknown = ReasonCode.BARS_MISSING
     else:
-        outcome = accumulation_ratio(
-            [b.close for b in direction], [dollar_volume(b) for b in dollar]
-        )
+        outcome = accumulation_ratio([b.close for b in direction], dollar_volumes(dollar))
         if outcome is None:
             missing.append(names[2])
             unknown = ReasonCode.ACCUMULATION_NO_DIRECTIONAL_VOLUME
         else:
             up, down, share = outcome
-            values.append(_result(names[0], quantize_contract_value(up), UNIT_USD, stock, context))
-            values.append(
-                _result(names[1], quantize_contract_value(down), UNIT_USD, stock, context)
-            )
-            share_q = quantize_contract_value(share)
-            values.append(_result(names[2], share_q, UNIT_RATIO, stock, context))
-            if share_q < rule.min_ratio:
+            values.append(_result(names[0], up, UNIT_USD, stock, context))
+            values.append(_result(names[1], down, UNIT_USD, stock, context))
+            share_q = _append(values, missing, names[2], share, UNIT_RATIO, stock, context)
+            if share_q is not None and share_q < rule.min_ratio:
                 fail = ReasonCode.ACCUMULATION_BELOW_MIN
     thresholds = (_threshold("min_accumulation_ratio", rule.min_ratio, UNIT_RATIO),)
     return _evaluation(Stage.ACCUMULATION, stock, fail, unknown, values, thresholds, missing)
 
 
 # --- stage 5: setup qualification and the frozen instance ---------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class _SetupValues:
-    pivot: Decimal
-    boundary: Decimal
-    epsilon: Decimal
-    expires_at: datetime
 
 
 def corporate_action_status(
@@ -742,22 +799,31 @@ def corporate_action_status(
     next_session_date: date | None,
     raw: Sequence[BarRevision | None],
     adjusted: Sequence[BarRevision | None],
-) -> tuple[StageStatus, ReasonCode | None]:
+) -> SplitCheck:
     """Whether every split known at `as_of` is reflected in the split-adjusted series.
 
-    A split effective on or before the cutoff session is resolved when, at the session before
-    it, `raw close × old shares == adjusted close × new shares` and, at the effective session,
-    the raw and adjusted closes agree; otherwise it is `SPLIT_UNRESOLVED`. A split effective
-    after the cutoff but on or before the next session would move the frozen pivot's share
-    unit and is `SPLIT_PENDING`. Without any corporate-action source the status is UNKNOWN.
+    The split-adjusted series is expressed in the cutoff day's share unit, so a session
+    before k later splits carries their combined factor. For each split effective inside
+    the listed sessions, the session before it and the effective session must satisfy
+    `|raw × old − adjusted × new| ≤ quantum(adjusted) × new`, where `new`/`old` are the
+    products over the splits effective after that session and the quantum is the adjusted
+    close's own decimal place (a provider's rounding of the adjusted close is tolerated, a
+    missing adjustment is not); otherwise the split is `SPLIT_UNRESOLVED`. A split effective
+    on or before the first listed session needs no bar (the whole list is already in its
+    unit) and is counted in `before_window`. A split effective after the cutoff but on or
+    before the next session would move the frozen pivot's share unit and is
+    `SPLIT_PENDING`. Without any corporate-action source the status is UNKNOWN.
     """
     if actions is None:
-        return StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN
+        return SplitCheck(StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN, 0, 0)
     cutoff = to_utc_instant(as_of)
-    cutoff_date = sessions[cutoff_index].session_date
+    listed = sessions[: cutoff_index + 1]
+    cutoff_date = listed[-1].session_date
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
-    splits = sorted(
+    before_window = 0
+    in_window: list[tuple[int, int, int]] = []
+    for split in sorted(
         (
             action
             for action in actions
@@ -766,40 +832,48 @@ def corporate_action_status(
             and action.known_at <= cutoff
         ),
         key=lambda action: (action.effective_date, action.known_at),
-    )
-    for split in splits:
+    ):
         if split.effective_date > cutoff_date:
             if next_session_date is not None and split.effective_date <= next_session_date:
                 fail = fail or ReasonCode.SPLIT_PENDING
             continue
+        if split.effective_date <= listed[0].session_date:
+            before_window += 1
+            continue
+        if split.ratio_numerator is None or split.ratio_denominator is None:
+            raise ContractError(f"split of {instrument_id} carries no share ratio")
         effective = next(
-            (
-                position
-                for position, session in enumerate(sessions[: cutoff_index + 1])
-                if session.session_date >= split.effective_date
-            ),
-            None,
+            position
+            for position, session in enumerate(listed)
+            if session.session_date >= split.effective_date
         )
-        if effective is None or effective == 0:
+        in_window.append((effective, split.ratio_numerator, split.ratio_denominator))
+
+    def factors(position: int) -> tuple[int, int]:
+        new, old = 1, 1
+        for effective, numerator, denominator in in_window:
+            if effective > position:
+                new *= numerator
+                old *= denominator
+        return new, old
+
+    for effective, _, _ in in_window:
+        pairs = tuple(
+            (position, raw[position], adjusted[position]) for position in (effective - 1, effective)
+        )
+        if any(raw_bar is None or adjusted_bar is None for _, raw_bar, adjusted_bar in pairs):
             unknown = unknown or ReasonCode.BARS_MISSING
             continue
-        before_raw, before_adjusted = raw[effective - 1], adjusted[effective - 1]
-        at_raw, at_adjusted = raw[effective], adjusted[effective]
-        if None in (before_raw, before_adjusted, at_raw, at_adjusted):
-            unknown = unknown or ReasonCode.BARS_MISSING
-            continue
-        assert before_raw is not None and before_adjusted is not None
-        assert at_raw is not None and at_adjusted is not None
-        assert split.ratio_numerator is not None and split.ratio_denominator is not None
-        with numeric_localcontext():
-            before_ok = (
-                before_raw.close * split.ratio_denominator
-                == before_adjusted.close * split.ratio_numerator
-            )
-            at_ok = at_raw.close == at_adjusted.close
-        if not (before_ok and at_ok):
-            fail = fail or ReasonCode.SPLIT_UNRESOLVED
-    return _status(fail, unknown)
+        for position, raw_bar, adjusted_bar in pairs:
+            if raw_bar is None or adjusted_bar is None:
+                continue
+            new, old = factors(position)
+            with numeric_localcontext():
+                difference = abs(raw_bar.close * old - adjusted_bar.close * new)
+                if difference > _quantum_of(adjusted_bar.close) * new:
+                    fail = fail or ReasonCode.SPLIT_UNRESOLVED
+    status, reason = _status(fail, unknown)
+    return SplitCheck(status, reason, len(in_window), before_window)
 
 
 def _evaluate_setup(
@@ -819,31 +893,47 @@ def _evaluate_setup(
     if any(e.status is StageStatus.FAIL for e in prior):
         fail = ReasonCode.PRIOR_STAGE_FAILED
     elif any(e.status is StageStatus.UNKNOWN for e in prior):
+        missing.append(MISSING_PRIOR_STAGES)
         unknown = ReasonCode.PRIOR_STAGE_UNKNOWN
 
     base = window(stock.levels, rule.base_window)
-    close = None if not stock.levels or stock.levels[-1] is None else stock.levels[-1].close
-    pivot = None if base is None else quantize_contract_value(max(b.high for b in base))
-    boundary = None if base is None else quantize_contract_value(min(b.low for b in base))
-    _append(values, missing, "pivot", pivot, UNIT_PRICE, stock, context)
-    _append(values, missing, "invalidation_boundary", boundary, UNIT_PRICE, stock, context)
+    pivot = _append(
+        values,
+        missing,
+        "pivot",
+        None if base is None else max(b.high for b in base),
+        UNIT_PRICE,
+        stock,
+        context,
+    )
+    boundary = _append(
+        values,
+        missing,
+        "invalidation_boundary",
+        None if base is None else min(b.low for b in base),
+        UNIT_PRICE,
+        stock,
+        context,
+    )
     atr = _atr(stock.levels, rule.atr_window)
     _append(values, missing, f"atr_{rule.atr_window}", atr, UNIT_PRICE, stock, context)
-    epsilon = None
+    epsilon_value = None
     if atr is not None:
         with numeric_localcontext():
-            epsilon = quantize_contract_value(rule.epsilon_atr_multiple * atr)
-    _append(values, missing, "epsilon", epsilon, UNIT_PRICE, stock, context)
-    close_q = _append(values, missing, "close", close, UNIT_PRICE, stock, context)
-    distance = None
-    if pivot is not None and close_q is not None and pivot != 0:
+            epsilon_value = rule.epsilon_atr_multiple * atr
+    epsilon = _append(values, missing, "epsilon", epsilon_value, UNIT_PRICE, stock, context)
+    close = _append(values, missing, "close", _last_close(stock.levels), UNIT_PRICE, stock, context)
+    distance_value = None
+    if pivot is not None and close is not None and pivot != 0:
         with numeric_localcontext():
-            distance = (pivot - close_q) / pivot
-    distance_q = _append(values, missing, "pivot_distance", distance, UNIT_RATIO, stock, context)
-    if distance_q is not None and distance_q > rule.max_pivot_distance:
+            distance_value = (pivot - close) / pivot
+    distance = _append(
+        values, missing, "pivot_distance", distance_value, UNIT_RATIO, stock, context
+    )
+    if distance is not None and distance > rule.max_pivot_distance:
         fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
 
-    split_status, split_reason = corporate_action_status(
+    check = corporate_action_status(
         actions,
         instrument_id=stock.instrument_id,
         as_of=context.as_of,
@@ -853,14 +943,21 @@ def _evaluate_setup(
         raw=stock.dollar,
         adjusted=stock.levels,
     )
-    if split_status is StageStatus.UNKNOWN:
+    if check.status is StageStatus.UNKNOWN:
         missing.append("split_resolved")
-        unknown = unknown or split_reason
+        unknown = unknown or check.reason_code
     else:
-        resolved = Decimal(1 if split_status is StageStatus.PASS else 0)
+        resolved = Decimal(1 if check.status is StageStatus.PASS else 0)
         values.append(_result("split_resolved", resolved, UNIT_FLAG, stock, context))
-        if split_status is StageStatus.FAIL:
-            fail = fail or split_reason
+        if check.status is StageStatus.FAIL:
+            fail = fail or check.reason_code
+    if actions is not None:
+        values.append(_result("splits_checked", Decimal(check.checked), UNIT_COUNT, stock, context))
+        values.append(
+            _result(
+                "splits_before_window", Decimal(check.before_window), UNIT_COUNT, stock, context
+            )
+        )
     if next_session is None:
         missing.append("expires_at")
         unknown = unknown or ReasonCode.NEXT_SESSION_UNKNOWN
@@ -955,10 +1052,7 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
             "instrument_id": e.instrument_id,
             "status": e.status.value,
             "reason_code": None if e.reason_code is None else e.reason_code.value,
-            "values": {
-                v.feature_name: {"value": contract_value_text(v.value), "unit": v.unit}
-                for v in sorted(e.values, key=lambda v: v.feature_name)
-            },
+            "values": _values_document(e.values),
             "thresholds": _thresholds_document(e.thresholds),
             "missing": _text_list(e.missing),
         }
@@ -1023,19 +1117,32 @@ def candidate_snapshot_hash(snapshot: CandidateSnapshot) -> str:
 _STAGE_ORDER: Final = {stage: position for position, stage in enumerate(Stage)}
 
 
-def _membership_at(
-    memberships: Iterable[SectorMembership], instrument_id: str, as_of: datetime
-) -> str | None:
+def _memberships_by_instrument(
+    memberships: Iterable[SectorMembership],
+) -> dict[str, tuple[SectorMembership, ...]]:
+    grouped: dict[str, list[SectorMembership]] = {}
+    for membership in memberships:
+        grouped.setdefault(membership.instrument_id, []).append(membership)
+    return {instrument_id: tuple(rows) for instrument_id, rows in grouped.items()}
+
+
+def _membership_at(memberships: Iterable[SectorMembership], as_of: datetime) -> str | None:
     """The single sector binding valid and known at `as_of`; none or several is unknown."""
     sectors = {
         m.sector
         for m in memberships
-        if m.instrument_id == instrument_id
-        and m.known_at <= as_of
+        if m.known_at <= as_of
         and m.valid_from <= as_of
         and (m.valid_to is None or as_of < m.valid_to)
     }
     return next(iter(sectors)) if len(sectors) == 1 else None
+
+
+def _last_close(series: AlignedSeries) -> Decimal | None:
+    """The cutoff session's close, unquantized; None when that session has no bar."""
+    if not series or series[-1] is None:
+        return None
+    return series[-1].close
 
 
 def _window_return(series: AlignedSeries, length: int) -> Decimal | None:
@@ -1045,19 +1152,23 @@ def _window_return(series: AlignedSeries, length: int) -> Decimal | None:
     return n_session_return(bars[0].close, bars[-1].close)
 
 
-def _close_and_sma(series: AlignedSeries, length: int) -> tuple[Decimal | None, Decimal | None]:
-    close = None if not series or series[-1] is None else quantize_contract_value(series[-1].close)
+def _sma(series: AlignedSeries, length: int) -> Decimal | None:
     bars = window(series, length)
-    average = None if bars is None else simple_moving_average([b.close for b in bars])
-    return close, None if average is None else quantize_contract_value(average)
+    return None if bars is None else simple_moving_average([b.close for b in bars])
 
 
 def _atr(series: AlignedSeries, length: int) -> Decimal | None:
+    """Unquantized ATR over the last `length` true ranges (`length + 1` bars)."""
     bars = window(series, length + 1)
-    if bars is None:
-        return None
-    value = average_true_range(bars)
-    return None if value is None else quantize_contract_value(value)
+    return None if bars is None else average_true_range(bars)
+
+
+def _quantum_of(value: Decimal) -> Decimal:
+    """One unit of the value's last decimal place; a value without decimals has quantum 1."""
+    exponent = value.as_tuple().exponent
+    if not isinstance(exponent, int):
+        raise ContractError(f"{value!s} is not a finite close")
+    return Decimal(1).scaleb(min(exponent, 0))
 
 
 def _status(
@@ -1119,6 +1230,7 @@ def _append(
     stock: _Stock,
     context: _Context,
 ) -> Decimal | None:
+    """Record a computed value, or its name as missing; returns the quantized value."""
     if value is None:
         missing.append(name)
         return None
@@ -1129,6 +1241,16 @@ def _append(
 
 def _threshold(name: str, value: Decimal, unit: str) -> ThresholdValue:
     return ThresholdValue(name=name, value=quantize_contract_value(value), unit=unit)
+
+
+def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, CanonicalValue]:
+    names = [v.feature_name for v in values]
+    if len(set(names)) != len(names):
+        raise ContractError(f"duplicate feature names in one evaluation: {sorted(names)}")
+    return {
+        v.feature_name: {"value": contract_value_text(v.value), "unit": v.unit}
+        for v in sorted(values, key=lambda v: v.feature_name)
+    }
 
 
 def _thresholds_document(thresholds: Sequence[ThresholdValue]) -> dict[str, CanonicalValue]:

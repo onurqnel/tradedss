@@ -739,3 +739,68 @@ Status: implemented and verified on 2026-09-11 (worklog entry of that date):
 documented pivots, boundaries and epsilons, canonical document unchanged under
 the next-session bars and the `SYN-B1` correction. Persistence, `swing demo`,
 stage 6 and the calendar values stay with #5, #4 and #7.
+
+## Daily funnel review follow-up (2026-09-11, issue #10)
+
+**Decision:** the code review of the #3 commit (eight independent finders, each survivor
+reproduced) found defects the fixture cannot show; issue #10 fixes them before #4 binds to
+the snapshot contract. Three choices the review raised were put to the owner on 2026-09-11
+and taken as recorded here; the four #3 decisions stand.
+
+- **Missing data never aborts a run.** The invariant that an UNKNOWN evaluation names a
+  missing feature is kept, and the two paths that violated it now name what could not be
+  determined: stage 5 inheriting UNKNOWN records `prior_stages`, and a stock inside the
+  undecidable leader band (position between `count − unknown members` and `count`) records
+  `leader_status` with reason `leader_cut_unknown`. A missing benchmark, a missing proxy
+  or one missing historical bar of one instrument makes the affected evaluations UNKNOWN
+  and nothing else; `evaluate_daily` raises only for contract violations of its inputs.
+- **Split resolution.** The split-adjusted series is in the cutoff day's share unit, so
+  the check uses the cumulative factor of the splits effective after each session: at the
+  session before a split and at its effective session,
+  `|raw × Π old − adjusted × Π new| ≤ quantum(adjusted) × Π new`, where the quantum is
+  the adjusted close's own last decimal place (a provider's rounding of the adjusted close
+  is tolerated, a missing adjustment is not; measured: a 3:2 split with `66.66666667`
+  and a cents-rounded 2:1 pass, an unadjusted series fails). A split effective on or
+  before the first listed session needs no bar and is counted as `splits_before_window`;
+  `splits_checked` counts the verified ones; both are stage-5 values. `SplitCheck` is the
+  function's result type. Pending splits and the no-source UNKNOWN are unchanged.
+- **One feed per run.** `DailyInputs.feed` names the feed; `select_daily_bars` keeps only
+  that feed's bars, so a bar of another feed is never a revision of the same logical bar
+  (the key includes the feed, design 02). The fixture feed is `fixture`.
+- **Setup cross-field rules.** `sma_fast < sma_slow`, `atr_fast < atr_slow` and
+  `volume_fast < volume_slow` are enforced by the pure builder (the schema cannot express
+  them); the canonical document refuses duplicate feature names instead of collapsing
+  them.
+- **Session list.** A `holiday` row must carry no bounds, and a session's `open_at` must
+  fall on its `session_date`; both are rejected with the row number.
+- **A sector without proxy** is evaluated (proxy `None`, status UNKNOWN
+  `sector_proxy_missing`) so its members see that one reason in stages 1 and 2;
+  `SectorEvaluation.proxy_instrument_id` is optional.
+- **Owner decision, gap effect kept.** Universe membership is a hard gate: a stock whose
+  universe evaluation is FAIL or UNKNOWN is not part of any sector population, so it is
+  outside the breadth denominator and the leader count `n`. Consequence stated
+  explicitly: missing data of one stock can change another stock's sector or leader
+  status (the fixture's `SYN-A8` gap gives breadth 8/9). The alternative, counting the
+  unknown member with bounds, would have shrunk the fixture watchlist to one row.
+- **Owner decision, derived values round once.** `epsilon = 0.1 × ATR20` and
+  `ATR5 / ATR20` are computed from the unquantized intermediates and quantized once at the
+  boundary (decimal-v1); the reported `atr_20` value is quantized separately. Measured: a
+  21-bar series with ATR5 `0.123456785` and ATR20 `0.18086419625` gives the ratio
+  `0.68259383` once and `0.68259379` from the quantized values. The fixture's constant
+  true ranges are unaffected.
+- **Owner decision, thresholds move into the file.** `sector.min_relative_strength` and
+  `universe.instrument_types` become hashed fields of `setups/base_reclaim_v1.json`;
+  instruments of an excluded type get a universe FAIL with a reason code instead of no
+  evaluation. Applied in the follow-up commit of the same date with its own definition
+  hash.
+- **Cleanups without behaviour change:** `_append` records every value, `_last_close` and
+  `_sma` mirror `_atr`, `evaluate_sectors` builds each evaluation once and marks the
+  selection with `dataclasses.replace`, `setup.py` validates each threshold once into
+  typed maps, `swing.infrastructure.schemas` is the one schema loader for the manifest,
+  claim and setup files, `contracts.require_text`/`optional_text` are public,
+  `parse_calendar_date` is shared by the manifest and the corporate-action file,
+  `features` enters the decimal context once per window, memberships are grouped once per
+  instrument and proxy series are aligned once.
+
+Status: implemented and verified on 2026-09-11 (worklog entry "Issue #10"); the fixture
+watchlist and its canonical document are unchanged by the defect fixes.

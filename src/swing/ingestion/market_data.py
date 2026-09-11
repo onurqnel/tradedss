@@ -159,9 +159,9 @@ def parse_session_file(data: bytes) -> tuple[SessionWindow, ...]:
     """
     windows: list[SessionWindow] = []
     for number, row in _rows(data, SESSION_COLUMNS):
-        if row["session_kind"] == "holiday":
-            continue
-        windows.append(_guard(number, row, _session_window))
+        window = _guard(number, row, _session_window)
+        if window is not None:
+            windows.append(window)
     return tuple(windows)
 
 
@@ -178,8 +178,8 @@ def _corporate_action(row: Mapping[str, str]) -> CorporateActionRevision:
     return make_corporate_action_revision(
         instrument_id=row["instrument_id"],
         action_type=CorporateActionType(row["action_type"]),
-        announced_date=_date(row["announced_date"], "announced_date"),
-        effective_date=_date(row["effective_date"], "effective_date"),
+        announced_date=parse_calendar_date(row["announced_date"], "announced_date"),
+        effective_date=parse_calendar_date(row["effective_date"], "effective_date"),
         ratio_numerator=numerator,
         ratio_denominator=denominator,
         amount_text=None if amount == "" else _price(amount, "amount"),
@@ -189,22 +189,30 @@ def _corporate_action(row: Mapping[str, str]) -> CorporateActionRevision:
     )
 
 
-def _session_window(row: Mapping[str, str]) -> SessionWindow:
-    if row["session_kind"] not in ("regular", "early_close"):
-        raise BarFileError(
-            f"session_kind must be regular or early_close, not {row['session_kind']!r}"
-        )
+def _session_window(row: Mapping[str, str]) -> SessionWindow | None:
+    """A trading session window, or None for a holiday row, which must carry no bounds."""
+    kind = row["session_kind"]
+    session_date = parse_calendar_date(row["session_date"], "session_date")
+    if kind == "holiday":
+        if row["open_at"] != "" or row["close_at"] != "":
+            raise BarFileError(f"a holiday row carries no open_at or close_at ({session_date})")
+        return None
+    if kind not in ("regular", "early_close"):
+        raise BarFileError(f"session_kind must be regular, early_close or holiday, not {kind!r}")
     window = SessionWindow(
-        session_date=_date(row["session_date"], "session_date"),
+        session_date=session_date,
         open_at=_instant(row["open_at"]),
         close_at=_instant(row["close_at"]),
     )
     if window.close_at <= window.open_at:
         raise BarFileError("close_at must be after open_at")
+    if window.open_at.date() != session_date:
+        raise BarFileError(f"open_at {window.open_at.date()} is not on session_date {session_date}")
     return window
 
 
-def _date(text: str, name: str) -> date:
+def parse_calendar_date(text: str, name: str) -> date:
+    """`YYYY-MM-DD` only; the basic form and single-digit fields are rejected."""
     if _DATE_TEXT.fullmatch(text) is None:
         raise BarFileError(f"{name} must be YYYY-MM-DD, not {text!r}")
     try:

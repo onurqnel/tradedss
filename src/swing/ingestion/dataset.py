@@ -52,10 +52,12 @@ from swing.infrastructure.database import (
     insert_raw_object,
     insert_sector_membership,
 )
+from swing.infrastructure.schemas import load_schema_validator
 from swing.ingestion.market_data import (
     BAR_FILE_GRAMMAR_VERSION,
     BarFileError,
     parse_bar_file,
+    parse_calendar_date,
     parse_identifier_history_file,
     parse_instrument_file,
     parse_sector_membership_file,
@@ -152,10 +154,10 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
         raise IngestionError(f"manifest {path} is not valid JSON: {error}") from error
     schema_path = schema_dir / MANIFEST_SCHEMA_FILE_NAME
     try:
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        validator = load_schema_validator(schema_path)
     except OSError as error:
         raise IngestionError(f"cannot read manifest schema {schema_path}: {error}") from error
-    errors = sorted(Draft202012Validator(schema).iter_errors(document), key=lambda e: e.json_path)
+    errors = sorted(validator.iter_errors(document), key=lambda e: e.json_path)
     if errors:
         raise IngestionError(
             f"manifest {path} is outside its schema: "
@@ -536,7 +538,7 @@ def _uri(manifest: DatasetManifest, input_ref: str) -> str:
 
 
 def _date(text: str) -> date:
-    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=UTC).date()
+    return parse_calendar_date(text, "date")
 
 
 def _instant(text: object, input_ref: str) -> datetime:

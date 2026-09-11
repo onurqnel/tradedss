@@ -116,9 +116,9 @@ def make_instrument(
     *, instrument_id: str, instrument_type: str, currency: str, issuer_name: str | None
 ) -> Instrument:
     return Instrument(
-        instrument_id=_require_text("instrument_id", instrument_id),
-        instrument_type=_require_text("instrument_type", instrument_type),
-        currency=_require_text("currency", currency),
+        instrument_id=require_text("instrument_id", instrument_id),
+        instrument_type=require_text("instrument_type", instrument_type),
+        currency=require_text("currency", currency),
         issuer_name=issuer_name,
     )
 
@@ -136,14 +136,14 @@ def make_identifier_history(
 ) -> IdentifierHistory:
     start, end = _validity_window(valid_from, valid_to)
     return IdentifierHistory(
-        instrument_id=_require_text("instrument_id", instrument_id),
-        symbol=_require_text("symbol", symbol),
-        exchange=_require_text("exchange", exchange),
+        instrument_id=require_text("instrument_id", instrument_id),
+        symbol=require_text("symbol", symbol),
+        exchange=require_text("exchange", exchange),
         valid_from=start,
         valid_to=end,
         known_at=to_utc_instant(known_at),
-        source=_require_text("source", source),
-        mapping_version=_require_text("mapping_version", mapping_version),
+        source=require_text("source", source),
+        mapping_version=require_text("mapping_version", mapping_version),
     )
 
 
@@ -159,13 +159,13 @@ def make_sector_membership(
 ) -> SectorMembership:
     start, end = _validity_window(valid_from, valid_to)
     return SectorMembership(
-        instrument_id=_require_text("instrument_id", instrument_id),
-        sector=_require_text("sector", sector),
+        instrument_id=require_text("instrument_id", instrument_id),
+        sector=require_text("sector", sector),
         valid_from=start,
         valid_to=end,
         known_at=to_utc_instant(known_at),
-        source=_require_text("source", source),
-        mapping_version=_require_text("mapping_version", mapping_version),
+        source=require_text("source", source),
+        mapping_version=require_text("mapping_version", mapping_version),
     )
 
 
@@ -194,13 +194,13 @@ def make_market_session(
         if close_instant <= open_instant:
             raise ContractError("close_at must be after open_at")
     return MarketSession(
-        exchange=_require_text("exchange", exchange),
+        exchange=require_text("exchange", exchange),
         session_date=session_date,
         session_kind=kind,
         open_at=open_instant,
         close_at=close_instant,
-        calendar_version=_require_text("calendar_version", calendar_version),
-        tzdata_version=_require_text("tzdata_version", tzdata_version),
+        calendar_version=require_text("calendar_version", calendar_version),
+        tzdata_version=require_text("tzdata_version", tzdata_version),
     )
 
 
@@ -219,9 +219,9 @@ def make_raw_object_ref(
     received, ready = _receipt_window(received_at, ready_at)
     return RawObjectRef(
         content_hash=_require_sha256("content_hash", content_hash),
-        uri=_require_text("uri", uri),
-        provider=_require_text("provider", provider),
-        media_type=_require_text("media_type", media_type),
+        uri=require_text("uri", uri),
+        provider=require_text("provider", provider),
+        media_type=require_text("media_type", media_type),
         byte_length=byte_length,
         received_at=received,
         ready_at=ready,
@@ -237,8 +237,8 @@ def make_bar_key(
     price_basis: PriceBasis,
 ) -> BarKey:
     return BarKey(
-        instrument_id=_require_text("instrument_id", instrument_id),
-        feed=_require_text("feed", feed),
+        instrument_id=require_text("instrument_id", instrument_id),
+        feed=require_text("feed", feed),
         timeframe=Timeframe(timeframe),
         interval_start=to_utc_instant(interval_start),
         price_basis=PriceBasis(price_basis),
@@ -313,8 +313,8 @@ def make_setup_version(
     effective_from: datetime,
 ) -> SetupVersion:
     return SetupVersion(
-        setup_id=_require_text("setup_id", setup_id),
-        setup_version=_require_text("setup_version", setup_version),
+        setup_id=require_text("setup_id", setup_id),
+        setup_version=require_text("setup_version", setup_version),
         definition_hash=_require_sha256("definition_hash", definition_hash),
         approved_by=approved_by,
         effective_from=to_utc_instant(effective_from),
@@ -341,11 +341,11 @@ def make_setup_instance(
     if expiry <= cutoff:
         raise ContractError("expires_at must be after as_of")
     return SetupInstance(
-        setup_instance_id=_require_text("setup_instance_id", setup_instance_id),
-        setup_id=_require_text("setup_id", setup_id),
-        setup_version=_require_text("setup_version", setup_version),
-        instrument_id=_require_text("instrument_id", instrument_id),
-        calculation_run_id=_require_text("calculation_run_id", calculation_run_id),
+        setup_instance_id=require_text("setup_instance_id", setup_instance_id),
+        setup_id=require_text("setup_id", setup_id),
+        setup_version=require_text("setup_version", setup_version),
+        instrument_id=require_text("instrument_id", instrument_id),
+        calculation_run_id=require_text("calculation_run_id", calculation_run_id),
         pivot=quantize_contract_value(to_policy_decimal(pivot_text)),
         invalidation_boundary=quantize_contract_value(
             to_policy_decimal(invalidation_boundary_text)
@@ -393,16 +393,16 @@ def make_corporate_action_revision(
         if amount <= 0:
             raise ContractError("a cash dividend amount must be positive")
     return CorporateActionRevision(
-        instrument_id=_require_text("instrument_id", instrument_id),
+        instrument_id=require_text("instrument_id", instrument_id),
         action_type=kind,
         announced_date=announced_date,
         effective_date=effective_date,
         ratio_numerator=ratio_numerator,
         ratio_denominator=ratio_denominator,
         amount=amount,
-        currency=_require_text("currency", currency),
+        currency=require_text("currency", currency),
         known_at=to_utc_instant(known_at),
-        source=_require_text("source", source),
+        source=require_text("source", source),
     )
 
 
@@ -410,8 +410,8 @@ def make_dataset_manifest_input(
     *, input_kind: str, input_ref: str, content_hash: str
 ) -> DatasetManifestInput:
     return DatasetManifestInput(
-        input_kind=_require_text("input_kind", input_kind),
-        input_ref=_require_text("input_ref", input_ref),
+        input_kind=require_text("input_kind", input_kind),
+        input_ref=require_text("input_ref", input_ref),
         content_hash=_require_sha256("content_hash", content_hash),
     )
 
@@ -431,7 +431,7 @@ def make_dataset_manifest(
     if coverage_end < coverage_start:
         raise ContractError("coverage_end must not precede coverage_start")
     _require_policy_versions(numeric_policy_version, time_policy_version)
-    ids = tuple(sorted(_require_text("instrument_id", value) for value in instrument_ids))
+    ids = tuple(sorted(require_text("instrument_id", value) for value in instrument_ids))
     if len(set(ids)) != len(ids):
         raise ContractError("instrument_ids must be unique")
     sorted_inputs = tuple(
@@ -440,8 +440,8 @@ def make_dataset_manifest(
     if len(set(sorted_inputs)) != len(sorted_inputs):
         raise ContractError("inputs must be unique")
     document = _dataset_document(
-        dataset_id=_require_text("dataset_id", dataset_id),
-        dataset_version=_require_text("dataset_version", dataset_version),
+        dataset_id=require_text("dataset_id", dataset_id),
+        dataset_version=require_text("dataset_version", dataset_version),
         coverage_start=coverage_start,
         coverage_end=coverage_end,
         instrument_ids=ids,
@@ -504,8 +504,8 @@ def make_calculation_run_manifest(
         run_mode=RunMode(run_mode),
         as_of=to_utc_instant(as_of),
         dataset_manifest_hash=_require_sha256("dataset_manifest_hash", dataset_manifest_hash),
-        setup_id=_require_text("setup_id", setup_id),
-        setup_version=_require_text("setup_version", setup_version),
+        setup_id=require_text("setup_id", setup_id),
+        setup_version=require_text("setup_version", setup_version),
         setup_definition_hash=_require_sha256("setup_definition_hash", setup_definition_hash),
         code_revision=code_revision,
         code_revision_dirty=code_revision_dirty,
@@ -513,9 +513,9 @@ def make_calculation_run_manifest(
         configuration_hash=_require_sha256("configuration_hash", configuration_hash),
         numeric_policy_version=numeric_policy_version,
         time_policy_version=time_policy_version,
-        calendar_version=_optional_text("calendar_version", calendar_version),
-        tzdata_version=_optional_text("tzdata_version", tzdata_version),
-        canonical_output_contract_version=_require_text(
+        calendar_version=optional_text("calendar_version", calendar_version),
+        tzdata_version=optional_text("tzdata_version", tzdata_version),
+        canonical_output_contract_version=require_text(
             "canonical_output_contract_version", canonical_output_contract_version
         ),
         manifest_hash="",
@@ -598,14 +598,15 @@ def _require_policy_versions(numeric_policy_version: str, time_policy_version: s
         )
 
 
-def _require_text(name: str, value: str) -> str:
+def require_text(name: str, value: str) -> str:
+    """A non-empty string; shared by every contract and the setup definition (#10)."""
     if not isinstance(value, str) or value == "":
         raise ContractError(f"{name} must be a non-empty string")
     return value
 
 
-def _optional_text(name: str, value: str | None) -> str | None:
-    return None if value is None else _require_text(name, value)
+def optional_text(name: str, value: str | None) -> str | None:
+    return None if value is None else require_text(name, value)
 
 
 def _require_sha256(name: str, value: str) -> str:
@@ -663,9 +664,9 @@ def make_ingestion_attempt(
             raise ContractError(f"{name} must be a non-negative int")
     return IngestionAttempt(
         raw_object_hash=_require_sha256("raw_object_hash", raw_object_hash),
-        input_kind=_require_text("input_kind", input_kind),
-        feed=_optional_text("feed", feed),
-        grammar_version=_require_text("grammar_version", grammar_version),
+        input_kind=require_text("input_kind", input_kind),
+        feed=optional_text("feed", feed),
+        grammar_version=require_text("grammar_version", grammar_version),
         started_at=start,
         finished_at=end,
         status=status,
@@ -698,15 +699,15 @@ def make_source_record(
         if not isinstance(value, bool):
             raise ContractError(f"{name} must be a bool")
     return SourceRecord(
-        source_id=_require_text("source_id", source_id),
-        platform=_require_text("platform", platform),
-        platform_user_id=_require_text("platform_user_id", platform_user_id),
+        source_id=require_text("source_id", source_id),
+        platform=require_text("platform", platform),
+        platform_user_id=require_text("platform_user_id", platform_user_id),
         display_name=display_name,
         rights_collection=rights_collection,
         rights_model_transmission=rights_model_transmission,
         rights_storage=rights_storage,
         rights_display=rights_display,
-        rights_note=_require_text("rights_note", rights_note),
+        rights_note=require_text("rights_note", rights_note),
         rights_decided_at=to_utc_instant(rights_decided_at),
     )
 
@@ -727,10 +728,10 @@ def make_content_revision(
 ) -> ContentRevision:
     received, ready = _receipt_window(received_at, ready_at)
     return ContentRevision(
-        content_revision_id=_require_text("content_revision_id", content_revision_id),
-        source_id=_require_text("source_id", source_id),
-        platform_content_id=_require_text("platform_content_id", platform_content_id),
-        language=_require_text("language", language),
+        content_revision_id=require_text("content_revision_id", content_revision_id),
+        source_id=require_text("source_id", source_id),
+        platform_content_id=require_text("platform_content_id", platform_content_id),
+        language=require_text("language", language),
         published_at=to_optional_utc_instant(published_at),
         edited_at=to_optional_utc_instant(edited_at),
         received_at=received,
@@ -763,11 +764,11 @@ def make_extraction_run(
     if end < start:
         raise ContractError("finished_at must not precede started_at")
     return ExtractionRun(
-        extraction_run_id=_require_text("extraction_run_id", extraction_run_id),
+        extraction_run_id=require_text("extraction_run_id", extraction_run_id),
         extractor_type=extractor_type,
-        model_identity=_optional_text("model_identity", model_identity),
-        prompt_version=_optional_text("prompt_version", prompt_version),
-        schema_version=_require_text("schema_version", schema_version),
+        model_identity=optional_text("model_identity", model_identity),
+        prompt_version=optional_text("prompt_version", prompt_version),
+        schema_version=require_text("schema_version", schema_version),
         input_hash=_require_sha256("input_hash", input_hash),
         output_hash=_require_sha256("output_hash", output_hash),
         started_at=start,

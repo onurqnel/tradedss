@@ -46,3 +46,7 @@ threshold under decimal-v1 and recomputes the hash.
 - Windows are the last n sessions of the session list; a gap makes the feature
   UNKNOWN. A zero denominator is UNKNOWN. Price bases: `levels`
   split-adjusted, `returns` total-return, `dollar_volume` raw.
+- Cross-field rules the schema cannot express are enforced by the builder: a
+  fast window is shorter than its slow window (`sma`, `atr`, `volume`),
+  `approved_by` and `approved_at` are set together, `valid_to` follows
+  `valid_from`.

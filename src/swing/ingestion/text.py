@@ -8,7 +8,6 @@ source text, counted in code points. The result is the nominal `LLMExtractedRawD
 no number is ever read from `raw_value_text` here or anywhere else.
 """
 
-import json
 from datetime import datetime
 from pathlib import Path
 from typing import Final
@@ -17,6 +16,7 @@ from jsonschema import Draft202012Validator
 
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
 from swing.calculation.types import LLMExtractedRawData
+from swing.infrastructure.schemas import load_schema_validator
 
 CLAIM_SCHEMA_FILE_NAME: Final = "extraction.schema.json"
 
@@ -26,9 +26,7 @@ class ClaimValidationError(ValueError):
 
 
 def load_claim_schema(path: Path) -> Draft202012Validator:
-    schema = json.loads(path.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    return load_schema_validator(path)
 
 
 def validate_claim_payload(
