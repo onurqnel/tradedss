@@ -73,20 +73,27 @@ average, ATR and dollar volume then has an exact closed form, and
 | `SYN-B1` | `0KILO` | leakage trap: raw close 4.99 at `d`, 5.01 on 2026-08-28, 5.02 in the correction | arithmetic 2.40, +0.01, a 0.05, V 10,000,000 to 259 |
 | `SYN-B2` | `LIMA.B` | outside the universe: 150 sessions (from 2026-01-23) and median dollar volume 13,185,000 | arithmetic 30.00, +0.10, a 0.50, V 300,000 from index 110 |
 
-The ten `SYN-A` stocks were generated to satisfy the initial-universe thresholds
-of design 03 (raw close ≥ 5, 20-session median raw dollar volume ≥ 20 million,
-≥ 200 sessions); `SYN-B1` and `SYN-B2` are excluded by price and by
-history/liquidity. Correction of 2026-09-11 (#3): under the engine's gap rule a
-missing session bar inside a window makes the feature UNKNOWN, so `SYN-A8`'s
-20-session median dollar volume is unknown and it leaves the universe with
-status UNKNOWN (never as "no eligible stock"); the `SYN-A` universe therefore
-has nine members, breadth is 8 of 9 above SMA50 (`SYN-A5` declines) and the
-leader count is `ceil(0.20 × 9) = 2`, still `SYN-A1` and `SYN-A2`. The engine
-ranks leaders by R60 on the total-return basis, where `SYN-A7` differs from the
-split-adjusted value below (its ex-date lies inside the 60-session window:
-0.07076774 instead of 0.06006006); the order of the first three is unchanged.
-Leader order by R60 on the split-adjusted basis: `SYN-A1` 0.10974930, `SYN-A2`
-0.09418838, `SYN-A4` 0.08583691, then the rest.
+The ten `SYN-A` stocks satisfy the initial-universe thresholds of design 03
+(raw close ≥ 5, 20-session median raw dollar volume ≥ 20 million, ≥ 200
+sessions), so the leader rule's top 20% is exactly two stocks; `SYN-B1` and
+`SYN-B2` are excluded by price and by history/liquidity. Breadth in `SYN-A` is
+9 of 10 above SMA50 (`SYN-A5` declines). Leader order by R60 on the
+split-adjusted basis: `SYN-A1` 0.10974930, `SYN-A2` 0.09418838, `SYN-A4`
+0.08583691, then the rest.
+
+Correction of 2026-09-11 (#3, restated under #10): the paragraph above is the
+#2 statement of the generator's intent and is kept as written. The engine
+evaluates the same data under the owner's gap rule (a missing session bar
+inside a window makes the feature UNKNOWN), so `SYN-A8`'s 20-session median
+dollar volume is unknown and it leaves the universe with status UNKNOWN (never
+as "no eligible stock"); the engine's `SYN-A` universe therefore has nine
+members, breadth 8 of 9 above SMA50 and a leader count of `ceil(0.20 × 9) = 2`,
+still `SYN-A1` and `SYN-A2`. The engine also ranks leaders by R60 on the
+total-return basis, where `SYN-A7` is 0.07076774 instead of the split-adjusted
+0.06006006 above (its ex-date lies inside the 60-session window); the order of
+the first three is unchanged. The engine-side values are asserted in
+`tests/reference/test_daily_funnel.py`; the values above stay the
+generator-side reference.
 
 ## Files and price bases
 

@@ -7,7 +7,8 @@ records what the design fixes, which tools the skeleton chose, and what is
 deliberately deferred. The runnable demo of
 [`design/06-mvp-scope.md`](design/06-mvp-scope.md) is the next
 implementation target, not a finished delivery. The work order is GitHub
-issue #9 first, then #1–#8, with the work-order table in `design/06-mvp-scope.md`;
+issue #9 first, then #1–#3, #10 (the #3 review follow-up), then #4–#8, with the
+work-order table in `design/06-mvp-scope.md`;
 real verification runs are in the [worklog](worklog.md).
 
 ## Fixed by the design
@@ -114,7 +115,9 @@ ingestion path loads local files only and no evaluation is stored yet.
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
   jobs. Claude Code hooks and subagents (2026-09-09 below).
-- The demo, replay and verify CLI commands, the reclaim state machine, report
+- The demo, replay and verify CLI commands, the stage-6 numeric rules (the
+  30-minute aggregation, the epsilon band, invalidation and expiry arithmetic,
+  the calendar-derived interval counts) and the reclaim state machine, report
   generation, live feeds, LLM calls, social ingestion, real result APIs,
   systemd/VPS deployment, queue workers, notifications, multi-user access and
   provider SDKs. The local demo is the issue backlog (#4–#8; the work order is
@@ -623,7 +626,10 @@ point. No provider, model, network or subprocess is involved anywhere in it.
 - **Leader rule sizing.** Sector `SYN-A` has exactly ten universe members so
   that "top 20%" is two stocks under any rounding; `SYN-B` holds the two
   excluded stocks (the trap and the short, thin `LIMA.B`). #3 still defines
-  and versions the rounding.
+  and versions the rounding. Cross-reference (2026-09-11): under the #3 gap
+  rule below, `SYN-A8` leaves the engine's universe as UNKNOWN, so the engine
+  evaluates nine `SYN-A` members with `ceil(0.20 × 9) = 2` leaders; this
+  sentence records the generator's intent, the #3 section the engine's rule.
 
 Status: implemented and verified on 2026-09-10 (worklog entry of that date):
 63 fixture files, 58 manifest inputs, 12,613 bar revisions, 2 migrations, 311

@@ -5,7 +5,7 @@ Chronological verification record, one file per session under
 run they belong to. The current setup guide is in the [README](../README.md),
 the current scope in the [architecture decisions](architecture-decisions.md),
 and the work order in [`design/06-mvp-scope.md`](design/06-mvp-scope.md)
-together with GitHub issue #9 first, then #1–#8.
+together with GitHub issue #9 first, then #1–#3, #10, #4–#8.
 
 | Date | Entry |
 |---|---|
