@@ -164,14 +164,21 @@ def test_the_cutoff_session_and_the_next_session_follow_the_session_list(
 
 def test_universe_counts_and_statuses(snapshot: CandidateSnapshot) -> None:
     statuses = _statuses(snapshot, Stage.UNIVERSE)
-    assert set(statuses) == set(STOCKS)  # ETFs are benchmarks, never universe members
+    # every instrument is evaluated; the ETFs fail the versioned instrument-type rule (#10)
+    assert set(statuses) == set(STOCKS) | {"BENCH", "SECT-A", "SECT-B"}
+    for etf in ("BENCH", "SECT-A", "SECT-B"):
+        assert statuses[etf] is StageStatus.FAIL
+        assert (
+            _evaluation(snapshot, Stage.UNIVERSE, etf).reason_code
+            is ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
+        )
     assert statuses["SYN-B1"] is StageStatus.FAIL
     assert statuses["SYN-B2"] is StageStatus.FAIL
     assert statuses["SYN-A8"] is StageStatus.UNKNOWN
     assert all(
         statuses[s] is StageStatus.PASS for s in STOCKS if s not in ("SYN-B1", "SYN-B2", "SYN-A8")
     )
-    assert _counts(snapshot, Stage.UNIVERSE) == (9, 2, 1)
+    assert _counts(snapshot, Stage.UNIVERSE) == (9, 5, 1)  # 2 stocks and 3 ETFs fail
 
 
 def test_universe_values_and_reasons(snapshot: CandidateSnapshot) -> None:
@@ -519,7 +526,7 @@ def test_a_later_cutoff_sees_the_correction_and_changes_the_hash(
     b1 = _evaluation(later, Stage.UNIVERSE, "SYN-B1")
     assert b1.status is StageStatus.PASS
     assert _value(b1, "raw_close") == "5.02000000"
-    assert _counts(later, Stage.UNIVERSE) == (10, 1, 1)
+    assert _counts(later, Stage.UNIVERSE) == (10, 4, 1)
     assert [r.instrument_id for r in later.watchlist] == ["SYN-A1", "SYN-A2"]
     assert candidate_snapshot_hash(later) != candidate_snapshot_hash(snapshot)
 
@@ -535,12 +542,14 @@ def test_a_cutoff_before_readiness_is_a_valid_empty_result(
     assert early.watchlist == ()
     # SYN-B2 is the one known outcome: 149 complete sessions before the unready bar can never
     # reach 200, so its history check fails; every other stock is UNKNOWN, never FAIL.
-    assert _counts(early, Stage.UNIVERSE) == (0, 1, 11)
+    assert _counts(early, Stage.UNIVERSE) == (0, 4, 11)  # SYN-B2 and the three ETFs fail
     assert all(s.status is StageStatus.UNKNOWN for s in early.sectors)
     reasons = {
         e.instrument_id: e.reason_code for e in early.evaluations if e.stage is Stage.UNIVERSE
     }
     assert reasons.pop("SYN-B2") is ReasonCode.UNIVERSE_HISTORY_SHORT
+    for etf in ("BENCH", "SECT-A", "SECT-B"):
+        assert reasons.pop(etf) is ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
     assert set(reasons.values()) == {ReasonCode.BARS_MISSING}
     assert (
         _value(_evaluation(early, Stage.UNIVERSE, "SYN-B2"), "history_sessions") == "149.00000000"

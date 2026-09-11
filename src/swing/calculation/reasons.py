@@ -30,6 +30,7 @@ class ReasonCode(StrEnum):
     # Data shortage: a required closed, ready bar or a window member is absent at the cutoff.
     BARS_MISSING = "bars_missing"
     # Initial universe.
+    UNIVERSE_INSTRUMENT_TYPE_EXCLUDED = "universe_instrument_type_excluded"
     UNIVERSE_PRICE_BELOW_MIN = "universe_price_below_min"
     UNIVERSE_DOLLAR_VOLUME_BELOW_MIN = "universe_dollar_volume_below_min"
     UNIVERSE_HISTORY_SHORT = "universe_history_short"

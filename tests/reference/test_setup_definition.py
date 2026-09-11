@@ -27,8 +27,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SETUP_FILE = ROOT / "setups" / "base_reclaim_v1.json"
 SCHEMA_DIR = ROOT / "schemas"
 
-# sha256sum of the hand-written canonical definition bytes (823 bytes, worklog 2026-09-11).
-DEFINITION_HASH = "39634afb9a2515dfab655f2cda6081e7049b9f3a574481fe72c295cf2160fa50"
+# sha256sum of the hand-written canonical definition bytes (887 bytes, worklog 2026-09-11,
+# issue #10: `instrument_types` and `min_relative_strength` added; 823 bytes / 39634afb… before).
+DEFINITION_HASH = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
 
 
 @pytest.fixture(scope="module")
@@ -59,12 +60,14 @@ def test_identity_hash_and_approval(setup: SetupDefinition, document: dict[str, 
 
 
 def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition) -> None:
+    assert setup.universe.instrument_types == ("common_stock",)
     assert setup.universe.min_raw_close == Decimal("5")
     assert setup.universe.dollar_volume_window == 20
     assert setup.universe.min_median_dollar_volume == Decimal("20000000")
     assert setup.universe.min_history_sessions == 200
     assert setup.sector.return_window == 20
     assert setup.sector.max_sectors == 3
+    assert setup.sector.min_relative_strength == Decimal("0")
     assert setup.sector.min_breadth_share == Decimal("0.55")
     assert setup.sector.breadth_sma_window == 50
     assert setup.leader.return_window == 60
@@ -117,6 +120,8 @@ def test_a_changed_threshold_needs_a_new_hash(document: dict[str, Any]) -> None:
         (("definition", "leader", "count_rounding"), "round", "count_rounding"),
         (("definition", "price_bases", "returns"), "raw", "returns"),
         (("definition", "extra"), 1, "extra"),
+        (("definition", "universe", "instrument_types"), [], "instrument_types"),
+        (("definition", "universe", "instrument_types"), ["etf", "etf"], "instrument_types"),
     ],
 )
 def test_rejections(

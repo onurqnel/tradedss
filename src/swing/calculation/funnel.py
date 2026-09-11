@@ -79,9 +79,6 @@ from swing.calculation.types import (
     WatchlistRow,
 )
 
-COMMON_STOCK: Final = "common_stock"
-"""`instrument.instrument_type` of an initial-universe candidate; ETFs are benchmarks only."""
-
 UNIT_PRICE: Final = "price"
 UNIT_RATIO: Final = "ratio"
 UNIT_USD: Final = "usd"
@@ -93,7 +90,6 @@ UNIT_RANK: Final = "rank"
 _LEVELS: Final = PriceBasis.SPLIT_ADJUSTED
 _RETURNS: Final = PriceBasis.TOTAL_RETURN
 _DOLLAR: Final = PriceBasis.RAW
-_ZERO: Final = Decimal(0)
 
 MISSING_PRIOR_STAGES: Final = "prior_stages"
 """Named in `missing` when stage 5 inherits UNKNOWN from stages 1-4."""
@@ -176,6 +172,7 @@ class SplitCheck:
 @dataclass(frozen=True, slots=True)
 class _Stock:
     instrument_id: str
+    instrument_type: str
     sector: str | None
     levels: AlignedSeries
     returns: AlignedSeries
@@ -232,13 +229,13 @@ def evaluate_daily(
     stocks = tuple(
         _Stock(
             instrument_id=instrument.instrument_id,
+            instrument_type=instrument.instrument_type,
             sector=_membership_at(memberships.get(instrument.instrument_id, ()), cutoff),
             levels=series(instrument.instrument_id, _LEVELS),
             returns=series(instrument.instrument_id, _RETURNS),
             dollar=series(instrument.instrument_id, _DOLLAR),
         )
         for instrument in sorted(inputs.instruments, key=lambda item: item.instrument_id)
-        if instrument.instrument_type == COMMON_STOCK
     )
 
     evaluations: list[FunnelEvaluation] = []
@@ -363,6 +360,8 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluati
     values: list[ComputedNumericResult] = []
     missing: list[str] = []
     fail: ReasonCode | None = None
+    if stock.instrument_type not in rule.instrument_types:
+        fail = ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
 
     raw_close = _append(
         values, missing, "raw_close", _last_close(stock.dollar), UNIT_PRICE, stock, context
@@ -457,7 +456,7 @@ def evaluate_sectors(
     """
     rule = setup.sector
     thresholds = (
-        _threshold("min_sector_relative_strength", _ZERO, UNIT_RATIO),
+        _threshold("min_sector_relative_strength", rule.min_relative_strength, UNIT_RATIO),
         _threshold("min_breadth_share", rule.min_breadth_share, UNIT_RATIO),
     )
     evaluations: list[SectorEvaluation] = []
@@ -469,7 +468,7 @@ def evaluate_sectors(
         )
         breadth = None if item.breadth is None else quantize_contract_value(item.breadth)
         fail: ReasonCode | None = None
-        if strength is not None and strength <= 0:
+        if strength is not None and strength <= rule.min_relative_strength:
             fail = ReasonCode.SECTOR_RS_NOT_POSITIVE
         elif breadth is not None and breadth < rule.min_breadth_share:
             fail = ReasonCode.SECTOR_BREADTH_BELOW_MIN

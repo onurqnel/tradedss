@@ -44,6 +44,7 @@ class CountRounding(StrEnum):
 @final
 @dataclass(frozen=True, slots=True)
 class UniverseRule:
+    instrument_types: tuple[str, ...]
     min_raw_close: Decimal
     dollar_volume_window: int
     min_median_dollar_volume: Decimal
@@ -55,6 +56,7 @@ class UniverseRule:
 class SectorRule:
     return_window: int
     max_sectors: int
+    min_relative_strength: Decimal
     min_breadth_share: Decimal
     breadth_sma_window: int
 
@@ -143,6 +145,7 @@ _TOP_KEYS: Final = frozenset(
 )
 _SECTIONS: Final = {
     "universe": (
+        "instrument_types",
         "min_raw_close",
         "dollar_volume_window",
         "min_median_dollar_volume",
@@ -151,6 +154,7 @@ _SECTIONS: Final = {
     "sector": (
         "return_window",
         "max_sectors",
+        "min_relative_strength",
         "min_breadth_share",
         "breadth_sma_window",
         "tie_breaker",
@@ -219,6 +223,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     decimals: dict[tuple[str, str], Decimal] = {}
     windows: dict[tuple[str, str], int] = {}
     rounding: CountRounding | None = None
+    instrument_types: tuple[str, ...] = ()
     for name, keys in _SECTIONS.items():
         raw_section = _section(definition, name, keys)
         canonical_section: dict[str, CanonicalValue] = {}
@@ -232,6 +237,9 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                         f"implements), not {raw_value!r}"
                     )
                 canonical_section[key] = expected
+            elif (name, key) == ("universe", "instrument_types"):
+                instrument_types = _text_tuple(f"{name}.{key}", raw_value)
+                canonical_section[key] = list(instrument_types)
             elif (name, key) == ("leader", "count_rounding"):
                 if not isinstance(raw_value, str) or raw_value not in CountRounding:
                     raise ContractError(
@@ -272,6 +280,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         valid_to=valid_to,
         definition_hash=definition_hash,
         universe=UniverseRule(
+            instrument_types=instrument_types,
             min_raw_close=decimals["universe", "min_raw_close"],
             dollar_volume_window=windows["universe", "dollar_volume_window"],
             min_median_dollar_volume=decimals["universe", "min_median_dollar_volume"],
@@ -280,6 +289,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         sector=SectorRule(
             return_window=windows["sector", "return_window"],
             max_sectors=windows["sector", "max_sectors"],
+            min_relative_strength=decimals["sector", "min_relative_strength"],
             min_breadth_share=decimals["sector", "min_breadth_share"],
             breadth_sma_window=windows["sector", "breadth_sma_window"],
         ),
@@ -375,6 +385,16 @@ def _decimal(name: str, value: str) -> Decimal:
     if parsed < 0:
         raise ContractError(f"{name} must not be negative")
     return parsed
+
+
+def _text_tuple(name: str, value: object) -> tuple[str, ...]:
+    """A non-empty list of distinct non-empty strings, kept in file order."""
+    if not isinstance(value, list) or not value:
+        raise ContractError(f"{name} must be a non-empty list of strings")
+    items = tuple(require_text(name, item) for item in value)
+    if len(set(items)) != len(items):
+        raise ContractError(f"{name} must not repeat a value")
+    return items
 
 
 def _window(name: str, value: object) -> int:

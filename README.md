@@ -146,9 +146,11 @@ The engine selects, per logical bar key, the closed `ok` revision with the
 latest `ready_at` not after `as_of`, aligns bars to the session list (a
 missing session bar makes every window that contains it UNKNOWN), takes `d` as
 the last session closed at `as_of` and the next session as the expiry, and
-evaluates the initial universe (raw close, 20-session median raw dollar
-volume, 200 sessions of history), stage 1 (proxy RS20 against the benchmark on
-the total-return basis, breadth of members above SMA50, at most three sectors),
+evaluates the initial universe (the setup's `instrument_types`, raw close,
+20-session median raw dollar volume, 200 sessions of history; an instrument of
+another type fails with a reason code), stage 1 (proxy RS20 above the setup's
+`min_relative_strength` against the benchmark on the total-return basis,
+breadth of members above SMA50, at most three sectors),
 stage 2 (relative R60 on the total-return basis, `ceil(0.20 × n)` leaders,
 `C > SMA50 > SMA200`), stage 3 (base width, ATR5/ATR20, volume ratio), stage 4
 (up/down raw dollar volume, flat days excluded) and stage 5 (stages 1-4 passed,

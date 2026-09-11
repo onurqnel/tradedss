@@ -71,12 +71,19 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "instrument_types",
             "min_raw_close",
             "dollar_volume_window",
             "min_median_dollar_volume",
             "min_history_sessions"
           ],
           "properties": {
+            "instrument_types": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/text"}
+            },
             "min_raw_close": {"$ref": "#/$defs/decimal"},
             "dollar_volume_window": {"$ref": "#/$defs/window"},
             "min_median_dollar_volume": {"$ref": "#/$defs/decimal"},
@@ -89,6 +96,7 @@
           "required": [
             "return_window",
             "max_sectors",
+            "min_relative_strength",
             "min_breadth_share",
             "breadth_sma_window",
             "tie_breaker"
@@ -96,6 +104,7 @@
           "properties": {
             "return_window": {"$ref": "#/$defs/window"},
             "max_sectors": {"$ref": "#/$defs/window"},
+            "min_relative_strength": {"$ref": "#/$defs/decimal"},
             "min_breadth_share": {"$ref": "#/$defs/decimal"},
             "breadth_sma_window": {"$ref": "#/$defs/window"},
             "tie_breaker": {"type": "string", "enum": ["sector"]}

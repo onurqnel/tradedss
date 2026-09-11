@@ -791,8 +791,10 @@ and taken as recorded here; the four #3 decisions stand.
 - **Owner decision, thresholds move into the file.** `sector.min_relative_strength` and
   `universe.instrument_types` become hashed fields of `setups/base_reclaim_v1.json`;
   instruments of an excluded type get a universe FAIL with a reason code instead of no
-  evaluation. Applied in the follow-up commit of the same date with its own definition
-  hash.
+  evaluation. Applied in the follow-up commit of the same date: the hand-written
+  canonical definition is 887 bytes and its `sha256sum` is `ffaaf7a9…ca61` (before:
+  823 bytes, `39634afb…fa50`); the universe stage now counts the three fixture ETFs as
+  FAIL (9 / 5 / 1 instead of 9 / 2 / 1), which is the only fixture value that moved.
 - **Cleanups without behaviour change:** `_append` records every value, `_last_close` and
   `_sma` mirror `_atr`, `evaluate_sectors` builds each evaluation once and marks the
   selection with `dataclasses.replace`, `setup.py` validates each threshold once into

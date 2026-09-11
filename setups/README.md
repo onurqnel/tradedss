@@ -25,7 +25,12 @@ threshold under decimal-v1 and recomputes the hash.
 - `definition`: the hashed rule set, one object per stage (`universe`,
   `sector`, `leader`, `consolidation`, `accumulation`, `setup`, `ranking`,
   `price_bases`). Thresholds are decimal text (`"0.55"`, never a JSON number),
-  windows are integers, and the rounding and tie rules are enumerations.
+  windows are integers, the rounding and tie rules are enumerations, and
+  `universe.instrument_types` is the list of instrument types the universe
+  admits (every other type fails with `universe_instrument_type_excluded`).
+  Since #10 the "positive RS20" rule is the threshold
+  `sector.min_relative_strength` (strictly above it) and nothing about the
+  rules lives in code.
 - `definition_hash`: sha256 of the canonical JSON (sorted keys, no whitespace,
   ASCII) of the `definition` object only. Metadata changes keep the hash; a
   changed threshold changes it and is a new definition, a changed rule a new

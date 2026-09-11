@@ -16,6 +16,7 @@
   "numeric_policy_version": "decimal-v1",
   "definition": {
     "universe": {
+      "instrument_types": ["common_stock"],
       "min_raw_close": "5",
       "dollar_volume_window": 20,
       "min_median_dollar_volume": "20000000",
@@ -24,6 +25,7 @@
     "sector": {
       "return_window": 20,
       "max_sectors": 3,
+      "min_relative_strength": "0",
       "min_breadth_share": "0.55",
       "breadth_sma_window": 50,
       "tie_breaker": "sector"
@@ -66,5 +68,5 @@
       "dollar_volume": "raw"
     }
   },
-  "definition_hash": "39634afb9a2515dfab655f2cda6081e7049b9f3a574481fe72c295cf2160fa50"
+  "definition_hash": "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
 }
