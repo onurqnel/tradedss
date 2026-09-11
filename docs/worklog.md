@@ -27,3 +27,4 @@ together with GitHub issue #9 first, then #1–#8.
 | 2026-09-10 | [Issue #1 commit, push, CI run and close](worklog/2026-09-10-issue-1-commit-and-close.md) |
 | 2026-09-10 | [Issue #2: synthetic fixtures, raw archive, `fixture-csv-v1` ingestion and `swing ingest`](worklog/2026-09-10-issue-2-fixtures-and-ingestion.md) |
 | 2026-09-10 | [Issue #2 commit, push and CI run](worklog/2026-09-10-issue-2-commit-and-ci.md) |
+| 2026-09-11 | [Issue #2 close](worklog/2026-09-11-issue-2-close.md) |
