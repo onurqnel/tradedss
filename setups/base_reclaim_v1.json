@@ -1,0 +1,70 @@
+{
+  "setup_id": "base_reclaim",
+  "setup_version": "v1",
+  "title": "Daily base with next-session pivot reclaim",
+  "status": "hypothesis",
+  "description": "Starting hypotheses of docs/design/03-funnel-and-reclaim.md for stages 1-5 and the frozen setup; not verified trader rules and not a guarantee of profit. Every number below is a versioned parameter; a changed value is a new definition hash and, with a changed rule, a new setup version.",
+  "approval": {
+    "approved_by": null,
+    "approved_at": null,
+    "note": "Authored for issue #3 on 2026-09-11 as an unreviewed hypothesis. The owner sets approved_by and approved_at after review; the loader accepts null and records the status."
+  },
+  "validity": {
+    "valid_from": "2025-08-15T00:00:00.000000Z",
+    "valid_to": null
+  },
+  "numeric_policy_version": "decimal-v1",
+  "definition": {
+    "universe": {
+      "min_raw_close": "5",
+      "dollar_volume_window": 20,
+      "min_median_dollar_volume": "20000000",
+      "min_history_sessions": 200
+    },
+    "sector": {
+      "return_window": 20,
+      "max_sectors": 3,
+      "min_breadth_share": "0.55",
+      "breadth_sma_window": 50,
+      "tie_breaker": "sector"
+    },
+    "leader": {
+      "return_window": 60,
+      "share": "0.20",
+      "count_rounding": "ceil",
+      "sma_fast": 50,
+      "sma_slow": 200,
+      "tie_breaker": "instrument_id"
+    },
+    "consolidation": {
+      "window": 20,
+      "max_width": "0.12",
+      "atr_fast": 5,
+      "atr_slow": 20,
+      "max_atr_ratio": "0.75",
+      "volume_fast": 5,
+      "volume_slow": 20,
+      "max_volume_ratio": "0.8"
+    },
+    "accumulation": {
+      "window": 20,
+      "min_ratio": "0.55"
+    },
+    "setup": {
+      "base_window": 20,
+      "atr_window": 20,
+      "epsilon_atr_multiple": "0.1",
+      "max_pivot_distance": "0.03"
+    },
+    "ranking": {
+      "max_rows": 20,
+      "tie_breaker": "instrument_id"
+    },
+    "price_bases": {
+      "levels": "split_adjusted",
+      "returns": "total_return",
+      "dollar_volume": "raw"
+    }
+  },
+  "definition_hash": "39634afb9a2515dfab655f2cda6081e7049b9f3a574481fe72c295cf2160fa50"
+}

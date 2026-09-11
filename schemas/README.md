@@ -5,8 +5,15 @@
 are rejected. This file is not yet a complete extraction service contract or a
 runnable setup.
 
+`dataset-manifest.schema.json` is the envelope of `fixtures/demo/manifest.json`
+(#2) and `setup.schema.json` the envelope of the versioned setup files under
+`setups/` (#3); both are checked in code again after the schema, and the
+manifest and definition hashes are recomputed by the contracts, never trusted
+from the file.
+
 `make config-check` validates the schema syntax with the locally installed JSON
-Schema implementation; it does not download `$schema` URLs. Explicit date/time
+Schema implementation and the shipped manifest, claim and setup payloads
+against them; it does not download `$schema` URLs. Explicit date/time
 checks, per-source evidence limits, entitlement checks, and symbol resolution
 must be added when ingestion is implemented. JSON format alone does not prove
 correctness.

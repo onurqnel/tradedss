@@ -83,9 +83,11 @@ As of 2026-09-09 none of the to-be-created paths existed (on 2026-09-10 #1
 added `migrations/0001_core.sql`, the runner, `src/swing/cli.py` and the
 `[project.scripts]` entry; later that day #2 added `fixtures/demo/manifest.json`
 with the dataset, `migrations/0002_ingestion_text.sql`, `swing ingest` and the
-first hand-documented expected examples): `setups/base_reclaim_v1.json` does
-not exist; `tests/reference/` holds the policy, contract, migration, storage,
-fixture and ingestion tests, with no engine or replay behaviour test;
+first hand-documented expected examples; on 2026-09-11 #3 added
+`setups/base_reclaim_v1.json` with `schemas/setup.schema.json` and the daily
+funnel modules under `src/swing/calculation/`): `tests/reference/` holds the
+policy, contract, migration, storage, fixture, ingestion, setup-definition and
+daily-funnel tests, with no aggregation, reclaim or replay behaviour test;
 `web/tests/` is configured in `web/playwright.config.ts` but absent — on
 2026-09-08 `make web-test` started the API server, then reported
 `Error: No tests found` and exited nonzero (#8).

@@ -1,0 +1,387 @@
+"""The versioned setup definition: typed thresholds and the pure builder from a document.
+
+`setups/<setup_id>_<setup_version>.json` is read and schema-checked at the I/O boundary
+(`swing.infrastructure.setups`); this module validates the document a second time in code,
+reads every threshold through decimal-v1 (`to_policy_decimal` on decimal text, never a
+float), fixes the rounding and tie rules as enums and recomputes `definition_hash` as the
+sha256 of the canonical JSON of the `definition` object. Rules live in the file; this module
+holds no threshold of its own.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Final, final
+
+from swing.calculation.contracts import (
+    CanonicalValue,
+    ContractError,
+    canonical_json_bytes,
+    sha256_hex,
+)
+from swing.calculation.numeric import (
+    NUMERIC_POLICY_VERSION,
+    MarketDecimalText,
+    NumericPolicyError,
+    to_policy_decimal,
+)
+from swing.calculation.timebase import TimePolicyError, parse_instant_text
+
+
+class CountRounding(StrEnum):
+    """How `share × member count` becomes a leader count (owner decision 2026-09-11: ceil)."""
+
+    CEIL = "ceil"
+    FLOOR = "floor"
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class UniverseRule:
+    min_raw_close: Decimal
+    dollar_volume_window: int
+    min_median_dollar_volume: Decimal
+    min_history_sessions: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SectorRule:
+    return_window: int
+    max_sectors: int
+    min_breadth_share: Decimal
+    breadth_sma_window: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class LeaderRule:
+    return_window: int
+    share: Decimal
+    count_rounding: CountRounding
+    sma_fast: int
+    sma_slow: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ConsolidationRule:
+    window: int
+    max_width: Decimal
+    atr_fast: int
+    atr_slow: int
+    max_atr_ratio: Decimal
+    volume_fast: int
+    volume_slow: int
+    max_volume_ratio: Decimal
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class AccumulationRule:
+    window: int
+    min_ratio: Decimal
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SetupRule:
+    base_window: int
+    atr_window: int
+    epsilon_atr_multiple: Decimal
+    max_pivot_distance: Decimal
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RankingRule:
+    max_rows: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SetupDefinition:
+    """One reviewed rule set; `definition_hash` identifies the thresholds, not the metadata."""
+
+    setup_id: str
+    setup_version: str
+    title: str
+    status: str
+    approved_by: str | None
+    approved_at: datetime | None
+    valid_from: datetime
+    valid_to: datetime | None
+    definition_hash: str
+    universe: UniverseRule
+    sector: SectorRule
+    leader: LeaderRule
+    consolidation: ConsolidationRule
+    accumulation: AccumulationRule
+    setup: SetupRule
+    ranking: RankingRule
+
+
+_TOP_KEYS: Final = frozenset(
+    {
+        "setup_id",
+        "setup_version",
+        "title",
+        "status",
+        "description",
+        "approval",
+        "validity",
+        "numeric_policy_version",
+        "definition",
+        "definition_hash",
+    }
+)
+_SECTIONS: Final = {
+    "universe": (
+        "min_raw_close",
+        "dollar_volume_window",
+        "min_median_dollar_volume",
+        "min_history_sessions",
+    ),
+    "sector": (
+        "return_window",
+        "max_sectors",
+        "min_breadth_share",
+        "breadth_sma_window",
+        "tie_breaker",
+    ),
+    "leader": ("return_window", "share", "count_rounding", "sma_fast", "sma_slow", "tie_breaker"),
+    "consolidation": (
+        "window",
+        "max_width",
+        "atr_fast",
+        "atr_slow",
+        "max_atr_ratio",
+        "volume_fast",
+        "volume_slow",
+        "max_volume_ratio",
+    ),
+    "accumulation": ("window", "min_ratio"),
+    "setup": ("base_window", "atr_window", "epsilon_atr_multiple", "max_pivot_distance"),
+    "ranking": ("max_rows", "tie_breaker"),
+    "price_bases": ("levels", "returns", "dollar_volume"),
+}
+_FIXED_TEXT: Final = {
+    ("sector", "tie_breaker"): "sector",
+    ("leader", "tie_breaker"): "instrument_id",
+    ("ranking", "tie_breaker"): "instrument_id",
+    ("price_bases", "levels"): "split_adjusted",
+    ("price_bases", "returns"): "total_return",
+    ("price_bases", "dollar_volume"): "raw",
+}
+_STATUSES: Final = ("hypothesis", "approved", "retired")
+
+
+def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefinition:
+    """Build the typed definition; every rule violation is a `ContractError` naming the field."""
+    _require_keys("the setup file", document, _TOP_KEYS)
+    setup_id = _text(document, "setup_id")
+    setup_version = _text(document, "setup_version")
+    title = _text(document, "title")
+    status = _text(document, "status")
+    if status not in _STATUSES:
+        raise ContractError(f"status must be one of {', '.join(_STATUSES)}, not {status!r}")
+    _text(document, "description")
+    if document["numeric_policy_version"] != NUMERIC_POLICY_VERSION:
+        raise ContractError(f"numeric_policy_version must be {NUMERIC_POLICY_VERSION!r}")
+    approval = _section(document, "approval", ("approved_by", "approved_at", "note"))
+    approved_by = _optional_text(approval, "approved_by")
+    approved_at = _optional_instant(approval, "approved_at")
+    if (approved_by is None) != (approved_at is None):
+        raise ContractError("approved_by and approved_at are set together or both null")
+    _text(approval, "note")
+    validity = _section(document, "validity", ("valid_from", "valid_to"))
+    valid_from = _instant(validity, "valid_from")
+    valid_to = _optional_instant(validity, "valid_to")
+    if valid_to is not None and valid_to <= valid_from:
+        raise ContractError("valid_to must be after valid_from")
+
+    definition = document["definition"]
+    if not isinstance(definition, Mapping):
+        raise ContractError("definition must be an object")
+    _require_keys("definition", definition, frozenset(_SECTIONS))
+    canonical: dict[str, CanonicalValue] = {}
+    sections: dict[str, dict[str, Decimal | int | str]] = {}
+    for name, keys in _SECTIONS.items():
+        raw_section = _section(definition, name, keys)
+        values: dict[str, Decimal | int | str] = {}
+        canonical_section: dict[str, CanonicalValue] = {}
+        for key in keys:
+            raw_value = raw_section[key]
+            if (name, key) in _FIXED_TEXT:
+                expected = _FIXED_TEXT[name, key]
+                if raw_value != expected:
+                    raise ContractError(
+                        f"{name}.{key} must be {expected!r} (the only value this engine "
+                        f"implements), not {raw_value!r}"
+                    )
+                values[key] = expected
+                canonical_section[key] = expected
+            elif (name, key) == ("leader", "count_rounding"):
+                if not isinstance(raw_value, str) or raw_value not in CountRounding:
+                    raise ContractError(
+                        f"leader.count_rounding must be 'ceil' or 'floor', not {raw_value!r}"
+                    )
+                values[key] = raw_value
+                canonical_section[key] = raw_value
+            elif isinstance(raw_value, str):
+                values[key] = _decimal(f"{name}.{key}", raw_value)
+                canonical_section[key] = raw_value
+            else:
+                window = _window(f"{name}.{key}", raw_value)
+                values[key] = window
+                canonical_section[key] = window
+        sections[name] = values
+        canonical[name] = canonical_section
+    definition_hash = sha256_hex(canonical_json_bytes(canonical))
+    recorded = document["definition_hash"]
+    if recorded != definition_hash:
+        raise ContractError(
+            f"definition_hash {recorded!r} does not match the definition's canonical hash "
+            f"{definition_hash}; a changed threshold is a new hash"
+        )
+    universe = sections["universe"]
+    sector = sections["sector"]
+    leader = sections["leader"]
+    consolidation = sections["consolidation"]
+    accumulation = sections["accumulation"]
+    setup = sections["setup"]
+    ranking = sections["ranking"]
+    return SetupDefinition(
+        setup_id=setup_id,
+        setup_version=setup_version,
+        title=title,
+        status=status,
+        approved_by=approved_by,
+        approved_at=approved_at,
+        valid_from=valid_from,
+        valid_to=valid_to,
+        definition_hash=definition_hash,
+        universe=UniverseRule(
+            min_raw_close=_as_decimal(universe["min_raw_close"]),
+            dollar_volume_window=_as_int(universe["dollar_volume_window"]),
+            min_median_dollar_volume=_as_decimal(universe["min_median_dollar_volume"]),
+            min_history_sessions=_as_int(universe["min_history_sessions"]),
+        ),
+        sector=SectorRule(
+            return_window=_as_int(sector["return_window"]),
+            max_sectors=_as_int(sector["max_sectors"]),
+            min_breadth_share=_as_decimal(sector["min_breadth_share"]),
+            breadth_sma_window=_as_int(sector["breadth_sma_window"]),
+        ),
+        leader=LeaderRule(
+            return_window=_as_int(leader["return_window"]),
+            share=_as_decimal(leader["share"]),
+            count_rounding=CountRounding(str(leader["count_rounding"])),
+            sma_fast=_as_int(leader["sma_fast"]),
+            sma_slow=_as_int(leader["sma_slow"]),
+        ),
+        consolidation=ConsolidationRule(
+            window=_as_int(consolidation["window"]),
+            max_width=_as_decimal(consolidation["max_width"]),
+            atr_fast=_as_int(consolidation["atr_fast"]),
+            atr_slow=_as_int(consolidation["atr_slow"]),
+            max_atr_ratio=_as_decimal(consolidation["max_atr_ratio"]),
+            volume_fast=_as_int(consolidation["volume_fast"]),
+            volume_slow=_as_int(consolidation["volume_slow"]),
+            max_volume_ratio=_as_decimal(consolidation["max_volume_ratio"]),
+        ),
+        accumulation=AccumulationRule(
+            window=_as_int(accumulation["window"]),
+            min_ratio=_as_decimal(accumulation["min_ratio"]),
+        ),
+        setup=SetupRule(
+            base_window=_as_int(setup["base_window"]),
+            atr_window=_as_int(setup["atr_window"]),
+            epsilon_atr_multiple=_as_decimal(setup["epsilon_atr_multiple"]),
+            max_pivot_distance=_as_decimal(setup["max_pivot_distance"]),
+        ),
+        ranking=RankingRule(max_rows=_as_int(ranking["max_rows"])),
+    )
+
+
+def _require_keys(what: str, mapping: Mapping[str, object], keys: frozenset[str]) -> None:
+    present = frozenset(mapping)
+    if present != keys:
+        missing = sorted(keys - present)
+        unknown = sorted(present - keys)
+        parts = []
+        if missing:
+            parts.append(f"missing keys: {', '.join(missing)}")
+        if unknown:
+            parts.append(f"unknown keys: {', '.join(unknown)}")
+        raise ContractError(f"{what} has {'; '.join(parts)}")
+
+
+def _section(
+    document: Mapping[str, object], name: str, keys: tuple[str, ...]
+) -> Mapping[str, object]:
+    section = document[name]
+    if not isinstance(section, Mapping):
+        raise ContractError(f"{name} must be an object")
+    _require_keys(name, section, frozenset(keys))
+    return section
+
+
+def _text(mapping: Mapping[str, object], key: str) -> str:
+    value = mapping[key]
+    if not isinstance(value, str) or value == "":
+        raise ContractError(f"{key} must be a non-empty string")
+    return value
+
+
+def _optional_text(mapping: Mapping[str, object], key: str) -> str | None:
+    return None if mapping[key] is None else _text(mapping, key)
+
+
+def _instant(mapping: Mapping[str, object], key: str) -> datetime:
+    value = mapping[key]
+    if not isinstance(value, str):
+        raise ContractError(f"{key} must be instant text")
+    try:
+        return parse_instant_text(value)
+    except TimePolicyError as error:
+        raise ContractError(f"{key}: {error}") from error
+
+
+def _optional_instant(mapping: Mapping[str, object], key: str) -> datetime | None:
+    return None if mapping[key] is None else _instant(mapping, key)
+
+
+def _decimal(name: str, value: str) -> Decimal:
+    try:
+        parsed = to_policy_decimal(MarketDecimalText(value))
+    except NumericPolicyError as error:
+        raise ContractError(f"{name} must be decimal text: {error}") from error
+    if parsed < 0:
+        raise ContractError(f"{name} must not be negative")
+    return parsed
+
+
+def _window(name: str, value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ContractError(
+            f"{name} must be an integer (thresholds are decimal text, never a JSON number); "
+            f"got {value!r}"
+        )
+    if value < 1:
+        raise ContractError(f"{name} must be at least 1, not {value}")
+    return value
+
+
+def _as_decimal(value: Decimal | int | str) -> Decimal:
+    if not isinstance(value, Decimal):
+        raise ContractError(f"expected a decimal threshold, got {value!r}")
+    return value
+
+
+def _as_int(value: Decimal | int | str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ContractError(f"expected an integer window, got {value!r}")
+    return value

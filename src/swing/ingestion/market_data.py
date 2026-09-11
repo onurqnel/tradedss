@@ -10,7 +10,7 @@ import csv
 import io
 import re
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 
 from swing.calculation.contracts import (
@@ -18,6 +18,7 @@ from swing.calculation.contracts import (
     bar_logical_key_text,
     make_bar_key,
     make_bar_revision,
+    make_corporate_action_revision,
     make_identifier_history,
     make_instrument,
     make_sector_membership,
@@ -27,11 +28,14 @@ from swing.calculation.timebase import TimePolicyError, parse_instant_text
 from swing.calculation.types import (
     BarKey,
     BarRevision,
+    CorporateActionRevision,
+    CorporateActionType,
     IdentifierHistory,
     Instrument,
     PriceBasis,
     QualityStatus,
     SectorMembership,
+    SessionWindow,
     Timeframe,
 )
 
@@ -73,6 +77,18 @@ SECTOR_MEMBERSHIP_COLUMNS: Final = (
     "source",
     "mapping_version",
 )
+CORPORATE_ACTION_COLUMNS: Final = (
+    "instrument_id",
+    "action_type",
+    "announced_date",
+    "effective_date",
+    "ratio",
+    "amount",
+    "currency",
+    "known_at",
+    "source",
+)
+SESSION_COLUMNS: Final = ("session_date", "session_kind", "open_at", "close_at", "utc_offset")
 
 # Prices: plain decimal text, no sign, no exponent, no leading zeros, at most eight decimals
 # (the decimal-v1 quantum). Volume: a plain non-negative integer literal. "123.0", "1e3" and
@@ -80,6 +96,10 @@ SECTOR_MEMBERSHIP_COLUMNS: Final = (
 _PRICE_TEXT: Final = re.compile(r"^(0|[1-9][0-9]*)(\.[0-9]{1,8})?$")
 _VOLUME_TEXT: Final = re.compile(r"^(0|[1-9][0-9]*)$")
 _BOOL_TEXT: Final = {"true": True, "false": False}
+# A split ratio is `new:old` in positive integers; a calendar date is extended ISO only
+# (`date.fromisoformat` would also read the basic form 20260323).
+_RATIO_TEXT: Final = re.compile(r"^([1-9][0-9]*):([1-9][0-9]*)$")
+_DATE_TEXT: Final = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
 class BarFileError(ValueError):
@@ -122,6 +142,75 @@ def parse_sector_membership_file(data: bytes) -> tuple[SectorMembership, ...]:
         _guard(number, row, _sector_membership)
         for number, row in _rows(data, SECTOR_MEMBERSHIP_COLUMNS)
     )
+
+
+def parse_corporate_actions_file(data: bytes) -> tuple[CorporateActionRevision, ...]:
+    """Read `corporate_actions.csv` (data-only in #2) into the #3 corporate-action contract."""
+    return tuple(
+        _guard(number, row, _corporate_action)
+        for number, row in _rows(data, CORPORATE_ACTION_COLUMNS)
+    )
+
+
+def parse_session_file(data: bytes) -> tuple[SessionWindow, ...]:
+    """Read the fixture's session list; a holiday row (no bounds) is not a session window.
+
+    This is the engine's session source until #7's versioned calendar replaces it.
+    """
+    windows: list[SessionWindow] = []
+    for number, row in _rows(data, SESSION_COLUMNS):
+        if row["session_kind"] == "holiday":
+            continue
+        windows.append(_guard(number, row, _session_window))
+    return tuple(windows)
+
+
+def _corporate_action(row: Mapping[str, str]) -> CorporateActionRevision:
+    ratio = row["ratio"]
+    numerator: int | None = None
+    denominator: int | None = None
+    if ratio != "":
+        match = _RATIO_TEXT.fullmatch(ratio)
+        if match is None:
+            raise BarFileError(f"ratio must be new:old in positive integers, not {ratio!r}")
+        numerator, denominator = int(match[1]), int(match[2])
+    amount = row["amount"]
+    return make_corporate_action_revision(
+        instrument_id=row["instrument_id"],
+        action_type=CorporateActionType(row["action_type"]),
+        announced_date=_date(row["announced_date"], "announced_date"),
+        effective_date=_date(row["effective_date"], "effective_date"),
+        ratio_numerator=numerator,
+        ratio_denominator=denominator,
+        amount_text=None if amount == "" else _price(amount, "amount"),
+        currency=row["currency"],
+        known_at=_instant(row["known_at"]),
+        source=row["source"],
+    )
+
+
+def _session_window(row: Mapping[str, str]) -> SessionWindow:
+    if row["session_kind"] not in ("regular", "early_close"):
+        raise BarFileError(
+            f"session_kind must be regular or early_close, not {row['session_kind']!r}"
+        )
+    window = SessionWindow(
+        session_date=_date(row["session_date"], "session_date"),
+        open_at=_instant(row["open_at"]),
+        close_at=_instant(row["close_at"]),
+    )
+    if window.close_at <= window.open_at:
+        raise BarFileError("close_at must be after open_at")
+    return window
+
+
+def _date(text: str, name: str) -> date:
+    if _DATE_TEXT.fullmatch(text) is None:
+        raise BarFileError(f"{name} must be YYYY-MM-DD, not {text!r}")
+    try:
+        return date.fromisoformat(text)
+    except ValueError as error:
+        raise BarFileError(f"{name}: {error}") from error
 
 
 def _instrument(row: Mapping[str, str]) -> Instrument:

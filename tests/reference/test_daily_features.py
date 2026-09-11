@@ -1,0 +1,164 @@
+"""Hand-computed OHLCV examples for the daily feature functions of issue #3.
+
+Six split-adjusted bars, written by hand; every expected value is worked out on paper from
+the design definitions (docs/design/03-funnel-and-reclaim.md) and quantized by hand under
+decimal-v1 (worklog 2026-09-11). The engine under test never produced a value here.
+
+    i   open   high   low    close  volume   true range (from i=1)
+    0   10.0   10.5    9.5   10.0    1000    -
+    1   10.0   11.0    9.8   10.8    1200    max(1.2, 1.0, 0.2) = 1.2
+    2   10.8   11.2   10.4   10.6     900    max(0.8, 0.4, 0.4) = 0.8
+    3   10.6   10.9   10.1   10.6    1100    max(0.8, 0.3, 0.5) = 0.8   (flat close)
+    4   10.6   12.0   10.5   11.9    2000    max(1.5, 1.4, 0.1) = 1.5
+    5   11.9   12.3   11.6   12.0     800    max(0.7, 0.4, 0.3) = 0.7
+"""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from swing.calculation.contracts import make_bar_key, make_bar_revision
+from swing.calculation.features import (
+    accumulation_ratio,
+    average_true_range,
+    base_width,
+    dollar_volume,
+    median,
+    n_session_return,
+    ratio,
+    simple_moving_average,
+    true_range,
+)
+from swing.calculation.numeric import MarketDecimalText, canonical_numeric_text
+from swing.calculation.types import BarRevision, PriceBasis, QualityStatus, Timeframe
+
+ROWS = [
+    ("10.0", "10.5", "9.5", "10.0", "1000"),
+    ("10.0", "11.0", "9.8", "10.8", "1200"),
+    ("10.8", "11.2", "10.4", "10.6", "900"),
+    ("10.6", "10.9", "10.1", "10.6", "1100"),
+    ("10.6", "12.0", "10.5", "11.9", "2000"),
+    ("11.9", "12.3", "11.6", "12.0", "800"),
+]
+
+
+def _bar(index: int, row: tuple[str, str, str, str, str]) -> BarRevision:
+    start = datetime(2026, 1, 5, 14, 30, tzinfo=UTC) + timedelta(days=index)
+    key = make_bar_key(
+        instrument_id="HAND",
+        feed="hand",
+        timeframe=Timeframe.DAY,
+        interval_start=start,
+        price_basis=PriceBasis.SPLIT_ADJUSTED,
+    )
+    open_text, high_text, low_text, close_text, volume_text = (MarketDecimalText(v) for v in row)
+    return make_bar_revision(
+        key,
+        interval_end=start + timedelta(hours=6, minutes=30),
+        open_text=open_text,
+        high_text=high_text,
+        low_text=low_text,
+        close_text=close_text,
+        volume_text=volume_text,
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=start + timedelta(hours=7),
+        ready_at=start + timedelta(hours=7),
+        raw_object_hash="0" * 64,
+    )
+
+
+BARS = [_bar(i, row) for i, row in enumerate(ROWS)]
+CLOSES = [bar.close for bar in BARS]
+
+
+def test_true_ranges_use_the_previous_close() -> None:
+    expected = ["1.2", "0.8", "0.8", "1.5", "0.7"]
+    got = [true_range(bar, previous.close) for previous, bar in zip(BARS, BARS[1:], strict=False)]
+    assert got == [Decimal(v) for v in expected]
+
+
+def test_average_true_range_is_the_simple_mean_over_the_window() -> None:
+    # ATR5 over the six bars = (1.2 + 0.8 + 0.8 + 1.5 + 0.7) / 5 = 1.0; ATR2 = (1.5 + 0.7) / 2
+    assert average_true_range(BARS) == Decimal("1.0")
+    assert average_true_range(BARS[-3:]) == Decimal("1.1")
+
+
+def test_average_true_range_needs_a_previous_close() -> None:
+    # One bar has no true range: UNKNOWN, never zero.
+    assert average_true_range(BARS[:1]) is None
+    assert average_true_range([]) is None
+
+
+def test_n_session_return_is_end_over_start_minus_one() -> None:
+    assert n_session_return(CLOSES[0], CLOSES[5]) == Decimal("0.2")
+    assert canonical_numeric_text(n_session_return_or_fail(CLOSES[4], CLOSES[5])) == "0.00840336"
+    assert n_session_return(Decimal(0), CLOSES[5]) is None
+
+
+def n_session_return_or_fail(start: Decimal, end: Decimal) -> Decimal:
+    value = n_session_return(start, end)
+    assert value is not None
+    return value
+
+
+def test_simple_moving_average() -> None:
+    # SMA3 of the last three closes = (10.6 + 11.9 + 12.0) / 3 = 11.5
+    assert simple_moving_average(CLOSES[-3:]) == Decimal("11.5")
+    assert simple_moving_average([]) is None
+
+
+def test_median_of_even_and_odd_counts() -> None:
+    # Dollar volumes: 10000, 12960, 9540, 11660, 23800, 9600
+    volumes = [dollar_volume(bar) for bar in BARS]
+    assert volumes == [
+        Decimal(v) for v in ("10000.0", "12960.0", "9540.0", "11660.0", "23800.0", "9600.0")
+    ]
+    # six values sorted: 9540 9600 10000 11660 12960 23800 -> (10000 + 11660) / 2
+    assert median(volumes) == Decimal("10830")
+    # last five sorted: 9540 9600 11660 12960 23800 -> 11660
+    assert median(volumes[1:]) == Decimal("11660.0")
+    assert median([]) is None
+
+
+def test_base_width_uses_max_high_min_low_over_close() -> None:
+    # (12.3 - 9.5) / 12.0 = 2.8 / 12.0
+    width = base_width(BARS, CLOSES[5])
+    assert width is not None
+    assert canonical_numeric_text(width) == "0.23333333"
+    assert base_width(BARS, Decimal(0)) is None
+    assert base_width([], CLOSES[5]) is None
+
+
+def test_ratio_with_zero_denominator_is_unknown() -> None:
+    # mean V2 / mean V6 = 1400 / (7000 / 6) = 1.2
+    fast = simple_moving_average([bar.volume for bar in BARS[-2:]])
+    slow = simple_moving_average([bar.volume for bar in BARS])
+    assert fast is not None and slow is not None
+    value = ratio(fast, slow)
+    assert value is not None
+    assert canonical_numeric_text(value) == "1.20000000"
+    assert ratio(Decimal(1), Decimal(0)) is None
+
+
+def test_accumulation_ratio_excludes_flat_days() -> None:
+    # Sessions 1..5 against the previous close: up 12960, down 9540, flat (excluded), up 23800,
+    # up 9600 -> U = 46360, D = 9540, U / (U + D) = 46360 / 55900
+    volumes = [dollar_volume(bar) for bar in BARS[1:]]
+    result = accumulation_ratio(CLOSES, volumes)
+    assert result is not None
+    up, down, value = result
+    assert (up, down) == (Decimal("46360.0"), Decimal("9540.0"))
+    assert canonical_numeric_text(value) == "0.82933810"
+
+
+def test_accumulation_ratio_with_only_flat_days_is_unknown() -> None:
+    flat = [Decimal("10.0")] * 4
+    assert accumulation_ratio(flat, [Decimal(100)] * 3) is None
+
+
+def test_accumulation_ratio_rejects_misaligned_inputs() -> None:
+    with pytest.raises(ValueError):
+        accumulation_ratio(CLOSES, [Decimal(1)] * 2)

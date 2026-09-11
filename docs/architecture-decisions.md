@@ -74,9 +74,10 @@ runtime validation of external values is the `contracts.py` module of the
 `calculation/` replaced the first draft's `engine/` at the user's request; the
 design document uses the same name. There is no second engine. Apart from the
 two policy modules below, the #1 contracts, schema, runner and CLI of
-2026-09-10 and the #2 archive, ingestion modules and dataset of the same day,
-the core source files are placeholders or types. Nothing pretends to be a
-runnable strategy or demo; the ingestion path loads local files only.
+2026-09-10, the #2 archive, ingestion modules and dataset of the same day and
+the #3 daily funnel modules of 2026-09-11, the core source files are
+placeholders or types. Nothing pretends to be a runnable strategy or demo; the
+ingestion path loads local files only and no evaluation is stored yet.
 
 ## Local infrastructure and agent tooling
 
@@ -113,15 +114,15 @@ runnable strategy or demo; the ingestion path loads local files only.
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
   jobs. Claude Code hooks and subagents (2026-09-09 below).
-- The demo, replay and verify CLI commands, numeric rules, the reclaim state
-  machine, report generation, live feeds, LLM calls, social ingestion, real
-  result APIs, systemd/VPS deployment, queue workers, notifications,
-  multi-user access and provider SDKs. The local demo is the issue backlog
-  (#3–#8; the work order is in
-  [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
-  migration runner and `swing db upgrade` left this list on 2026-09-10, and
+- The demo, replay and verify CLI commands, the reclaim state machine, report
+  generation, live feeds, LLM calls, social ingestion, real result APIs,
+  systemd/VPS deployment, queue workers, notifications, multi-user access and
+  provider SDKs. The local demo is the issue backlog (#4–#8; the work order is
+  in [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
+  migration runner and `swing db upgrade` left this list on 2026-09-10,
   fixture generation with file-only ingestion (`swing ingest`) later that day
-  (#2 below). Broker orders are outside the product scope.
+  (#2 below), and the daily numeric rules of stages 1–5 with the versioned
+  setup on 2026-09-11 (#3 below). Broker orders are outside the product scope.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run. The `/work-issue`
   skill added on 2026-09-09 is a working protocol for one issue, not a
@@ -628,3 +629,107 @@ Status: implemented and verified on 2026-09-10 (worklog entry of that date):
 63 fixture files, 58 manifest inputs, 12,613 bar revisions, 2 migrations, 311
 tests. The corporate-action contract, the calendar values and the demo
 orchestration stay with #3/#4, #7 and #5.
+
+## Daily funnel and `base_reclaim_v1` (2026-09-11)
+
+**Decision:** issue #3 is implemented as a pure engine on the #1 contracts and
+the #2 fixtures. Four choices the design left to #3 were put to the owner on
+2026-09-11 and taken as recorded here; the further rules below are the ones the
+design assigns to #3 ("as the setup definition fixes them"). Scope leaving
+Deferred: the daily numeric rules of the initial universe and stages 1–5, the
+deterministic ranking and the frozen setup, and the single versioned setup
+file. Persistence stays deferred (below).
+
+- **Engine and setup file only.** `swing.calculation.funnel.evaluate_daily`
+  returns an immutable `CandidateSnapshot`; nothing is written. The
+  `universe_snapshot`, `funnel_evaluation`, `watchlist_row` and
+  `corporate_action_revision` tables, the read adapters for bars and
+  memberships at `as_of` and the write adapters arrive with #5, because a stored
+  evaluation needs a `calculation_run` row whose `code_revision`,
+  `dependency_lock_hash` and `configuration_hash` producers are #5's. The
+  fixture evaluation in `tests/reference/test_daily_funnel.py` reads the CSV
+  files through the ingestion parsers.
+- **Leader cut.** `count = ceil(0.20 × n)` over the sector's universe members
+  (`Decimal.to_integral_value(ROUND_CEILING)`, no float), ranked by
+  `R60(stock) − R60(sector proxy)` descending then `instrument_id` ascending;
+  the cut is a strict count. With `u` members whose relative return is unknown,
+  positions at most `count − u` are leaders, positions beyond `count` are not,
+  and the positions between are UNKNOWN (`leader_cut_unknown`). `floor` is the
+  other value the file may name.
+- **Gap rule.** Windows are the last n sessions of the explicit session list
+  (`SessionWindow`, today from `fixtures/demo/sessions.csv`, later #7's
+  calendar), bars matched by `interval_start == open_at`; a missing session bar
+  inside a window makes that feature UNKNOWN. Consequence on the fixture:
+  `SYN-A8` (2026-08-14 absent) leaves the universe as UNKNOWN, the `SYN-A`
+  universe has nine members, breadth is 8/9 and the leader count stays 2. The
+  history count is the number of sessions with a bar on all three bases.
+- **Split status.** New `CorporateActionRevision` contract
+  (`make_corporate_action_revision`, `parse_corporate_actions_file`) and an
+  explicit engine input. A split known at `as_of` with an effective date on or
+  before the cutoff session is resolved when, at the session before it,
+  `raw close × old shares == split-adjusted close × new shares` and at the
+  effective session the two closes agree; otherwise stage 5 is FAIL
+  `split_unresolved`. A split effective after the cutoff but on or before the
+  next session is FAIL `split_pending`. `corporate_actions=None` (no source)
+  makes stage 5 UNKNOWN `corporate_actions_unknown` for every stock; an empty
+  tuple is a source listing none. Dividends are recorded and do not gate.
+- **Price bases.** Raw for the universe close and every dollar volume,
+  split-adjusted for close, SMA, ATR, base, pivot, boundary, width, volume
+  ratio and the up/down direction, total-return for R20/R60 and the two
+  relative-strength differences (design 02/03). On the fixture `SYN-A7`'s
+  total-return R60 (0.07076774) differs from the split-adjusted value the
+  fixture README lists (0.06006006) because the ex-date lies inside the
+  window; the order A1 > A2 > A4 is unchanged and no reference expected value
+  changed, the README carries a correction note.
+- **Status precedence.** A stage is FAIL when a known component fails, else
+  UNKNOWN when a component is missing, else PASS; the reason code is the first
+  failing check in the stage's fixed order, else the first unknown one. Every
+  stage is evaluated for every universe member; stage 5 requires stages 1–4
+  PASS (`prior_stage_failed` / `prior_stage_unknown`). Zero denominators are
+  UNKNOWN. An UNKNOWN evaluation always names at least one missing feature.
+- **Sector selection.** Sectors with positive RS20 and breadth at least 55%,
+  ordered by RS20 descending then sector id, at most three; the rest FAIL
+  `sector_beyond_cap`. An unknown component never qualifies and never consumes
+  a slot; a sector with no universe member has UNKNOWN breadth. A stock whose
+  sector is not selected is FAIL `sector_not_selected`; without a single valid
+  membership at `as_of` it is UNKNOWN `sector_membership_unknown`.
+- **Ranking.** Sector relative strength, relative return and 20-session median
+  raw dollar volume descending, base width ascending, `instrument_id`; all
+  keys are eight-decimal contract values, as every comparison is. At most
+  `max_rows` (20) rows carry a frozen `SetupInstance`; survivors beyond are
+  returned as `beyond_limit` with no instance.
+- **Cutoff and expiry.** `d` is the last session whose `close_at ≤ as_of`; the
+  next list entry supplies the expiry (`expires_at` = its `close_at`); without
+  one, stage 5 is UNKNOWN `next_session_unknown`. Revision selection per
+  logical key: closed, `ok`, `ready_at ≤ as_of`, then the greatest
+  `ready_at`, `received_at`, `content_hash`. The setup's validity bounds are
+  enforced on `as_of`.
+- **Identity.** The engine takes `RunIdentity(calculation_run_id,
+  dataset_manifest_hash, created_at)`; `setup_instance_id` is
+  `<calculation_run_id>:<instrument_id>`. The canonical snapshot document
+  (`candidate_snapshot_document`, hashed by `candidate_snapshot_hash` with the
+  #1 canonical JSON) carries `as_of`, session dates, dataset and setup
+  identity, sector evaluations, stage evaluations with values, thresholds and
+  missing names, stage counts, the watchlist with each frozen setup, and the
+  beyond-limit ids; it excludes the run id, the instance ids and `created_at`.
+  #4 extends it with events; #5/#6 compare it.
+- **Setup file.** `setup_id = base_reclaim`, `setup_version = v1`, file
+  `setups/base_reclaim_v1.json` validated by `schemas/setup.schema.json`
+  (`scripts/check_scaffold.py` validates the payload) and again in code by
+  `setup_definition_from_document`: thresholds are decimal text read through
+  `to_policy_decimal` (a JSON number is rejected), windows are integers ≥ 1,
+  `count_rounding` and the tie breakers are enumerations, and `price_bases`
+  may only name the bases this engine implements. `definition_hash` is the
+  sha256 of the canonical JSON of the `definition` object, recorded in the
+  file and verified on load. `status` is `hypothesis` and `approved_by` is
+  null until the owner reviews; the engine records that and does not refuse.
+  The hand-computed hash is `39634afb…fa50` (823 canonical bytes).
+- **Reason-code vocabulary** (stages 1–5) is `swing.calculation.reasons.
+  ReasonCode`; #4 extends it. Units on values are `price`, `ratio`, `usd`,
+  `sessions`, `count`, `rank`, `flag`.
+
+Status: implemented and verified on 2026-09-11 (worklog entry of that date):
+356 tests (45 new), fixture watchlist `SYN-A1` rank 1 / `SYN-A2` rank 2 with the
+documented pivots, boundaries and epsilons, canonical document unchanged under
+the next-session bars and the `SYN-B1` correction. Persistence, `swing demo`,
+stage 6 and the calendar values stay with #5, #4 and #7.

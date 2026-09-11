@@ -33,6 +33,8 @@ from swing.calculation.types import (
     BarRevision,
     CalculationRunManifest,
     ContentRevision,
+    CorporateActionRevision,
+    CorporateActionType,
     DatasetManifest,
     DatasetManifestInput,
     ExtractionRun,
@@ -352,6 +354,55 @@ def make_setup_instance(
         as_of=cutoff,
         created_at=to_utc_instant(created_at),
         expires_at=expiry,
+    )
+
+
+def make_corporate_action_revision(
+    *,
+    instrument_id: str,
+    action_type: CorporateActionType,
+    announced_date: date,
+    effective_date: date,
+    ratio_numerator: int | None,
+    ratio_denominator: int | None,
+    amount_text: MarketDecimalText | None,
+    currency: str,
+    known_at: datetime,
+    source: str,
+) -> CorporateActionRevision:
+    """A split names its share ratio and no amount; a cash dividend the reverse."""
+    kind = CorporateActionType(action_type)
+    for name, value in (("announced_date", announced_date), ("effective_date", effective_date)):
+        if not isinstance(value, date) or isinstance(value, datetime):
+            raise ContractError(f"{name} is a local calendar date, not an instant")
+    if effective_date < announced_date:
+        raise ContractError("effective_date must not precede announced_date")
+    amount = None if amount_text is None else to_policy_decimal(amount_text)
+    if kind is CorporateActionType.SPLIT:
+        if ratio_numerator is None or ratio_denominator is None or amount is not None:
+            raise ContractError("a split carries a share ratio and no amount")
+        for ratio_name, ratio_value in (
+            ("ratio_numerator", ratio_numerator),
+            ("ratio_denominator", ratio_denominator),
+        ):
+            if isinstance(ratio_value, bool) or not isinstance(ratio_value, int) or ratio_value < 1:
+                raise ContractError(f"{ratio_name} must be a positive int")
+    else:
+        if ratio_numerator is not None or ratio_denominator is not None or amount is None:
+            raise ContractError("a cash dividend carries an amount and no share ratio")
+        if amount <= 0:
+            raise ContractError("a cash dividend amount must be positive")
+    return CorporateActionRevision(
+        instrument_id=_require_text("instrument_id", instrument_id),
+        action_type=kind,
+        announced_date=announced_date,
+        effective_date=effective_date,
+        ratio_numerator=ratio_numerator,
+        ratio_denominator=ratio_denominator,
+        amount=amount,
+        currency=_require_text("currency", currency),
+        known_at=to_utc_instant(known_at),
+        source=_require_text("source", source),
     )
 
 

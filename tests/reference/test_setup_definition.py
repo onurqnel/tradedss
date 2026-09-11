@@ -1,0 +1,138 @@
+"""Independent references for `setups/base_reclaim_v1.json`, its schema and its loader (#3).
+
+The definition hash below is `sha256sum` over hand-written canonical bytes (sorted keys, no
+whitespace) recorded in the 2026-09-11 worklog; the threshold literals are the design's
+starting hypotheses from docs/design/03-funnel-and-reclaim.md.
+"""
+
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from swing.calculation.contracts import ContractError
+from swing.calculation.numeric import NUMERIC_POLICY_VERSION
+from swing.calculation.setup import (
+    CountRounding,
+    SetupDefinition,
+    setup_definition_from_document,
+)
+from swing.infrastructure.setups import SetupFileError, load_setup_file
+
+ROOT = Path(__file__).resolve().parents[2]
+SETUP_FILE = ROOT / "setups" / "base_reclaim_v1.json"
+SCHEMA_DIR = ROOT / "schemas"
+
+# sha256sum of the hand-written canonical definition bytes (823 bytes, worklog 2026-09-11).
+DEFINITION_HASH = "39634afb9a2515dfab655f2cda6081e7049b9f3a574481fe72c295cf2160fa50"
+
+
+@pytest.fixture(scope="module")
+def document() -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads(SETUP_FILE.read_text(encoding="utf-8"))
+    return loaded
+
+
+@pytest.fixture(scope="module")
+def setup() -> SetupDefinition:
+    return load_setup_file(SETUP_FILE, schema_dir=SCHEMA_DIR)
+
+
+def test_the_file_validates_against_its_schema(document: dict[str, Any]) -> None:
+    schema = json.loads((SCHEMA_DIR / "setup.schema.json").read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    assert list(Draft202012Validator(schema).iter_errors(document)) == []
+
+
+def test_identity_hash_and_approval(setup: SetupDefinition, document: dict[str, Any]) -> None:
+    assert (setup.setup_id, setup.setup_version) == ("base_reclaim", "v1")
+    assert setup.definition_hash == DEFINITION_HASH == document["definition_hash"]
+    assert setup.status == "hypothesis"
+    assert setup.approved_by is None
+    assert setup.valid_from == datetime(2025, 8, 15, tzinfo=UTC)
+    assert setup.valid_to is None
+    assert document["numeric_policy_version"] == NUMERIC_POLICY_VERSION
+
+
+def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition) -> None:
+    assert setup.universe.min_raw_close == Decimal("5")
+    assert setup.universe.dollar_volume_window == 20
+    assert setup.universe.min_median_dollar_volume == Decimal("20000000")
+    assert setup.universe.min_history_sessions == 200
+    assert setup.sector.return_window == 20
+    assert setup.sector.max_sectors == 3
+    assert setup.sector.min_breadth_share == Decimal("0.55")
+    assert setup.sector.breadth_sma_window == 50
+    assert setup.leader.return_window == 60
+    assert setup.leader.share == Decimal("0.20")
+    assert setup.leader.count_rounding is CountRounding.CEIL
+    assert (setup.leader.sma_fast, setup.leader.sma_slow) == (50, 200)
+    assert setup.consolidation.window == 20
+    assert setup.consolidation.max_width == Decimal("0.12")
+    assert (setup.consolidation.atr_fast, setup.consolidation.atr_slow) == (5, 20)
+    assert setup.consolidation.max_atr_ratio == Decimal("0.75")
+    assert (setup.consolidation.volume_fast, setup.consolidation.volume_slow) == (5, 20)
+    assert setup.consolidation.max_volume_ratio == Decimal("0.8")
+    assert setup.accumulation.window == 20
+    assert setup.accumulation.min_ratio == Decimal("0.55")
+    assert setup.setup.base_window == 20
+    assert setup.setup.atr_window == 20
+    assert setup.setup.max_pivot_distance == Decimal("0.03")
+    assert setup.setup.epsilon_atr_multiple == Decimal("0.1")
+    assert setup.ranking.max_rows == 20
+    for value in (
+        setup.universe.min_raw_close,
+        setup.sector.min_breadth_share,
+        setup.leader.share,
+        setup.consolidation.max_width,
+        setup.accumulation.min_ratio,
+        setup.setup.epsilon_atr_multiple,
+    ):
+        assert isinstance(value, Decimal)
+
+
+def test_the_hash_is_over_the_definition_only(document: dict[str, Any]) -> None:
+    changed = json.loads(json.dumps(document))
+    changed["approval"]["note"] = "a different note"
+    assert setup_definition_from_document(changed).definition_hash == DEFINITION_HASH
+
+
+def test_a_changed_threshold_needs_a_new_hash(document: dict[str, Any]) -> None:
+    changed = json.loads(json.dumps(document))
+    changed["definition"]["accumulation"]["min_ratio"] = "0.50"
+    with pytest.raises(ContractError, match="definition_hash"):
+        setup_definition_from_document(changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("definition", "consolidation", "max_width"), 0.12, "max_width"),
+        (("definition", "consolidation", "max_width"), "0.12.0", "max_width"),
+        (("definition", "consolidation", "window"), 0, "window"),
+        (("definition", "leader", "count_rounding"), "round", "count_rounding"),
+        (("definition", "price_bases", "returns"), "raw", "returns"),
+        (("definition", "extra"), 1, "extra"),
+    ],
+)
+def test_rejections(
+    document: dict[str, Any], path: tuple[str, ...], value: object, message: str
+) -> None:
+    changed = json.loads(json.dumps(document))
+    target = changed
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    with pytest.raises((ContractError, SetupFileError), match=message):
+        setup_definition_from_document(changed)
+
+
+def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text('{"setup_id": "x"}', encoding="utf-8")
+    with pytest.raises(SetupFileError, match="setup_version"):
+        load_setup_file(broken, schema_dir=SCHEMA_DIR)

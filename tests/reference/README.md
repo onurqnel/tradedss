@@ -53,8 +53,25 @@ This directory pins the contract policies and the #1 contracts:
   file, the open-bar snapshot, symbol and offset round trips, no network or
   process call during ingestion).
 
-There is still no business behaviour test for the numeric engine or replay;
-these tests do not prove return, indicator, ranking, or replay correctness.
+- Issue #3: `test_daily_features.py` (six hand-written bars: true range, ATR
+  and its warm-up, returns, SMA, even/odd median, base width, ratios, the
+  accumulation proxy with a flat day and a zero denominator),
+  `test_setup_definition.py` (`setups/base_reclaim_v1.json` against its schema,
+  the `sha256sum` definition hash, every threshold as a Decimal, rejections of
+  a float, a malformed decimal, a zero window, an unknown key and a wrong hash)
+  and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
+  universe statuses and values, sector RS20 and breadth, the leader ranking on
+  the total-return basis with its tie, stage 3-5 values, the watchlist order
+  and the frozen pivot/boundary/epsilon/expiry, the canonical document's
+  independence from run id and clock, the future-bar and later-correction
+  invariance, the leaked cutoff that flips SYN-B1, the cutoff before readiness
+  as a valid empty result, and hand-built cases for the sector cap, the
+  20-row display limit and split resolution). Expected values are hand
+  arithmetic recorded in the 2026-09-11 worklog.
+
+The engine's daily stages are covered; there is still no aggregation, reclaim
+or replay behaviour test (#4), and the tests above do not prove the economic
+value of any rule.
 
 ## Priority numeric checks
 
@@ -67,10 +84,10 @@ changes an existing expected value in the same change as the code it checks.
 
 | Check | Owning issue |
 |---|---|
-| Return, ATR and dollar volume against hand-computed OHLCV examples | [#3](https://github.com/onurqnel/swing-trade/issues/3); the independently documented examples come from [#2](https://github.com/onurqnel/swing-trade/issues/2) (`test_fixture_reference_examples.py`, since 2026-09-10) |
-| Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | #3 for the daily rules, with fixtures from #2; [#4](https://github.com/onurqnel/swing-trade/issues/4) for the intraday veto |
+| Return, ATR and dollar volume against hand-computed OHLCV examples | [#3](https://github.com/onurqnel/swing-trade/issues/3) (`test_daily_features.py`, `test_daily_funnel.py`, since 2026-09-11); the independently documented examples come from [#2](https://github.com/onurqnel/swing-trade/issues/2) (`test_fixture_reference_examples.py`, since 2026-09-10) |
+| Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | #3 for the daily rules (`test_daily_funnel.py`: total-return R60 of SYN-A7, the resolved SYN-A6 split, unresolved and pending split cases), with fixtures from #2; [#4](https://github.com/onurqnel/swing-trade/issues/4) for the intraday veto |
 | Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | [#7](https://github.com/onurqnel/swing-trade/issues/7) for the calendar and DST boundaries; #4 for open bars and session tests |
-| Appending future data never changes a past result | #3 for the pinned daily evaluation; [#6](https://github.com/onurqnel/swing-trade/issues/6) end to end |
+| Appending future data never changes a past result | #3 for the pinned daily evaluation (`test_daily_funnel.py`, next-session bars and the SYN-B1 correction leave the canonical document byte-identical); [#6](https://github.com/onurqnel/swing-trade/issues/6) end to end |
 | A later correction never changes a replay under the old manifest | #4 for the replay contract; #6 end to end |
 | Identical inputs give identical candidate order, events and canonical result hash | #2 for identical bytes creating no duplicate revision (`test_fixture_ingestion.py`, since 2026-09-10); #4 for the canonical comparison and idempotency key; #6 end to end |
 

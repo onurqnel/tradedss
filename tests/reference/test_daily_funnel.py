@@ -1,0 +1,760 @@
+"""Independent references for the daily funnel (stages 1-5), ranking and frozen setup (#3).
+
+Every expected value is hand arithmetic on the fixture parameters of `fixtures/demo/README.md`
+(closed forms `close_0 + n * step`, the documented bases of SYN-A1/A2/A4) quantized by hand
+under decimal-v1; the derivations are in the 2026-09-11 worklog and, for the values shared
+with #2, in `test_fixture_reference_examples.py`. The fixture files are read through the
+ingestion parsers only; nothing here derives an expectation from the engine under test.
+"""
+
+import hashlib
+import json
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from swing.calculation.contracts import canonical_json_bytes, make_bar_key, make_bar_revision
+from swing.calculation.funnel import (
+    DailyInputs,
+    RankingRecord,
+    RunIdentity,
+    SectorValues,
+    candidate_snapshot_document,
+    candidate_snapshot_hash,
+    corporate_action_status,
+    evaluate_daily,
+    evaluate_sectors,
+    rank_candidates,
+)
+from swing.calculation.numeric import MarketDecimalText, canonical_numeric_text
+from swing.calculation.reasons import ReasonCode, Stage, StageStatus
+from swing.calculation.setup import SetupDefinition
+from swing.calculation.types import (
+    BarRevision,
+    CandidateSnapshot,
+    CorporateActionRevision,
+    CorporateActionType,
+    FunnelEvaluation,
+    PriceBasis,
+    QualityStatus,
+    SessionWindow,
+    Timeframe,
+)
+from swing.infrastructure.setups import load_setup_file
+from swing.ingestion.market_data import (
+    parse_bar_file,
+    parse_corporate_actions_file,
+    parse_instrument_file,
+    parse_sector_membership_file,
+    parse_session_file,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_DIR = ROOT / "fixtures" / "demo"
+AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
+RUN = RunIdentity(
+    calculation_run_id="run-test-0001",
+    dataset_manifest_hash="b0a59cd6" + "0" * 56,
+    created_at=datetime(2026, 8, 27, 20, 6, tzinfo=UTC),
+)
+STOCKS = [f"SYN-A{n}" for n in range(1, 11)] + ["SYN-B1", "SYN-B2"]
+
+
+def _read_bars(relative: str) -> tuple[BarRevision, ...]:
+    data = (FIXTURE_DIR / relative).read_bytes()
+    return parse_bar_file(data, feed="fixture", raw_object_hash=hashlib.sha256(data).hexdigest())
+
+
+def _daily_bars() -> tuple[BarRevision, ...]:
+    bars: list[BarRevision] = []
+    for path in sorted((FIXTURE_DIR / "bars" / "daily").glob("*.csv")):
+        bars.extend(_read_bars(f"bars/daily/{path.name}"))
+    return tuple(bars)
+
+
+def _next_session_bars() -> tuple[BarRevision, ...]:
+    bars: list[BarRevision] = []
+    for basis in ("raw", "split_adjusted", "total_return"):
+        bars.extend(_read_bars(f"bars/next_session/daily.{basis}.csv"))
+    return tuple(bars)
+
+
+def _inputs(extra_bars: Iterable[BarRevision] = ()) -> DailyInputs:
+    manifest = json.loads((FIXTURE_DIR / "manifest.json").read_text(encoding="utf-8"))
+    sectors = manifest["fixture"]["sectors"]
+    return DailyInputs(
+        instruments=parse_instrument_file(
+            (FIXTURE_DIR / "instruments/instruments.csv").read_bytes()
+        ),
+        sector_memberships=parse_sector_membership_file(
+            (FIXTURE_DIR / "instruments/sector_membership.csv").read_bytes()
+        ),
+        sector_proxies={name: item["proxy"] for name, item in sectors.items()},
+        benchmark_instrument_id=manifest["fixture"]["benchmark"],
+        sessions=parse_session_file((FIXTURE_DIR / "sessions.csv").read_bytes()),
+        bars=_daily_bars() + tuple(extra_bars),
+        corporate_actions=parse_corporate_actions_file(
+            (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
+        ),
+    )
+
+
+@pytest.fixture(scope="module")
+def setup() -> SetupDefinition:
+    return load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=ROOT / "schemas")
+
+
+@pytest.fixture(scope="module")
+def inputs() -> DailyInputs:
+    return _inputs()
+
+
+@pytest.fixture(scope="module")
+def snapshot(inputs: DailyInputs, setup: SetupDefinition) -> CandidateSnapshot:
+    return evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
+
+
+def _evaluation(snapshot: CandidateSnapshot, stage: Stage, instrument_id: str) -> FunnelEvaluation:
+    matches = [
+        e for e in snapshot.evaluations if e.stage is stage and e.instrument_id == instrument_id
+    ]
+    assert len(matches) == 1, (stage, instrument_id, len(matches))
+    return matches[0]
+
+
+def _value(evaluation: FunnelEvaluation, feature_name: str) -> str:
+    matches = [v for v in evaluation.values if v.feature_name == feature_name]
+    assert len(matches) == 1, (evaluation.stage, evaluation.instrument_id, feature_name)
+    return canonical_numeric_text(matches[0].value)
+
+
+def _statuses(snapshot: CandidateSnapshot, stage: Stage) -> dict[str, StageStatus]:
+    return {e.instrument_id: e.status for e in snapshot.evaluations if e.stage is stage}
+
+
+def _counts(snapshot: CandidateSnapshot, stage: Stage) -> tuple[int, int, int]:
+    match = [c for c in snapshot.stage_counts if c.stage is stage]
+    assert len(match) == 1
+    return (match[0].passed, match[0].failed, match[0].unknown)
+
+
+# --- session and cutoff -------------------------------------------------------------------
+
+
+def test_the_cutoff_session_and_the_next_session_follow_the_session_list(
+    snapshot: CandidateSnapshot,
+) -> None:
+    assert snapshot.as_of == AS_OF
+    assert snapshot.session_date == date(2026, 8, 27)
+    assert snapshot.next_session_date == date(2026, 8, 28)
+    assert snapshot.setup_id == "base_reclaim" and snapshot.setup_version == "v1"
+    assert snapshot.calculation_run_id == RUN.calculation_run_id
+    assert snapshot.dataset_manifest_hash == RUN.dataset_manifest_hash
+
+
+# --- initial universe ---------------------------------------------------------------------
+
+
+def test_universe_counts_and_statuses(snapshot: CandidateSnapshot) -> None:
+    statuses = _statuses(snapshot, Stage.UNIVERSE)
+    assert set(statuses) == set(STOCKS)  # ETFs are benchmarks, never universe members
+    assert statuses["SYN-B1"] is StageStatus.FAIL
+    assert statuses["SYN-B2"] is StageStatus.FAIL
+    assert statuses["SYN-A8"] is StageStatus.UNKNOWN
+    assert all(
+        statuses[s] is StageStatus.PASS for s in STOCKS if s not in ("SYN-B1", "SYN-B2", "SYN-A8")
+    )
+    assert _counts(snapshot, Stage.UNIVERSE) == (9, 2, 1)
+
+
+def test_universe_values_and_reasons(snapshot: CandidateSnapshot) -> None:
+    # SYN-B1: 2.40 + 0.01 * 259 = 4.99 < 5; median dollar volume (4.89 + 4.90) / 2 * 10,000,000
+    b1 = _evaluation(snapshot, Stage.UNIVERSE, "SYN-B1")
+    assert b1.reason_code is ReasonCode.UNIVERSE_PRICE_BELOW_MIN
+    assert _value(b1, "raw_close") == "4.99000000"
+    assert _value(b1, "median_dollar_volume_20") == "48950000.00000000"
+    assert _value(b1, "history_sessions") == "260.00000000"
+    # SYN-B2: 150 sessions, close 44.90, median (43.90 + 44.00) / 2 * 300,000 = 13,185,000
+    b2 = _evaluation(snapshot, Stage.UNIVERSE, "SYN-B2")
+    assert b2.reason_code is ReasonCode.UNIVERSE_DOLLAR_VOLUME_BELOW_MIN
+    assert _value(b2, "raw_close") == "44.90000000"
+    assert _value(b2, "median_dollar_volume_20") == "13185000.00000000"
+    assert _value(b2, "history_sessions") == "150.00000000"
+    # SYN-A8: the 2026-08-14 bar is absent inside the 20-session window -> UNKNOWN, not zero
+    a8 = _evaluation(snapshot, Stage.UNIVERSE, "SYN-A8")
+    assert a8.reason_code is ReasonCode.BARS_MISSING
+    assert "median_dollar_volume_20" in a8.missing
+    assert _value(a8, "raw_close") == "52.95000000"
+    assert _value(a8, "history_sessions") == "259.00000000"
+    # SYN-A3: (124.90 + 125.00) / 2 * 1,000,000
+    a3 = _evaluation(snapshot, Stage.UNIVERSE, "SYN-A3")
+    assert a3.reason_code is None
+    assert _value(a3, "median_dollar_volume_20") == "124950000.00000000"
+    thresholds = {t.name: canonical_numeric_text(t.value) for t in a3.thresholds}
+    assert thresholds == {
+        "min_raw_close": "5.00000000",
+        "min_median_dollar_volume": "20000000.00000000",
+        "min_history_sessions": "200.00000000",
+    }
+
+
+def test_every_value_carries_run_dataset_setup_and_cutoff_provenance(
+    snapshot: CandidateSnapshot,
+) -> None:
+    for evaluation in snapshot.evaluations:
+        for value in evaluation.values:
+            assert value.instrument_id == evaluation.instrument_id
+            assert value.calculation_run_id == RUN.calculation_run_id
+            assert value.dataset_manifest_id == RUN.dataset_manifest_hash
+            assert value.setup_version == "v1"
+            assert value.as_of == AS_OF
+            assert value.value == value.value.quantize(Decimal("0.00000001"))
+        if evaluation.status is StageStatus.UNKNOWN:
+            assert evaluation.missing, evaluation
+
+
+# --- stage 1: sector ----------------------------------------------------------------------
+
+
+def test_sector_evaluations(snapshot: CandidateSnapshot) -> None:
+    by_sector = {s.sector: s for s in snapshot.sectors}
+    assert set(by_sector) == {"SYN-A", "SYN-B"}
+    a = by_sector["SYN-A"]
+    # RS20 = 2.00 / 73.90 - 4.00 / 447.80; breadth 8 of 9 (SYN-A5 declines, SYN-A8 excluded)
+    assert a.status is StageStatus.PASS and a.selected and a.selection_rank == 1
+    assert (
+        a.relative_strength is not None
+        and canonical_numeric_text(a.relative_strength) == "0.01813104"
+    )
+    assert a.breadth is not None and canonical_numeric_text(a.breadth) == "0.88888889"
+    assert (a.member_count, a.above_count) == (9, 8)
+    b = by_sector["SYN-B"]
+    # RS20 = -1.00 / 68.05 - 4.00 / 447.80 < 0; no universe member -> breadth UNKNOWN
+    assert b.status is StageStatus.FAIL and not b.selected and b.selection_rank is None
+    assert b.reason_code is ReasonCode.SECTOR_RS_NOT_POSITIVE
+    assert (
+        b.relative_strength is not None
+        and canonical_numeric_text(b.relative_strength) == "-0.02362764"
+    )
+    assert b.breadth is None and (b.member_count, b.above_count) == (0, None)
+
+
+def test_stage_1_marks_every_syn_a_member_and_nothing_else(snapshot: CandidateSnapshot) -> None:
+    statuses = _statuses(snapshot, Stage.SECTOR)
+    assert set(statuses) == {f"SYN-A{n}" for n in range(1, 11) if n != 8}
+    assert set(statuses.values()) == {StageStatus.PASS}
+    a1 = _evaluation(snapshot, Stage.SECTOR, "SYN-A1")
+    assert _value(a1, "sector_relative_strength_20") == "0.01813104"
+    assert _value(a1, "sector_breadth_50") == "0.88888889"
+    assert _counts(snapshot, Stage.SECTOR) == (9, 0, 0)
+
+
+# --- stage 2: leader ----------------------------------------------------------------------
+
+
+def test_leader_ranking_on_the_total_return_basis(snapshot: CandidateSnapshot) -> None:
+    # R60 = C_259 / C_199 - 1 on total_return; sector proxy SECT-A: 75.90 / 69.90 - 1
+    # SYN-A7's total-return C_199 is 0.99 * 49.95 = 49.4505 (ex-date inside the window)
+    # relative = R60(stock) - R60(sector); A9 and A10 tie at 6.00/99.90 = 9.00/149.85 and the
+    # stable instrument_id tie-break puts "SYN-A10" before "SYN-A9".
+    expected_rank = {
+        "SYN-A1": ("0.10974930", "0.02391239", 1),
+        "SYN-A2": ("0.09418838", "0.00835147", 2),
+        "SYN-A4": ("0.08583691", "0.00000000", 3),
+        "SYN-A6": ("0.07509387", "-0.01074304", 4),
+        "SYN-A7": ("0.07076774", "-0.01506917", 5),
+        "SYN-A10": ("0.06006006", "-0.02577685", 6),
+        "SYN-A9": ("0.06006006", "-0.02577685", 7),
+        "SYN-A3": ("0.05004170", "-0.03579521", 8),
+        "SYN-A5": ("-0.08559201", "-0.17142892", 9),
+    }
+    for instrument_id, (r60, relative, rank) in expected_rank.items():
+        evaluation = _evaluation(snapshot, Stage.LEADER, instrument_id)
+        assert _value(evaluation, "return_60") == r60, instrument_id
+        assert _value(evaluation, "sector_return_60") == "0.08583691"
+        assert _value(evaluation, "relative_return_60") == relative, instrument_id
+        assert _value(evaluation, "leader_rank") == f"{rank}.00000000", instrument_id
+        assert _value(evaluation, "leader_count") == "2.00000000"  # ceil(0.20 * 9)
+
+
+def test_leader_statuses_and_trend(snapshot: CandidateSnapshot) -> None:
+    statuses = _statuses(snapshot, Stage.LEADER)
+    assert statuses["SYN-A1"] is StageStatus.PASS and statuses["SYN-A2"] is StageStatus.PASS
+    assert _counts(snapshot, Stage.LEADER) == (2, 7, 0)
+    a1 = _evaluation(snapshot, Stage.LEADER, "SYN-A1")
+    # SMA50 = mean of closes 210..259 = 97.175; SMA200 = mean of closes 60..259 = 79.5125
+    assert _value(a1, "close") == "99.60000000"
+    assert _value(a1, "sma_50") == "97.17500000"
+    assert _value(a1, "sma_200") == "79.51250000"
+    assert a1.reason_code is None
+    a4 = _evaluation(snapshot, Stage.LEADER, "SYN-A4")
+    assert a4.status is StageStatus.FAIL and a4.reason_code is ReasonCode.LEADER_BELOW_CUT
+    a5 = _evaluation(snapshot, Stage.LEADER, "SYN-A5")
+    # declining: below the cut and 64.10 < SMA50 66.55 < SMA200 74.05; the cut is reported first
+    assert a5.reason_code is ReasonCode.LEADER_BELOW_CUT
+    assert _value(a5, "sma_50") == "66.55000000" and _value(a5, "sma_200") == "74.05000000"
+
+
+# --- stage 3: consolidation ---------------------------------------------------------------
+
+
+def test_consolidation_values(snapshot: CandidateSnapshot) -> None:
+    expected = {
+        # width (max H - min L) / C, ATR5 / ATR20, mean V5 / mean V20
+        "SYN-A1": (
+            "0.03012048",
+            "0.80000000",
+            "1.70000000",
+            "0.47058824",
+            "0.75675676",
+            StageStatus.PASS,
+            None,
+        ),
+        "SYN-A2": (
+            "0.03571429",
+            "1.00000000",
+            "2.05000000",
+            "0.48780488",
+            "0.66666667",
+            StageStatus.PASS,
+            None,
+        ),
+        "SYN-A4": (
+            "0.04611331",
+            "0.80000000",
+            "1.70000000",
+            "0.47058824",
+            "0.41237113",
+            StageStatus.PASS,
+            None,
+        ),
+        # SYN-A3: (126.90 - 123.00) / 125.90; constant true range 2.00 and constant volume
+        "SYN-A3": (
+            "0.03097697",
+            "2.00000000",
+            "2.00000000",
+            "1.00000000",
+            "1.00000000",
+            StageStatus.FAIL,
+            ReasonCode.ATR_RATIO_ABOVE_MAX,
+        ),
+    }
+    for instrument_id, (
+        width,
+        atr5,
+        atr20,
+        atr_ratio,
+        volume_ratio,
+        status,
+        reason,
+    ) in expected.items():
+        e = _evaluation(snapshot, Stage.CONSOLIDATION, instrument_id)
+        assert e.status is status and e.reason_code is reason, instrument_id
+        assert _value(e, "base_width_20") == width, instrument_id
+        assert _value(e, "atr_5") == atr5 and _value(e, "atr_20") == atr20, instrument_id
+        assert _value(e, "atr_ratio_5_20") == atr_ratio, instrument_id
+        assert _value(e, "volume_ratio_5_20") == volume_ratio, instrument_id
+    assert _counts(snapshot, Stage.CONSOLIDATION) == (3, 6, 0)
+
+
+# --- stage 4: accumulation proxy ----------------------------------------------------------
+
+
+def test_accumulation_values(snapshot: CandidateSnapshot) -> None:
+    # SYN-A1: 7 up sessions at 99.00 * 1,000,000 plus the five 700,000 sessions; down 99.00 and
+    # 7 * 98.00 * 1,000,000. SYN-A2: 8 * 108.00 * 1,000,000 plus five 600,000 sessions; down
+    # 7 * 107.00 * 1,000,000. SYN-A4 (documented base): U 420,240,000 / D 1,032,060,000.
+    expected = {
+        "SYN-A1": (
+            "1040900000.00000000",
+            "785000000.00000000",
+            "0.57007503",
+            StageStatus.PASS,
+            None,
+        ),
+        "SYN-A2": (
+            "1190400000.00000000",
+            "749000000.00000000",
+            "0.61379808",
+            StageStatus.PASS,
+            None,
+        ),
+        "SYN-A4": (
+            "420240000.00000000",
+            "1032060000.00000000",
+            "0.28936170",
+            StageStatus.FAIL,
+            ReasonCode.ACCUMULATION_BELOW_MIN,
+        ),
+    }
+    for instrument_id, (up, down, ratio, status, reason) in expected.items():
+        e = _evaluation(snapshot, Stage.ACCUMULATION, instrument_id)
+        assert e.status is status and e.reason_code is reason, instrument_id
+        assert _value(e, "up_dollar_volume_20") == up, instrument_id
+        assert _value(e, "down_dollar_volume_20") == down, instrument_id
+        assert _value(e, "accumulation_ratio_20") == ratio, instrument_id
+    # rising closed forms have only up days (ratio 1); SYN-A5 only down days (ratio 0)
+    assert (
+        _value(_evaluation(snapshot, Stage.ACCUMULATION, "SYN-A3"), "accumulation_ratio_20")
+        == "1.00000000"
+    )
+    a5 = _evaluation(snapshot, Stage.ACCUMULATION, "SYN-A5")
+    assert _value(a5, "accumulation_ratio_20") == "0.00000000" and a5.status is StageStatus.FAIL
+    assert _counts(snapshot, Stage.ACCUMULATION) == (7, 2, 0)
+
+
+# --- stage 5: setup and the frozen instance ----------------------------------------------
+
+
+def test_setup_stage_and_frozen_setups(snapshot: CandidateSnapshot) -> None:
+    assert _counts(snapshot, Stage.SETUP) == (2, 7, 0)
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert a1.status is StageStatus.PASS
+    assert _value(a1, "pivot") == "100.00000000"
+    assert _value(a1, "invalidation_boundary") == "97.00000000"
+    assert _value(a1, "epsilon") == "0.17000000"
+    assert _value(a1, "pivot_distance") == "0.00400000"
+    a2 = _evaluation(snapshot, Stage.SETUP, "SYN-A2")
+    assert _value(a2, "pivot_distance") == "0.00455789"
+    a4 = _evaluation(snapshot, Stage.SETUP, "SYN-A4")
+    assert a4.status is StageStatus.FAIL and a4.reason_code is ReasonCode.PRIOR_STAGE_FAILED
+    a6 = _evaluation(snapshot, Stage.SETUP, "SYN-A6")
+    # the 2-for-1 split of 2026-03-23 is resolved (raw 74.90 = 2 * 37.45 before, 37.50 = 37.50 at)
+    assert a6.reason_code is ReasonCode.PRIOR_STAGE_FAILED
+    assert _value(a6, "split_resolved") == "1.00000000"
+
+    rows = snapshot.watchlist
+    assert [(r.rank, r.instrument_id, r.sector) for r in rows] == [
+        (1, "SYN-A1", "SYN-A"),
+        (2, "SYN-A2", "SYN-A"),
+    ]
+    a1_setup, a2_setup = rows[0].setup_instance, rows[1].setup_instance
+    assert (a1_setup.pivot, a1_setup.invalidation_boundary, a1_setup.epsilon) == (
+        Decimal("100.00000000"),
+        Decimal("97.00000000"),
+        Decimal("0.17000000"),
+    )
+    assert (a2_setup.pivot, a2_setup.invalidation_boundary, a2_setup.epsilon) == (
+        Decimal("109.70000000"),
+        Decimal("105.80000000"),
+        Decimal("0.20500000"),
+    )
+    for instance in (a1_setup, a2_setup):
+        assert instance.as_of == AS_OF
+        assert instance.created_at == RUN.created_at
+        assert instance.expires_at == datetime(2026, 8, 28, 20, 0, tzinfo=UTC)
+        assert (instance.setup_id, instance.setup_version) == ("base_reclaim", "v1")
+        assert instance.calculation_run_id == RUN.calculation_run_id
+        assert instance.setup_instance_id == f"{RUN.calculation_run_id}:{instance.instrument_id}"
+    assert snapshot.beyond_limit == ()
+
+
+def test_ranking_keys_of_the_watchlist(snapshot: CandidateSnapshot) -> None:
+    a1, a2 = snapshot.watchlist
+    assert canonical_numeric_text(a1.sector_relative_strength) == "0.01813104"
+    assert canonical_numeric_text(a1.relative_return) == "0.02391239"
+    assert canonical_numeric_text(a2.relative_return) == "0.00835147"
+    assert canonical_numeric_text(a1.base_width) == "0.03012048"
+    # 20-session median raw dollar volume: seven 98.00 * 1,000,000 sessions hold the middle
+    assert canonical_numeric_text(a1.median_dollar_volume) == "98000000.00000000"
+    assert canonical_numeric_text(a2.median_dollar_volume) == "107000000.00000000"
+
+
+# --- canonical document and point-in-time ------------------------------------------------
+
+
+def test_the_canonical_document_is_stable_and_excludes_execution_identity(
+    snapshot: CandidateSnapshot, inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    document = candidate_snapshot_document(snapshot)
+    first = canonical_json_bytes(document)
+    assert json.loads(first) == document
+    text = first.decode("ascii")
+    assert RUN.calculation_run_id not in text
+    assert "2026-08-27T20:06" not in text  # created_at
+    assert "run-test-0001:SYN-A1" not in text  # setup_instance_id
+    assert document["as_of"] == "2026-08-27T20:05:00.000000Z"
+    assert document["setup_definition_hash"] == setup.definition_hash
+    other = evaluate_daily(
+        inputs,
+        setup,
+        as_of=AS_OF,
+        run=RunIdentity(
+            calculation_run_id="run-test-0002",
+            dataset_manifest_hash=RUN.dataset_manifest_hash,
+            created_at=RUN.created_at + timedelta(hours=3),
+        ),
+    )
+    assert canonical_json_bytes(candidate_snapshot_document(other)) == first
+    assert candidate_snapshot_hash(other) == candidate_snapshot_hash(snapshot)
+    assert len(candidate_snapshot_hash(snapshot)) == 64
+
+
+def test_future_bars_and_a_later_correction_do_not_change_the_pinned_evaluation(
+    snapshot: CandidateSnapshot, setup: SetupDefinition
+) -> None:
+
+    leaked = _inputs(_next_session_bars() + _read_bars("corrections/SYN-B1.2026-08-27.csv"))
+    # 13 instruments x 260 rows + SYN-A8 259 + SYN-B2 150 on three bases, plus 45 + 3 leaked
+    assert len(leaked.bars) == 3 * (13 * 260 + 259 + 150) + 45 + 3
+    replayed = evaluate_daily(leaked, setup, as_of=AS_OF, run=RUN)
+    assert candidate_snapshot_document(replayed) == candidate_snapshot_document(snapshot)
+    assert candidate_snapshot_hash(replayed) == candidate_snapshot_hash(snapshot)
+
+
+def test_a_later_cutoff_sees_the_correction_and_changes_the_hash(
+    snapshot: CandidateSnapshot, setup: SetupDefinition
+) -> None:
+    leaked = _inputs(_next_session_bars() + _read_bars("corrections/SYN-B1.2026-08-27.csv"))
+    later = evaluate_daily(leaked, setup, as_of=datetime(2026, 8, 28, 6, 5, tzinfo=UTC), run=RUN)
+    # d is still 2026-08-27 (the next session has not closed), but the 5.02 correction is ready
+    assert later.session_date == date(2026, 8, 27)
+    b1 = _evaluation(later, Stage.UNIVERSE, "SYN-B1")
+    assert b1.status is StageStatus.PASS
+    assert _value(b1, "raw_close") == "5.02000000"
+    assert _counts(later, Stage.UNIVERSE) == (10, 1, 1)
+    assert [r.instrument_id for r in later.watchlist] == ["SYN-A1", "SYN-A2"]
+    assert candidate_snapshot_hash(later) != candidate_snapshot_hash(snapshot)
+
+
+def test_a_cutoff_before_readiness_is_a_valid_empty_result(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # 30 s after the close: the session is over, its bars are ready only at 20:01:00Z
+    early = evaluate_daily(
+        inputs, setup, as_of=datetime(2026, 8, 27, 20, 0, 30, tzinfo=UTC), run=RUN
+    )
+    assert early.session_date == date(2026, 8, 27)
+    assert early.watchlist == ()
+    # SYN-B2 is the one known outcome: 149 complete sessions before the unready bar can never
+    # reach 200, so its history check fails; every other stock is UNKNOWN, never FAIL.
+    assert _counts(early, Stage.UNIVERSE) == (0, 1, 11)
+    assert all(s.status is StageStatus.UNKNOWN for s in early.sectors)
+    reasons = {
+        e.instrument_id: e.reason_code for e in early.evaluations if e.stage is Stage.UNIVERSE
+    }
+    assert reasons.pop("SYN-B2") is ReasonCode.UNIVERSE_HISTORY_SHORT
+    assert set(reasons.values()) == {ReasonCode.BARS_MISSING}
+    assert (
+        _value(_evaluation(early, Stage.UNIVERSE, "SYN-B2"), "history_sessions") == "149.00000000"
+    )
+
+
+def test_a_cutoff_outside_the_setup_validity_is_rejected(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    with pytest.raises(ValueError, match="valid"):
+        evaluate_daily(inputs, setup, as_of=datetime(2025, 8, 14, 23, 0, tzinfo=UTC), run=RUN)
+
+
+def test_a_naive_cutoff_is_rejected(inputs: DailyInputs, setup: SetupDefinition) -> None:
+    with pytest.raises(ValueError):
+        evaluate_daily(inputs, setup, as_of=datetime(2026, 8, 27, 20, 5), run=RUN)  # noqa: DTZ001
+
+
+def test_no_corporate_action_input_makes_stage_5_unknown(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    blind = evaluate_daily(replace(inputs, corporate_actions=None), setup, as_of=AS_OF, run=RUN)
+    a1 = _evaluation(blind, Stage.SETUP, "SYN-A1")
+    assert a1.status is StageStatus.UNKNOWN
+    assert a1.reason_code is ReasonCode.CORPORATE_ACTIONS_UNKNOWN
+    assert blind.watchlist == ()
+    assert _counts(blind, Stage.SETUP) == (0, 7, 2)
+
+
+# --- hand-built unit cases ---------------------------------------------------------------
+
+
+def _sector(sector: str, rs: str | None, breadth: str | None, members: int = 5) -> SectorValues:
+    return SectorValues(
+        sector=sector,
+        proxy_instrument_id=f"X{sector}",
+        relative_strength=None if rs is None else Decimal(rs),
+        breadth=None if breadth is None else Decimal(breadth),
+        member_count=members,
+        above_count=None if breadth is None else 4,
+    )
+
+
+def test_sector_selection_caps_at_three_and_breaks_ties_by_sector_id(
+    setup: SetupDefinition,
+) -> None:
+    values = [
+        _sector("S-D", "0.02", "0.60"),
+        _sector("S-B", "0.02", "0.60"),  # ties with S-D: id order S-B < S-D
+        _sector("S-A", "0.05", "0.80"),
+        _sector("S-E", "0.01", "0.90"),  # fourth by RS20: beyond the cap
+        _sector("S-F", "-0.01", "1.00"),  # negative RS20
+        _sector("S-G", "0.03", "0.50"),  # breadth below 55%
+        _sector("S-H", "0.04", None, members=0),  # breadth unknown: excluded, not failed
+        _sector("S-I", None, "0.70"),  # proxy or benchmark missing
+    ]
+    evaluations = evaluate_sectors(values, setup)
+    by = {e.sector: e for e in evaluations}
+    assert [e.sector for e in evaluations if e.selected] == ["S-A", "S-B", "S-D"]
+    assert [by[s].selection_rank for s in ("S-A", "S-B", "S-D")] == [1, 2, 3]
+    assert (
+        by["S-E"].status is StageStatus.FAIL
+        and by["S-E"].reason_code is ReasonCode.SECTOR_BEYOND_CAP
+    )
+    assert by["S-F"].reason_code is ReasonCode.SECTOR_RS_NOT_POSITIVE
+    assert by["S-G"].reason_code is ReasonCode.SECTOR_BREADTH_BELOW_MIN
+    assert (
+        by["S-H"].status is StageStatus.UNKNOWN
+        and by["S-H"].reason_code is ReasonCode.SECTOR_BREADTH_UNKNOWN
+    )
+    assert (
+        by["S-I"].status is StageStatus.UNKNOWN
+        and by["S-I"].reason_code is ReasonCode.SECTOR_PROXY_MISSING
+    )
+    # a known failure outranks an unknown component
+    mixed = evaluate_sectors([_sector("S-J", "-0.01", None, members=0)], setup)
+    assert (
+        mixed[0].status is StageStatus.FAIL
+        and mixed[0].reason_code is ReasonCode.SECTOR_RS_NOT_POSITIVE
+    )
+
+
+def _record(instrument_id: str, rs: str, rel: str, width: str, liquidity: str) -> RankingRecord:
+    return RankingRecord(
+        instrument_id=instrument_id,
+        sector="S",
+        sector_relative_strength=Decimal(rs),
+        relative_return=Decimal(rel),
+        base_width=Decimal(width),
+        median_dollar_volume=Decimal(liquidity),
+    )
+
+
+def test_ranking_order_and_the_display_limit() -> None:
+    records = [
+        _record("Z-01", "0.01", "0.05", "0.10", "50000000"),
+        _record("Z-02", "0.02", "0.01", "0.10", "50000000"),  # higher sector RS wins first
+        _record("Z-03", "0.01", "0.05", "0.05", "10000000"),  # tighter base beats liquidity
+        _record("Z-04", "0.01", "0.05", "0.10", "60000000"),  # more liquid than Z-01
+        _record("A-05", "0.01", "0.05", "0.10", "50000000"),  # equal keys: id tie-break
+    ]
+    ranked, beyond = rank_candidates(records, max_rows=20)
+    assert [r.instrument_id for r in ranked] == ["Z-02", "Z-03", "Z-04", "A-05", "Z-01"]
+    assert beyond == ()
+    many = [_record(f"M-{n:02d}", "0.01", "0.05", "0.10", "50000000") for n in range(21, 0, -1)]
+    ranked, beyond = rank_candidates(many, max_rows=20)
+    assert [r.instrument_id for r in ranked] == [f"M-{n:02d}" for n in range(1, 21)]
+    assert [r.instrument_id for r in beyond] == ["M-21"]
+    assert rank_candidates([], max_rows=20) == ((), ())
+
+
+def _split_bar(
+    index: int, close: str, basis: PriceBasis, instrument_id: str = "SPLIT"
+) -> BarRevision:
+    start = datetime(2026, 3, 16, 13, 30, tzinfo=UTC) + timedelta(days=index)
+    key = make_bar_key(
+        instrument_id=instrument_id,
+        feed="hand",
+        timeframe=Timeframe.DAY,
+        interval_start=start,
+        price_basis=basis,
+    )
+    return make_bar_revision(
+        key,
+        interval_end=start + timedelta(hours=6, minutes=30),
+        open_text=MarketDecimalText(close),
+        high_text=MarketDecimalText(close),
+        low_text=MarketDecimalText(close),
+        close_text=MarketDecimalText(close),
+        volume_text=MarketDecimalText("1000"),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=start + timedelta(hours=7),
+        ready_at=start + timedelta(hours=7),
+        raw_object_hash="0" * 64,
+    )
+
+
+SPLIT_SESSIONS = tuple(
+    SessionWindow(
+        session_date=date(2026, 3, 16) + timedelta(days=i),
+        open_at=datetime(2026, 3, 16, 13, 30, tzinfo=UTC) + timedelta(days=i),
+        close_at=datetime(2026, 3, 16, 20, 0, tzinfo=UTC) + timedelta(days=i),
+    )
+    for i in range(6)
+)
+
+
+def _split(effective: date, known_at: datetime) -> CorporateActionRevision:
+    return CorporateActionRevision(
+        instrument_id="SPLIT",
+        action_type=CorporateActionType.SPLIT,
+        announced_date=effective - timedelta(days=7),
+        effective_date=effective,
+        ratio_numerator=2,
+        ratio_denominator=1,
+        amount=None,
+        currency="USD",
+        known_at=known_at,
+        source="hand",
+    )
+
+
+def test_split_resolution_pending_and_unknown_cases() -> None:
+    known = datetime(2026, 3, 10, 21, 0, tzinfo=UTC)
+    adjusted = [
+        _split_bar(i, c, PriceBasis.SPLIT_ADJUSTED)
+        for i, c in enumerate(("10", "10", "11", "11", "12", "12"))
+    ]
+    # 2-for-1 effective on session index 2: raw = 2 x adjusted before, equal at and after
+    resolved_raw = [
+        _split_bar(i, c, PriceBasis.RAW) for i, c in enumerate(("20", "20", "11", "11", "12", "12"))
+    ]
+    unresolved_raw = [
+        _split_bar(i, c, PriceBasis.RAW) for i, c in enumerate(("10", "10", "11", "11", "12", "12"))
+    ]
+    as_of = datetime(2026, 3, 21, 20, 5, tzinfo=UTC)  # after session index 5 closes
+
+    def check(
+        actions: list[CorporateActionRevision] | None,
+        raw: Sequence[BarRevision | None],
+        adjusted: Sequence[BarRevision | None],
+    ) -> tuple[StageStatus, ReasonCode | None]:
+        return corporate_action_status(
+            actions,
+            instrument_id="SPLIT",
+            as_of=as_of,
+            sessions=SPLIT_SESSIONS,
+            cutoff_index=5,
+            next_session_date=date(2026, 3, 23),
+            raw=raw,
+            adjusted=adjusted,
+        )
+
+    status, reason = check([_split(date(2026, 3, 18), known)], resolved_raw, adjusted)
+    assert (status, reason) == (StageStatus.PASS, None)
+    status, reason = check([_split(date(2026, 3, 18), known)], unresolved_raw, adjusted)
+    assert (status, reason) == (StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED)
+    # effective on the next session: the frozen pivot would be in the wrong share unit
+    status, reason = check([_split(date(2026, 3, 23), known)], unresolved_raw, adjusted)
+    assert (status, reason) == (StageStatus.FAIL, ReasonCode.SPLIT_PENDING)
+    # effective later than the next session: no effect on this setup
+    status, reason = check([_split(date(2026, 3, 30), known)], unresolved_raw, adjusted)
+    assert (status, reason) == (StageStatus.PASS, None)
+    # learned after the cutoff: not visible, whatever it says
+    status, reason = check(
+        [_split(date(2026, 3, 18), as_of + timedelta(seconds=1))], unresolved_raw, adjusted
+    )
+    assert (status, reason) == (StageStatus.PASS, None)
+    # the bar before the effective session is missing: the check cannot run
+    status, reason = check(
+        [_split(date(2026, 3, 18), known)],
+        [resolved_raw[0], None, *resolved_raw[2:]],
+        [adjusted[0], None, *adjusted[2:]],
+    )
+    assert (status, reason) == (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING)
+    # no input at all
+    status, reason = check(None, resolved_raw, adjusted)
+    assert (status, reason) == (StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN)

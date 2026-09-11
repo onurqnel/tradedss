@@ -13,6 +13,7 @@ JSON_PATHS = (".claude/settings.json",)
 PAYLOAD_PATHS = (
     ("fixtures/demo/manifest.json", "dataset-manifest.schema.json"),
     ("fixtures/demo/text/note-0001.claim.json", "extraction.schema.json"),
+    ("setups/base_reclaim_v1.json", "setup.schema.json"),
 )
 
 

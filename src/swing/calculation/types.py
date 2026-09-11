@@ -10,6 +10,8 @@ from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import final
 
+from swing.calculation.reasons import ReasonCode, Stage, StageStatus
+
 
 @final
 @dataclass(frozen=True, slots=True)
@@ -313,3 +315,139 @@ class ExtractionRun:
     output_hash: str
     started_at: datetime
     finished_at: datetime
+
+
+class CorporateActionType(StrEnum):
+    SPLIT = "split"
+    CASH_DIVIDEND = "cash_dividend"
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class CorporateActionRevision:
+    """One observed corporate action; `known_at` is when it was learned (design 02).
+
+    A split carries `ratio_numerator` new shares per `ratio_denominator` old shares (2:1 is
+    2 and 1); a cash dividend carries `amount` per share. The other field stays None.
+    """
+
+    instrument_id: str
+    action_type: CorporateActionType
+    announced_date: date
+    effective_date: date
+    ratio_numerator: int | None
+    ratio_denominator: int | None
+    amount: Decimal | None
+    currency: str
+    known_at: datetime
+    source: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SessionWindow:
+    """A trading session as the daily engine receives it: local date and UTC bounds.
+
+    Until #7's versioned calendar exists the values come from the fixture's session list.
+    """
+
+    session_date: date
+    open_at: datetime
+    close_at: datetime
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ThresholdValue:
+    """A versioned threshold as applied, quantized like the value it bounds."""
+
+    name: str
+    value: Decimal
+    unit: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class FunnelEvaluation:
+    """One stage of one instrument: status, reason, computed values and applied thresholds.
+
+    `values` carry only what could be computed; the names of what could not are in
+    `missing`. An UNKNOWN status always names at least one missing feature.
+    """
+
+    stage: Stage
+    instrument_id: str
+    status: StageStatus
+    reason_code: ReasonCode | None
+    values: tuple[ComputedNumericResult, ...]
+    thresholds: tuple[ThresholdValue, ...]
+    missing: tuple[str, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SectorEvaluation:
+    """Stage 1 at sector level: relative strength, breadth and the selection outcome."""
+
+    sector: str
+    proxy_instrument_id: str
+    status: StageStatus
+    reason_code: ReasonCode | None
+    selected: bool
+    selection_rank: int | None
+    relative_strength: Decimal | None
+    breadth: Decimal | None
+    member_count: int
+    above_count: int | None
+    thresholds: tuple[ThresholdValue, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class StageCounts:
+    stage: Stage
+    passed: int
+    failed: int
+    unknown: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class WatchlistRow:
+    """One ranked candidate with its frozen setup and the four ranking keys (design 01)."""
+
+    rank: int
+    instrument_id: str
+    sector: str
+    sector_relative_strength: Decimal
+    relative_return: Decimal
+    base_width: Decimal
+    median_dollar_volume: Decimal
+    setup_instance: SetupInstance
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class CandidateSnapshot:
+    """The daily scan's immutable result (design 01): the object #4 binds to and #5 renders.
+
+    `calculation_run_id`, `created_at` and the setup-instance ids are execution identity and
+    stay outside the canonical document; everything else is semantic.
+    """
+
+    as_of: datetime
+    session_date: date
+    next_session_date: date | None
+    calculation_run_id: str
+    dataset_manifest_hash: str
+    setup_id: str
+    setup_version: str
+    setup_definition_hash: str
+    numeric_policy_version: str
+    time_policy_version: str
+    created_at: datetime
+    sectors: tuple[SectorEvaluation, ...]
+    evaluations: tuple[FunnelEvaluation, ...]
+    stage_counts: tuple[StageCounts, ...]
+    watchlist: tuple[WatchlistRow, ...]
+    beyond_limit: tuple[str, ...]

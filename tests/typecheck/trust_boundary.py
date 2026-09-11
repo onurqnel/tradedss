@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING
 from jsonschema import Draft202012Validator
 
 from swing.calculation.contracts import make_bar_revision
+from swing.calculation.features import n_session_return
+from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
 from swing.calculation.numeric import MarketDecimalText, to_policy_decimal
+from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
     BarKey,
     ComputedNumericResult,
@@ -51,3 +54,20 @@ if TYPE_CHECKING:
         _accepted: ComputedNumericResult = validate_claim_payload(  # type: ignore[assignment]
             payload, validator=validator, source_text=""
         )
+
+    def _check_engine_boundary(
+        raw: LLMExtractedRawData,
+        inputs: DailyInputs,
+        setup: SetupDefinition,
+        instant: datetime,
+        run: RunIdentity,
+    ) -> None:
+        # The engine reads bar revisions and a typed setup; a claim is neither a bar, a
+        # threshold nor a close, and its text never becomes a feature input.
+        evaluate_daily(
+            inputs,
+            raw,  # type: ignore[arg-type]
+            as_of=instant,
+            run=run,
+        )
+        n_session_return(raw.raw_value_text, Decimal(1))  # type: ignore[arg-type]

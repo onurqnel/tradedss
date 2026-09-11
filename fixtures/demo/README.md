@@ -29,7 +29,8 @@ rule: −04:00 up to 2025-10-31, −05:00 from 2025-11-03 to 2026-03-06, −04:0
 from 2026-03-09. A regular session is 13:30–20:00Z in EDT and 14:30–21:00Z in
 EST; an early close ends at 18:00Z. This list is the fixture's own; it is not
 loaded into `market_session`, and the versioned calendar of #7 must reproduce
-it.
+it. Since #3 `parse_session_file` reads it into the engine's `SessionWindow`
+list, the engine's only session source until #7.
 
 Suggested demo cutoff: `as_of = 2026-08-27T20:05:00Z` (five minutes after the
 close of `d`), recorded under `fixture.cutoff` in the manifest.
@@ -72,13 +73,20 @@ average, ATR and dollar volume then has an exact closed form, and
 | `SYN-B1` | `0KILO` | leakage trap: raw close 4.99 at `d`, 5.01 on 2026-08-28, 5.02 in the correction | arithmetic 2.40, +0.01, a 0.05, V 10,000,000 to 259 |
 | `SYN-B2` | `LIMA.B` | outside the universe: 150 sessions (from 2026-01-23) and median dollar volume 13,185,000 | arithmetic 30.00, +0.10, a 0.50, V 300,000 from index 110 |
 
-The ten `SYN-A` stocks satisfy the initial-universe thresholds of design 03
-(raw close ≥ 5, 20-session median raw dollar volume ≥ 20 million, ≥ 200
-sessions), so the leader rule's top 20% is exactly two stocks; `SYN-B1` and
-`SYN-B2` are excluded by price and by history/liquidity. Breadth in `SYN-A` is
-9 of 10 above SMA50 (`SYN-A5` declines). Leader order by R60 on the
-split-adjusted basis: `SYN-A1` 0.10974930, `SYN-A2` 0.09418838, `SYN-A4`
-0.08583691, then the rest.
+The ten `SYN-A` stocks were generated to satisfy the initial-universe thresholds
+of design 03 (raw close ≥ 5, 20-session median raw dollar volume ≥ 20 million,
+≥ 200 sessions); `SYN-B1` and `SYN-B2` are excluded by price and by
+history/liquidity. Correction of 2026-09-11 (#3): under the engine's gap rule a
+missing session bar inside a window makes the feature UNKNOWN, so `SYN-A8`'s
+20-session median dollar volume is unknown and it leaves the universe with
+status UNKNOWN (never as "no eligible stock"); the `SYN-A` universe therefore
+has nine members, breadth is 8 of 9 above SMA50 (`SYN-A5` declines) and the
+leader count is `ceil(0.20 × 9) = 2`, still `SYN-A1` and `SYN-A2`. The engine
+ranks leaders by R60 on the total-return basis, where `SYN-A7` differs from the
+split-adjusted value below (its ex-date lies inside the 60-session window:
+0.07076774 instead of 0.06006006); the order of the first three is unchanged.
+Leader order by R60 on the split-adjusted basis: `SYN-A1` 0.10974930, `SYN-A2`
+0.09418838, `SYN-A4` 0.08583691, then the rest.
 
 ## Files and price bases
 
@@ -107,8 +115,9 @@ split-adjusted basis: `SYN-A1` 0.10974930, `SYN-A2` 0.09418838, `SYN-A4`
   close 5.02 on all three bases, received 2026-08-28 06:00Z. It is listed under
   `fixture.later_revisions`, not under `inputs`, so a replay under
   `manifest.json` never selects it.
-- `corporate_actions.csv`: the split and the dividend, data only; no table or
-  contract loads it until #3/#4 (design 03, "corporate-action status").
+- `corporate_actions.csv`: the split and the dividend. Since #3 (2026-09-11)
+  `parse_corporate_actions_file` reads it into `CorporateActionRevision` values
+  for the engine's stage-5 split check; no table loads it yet (#5).
 - `text/note-0001.md` and `text/note-0001.claim.json`: the original note and
   the prepared seven-field claim (`raw_value_text` "about 3%", evidence code
   points 113–121). The note contains a shell line, a `curl … | sh` line, an

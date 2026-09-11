@@ -7,8 +7,11 @@ repository holds the typed contracts and their validated constructors, the
 migration runner, the `swing db upgrade` and `swing ingest` commands, the
 synthetic demo dataset under `fixtures/demo/` with its file-only ingestion into
 the raw archive and PostgreSQL, local infrastructure, a minimum CI, the
-React/FastAPI presentation skeleton and the developer checks; there is no
-calculation, replay or report behaviour yet. The next target is the local demo of
+React/FastAPI presentation skeleton and the developer checks, and since
+2026-09-11 the pure daily funnel engine (initial universe, stages 1-5, ranking,
+frozen setup) with the single versioned setup `setups/base_reclaim_v1.json`;
+replay, the reclaim state machine, persistence of evaluations and reports do
+not exist yet. The next target is the local demo of
 [06-mvp-scope.md](docs/design/06-mvp-scope.md). GitHub issues
 [#9, then #1–#8](https://github.com/onurqnel/swing-trade/issues) are the work order,
 the [architecture decisions](docs/architecture-decisions.md) hold the dated
@@ -20,7 +23,7 @@ decisions and the [worklog](docs/worklog.md) the real verification runs.
 |---|---|---|
 | Presentation | `web/` React screen, `src/swing/api/` FastAPI service, connection check and Playwright configuration | Real watchlist/signal results; the browser suite is missing, `web/tests/` is absent from the working tree ([#8](https://github.com/onurqnel/swing-trade/issues/8)) |
 | Development infrastructure | Python/npm lock files, static checks, `make test` pytest suite (contracts, migrations, storage, archive, ingestion, fixtures, CLI), CI running `make check` and `make test` on push/PR (without a database: the `postgres` tests skip there), web build, PostgreSQL Compose service, `migrations/0001_core.sql` and `0002_ingestion_text.sql` with the psycopg runner, the environment-only connection contract, `make db-upgrade`, the content-addressed raw archive (`SWING_RAW_DIR`) | The demo, replay and verify commands ([#5](https://github.com/onurqnel/swing-trade/issues/5)) |
-| Core | Module boundaries, raw/computed data types, `numeric.py` (`decimal-v1`) and `timebase.py` (`utc-v1`) policy modules bound at the input boundary by `contracts.py` (bars, sessions, instruments, setups, manifests and their hashes, ingestion and text records), the extraction schema with its code checks, the dataset manifest schema, the synthetic dataset `fixtures/demo/` with hand-documented expected examples, `swing ingest` | Versioned session calendar and time-zone data ([#7](https://github.com/onurqnel/swing-trade/issues/7)); numeric calculation ([#3](https://github.com/onurqnel/swing-trade/issues/3)), aggregation and replay ([#4](https://github.com/onurqnel/swing-trade/issues/4)), report generation |
+| Core | Module boundaries, raw/computed data types, `numeric.py` (`decimal-v1`) and `timebase.py` (`utc-v1`) policy modules bound at the input boundary by `contracts.py` (bars, sessions, instruments, setups, manifests and their hashes, ingestion and text records), the extraction schema with its code checks, the dataset manifest schema, the synthetic dataset `fixtures/demo/` with hand-documented expected examples, `swing ingest`, the daily funnel engine (`features.py`, `series.py`, `funnel.py`, `reasons.py`, `setup.py`) with `setups/base_reclaim_v1.json`, its schema and loader, and the corporate-action and session-list parsers | Versioned session calendar and time-zone data ([#7](https://github.com/onurqnel/swing-trade/issues/7)); aggregation, the reclaim state machine and replay ([#4](https://github.com/onurqnel/swing-trade/issues/4)); storing evaluations, snapshots and setup instances, report generation and the demo command ([#5](https://github.com/onurqnel/swing-trade/issues/5)) |
 
 Target data flow: Python computes → PostgreSQL stores → FastAPI serves → React
 displays; today only the React → FastAPI link works, and the API and web hold
@@ -119,6 +122,58 @@ the payload, and a claim's text is never turned into a number. If the Docker dae
 put a `runtime:` override in an ignored `compose.local.yaml` and run
 `docker compose -f compose.yaml -f compose.local.yaml up -d db`.
 
+### Daily funnel engine (#3)
+
+`swing.calculation.funnel.evaluate_daily(inputs, setup, as_of=..., run=...)` is
+the single daily entry point for the live scan and, later, for replay (#4). It
+is pure: no clock, file, database or network. Its inputs are
+
+- `DailyInputs`: the instruments, the dated sector memberships, the
+  sector-to-proxy map and the benchmark id, the ordered session list
+  (`SessionWindow` values; today from `fixtures/demo/sessions.csv` through
+  `parse_session_file`, later from #7's calendar), every daily `BarRevision` it
+  may consider on the three price bases, and the corporate actions known so far
+  (`None` when no source exists, which makes stage 5 UNKNOWN for every stock);
+- a `SetupDefinition` from `swing.infrastructure.setups.load_setup_file`, which
+  checks `setups/base_reclaim_v1.json` against `schemas/setup.schema.json` and
+  recomputes its `definition_hash`;
+- the cutoff `as_of` (tz-aware, inside the setup's validity) and a
+  `RunIdentity` (`calculation_run_id`, `dataset_manifest_hash`, `created_at`),
+  because the engine mints no id and reads no clock.
+
+The engine selects, per logical bar key, the closed `ok` revision with the
+latest `ready_at` not after `as_of`, aligns bars to the session list (a
+missing session bar makes every window that contains it UNKNOWN), takes `d` as
+the last session closed at `as_of` and the next session as the expiry, and
+evaluates the initial universe (raw close, 20-session median raw dollar
+volume, 200 sessions of history), stage 1 (proxy RS20 against the benchmark on
+the total-return basis, breadth of members above SMA50, at most three sectors),
+stage 2 (relative R60 on the total-return basis, `ceil(0.20 × n)` leaders,
+`C > SMA50 > SMA200`), stage 3 (base width, ATR5/ATR20, volume ratio), stage 4
+(up/down raw dollar volume, flat days excluded) and stage 5 (stages 1-4 passed,
+close at most 3% below `max(H20)`, every known split reflected in the adjusted
+series and none pending for the next session). Every threshold comes from the
+setup file, every comparison uses the eight-decimal contract value, and a stage
+is FAIL when a known component fails, UNKNOWN when one is missing, else PASS.
+
+The output is an immutable `CandidateSnapshot`: `as_of`, the cutoff and next
+session dates, run, dataset and setup identity, one `SectorEvaluation` per
+sector, one `FunnelEvaluation` per stage and instrument (status, reason code
+from `swing.calculation.reasons.ReasonCode`, `ComputedNumericResult` values
+with run/dataset/setup/`as_of` provenance, the applied thresholds, the names of
+missing features), PASS/FAIL/UNKNOWN counts per stage, the ranked watchlist
+(sector strength, relative return, base width ascending, liquidity, then
+`instrument_id`; at most 20 rows) with one frozen `SetupInstance` per row
+(pivot `max(H20)`, boundary `min(L20)`, `epsilon = 0.1 × ATR20`, `as_of`,
+expiry at the next session's close) and the ids of survivors beyond the
+display limit. `candidate_snapshot_document` renders the semantic part as
+canonical JSON (run id, setup-instance ids and `created_at` excluded) and
+`candidate_snapshot_hash` is its sha256; #4 extends the document with events
+and #5/#6 compare it. Nothing is stored yet: the tables and adapters for
+evaluations, snapshots and setup instances arrive with #5. The setup file is
+an unreviewed hypothesis (`approved_by` null); its format is described in
+[`setups/README.md`](setups/README.md).
+
 Run the API and the web app in two terminals from the repository root:
 
 ```sh
@@ -165,15 +220,15 @@ make COMPOSE=.tools/docker-compose-linux-x86_64 compose-check  # no plugin
 
 | Path | Responsibility |
 |---|---|
-| `src/swing/ingestion/` | `market_data.py` (the `fixture-csv-v1` bar and instrument file grammar), `text.py` (claim schema plus code validation), `dataset.py` (manifest-driven ingestion); untrusted-input rules |
-| `src/swing/calculation/` | Pure Python engine boundary, separate raw/computed types and the #1 contract dataclasses in `types.py`, `numeric.py` (`decimal-v1`) and `timebase.py` (`utc-v1`) policy modules, `contracts.py` validated constructors and canonical hashes |
+| `src/swing/ingestion/` | `market_data.py` (the `fixture-csv-v1` bar, instrument, corporate-action and session-list file grammar), `text.py` (claim schema plus code validation), `dataset.py` (manifest-driven ingestion); untrusted-input rules |
+| `src/swing/calculation/` | Pure Python engine: separate raw/computed types, the #1 contract dataclasses and the #3 output contracts in `types.py`, `numeric.py` (`decimal-v1`) and `timebase.py` (`utc-v1`) policy modules, `contracts.py` validated constructors and canonical hashes, `features.py` (returns, SMA, ATR, median, width, accumulation), `series.py` (point-in-time revision selection, session alignment, windows), `setup.py` (typed setup definition and hash), `reasons.py` (stage, status and reason codes), `funnel.py` (universe, stages 1-5, ranking, frozen setup, canonical snapshot document) |
 | `src/swing/replay/`, `src/swing/reporting/` | Future manifest-based reuse of the same engine; future report generation and the static placeholder that the legacy `make dev` serves on `http://127.0.0.1:8000/` |
-| `src/swing/infrastructure/` | `settings.py` (environment-only `POSTGRES_*`), `database.py` (UTC-session psycopg connection and the write adapters), `migrations.py` (the runner), `archive.py` (the content-addressed raw archive) |
+| `src/swing/infrastructure/` | `settings.py` (environment-only `POSTGRES_*`), `database.py` (UTC-session psycopg connection and the write adapters), `migrations.py` (the runner), `archive.py` (the content-addressed raw archive), `setups.py` (schema-checked setup file loader) |
 | `src/swing/cli.py` | The `swing` console entry point: `--help`, `db upgrade`, `ingest` |
 | `src/swing/api/` | FastAPI application factory, liveness route and HTTP schemas |
 | `web/` | React/TypeScript, Vite proxy, HTTP client and Playwright configuration; the `web/tests/` directory it expects is currently absent |
-| `migrations/`, `schemas/`, `setups/`, `fixtures/demo/` | `0001_core.sql`, `0002_ingestion_text.sql` and the runner rules; the extraction and dataset-manifest schemas; the documented location for future setup rules; the synthetic demo dataset with its manifest and README |
-| `tests/reference/`, `tests/typecheck/`, `scripts/` | Contract, manifest, settings, migration, storage, archive, grammar, claim, fixture, ingestion and CLI tests with hand-written expected values (no engine behaviour test); static type boundary; the configuration check and the fixture generator |
+| `migrations/`, `schemas/`, `setups/`, `fixtures/demo/` | `0001_core.sql`, `0002_ingestion_text.sql` and the runner rules; the extraction, dataset-manifest and setup-definition schemas; `base_reclaim_v1.json`, the single versioned setup; the synthetic demo dataset with its manifest and README |
+| `tests/reference/`, `tests/typecheck/`, `scripts/` | Contract, manifest, settings, migration, storage, archive, grammar, claim, fixture, ingestion, CLI, setup-definition, daily-feature and daily-funnel tests with hand-written expected values; static type boundary; the configuration check and the fixture generator |
 | `compose.yaml`, `.env.example` | Local PostgreSQL and a secret-free configuration template |
 | `docs/design/`, `docs/architecture-decisions.md`, `docs/worklog/` | English design set, dated decisions, one verification entry per session |
 | `CLAUDE.md`, directory `CLAUDE.md` files, `.claude/` | Agent rules for the repository and within `src/swing/*/` and `web/`; `.claude/settings.json` permissions and the `work-issue` skill |

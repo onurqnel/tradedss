@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:swing-trade:schema:setup-definition:v1",
+  "title": "Versioned setup definition file",
+  "description": "The envelope of a setups/<setup_id>_<setup_version>.json file (issue #3): identity, approval and validity metadata, the hashed `definition` object with every tunable threshold as decimal text or an integer window, and the definition hash. Values are read by swing.calculation.setup under decimal-v1; the hash is recomputed there and must match.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "setup_id",
+    "setup_version",
+    "title",
+    "status",
+    "description",
+    "approval",
+    "validity",
+    "numeric_policy_version",
+    "definition",
+    "definition_hash"
+  ],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "decimal": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,8})?$"},
+    "window": {"type": "integer", "minimum": 1},
+    "text": {"type": "string", "minLength": 1},
+    "instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
+    }
+  },
+  "properties": {
+    "setup_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "setup_version": {"type": "string", "pattern": "^v[1-9][0-9]*$"},
+    "title": {"$ref": "#/$defs/text"},
+    "status": {"type": "string", "enum": ["hypothesis", "approved", "retired"]},
+    "description": {"$ref": "#/$defs/text"},
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approved_by", "approved_at", "note"],
+      "properties": {
+        "approved_by": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+        "approved_at": {"oneOf": [{"$ref": "#/$defs/instant"}, {"type": "null"}]},
+        "note": {"$ref": "#/$defs/text"}
+      }
+    },
+    "validity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["valid_from", "valid_to"],
+      "properties": {
+        "valid_from": {"$ref": "#/$defs/instant"},
+        "valid_to": {"oneOf": [{"$ref": "#/$defs/instant"}, {"type": "null"}]}
+      }
+    },
+    "numeric_policy_version": {"type": "string", "const": "decimal-v1"},
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "universe",
+        "sector",
+        "leader",
+        "consolidation",
+        "accumulation",
+        "setup",
+        "ranking",
+        "price_bases"
+      ],
+      "properties": {
+        "universe": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min_raw_close",
+            "dollar_volume_window",
+            "min_median_dollar_volume",
+            "min_history_sessions"
+          ],
+          "properties": {
+            "min_raw_close": {"$ref": "#/$defs/decimal"},
+            "dollar_volume_window": {"$ref": "#/$defs/window"},
+            "min_median_dollar_volume": {"$ref": "#/$defs/decimal"},
+            "min_history_sessions": {"$ref": "#/$defs/window"}
+          }
+        },
+        "sector": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "return_window",
+            "max_sectors",
+            "min_breadth_share",
+            "breadth_sma_window",
+            "tie_breaker"
+          ],
+          "properties": {
+            "return_window": {"$ref": "#/$defs/window"},
+            "max_sectors": {"$ref": "#/$defs/window"},
+            "min_breadth_share": {"$ref": "#/$defs/decimal"},
+            "breadth_sma_window": {"$ref": "#/$defs/window"},
+            "tie_breaker": {"type": "string", "enum": ["sector"]}
+          }
+        },
+        "leader": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "return_window",
+            "share",
+            "count_rounding",
+            "sma_fast",
+            "sma_slow",
+            "tie_breaker"
+          ],
+          "properties": {
+            "return_window": {"$ref": "#/$defs/window"},
+            "share": {"$ref": "#/$defs/decimal"},
+            "count_rounding": {"type": "string", "enum": ["ceil", "floor"]},
+            "sma_fast": {"$ref": "#/$defs/window"},
+            "sma_slow": {"$ref": "#/$defs/window"},
+            "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
+          }
+        },
+        "consolidation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "window",
+            "max_width",
+            "atr_fast",
+            "atr_slow",
+            "max_atr_ratio",
+            "volume_fast",
+            "volume_slow",
+            "max_volume_ratio"
+          ],
+          "properties": {
+            "window": {"$ref": "#/$defs/window"},
+            "max_width": {"$ref": "#/$defs/decimal"},
+            "atr_fast": {"$ref": "#/$defs/window"},
+            "atr_slow": {"$ref": "#/$defs/window"},
+            "max_atr_ratio": {"$ref": "#/$defs/decimal"},
+            "volume_fast": {"$ref": "#/$defs/window"},
+            "volume_slow": {"$ref": "#/$defs/window"},
+            "max_volume_ratio": {"$ref": "#/$defs/decimal"}
+          }
+        },
+        "accumulation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["window", "min_ratio"],
+          "properties": {
+            "window": {"$ref": "#/$defs/window"},
+            "min_ratio": {"$ref": "#/$defs/decimal"}
+          }
+        },
+        "setup": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["base_window", "atr_window", "epsilon_atr_multiple", "max_pivot_distance"],
+          "properties": {
+            "base_window": {"$ref": "#/$defs/window"},
+            "atr_window": {"$ref": "#/$defs/window"},
+            "epsilon_atr_multiple": {"$ref": "#/$defs/decimal"},
+            "max_pivot_distance": {"$ref": "#/$defs/decimal"}
+          }
+        },
+        "ranking": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_rows", "tie_breaker"],
+          "properties": {
+            "max_rows": {"$ref": "#/$defs/window"},
+            "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
+          }
+        },
+        "price_bases": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["levels", "returns", "dollar_volume"],
+          "properties": {
+            "levels": {"type": "string", "enum": ["split_adjusted"]},
+            "returns": {"type": "string", "enum": ["total_return"]},
+            "dollar_volume": {"type": "string", "enum": ["raw"]}
+          }
+        }
+      }
+    },
+    "definition_hash": {"$ref": "#/$defs/sha256"}
+  }
+}
