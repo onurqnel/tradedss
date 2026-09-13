@@ -161,36 +161,6 @@ Four snapshot-like nouns occur in the design; each names a different thing.
 | frozen setup | One instrument's immutable setup instance: pivot `P`, invalidation boundary, epsilon, creation/cutoff, next-session expiry. Distinct from `setup_version`, the rule definition. | `setup_instance`, 02; state machine in 03 |
 | watchlist / candidate | The watchlist is the ranked daily output as a whole, one `watchlist_row` per candidate; a candidate is one instrument in it. The MVP's "candidate JSON" is the serialised watchlist. `web/src/App.tsx` (h1 "Watchlist" over h2 "Candidate stocks") follows the same reading. | `watchlist_row`, 02; [06-mvp-scope.md](06-mvp-scope.md) |
 
-## Implementation status (2026-09-09)
-
-The development base (locked environments, `make install`, `make check`,
-`make test`, CI) and the presentation skeleton (`web/`, `src/swing/api/`) are
-complete and must be built on, not replaced: every issue says to start from
-the repository scaffold on `main`. The browser suite is missing
-([#8](https://github.com/onurqnel/swing-trade/issues/8)). The only working
-link is React → Vite `/api` proxy → FastAPI `/api/health`; that response
-reports API liveness only and verifies neither PostgreSQL nor the calculation
-engine (authoritative statement:
-[ADR, presentation skeleton](../architecture-decisions.md#presentation-skeleton-2026-09-07);
-the same rule is repeated in `src/swing/api/CLAUDE.md` and
-`migrations/README.md`).
-
-The decimal-v1 and utc-v1 policy modules landed on `main` with contract tests,
-but no production code calls them; #1 wires them at the input boundary.
-utc-v1 fixed the instant policy only: the session half (versioned calendar,
-`America/New_York` data, `calendar_version`/`tzdata_version` in the manifest)
-is [#7](https://github.com/onurqnel/swing-trade/issues/7), with a measured
-blocker — `tzdata` is not a locked dependency and `zoneinfo.TZPATH` has no
-`+VERSION` file — so those fields cannot honestly be stamped today
-([ADR, utc-v1](../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08)).
-Ingestion, database tables, indicator/funnel/ranking code, replay, the CLI and
-generated reports do not exist; the design files describe the target, not
-finished features. `.github/workflows/ci.yml` runs only `make install`,
-`make check` and `make test` on push and pull request, with no database and
-no browser job, so a green run is not numeric correctness or replay
-acceptance ([ADR, minimum CI](../architecture-decisions.md#minimum-ci-2026-09-08)).
-Per-decision status lives in the ADR and the [worklog](../worklog.md).
-
 ## Clarifications added in the English edition
 
 - Ranking sort directions (strength and liquidity descending, consolidation
@@ -204,9 +174,6 @@ Per-decision status lives in the ADR and the [worklog](../worklog.md).
   static-report nodes in the diagram come from issues #1–#8 and the ADR.
 - The plain-code rule (bar fetching … notification) is imported from the
   dropped section 8, line 392.
-- The limits on the status claims — uncalled policy modules, the unresolved
-  session half of utc-v1 with its measured blocker, the CI scope — come from
-  the ADR and #7, not from the Turkish preamble.
 - "Why here": reason codes (#3) versus the templated human-readable string
   (#5) is the issues' split, not the design's.
 - The duration estimates of line 28 and the dated document map are omitted.

@@ -2,11 +2,11 @@
 
 Chronological verification record, one file per session under
 [`docs/worklog/`](worklog/). Commands, tool versions, and counts describe the
-run they belong to. The current setup guide is in the [README](../README.md),
-the current scope in the [architecture decisions](architecture-decisions.md),
-and the work order in [`design/06-mvp-scope.md`](design/06-mvp-scope.md)
-together with GitHub issue #9 first, then #1–#3, #10, #4, #11, #12, #5, #6, #7, #13,
-#8, #14, #15.
+run they belong to. The current setup guide is in
+[`development.md`](development.md), the current scope in the
+[architecture decisions](architecture-decisions.md), and the work order in
+[`design/06-mvp-scope.md`](design/06-mvp-scope.md) together with GitHub issue
+#9 first, then #1–#3, #10, #4, #11, #12, #5, #6, #7, #13, #8, #14, #15.
 
 | Date | Entry |
 |---|---|
@@ -44,3 +44,4 @@ together with GitHub issue #9 first, then #1–#3, #10, #4, #11, #12, #5, #6, #7
 | 2026-09-13 | [Issue #12 review, push, CI run and close](worklog/2026-09-13-issue-12-push-and-close.md) |
 | 2026-09-13 | [Issue #12 follow-ups filed (#13–#15) or folded into #5](worklog/2026-09-13-issue-12-follow-ups-filed.md) |
 | 2026-09-13 | [Work-order placement of #13–#15 and the document preparation for #5](worklog/2026-09-13-work-order-13-15-and-5-preparation.md) |
+| 2026-09-13 | [Root README rewritten as a product document, runbook moved to `docs/development.md`](worklog/2026-09-13-readme-product-rewrite.md) |

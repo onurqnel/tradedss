@@ -78,6 +78,11 @@ This directory pins the contract policies and the #1 contracts:
   as a valid empty result, and hand-built cases for the sector cap, the
   20-row display limit and split resolution). Expected values are hand
   arithmetic recorded in the 2026-09-11 worklog.
+  `test_daily_funnel_robustness.py` adds the #10 review follow-up: the funnel
+  under data the fixture never exercises (a missing benchmark, one missing
+  historical bar, two splits, non-integer split ratios, a second feed, equal
+  windows, malformed session rows, a sector without a proxy) and the
+  single-rounding rule for derived values.
 
 - Issue #4: `test_sessions.py` (13 / 7 / 0 closed 30-minute intervals from the
   fixture's session bounds and from hand-built `MarketSession` values, the
@@ -118,6 +123,15 @@ This directory pins the contract policies and the #1 contracts:
   current checkout matching nothing). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
   2026-09-13 worklog.
+
+- The #11 review of #1/#2: `test_revision_selection.py` (the SYN-A2
+  2026-08-28T19:59:00Z pair, whose open snapshot carries the higher
+  `bar_revision_id` than the closed bar). It pins that `series.select_bars`
+  never reads an id, an insertion or a list position as recency: both list
+  orders, four cutoffs around the two readiness instants, the derived last
+  half hour with its closing revision hash, and stage 6 pending and then
+  expired. Expected values are the fixture's CSV texts, the generator's last
+  half hour and shell `sha256sum` results recorded in the 2026-09-13 worklog.
 
 The daily stages and stage 6 are covered; the database-backed end-to-end
 acceptance is #6's, and the tests above do not prove the economic value of
