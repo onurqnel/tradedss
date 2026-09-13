@@ -27,9 +27,10 @@ from swing.calculation.types import CalculationRunManifest, DatasetManifest, Run
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
-# sha256sum of the 417 hand-written canonical bytes asserted below (2026-09-13, issue #11:
-# `feed` entered the hashed document; the 2026-09-10 value a8c0be8a… had no feed key).
-DATASET_HASH = "b623408e2b79bd27cf005245665b9a6f1dffdd3791c95fd165a5bf918fc50141"
+# sha256sum of the 413 hand-written canonical bytes asserted below (2026-09-13, issue #12:
+# the input kind became the vocabulary value `bar_file`; the #11 value b623408e… had the
+# made-up kind `bar_revision`, and the 2026-09-10 value a8c0be8a… had no feed key).
+DATASET_HASH = "c48712a9d0397e5026fd14f0002ee9efbe0a73d0b4156012b6cee97797e81c10"
 # sha256sum of the hand-written canonical bytes RUN_DOCUMENT_BYTES below (2026-09-13).
 RUN_HASH = "054e1a8c86837dca7ff6efa049757733491d6ef4e5c83ef119325d66b2c81f64"
 RUN_DOCUMENT_BYTES = (
@@ -82,7 +83,7 @@ def _dataset(
         instrument_ids=instrument_ids,
         inputs=(
             make_dataset_manifest_input(
-                input_kind="bar_revision", input_ref=BAR_REF, content_hash=BAR_HASH
+                input_kind="bar_file", input_ref=BAR_REF, content_hash=BAR_HASH
             ),
         ),
         numeric_policy_version="decimal-v1",
@@ -144,7 +145,7 @@ def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
         b'"dataset_version":"1","feed":"fixture","inputs":[{"content_hash":"'
         + BAR_HASH.encode()
         + b'",'
-        b'"input_kind":"bar_revision","input_ref":"' + BAR_REF.encode() + b'"}],'
+        b'"input_kind":"bar_file","input_ref":"' + BAR_REF.encode() + b'"}],'
         b'"instrument_ids":["AAPL-SYN"],"numeric_policy_version":"decimal-v1",'
         b'"time_policy_version":"utc-v1"}'
     )
