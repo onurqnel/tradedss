@@ -57,11 +57,14 @@ numbers below are [01](01-architecture.md), [02](02-data-model.md),
 | [#10](https://github.com/onurqnel/swing-trade/issues/10) | [MVP P0] Fix the daily funnel review findings before #4 (follow-up to #3) | #3 | ADR "Daily funnel and `base_reclaim_v1`", README "Daily funnel engine (#3)" |
 | [#4](https://github.com/onurqnel/swing-trade/issues/4) | [MVP P0] Implement closed-bar aggregation and reclaim replay | #1–#3, #10 and #7 (the #7 edge is stated in #7's Dependencies) | 02, 03, 06 |
 | [#11](https://github.com/onurqnel/swing-trade/issues/11) | [MVP P0] Fix the #1/#2 review findings: migration runner, contracts, schema, ingestion identity and the secret path (follow-up to #1 and #2) | #1, #2, #10 | 02, 04; ADR "Review follow-up of #1 and #2 (2026-09-13, issue #11)", `migrations/README.md`, `fixtures/demo/README.md` |
-| [#12](https://github.com/onurqnel/swing-trade/issues/12) | [MVP P0] Fix the stage-6 and replay review findings before #5 (follow-up to #4) | #4 | ADR "Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)", README "Stage 6, events and replay (#4)" |
+| [#12](https://github.com/onurqnel/swing-trade/issues/12) | [MVP P0] Fix the stage-6 and replay review findings before #5 (follow-up to #4) | #4 | ADR "Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)" and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", README "Stage 6, events and replay (#4)" |
 | [#5](https://github.com/onurqnel/swing-trade/issues/5) | [MVP P1] Wire the offline demo CLI and provenance-linked reports | #1–#4, #11 and #12 | 01, 02, 06 |
 | [#6](https://github.com/onurqnel/swing-trade/issues/6) | [MVP P1] Verify point-in-time replay and the offline acceptance suite | #1–#5 | 06, 03, 02, [tests/reference/README.md](../../tests/reference/README.md) |
 | [#7](https://github.com/onurqnel/swing-trade/issues/7) | [MVP P0] Version the session calendar and time-zone data for America/New_York sessions | #1, or coordinated field names | 03 sessions paragraph; ADR utc-v1 |
+| [#13](https://github.com/onurqnel/swing-trade/issues/13) | [MVP P1] Declare a session's stage-6 data complete from the calendar close and the completion wait (follow-up to #12) | #7 and #12; the three owner decisions stated in the issue come before code | 03 "Sessions and bars"; ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", README "Stage 6, events and replay (#4)" |
 | [#8](https://github.com/onurqnel/swing-trade/issues/8) | [MVP P1] Restore Playwright browser scenarios under web/tests/ | none of #1–#6; the presentation skeleton | ADR presentation skeleton, `web/CLAUDE.md`, `web/playwright.config.ts` |
+| [#14](https://github.com/onurqnel/swing-trade/issues/14) | [MVP P2] One InputKind vocabulary across the manifest schema, ingestion and the contracts (follow-up to #12) | #12 | 02, 04; `schemas/dataset-manifest.schema.json`, ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)" |
+| [#15](https://github.com/onurqnel/swing-trade/issues/15) | [MVP P2] Apply the eight-decimal contract bound to setup thresholds and dividend amounts (follow-up to #12) | #12 | 02, 03; ADR decimal-v1 and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)" |
 
 ## Target layout
 
@@ -91,9 +94,11 @@ first hand-documented expected examples; on 2026-09-11 #3 added
 funnel modules under `src/swing/calculation/`; on 2026-09-13 #4 added the
 stage-6 modules `sessions.py`, `aggregation.py`, `reclaim.py` and `result.py`
 and the `src/swing/replay/` modules `record.py`, `original.py` and
-`comparison.py`): `tests/reference/` holds the policy, contract, migration,
-storage, fixture, ingestion, setup-definition, daily-funnel, session,
-aggregation, reclaim and replay tests;
+`comparison.py`; later that day #11 added `migrations/0003_constraint_shapes.sql`
+and `0004_closed_bar_readiness.sql`, and #12 corrected the stage-6 gap rule,
+the cutoff guard and the replay resolver): `tests/reference/` holds the policy,
+contract, migration, storage, fixture, ingestion, setup-definition,
+daily-funnel, session, aggregation, reclaim and replay tests;
 `web/tests/` is configured in `web/playwright.config.ts` but absent — on
 2026-09-08 `make web-test` started the API server, then reported
 `Error: No tests found` and exited nonzero (#8).
@@ -149,7 +154,8 @@ are listed in [tests/reference/README.md](../../tests/reference/README.md).
 The `swing` entry point exists since #1 (2026-09-10) with `db upgrade`, and
 since #2 (same day) with `ingest --manifest fixtures/demo/manifest.json`;
 `demo`, `replay` and `verify` are a contract, not working commands. `make test`
-runs the policy, contract, migration, storage, fixture and ingestion tests.
+runs the policy, contract, migration, storage, fixture, ingestion,
+setup-definition, daily-funnel, session, aggregation, reclaim and replay tests.
 
 ```bash
 uv run --frozen --offline swing db upgrade
