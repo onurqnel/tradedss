@@ -10,10 +10,13 @@ clarifications the English edition added, so every addition can be reviewed.
 Target flow: Python computes → PostgreSQL stores → FastAPI serves → React
 displays. Today the React → FastAPI `/api/health` link, the #1 contracts,
 schema, migration runner and `swing db upgrade`, the #2 synthetic dataset
-with its file-only ingestion (`swing ingest`) and the #3 pure daily funnel
-(stages 1–5, ranking, frozen setup, `setups/base_reclaim_v1.json`) exist;
-stage 6, replay, persistence of evaluations, the demo CLI commands and reports
-are targets, not features.
+with its file-only ingestion (`swing ingest`), the #3 pure daily funnel
+(stages 1–5, ranking, frozen setup, `setups/base_reclaim_v1.json`) and, since
+2026-09-13, the #4 stage-6 reclaim (closed 30-minute intervals from the session
+bounds, minute aggregation, the state machine with its events) and the
+original-run replay with the canonical comparison contract exist; persistence
+of evaluations and events, the demo CLI commands and reports are targets, not
+features.
 Implementation state is recorded in the
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md), never in these files.

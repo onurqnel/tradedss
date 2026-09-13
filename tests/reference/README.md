@@ -69,9 +69,35 @@ This directory pins the contract policies and the #1 contracts:
   20-row display limit and split resolution). Expected values are hand
   arithmetic recorded in the 2026-09-11 worklog.
 
-The engine's daily stages are covered; there is still no aggregation, reclaim
-or replay behaviour test (#4), and the tests above do not prove the economic
-value of any rule.
+- Issue #4: `test_sessions.py` (13 / 7 / 0 closed 30-minute intervals from the
+  fixture's session bounds and from hand-built `MarketSession` values, the
+  four DST-boundary rows with the local 09:30 open recovered by hand from the
+  listed offset, a five-interval session and a span that is not a whole
+  number of intervals), `test_aggregation.py` (the thirteen and seven
+  30-minute bars of both minute stocks against the generator's script table,
+  the session bar against the shipped daily rows, readiness at the cutoff, a
+  dropped minute, the open snapshot, another feed, a `suspect` revision, the
+  shell-hashed lineage of the triggering bar, the generalised selection),
+  `test_reclaim.py` (the documented above / neutral / lost / neutral /
+  reclaimed sequence with one event, its full document and `sha256sum`
+  idempotency key, SYN-A2's first breakout only and expiry, delayed and absent
+  data, the last interval pending after the close, execution ids changing
+  nothing, no corporate-action source, late-known splits, no session at the
+  expiry, and hand-built cases for the first breakout, the boundary, a gap,
+  the band edges and the terminal reclaim) and `test_replay.py` (a temporary
+  raw archive of the retained inputs, the hand-hashed configuration document,
+  the record round trip and its tampering rejections, replay under another
+  run id reproducing the hash, a later correction changing nothing, missing
+  and damaged evidence, an incompatible setup or contract version, a diverged
+  and an unverified record, code identity reported beside the result, a
+  contract violation as an explicit failure, the comparator's paths, and the
+  import scan of the new modules). Expected values are the fixture's
+  definition, shell `sha256sum` results and hand instants recorded in the
+  2026-09-13 worklog.
+
+The daily stages and stage 6 are covered; the database-backed end-to-end
+acceptance is #6's, and the tests above do not prove the economic value of
+any rule.
 
 ## Priority numeric checks
 
@@ -85,11 +111,11 @@ changes an existing expected value in the same change as the code it checks.
 | Check | Owning issue |
 |---|---|
 | Return, ATR and dollar volume against hand-computed OHLCV examples | [#3](https://github.com/onurqnel/swing-trade/issues/3) (`test_daily_features.py`, `test_daily_funnel.py`, since 2026-09-11); the independently documented examples come from [#2](https://github.com/onurqnel/swing-trade/issues/2) (`test_fixture_reference_examples.py`, since 2026-09-10) |
-| Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | #3 for the daily rules (`test_daily_funnel.py`: total-return R60 of SYN-A7, the resolved SYN-A6 split, unresolved and pending split cases), with fixtures from #2; [#4](https://github.com/onurqnel/swing-trade/issues/4) for the intraday veto |
-| Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | [#7](https://github.com/onurqnel/swing-trade/issues/7) for the calendar and DST boundaries; #4 for open bars and session tests |
+| Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | #3 for the daily rules (`test_daily_funnel.py`: total-return R60 of SYN-A7, the resolved SYN-A6 split, unresolved and pending split cases), with fixtures from #2; [#4](https://github.com/onurqnel/swing-trade/issues/4) for the intraday veto (`test_reclaim.py`, since 2026-09-13: a split learned late invalidates the frozen setup, a dividend never gates) |
+| Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | [#7](https://github.com/onurqnel/swing-trade/issues/7) for the calendar and DST boundaries; #4 for the counts from the session bounds, the DST rows of the fixture list, the open snapshot and delayed data (`test_sessions.py`, `test_aggregation.py`, `test_reclaim.py`, since 2026-09-13) |
 | Appending future data never changes a past result | #3 for the pinned daily evaluation (`test_daily_funnel.py`, next-session bars and the SYN-B1 correction leave the canonical document byte-identical); [#6](https://github.com/onurqnel/swing-trade/issues/6) end to end |
-| A later correction never changes a replay under the old manifest | #4 for the replay contract; #6 end to end |
-| Identical inputs give identical candidate order, events and canonical result hash | #2 for identical bytes creating no duplicate revision (`test_fixture_ingestion.py`, since 2026-09-10); #4 for the canonical comparison and idempotency key; #6 end to end |
+| A later correction never changes a replay under the old manifest | #4 for the replay contract (`test_replay.py`, since 2026-09-13: the correction stored after the record is not in it); #6 end to end |
+| Identical inputs give identical candidate order, events and canonical result hash | #2 for identical bytes creating no duplicate revision (`test_fixture_ingestion.py`, since 2026-09-10); #4 for the canonical comparison and idempotency key (`test_reclaim.py`, `test_replay.py`, since 2026-09-13); #6 end to end |
 
 Verification responsibilities live in separate places:
 

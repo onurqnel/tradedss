@@ -30,7 +30,10 @@ from 2026-03-09. A regular session is 13:30–20:00Z in EDT and 14:30–21:00Z i
 EST; an early close ends at 18:00Z. This list is the fixture's own; it is not
 loaded into `market_session`, and the versioned calendar of #7 must reproduce
 it. Since #3 `parse_session_file` reads it into the engine's `SessionWindow`
-list, the engine's only session source until #7.
+list, the engine's only session source until #7; since #4 (2026-09-13) the
+stage-6 intervals are derived from its UTC bounds, and the replay record pins
+this file and `corporate_actions.csv` by content hash, so the demo command
+(#5) must store both in the raw archive beside the manifest inputs.
 
 Suggested demo cutoff: `as_of = 2026-08-27T20:05:00Z` (five minutes after the
 close of `d`), recorded under `fixture.cutoff` in the manifest.
@@ -152,6 +155,12 @@ ATR20 1.70, ε 0.17; `SYN-A2` pivot 109.70, boundary 105.80, ATR20 2.05,
 The 2025-11-28 early close has seven closed half hours: `SYN-A1` 58.40, 58.90,
 59.00, 58.20, 57.60, 58.00, 58.25 (daily 58.00/59.25/57.25/58.25,
 V 1,008,000).
+
+Since #4 (2026-09-13) the engine reproduces this sequence:
+`tests/reference/test_reclaim.py` asserts the one `SYN-A1` event at
+16:00:00Z (bar ready 16:01:00Z), its `sha256sum` idempotency key and the
+lineage of the 30 minute revisions of the 15:30–16:00Z bar, and
+`test_replay.py` replays the run from a temporary raw archive of these files.
 
 ## Traps for point-in-time tests
 

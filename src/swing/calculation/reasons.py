@@ -1,7 +1,8 @@
-"""Stage, status and reason-code vocabulary of the daily funnel (stages 1-5, issue #3).
+"""Stage, status, reason-code and reclaim-state vocabulary of the funnel (issues #3 and #4).
 
-#4 extends `ReasonCode` for invalidation and EXPIRED; #5 renders the codes through templates.
-A reason code is machine data: it never says "money flow" or "institutional buying" (design 01).
+Stages 1-5 come from #3; #4 adds the stage-6 states and the invalidation, gap, pending and
+expiry codes; #5 renders the codes through templates. A reason code is machine data: it never
+says "money flow" or "institutional buying" (design 01).
 """
 
 from enum import StrEnum
@@ -65,3 +66,21 @@ class ReasonCode(StrEnum):
     NEXT_SESSION_UNKNOWN = "next_session_unknown"
     # Ranking.
     RANK_BEYOND_LIMIT = "rank_beyond_limit"
+    # Stage 6, the 30-minute reclaim (#4): invalidation, a data gap, data not yet available,
+    # the session ending without an event, no session closing at the setup's expiry.
+    BASE_BROKEN = "base_broken"
+    INTERVAL_MISSING = "interval_missing"
+    INTERVAL_PENDING = "interval_pending"
+    SESSION_ENDED = "session_ended"
+    SESSION_UNKNOWN = "session_unknown"
+
+
+class ReclaimState(StrEnum):
+    """The stage-6 state machine of design 03: three transitions and three terminal outcomes."""
+
+    WAIT_ABOVE = "wait_above"
+    ABOVE = "above"
+    LOST = "lost"
+    RECLAIMED = "reclaimed"
+    INVALID = "invalid"
+    EXPIRED = "expired"

@@ -10,7 +10,7 @@ from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import final
 
-from swing.calculation.reasons import ReasonCode, Stage, StageStatus
+from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
 
 
 @final
@@ -451,3 +451,143 @@ class CandidateSnapshot:
     stage_counts: tuple[StageCounts, ...]
     watchlist: tuple[WatchlistRow, ...]
     beyond_limit: tuple[str, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class DerivedBar:
+    """A bar aggregated from minute revisions (#4); OHLCV stay unquantized.
+
+    `source_hash` is a derived lineage identity, a third family beside the raw content hashes
+    and the decimal-v1 value hashes: sha256 over the canonical list of the minute revisions'
+    content hashes in interval order. It is never a `bar_revision.content_hash`. The closing
+    minute's key and hash name the stored revision whose close ended the interval.
+    """
+
+    instrument_id: str
+    feed: str
+    timeframe: Timeframe
+    price_basis: PriceBasis
+    interval_start: datetime
+    interval_end: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+    received_at: datetime
+    ready_at: datetime
+    minute_count: int
+    source_hash: str
+    closing_revision_key: BarKey
+    closing_revision_hash: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ReclaimInputs:
+    """Everything stage 6 may look at; selection by the cutoff happens inside the engine.
+
+    `corporate_actions=None` means no source was supplied, which makes every evaluation
+    UNKNOWN; an empty tuple is a source that lists none.
+    """
+
+    snapshot: CandidateSnapshot
+    sessions: tuple[SessionWindow, ...]
+    bars: tuple[BarRevision, ...]
+    corporate_actions: tuple[CorporateActionRevision, ...] | None
+    feed: str
+    price_basis: PriceBasis
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class BarObservation:
+    """One closed 30-minute bar the state machine consumed and the state it left."""
+
+    interval_start: datetime
+    interval_end: datetime
+    close: Decimal
+    state: ReclaimState
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SignalEvent:
+    """The single reclaim event of a frozen setup (design 03) with its bar lineage.
+
+    `idempotency_key` identifies the setup instance's event (setup identity, cutoff, expiry,
+    pivot, epsilon); the triggering interval and revisions are provenance. `calculation_run_id`
+    and `setup_instance_id` are execution identity and stay outside the canonical document.
+    """
+
+    event_kind: str
+    instrument_id: str
+    setup_id: str
+    setup_version: str
+    setup_definition_hash: str
+    setup_as_of: datetime
+    expires_at: datetime
+    pivot: Decimal
+    epsilon: Decimal
+    session_date: date
+    interval_start: datetime
+    interval_end: datetime
+    event_time: datetime
+    ready_at: datetime
+    close: Decimal
+    feed: str
+    price_basis: PriceBasis
+    timeframe: Timeframe
+    bar_source_hash: str
+    closing_revision_key: BarKey
+    closing_revision_hash: str
+    idempotency_key: str
+    calculation_run_id: str
+    setup_instance_id: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ReclaimEvaluation:
+    """Stage 6 of one watchlist row: state, outcome, the bars consumed and the events.
+
+    UNKNOWN always names what is missing: the pending interval starts, the corporate-action
+    source or the session. `bars` stops at a terminal state.
+    """
+
+    instrument_id: str
+    rank: int
+    state: ReclaimState
+    status: StageStatus
+    reason_code: ReasonCode | None
+    missing: tuple[str, ...]
+    intervals_expected: int
+    intervals_available: int
+    bars: tuple[BarObservation, ...]
+    events: tuple[SignalEvent, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ReclaimSnapshot:
+    """The stage-6 result at one cutoff; run id and `created_at` stay outside the document."""
+
+    as_of: datetime
+    session_date: date | None
+    calculation_run_id: str
+    created_at: datetime
+    feed: str
+    price_basis: PriceBasis
+    timeframe: Timeframe
+    evaluations: tuple[ReclaimEvaluation, ...]
+    events: tuple[SignalEvent, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class EvaluationResult:
+    """The daily snapshot and, when stage 6 ran, its reclaim snapshot: what #5 and #6 compare."""
+
+    snapshot: CandidateSnapshot
+    reclaim: ReclaimSnapshot | None

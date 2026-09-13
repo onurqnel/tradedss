@@ -86,9 +86,12 @@ added `migrations/0001_core.sql`, the runner, `src/swing/cli.py` and the
 with the dataset, `migrations/0002_ingestion_text.sql`, `swing ingest` and the
 first hand-documented expected examples; on 2026-09-11 #3 added
 `setups/base_reclaim_v1.json` with `schemas/setup.schema.json` and the daily
-funnel modules under `src/swing/calculation/`): `tests/reference/` holds the
-policy, contract, migration, storage, fixture, ingestion, setup-definition and
-daily-funnel tests, with no aggregation, reclaim or replay behaviour test;
+funnel modules under `src/swing/calculation/`; on 2026-09-13 #4 added the
+stage-6 modules `sessions.py`, `aggregation.py`, `reclaim.py` and `result.py`
+and the `src/swing/replay/` modules `record.py`, `original.py` and
+`comparison.py`): `tests/reference/` holds the policy, contract, migration,
+storage, fixture, ingestion, setup-definition, daily-funnel, session,
+aggregation, reclaim and replay tests;
 `web/tests/` is configured in `web/playwright.config.ts` but absent — on
 2026-09-08 `make web-test` started the API server, then reported
 `Error: No tests found` and exited nonzero (#8).

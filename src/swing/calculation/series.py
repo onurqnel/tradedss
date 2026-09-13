@@ -1,4 +1,4 @@
-"""Point-in-time bar selection and session-aligned daily series (issue #3).
+"""Point-in-time bar selection and session-aligned daily series (issues #3 and #4).
 
 The engine receives every bar revision it may consider and the ordered session list, and
 selects here what was closed and ready at the cutoff: per logical key the revision with the
@@ -42,18 +42,21 @@ def cutoff_index(sessions: Sequence[SessionWindow], as_of: datetime) -> int | No
     return index
 
 
-def select_daily_bars(bars: Iterable[BarRevision], *, as_of: datetime, feed: str) -> SelectedBars:
-    """Closed, `ok`, ready-at-or-before-`as_of` daily revisions of one feed, one per key.
+def select_bars(
+    bars: Iterable[BarRevision], *, as_of: datetime, feed: str, timeframe: Timeframe
+) -> SelectedBars:
+    """Closed, `ok`, ready-at-or-before-`as_of` revisions of one feed and timeframe, one per key.
 
     A bar of another feed is a different logical bar (the key includes the feed) and never
-    competes as a revision; the run names its feed and sees only that (#10).
+    competes as a revision; the run names its feed and sees only that (#10). #4 applies the
+    same rule to minute revisions before aggregating them.
     """
     cutoff = to_utc_instant(as_of)
     selected: SelectedBars = {}
     for bar in bars:
         if bar.key.feed != feed:
             continue
-        if bar.key.timeframe is not Timeframe.DAY or not bar.is_closed:
+        if bar.key.timeframe is not timeframe or not bar.is_closed:
             continue
         if bar.quality_status.value != "ok" or bar.ready_at > cutoff:
             continue
@@ -62,6 +65,11 @@ def select_daily_bars(bars: Iterable[BarRevision], *, as_of: datetime, feed: str
         if current is None or _revision_order(bar) > _revision_order(current):
             by_start[bar.key.interval_start] = bar
     return selected
+
+
+def select_daily_bars(bars: Iterable[BarRevision], *, as_of: datetime, feed: str) -> SelectedBars:
+    """The daily-bar selection of #3: `select_bars` with `Timeframe.DAY`."""
+    return select_bars(bars, as_of=as_of, feed=feed, timeframe=Timeframe.DAY)
 
 
 def align(

@@ -1,0 +1,119 @@
+"""The canonical result of one run (`canonical-output-v1`): the daily snapshot plus stage 6.
+
+`canonical_result_document` is the single semantic document #5's `swing verify` and #6
+compare, and `canonical_result_hash` its sha256. Execution identity (run id, setup-instance
+ids, clock times) never enters it; the two evaluation cutoffs, the data, setup and bar lineage
+do. The daily part is `candidate_snapshot_document` of #3, unchanged.
+"""
+
+from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_CONTRACT_VERSION,
+    CanonicalValue,
+    bar_logical_key_text,
+    canonical_json_bytes,
+    contract_value_text,
+    sha256_hex,
+)
+from swing.calculation.funnel import candidate_snapshot_document
+from swing.calculation.timebase import canonical_instant_text
+from swing.calculation.types import (
+    EvaluationResult,
+    ReclaimEvaluation,
+    ReclaimSnapshot,
+    SignalEvent,
+)
+
+__all__ = [
+    "EvaluationResult",
+    "canonical_result_document",
+    "canonical_result_hash",
+    "reclaim_evaluation_document",
+    "reclaim_snapshot_document",
+    "signal_event_document",
+]
+
+
+def signal_event_document(event: SignalEvent) -> dict[str, CanonicalValue]:
+    """The semantic event: identity, observation and lineage; no run or instance id."""
+    return {
+        "event_kind": event.event_kind,
+        "instrument_id": event.instrument_id,
+        "setup_id": event.setup_id,
+        "setup_version": event.setup_version,
+        "setup_definition_hash": event.setup_definition_hash,
+        "setup_as_of": canonical_instant_text(event.setup_as_of),
+        "expires_at": canonical_instant_text(event.expires_at),
+        "pivot": contract_value_text(event.pivot),
+        "epsilon": contract_value_text(event.epsilon),
+        "session_date": event.session_date.isoformat(),
+        "interval_start": canonical_instant_text(event.interval_start),
+        "interval_end": canonical_instant_text(event.interval_end),
+        "event_time": canonical_instant_text(event.event_time),
+        "ready_at": canonical_instant_text(event.ready_at),
+        "close": contract_value_text(event.close),
+        "feed": event.feed,
+        "price_basis": event.price_basis.value,
+        "timeframe": event.timeframe.value,
+        "bar_source_hash": event.bar_source_hash,
+        "closing_revision": {
+            "key": bar_logical_key_text(event.closing_revision_key),
+            "content_hash": event.closing_revision_hash,
+        },
+        "idempotency_key": event.idempotency_key,
+    }
+
+
+def reclaim_evaluation_document(evaluation: ReclaimEvaluation) -> dict[str, CanonicalValue]:
+    bars: list[CanonicalValue] = [
+        {
+            "interval_start": canonical_instant_text(bar.interval_start),
+            "interval_end": canonical_instant_text(bar.interval_end),
+            "close": contract_value_text(bar.close),
+            "state": bar.state.value,
+        }
+        for bar in evaluation.bars
+    ]
+    events: list[CanonicalValue] = [signal_event_document(event) for event in evaluation.events]
+    return {
+        "instrument_id": evaluation.instrument_id,
+        "rank": evaluation.rank,
+        "state": evaluation.state.value,
+        "status": evaluation.status.value,
+        "reason_code": None if evaluation.reason_code is None else evaluation.reason_code.value,
+        "missing": list(evaluation.missing),
+        "intervals": {
+            "expected": evaluation.intervals_expected,
+            "available": evaluation.intervals_available,
+        },
+        "bars": bars,
+        "events": events,
+    }
+
+
+def reclaim_snapshot_document(reclaim: ReclaimSnapshot) -> dict[str, CanonicalValue]:
+    """The stage-6 part: cutoff, session, feed and basis, one evaluation per row in rank order."""
+    evaluations: list[CanonicalValue] = [
+        reclaim_evaluation_document(evaluation)
+        for evaluation in sorted(reclaim.evaluations, key=lambda e: (e.rank, e.instrument_id))
+    ]
+    return {
+        "as_of": canonical_instant_text(reclaim.as_of),
+        "session_date": None if reclaim.session_date is None else reclaim.session_date.isoformat(),
+        "feed": reclaim.feed,
+        "price_basis": reclaim.price_basis.value,
+        "timeframe": reclaim.timeframe.value,
+        "evaluations": evaluations,
+    }
+
+
+def canonical_result_document(result: EvaluationResult) -> dict[str, CanonicalValue]:
+    """The whole semantic result under its contract name; `reclaim` is null for a daily-only run."""
+    return {
+        "canonical_output_contract_version": CANONICAL_OUTPUT_CONTRACT_VERSION,
+        "snapshot": candidate_snapshot_document(result.snapshot),
+        "reclaim": None if result.reclaim is None else reclaim_snapshot_document(result.reclaim),
+    }
+
+
+def canonical_result_hash(result: EvaluationResult) -> str:
+    return sha256_hex(canonical_json_bytes(canonical_result_document(result)))

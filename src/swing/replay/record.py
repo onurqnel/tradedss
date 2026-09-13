@@ -1,0 +1,409 @@
+"""The run record: what a recorded run pins so an original replay can resolve it (issue #4).
+
+A record is the #1 `CalculationRunManifest` (its `as_of` is the run's whole information
+boundary, so the stage-6 cutoff when stage 6 ran), the execution metadata kept apart (run id,
+clock times), the run configuration whose canonical sha256 is the manifest's
+`configuration_hash` (the daily cutoff `snapshot_as_of`, the feed, the benchmark, the sector
+proxies, the content hashes of the session list and the corporate-action file, the stage-6
+timeframe and price basis), the dataset manifest's hashed fields inline, and the original run's
+canonical result hash. `run-record-v1` is the document form #5 writes as `run.json`; every hash
+in a loaded document is recomputed and a mismatch is a `RecordError`, never trusted.
+"""
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Final, final
+
+from swing.calculation.contracts import (
+    CanonicalValue,
+    ContractError,
+    calculation_run_manifest_document,
+    canonical_json_bytes,
+    dataset_manifest_document,
+    make_calculation_run_manifest,
+    make_dataset_manifest,
+    make_dataset_manifest_input,
+    require_text,
+    sha256_hex,
+)
+from swing.calculation.numeric import NumericPolicyError
+from swing.calculation.timebase import (
+    TimePolicyError,
+    canonical_instant_text,
+    parse_instant_text,
+    to_optional_utc_instant,
+    to_utc_instant,
+)
+from swing.calculation.types import (
+    CalculationRunManifest,
+    DatasetManifest,
+    PriceBasis,
+    RunMode,
+    Timeframe,
+)
+from swing.ingestion.market_data import BarFileError, parse_calendar_date
+
+RUN_RECORD_VERSION: Final = "run-record-v1"
+RECLAIM_TIMEFRAME: Final = Timeframe.THIRTY_MINUTE
+"""The only stage-6 timeframe this engine implements (design 03)."""
+
+_SHA256_HEX: Final = re.compile(r"^[0-9a-f]{64}$")
+_RECORD_KEYS: Final = frozenset(
+    {"record_version", "manifest", "execution", "configuration", "dataset_manifest", "result_hash"}
+)
+
+
+class RecordError(ValueError):
+    """The record violates its contract or a recorded hash does not match its content."""
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ReclaimConfiguration:
+    """How stage 6 ran: the bar timeframe and the price basis of the minute bars."""
+
+    timeframe: Timeframe
+    price_basis: PriceBasis
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RunConfiguration:
+    """The engine inputs beyond the dataset: hashed as the manifest's `configuration_hash`.
+
+    `snapshot_as_of` is the daily cutoff at which the setups were frozen; it never lies after
+    the manifest's `as_of`. `reclaim=None` records a daily-only run.
+    """
+
+    snapshot_as_of: datetime
+    feed: str
+    benchmark_instrument_id: str
+    sector_proxies: Mapping[str, str]
+    session_list_hash: str
+    corporate_actions_hash: str | None
+    reclaim: ReclaimConfiguration | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RunExecution:
+    """Execution metadata: outside every hash and outside the semantic comparison."""
+
+    calculation_run_id: str
+    started_at: datetime
+    finished_at: datetime | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RunRecord:
+    manifest: CalculationRunManifest
+    execution: RunExecution
+    configuration: RunConfiguration
+    dataset_manifest: DatasetManifest
+    result_hash: str | None
+
+
+def run_configuration_document(configuration: RunConfiguration) -> dict[str, CanonicalValue]:
+    reclaim: CanonicalValue = (
+        None
+        if configuration.reclaim is None
+        else {
+            "timeframe": configuration.reclaim.timeframe.value,
+            "price_basis": configuration.reclaim.price_basis.value,
+        }
+    )
+    proxies: dict[str, CanonicalValue] = {
+        sector: proxy for sector, proxy in sorted(configuration.sector_proxies.items())
+    }
+    return {
+        "snapshot_as_of": canonical_instant_text(configuration.snapshot_as_of),
+        "feed": configuration.feed,
+        "benchmark_instrument_id": configuration.benchmark_instrument_id,
+        "sector_proxies": proxies,
+        "session_list_hash": configuration.session_list_hash,
+        "corporate_actions_hash": configuration.corporate_actions_hash,
+        "reclaim": reclaim,
+    }
+
+
+def run_configuration_hash(configuration: RunConfiguration) -> str:
+    """The value the manifest carries as `configuration_hash` (ADR, issue #4)."""
+    return sha256_hex(canonical_json_bytes(run_configuration_document(configuration)))
+
+
+def make_run_record(
+    *,
+    manifest: CalculationRunManifest,
+    execution: RunExecution,
+    configuration: RunConfiguration,
+    dataset_manifest: DatasetManifest,
+    result_hash: str | None,
+) -> RunRecord:
+    """Check the cross-field rules a record must satisfy; every violation is a `RecordError`."""
+    try:
+        require_text("feed", configuration.feed)
+        require_text("benchmark_instrument_id", configuration.benchmark_instrument_id)
+        for sector, proxy in configuration.sector_proxies.items():
+            require_text("sector", sector)
+            require_text("sector proxy", proxy)
+        require_text("calculation_run_id", execution.calculation_run_id)
+        snapshot_as_of = to_utc_instant(configuration.snapshot_as_of)
+        started_at = to_utc_instant(execution.started_at)
+        finished_at = to_optional_utc_instant(execution.finished_at)
+    except (ContractError, TimePolicyError) as error:
+        raise RecordError(str(error)) from error
+    _require_sha256("session_list_hash", configuration.session_list_hash)
+    if configuration.corporate_actions_hash is not None:
+        _require_sha256("corporate_actions_hash", configuration.corporate_actions_hash)
+    if result_hash is not None:
+        _require_sha256("result_hash", result_hash)
+    if (
+        configuration.reclaim is not None
+        and configuration.reclaim.timeframe is not RECLAIM_TIMEFRAME
+    ):
+        raise RecordError(
+            f"reclaim.timeframe must be {RECLAIM_TIMEFRAME.value!r} (the only value this engine "
+            f"implements), not {configuration.reclaim.timeframe.value!r}"
+        )
+    if manifest.dataset_manifest_hash != dataset_manifest.manifest_hash:
+        raise RecordError(
+            f"the manifest's dataset_manifest_hash {manifest.dataset_manifest_hash} is not the "
+            f"dataset manifest's hash {dataset_manifest.manifest_hash}"
+        )
+    expected = run_configuration_hash(configuration)
+    if manifest.configuration_hash != expected:
+        raise RecordError(
+            f"the manifest's configuration_hash {manifest.configuration_hash} is not the "
+            f"configuration's canonical hash {expected}"
+        )
+    if snapshot_as_of > manifest.as_of:
+        raise RecordError(
+            f"snapshot_as_of {canonical_instant_text(snapshot_as_of)} lies after the run's as_of "
+            f"{canonical_instant_text(manifest.as_of)}"
+        )
+    if finished_at is not None and finished_at < started_at:
+        raise RecordError("finished_at must not precede started_at")
+    return RunRecord(
+        manifest=manifest,
+        execution=execution,
+        configuration=configuration,
+        dataset_manifest=dataset_manifest,
+        result_hash=result_hash,
+    )
+
+
+def run_record_document(record: RunRecord) -> dict[str, CanonicalValue]:
+    """The `run-record-v1` document; the recorded hashes are included beside their fields."""
+    manifest = calculation_run_manifest_document(record.manifest)
+    manifest["manifest_hash"] = record.manifest.manifest_hash
+    dataset = dataset_manifest_document(record.dataset_manifest)
+    dataset["manifest_hash"] = record.dataset_manifest.manifest_hash
+    execution: dict[str, CanonicalValue] = {
+        "calculation_run_id": record.execution.calculation_run_id,
+        "started_at": canonical_instant_text(record.execution.started_at),
+        "finished_at": None
+        if record.execution.finished_at is None
+        else canonical_instant_text(record.execution.finished_at),
+    }
+    return {
+        "record_version": RUN_RECORD_VERSION,
+        "manifest": manifest,
+        "execution": execution,
+        "configuration": run_configuration_document(record.configuration),
+        "dataset_manifest": dataset,
+        "result_hash": record.result_hash,
+    }
+
+
+def run_record_from_document(document: Mapping[str, object]) -> RunRecord:
+    """Rebuild a record from its document, recomputing every hash it records."""
+    try:
+        return _from_document(document)
+    except (
+        ContractError,
+        TimePolicyError,
+        NumericPolicyError,
+        BarFileError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ) as error:
+        if isinstance(error, RecordError):
+            raise
+        raise RecordError(f"the run record is malformed: {error!r}") from error
+
+
+def load_run_record(path: Path) -> RunRecord:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise RecordError(f"cannot read the run record {path}: {error}") from error
+    except ValueError as error:
+        raise RecordError(f"the run record {path} is not valid JSON: {error}") from error
+    if not isinstance(document, dict):
+        raise RecordError(f"the run record {path} must hold a JSON object")
+    return run_record_from_document(document)
+
+
+def _from_document(document: Mapping[str, object]) -> RunRecord:
+    present = frozenset(document)
+    if present != _RECORD_KEYS:
+        raise RecordError(
+            f"the run record has the keys {sorted(present)}, not {sorted(_RECORD_KEYS)}"
+        )
+    if document["record_version"] != RUN_RECORD_VERSION:
+        raise RecordError(f"record_version must be {RUN_RECORD_VERSION!r}")
+    manifest_block = _mapping(document["manifest"], "manifest")
+    manifest = make_calculation_run_manifest(
+        run_mode=RunMode(_int(manifest_block["run_mode"], "run_mode")),
+        as_of=_instant(manifest_block["as_of"], "as_of"),
+        dataset_manifest_hash=_text(
+            manifest_block["dataset_manifest_hash"], "dataset_manifest_hash"
+        ),
+        setup_id=_text(manifest_block["setup_id"], "setup_id"),
+        setup_version=_text(manifest_block["setup_version"], "setup_version"),
+        setup_definition_hash=_text(
+            manifest_block["setup_definition_hash"], "setup_definition_hash"
+        ),
+        code_revision=_text(manifest_block["code_revision"], "code_revision"),
+        code_revision_dirty=_bool(manifest_block["code_revision_dirty"], "code_revision_dirty"),
+        dependency_lock_hash=_text(manifest_block["dependency_lock_hash"], "dependency_lock_hash"),
+        configuration_hash=_text(manifest_block["configuration_hash"], "configuration_hash"),
+        numeric_policy_version=_text(
+            manifest_block["numeric_policy_version"], "numeric_policy_version"
+        ),
+        time_policy_version=_text(manifest_block["time_policy_version"], "time_policy_version"),
+        calendar_version=_optional_text(manifest_block["calendar_version"], "calendar_version"),
+        tzdata_version=_optional_text(manifest_block["tzdata_version"], "tzdata_version"),
+        canonical_output_contract_version=_text(
+            manifest_block["canonical_output_contract_version"],
+            "canonical_output_contract_version",
+        ),
+    )
+    recorded_manifest_hash = _text(manifest_block["manifest_hash"], "manifest_hash")
+    if recorded_manifest_hash != manifest.manifest_hash:
+        raise RecordError(
+            f"the recorded manifest_hash {recorded_manifest_hash} is not the manifest's canonical "
+            f"hash {manifest.manifest_hash}"
+        )
+    execution_block = _mapping(document["execution"], "execution")
+    execution = RunExecution(
+        calculation_run_id=_text(execution_block["calculation_run_id"], "calculation_run_id"),
+        started_at=_instant(execution_block["started_at"], "started_at"),
+        finished_at=_optional_instant(execution_block["finished_at"], "finished_at"),
+    )
+    configuration_block = _mapping(document["configuration"], "configuration")
+    reclaim_value = configuration_block["reclaim"]
+    reclaim = None
+    if reclaim_value is not None:
+        reclaim_block = _mapping(reclaim_value, "reclaim")
+        reclaim = ReclaimConfiguration(
+            timeframe=Timeframe(_text(reclaim_block["timeframe"], "reclaim.timeframe")),
+            price_basis=PriceBasis(_text(reclaim_block["price_basis"], "reclaim.price_basis")),
+        )
+    proxies_block = _mapping(configuration_block["sector_proxies"], "sector_proxies")
+    configuration = RunConfiguration(
+        snapshot_as_of=_instant(configuration_block["snapshot_as_of"], "snapshot_as_of"),
+        feed=_text(configuration_block["feed"], "feed"),
+        benchmark_instrument_id=_text(
+            configuration_block["benchmark_instrument_id"], "benchmark_instrument_id"
+        ),
+        sector_proxies={
+            _text(sector, "sector"): _text(proxy, "sector proxy")
+            for sector, proxy in proxies_block.items()
+        },
+        session_list_hash=_text(configuration_block["session_list_hash"], "session_list_hash"),
+        corporate_actions_hash=_optional_text(
+            configuration_block["corporate_actions_hash"], "corporate_actions_hash"
+        ),
+        reclaim=reclaim,
+    )
+    dataset_block = _mapping(document["dataset_manifest"], "dataset_manifest")
+    inputs_value = dataset_block["inputs"]
+    if not isinstance(inputs_value, list):
+        raise RecordError("dataset_manifest.inputs must be a list")
+    ids_value = dataset_block["instrument_ids"]
+    if not isinstance(ids_value, list):
+        raise RecordError("dataset_manifest.instrument_ids must be a list")
+    dataset = make_dataset_manifest(
+        dataset_id=_text(dataset_block["dataset_id"], "dataset_id"),
+        dataset_version=_text(dataset_block["dataset_version"], "dataset_version"),
+        coverage_start=parse_calendar_date(
+            _text(dataset_block["coverage_start"], "coverage_start"), "coverage_start"
+        ),
+        coverage_end=parse_calendar_date(
+            _text(dataset_block["coverage_end"], "coverage_end"), "coverage_end"
+        ),
+        instrument_ids=[_text(item, "instrument_id") for item in ids_value],
+        inputs=[
+            make_dataset_manifest_input(
+                input_kind=_text(_mapping(item, "input")["input_kind"], "input_kind"),
+                input_ref=_text(_mapping(item, "input")["input_ref"], "input_ref"),
+                content_hash=_text(_mapping(item, "input")["content_hash"], "content_hash"),
+            )
+            for item in inputs_value
+        ],
+        numeric_policy_version=_text(
+            dataset_block["numeric_policy_version"], "numeric_policy_version"
+        ),
+        time_policy_version=_text(dataset_block["time_policy_version"], "time_policy_version"),
+    )
+    recorded_dataset_hash = _text(dataset_block["manifest_hash"], "dataset manifest_hash")
+    if recorded_dataset_hash != dataset.manifest_hash:
+        raise RecordError(
+            f"the recorded dataset manifest_hash {recorded_dataset_hash} is not the dataset "
+            f"manifest's canonical hash {dataset.manifest_hash}"
+        )
+    return make_run_record(
+        manifest=manifest,
+        execution=execution,
+        configuration=configuration,
+        dataset_manifest=dataset,
+        result_hash=_optional_text(document["result_hash"], "result_hash"),
+    )
+
+
+def _mapping(value: object, name: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        raise RecordError(f"{name} must be an object")
+    return value
+
+
+def _text(value: object, name: str) -> str:
+    if not isinstance(value, str) or value == "":
+        raise RecordError(f"{name} must be a non-empty string")
+    return value
+
+
+def _optional_text(value: object, name: str) -> str | None:
+    return None if value is None else _text(value, name)
+
+
+def _bool(value: object, name: str) -> bool:
+    if not isinstance(value, bool):
+        raise RecordError(f"{name} must be a boolean")
+    return value
+
+
+def _int(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RecordError(f"{name} must be an integer")
+    return value
+
+
+def _instant(value: object, name: str) -> datetime:
+    return parse_instant_text(_text(value, name))
+
+
+def _optional_instant(value: object, name: str) -> datetime | None:
+    return None if value is None else _instant(value, name)
+
+
+def _require_sha256(name: str, value: str) -> None:
+    if not isinstance(value, str) or _SHA256_HEX.fullmatch(value) is None:
+        raise RecordError(f"{name} must be a 64-character lowercase sha256 hex digest")

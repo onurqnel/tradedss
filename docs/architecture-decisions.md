@@ -75,9 +75,9 @@ runtime validation of external values is the `contracts.py` module of the
 `calculation/` replaced the first draft's `engine/` at the user's request; the
 design document uses the same name. There is no second engine. Apart from the
 two policy modules below, the #1 contracts, schema, runner and CLI of
-2026-09-10, the #2 archive, ingestion modules and dataset of the same day and
-the #3 daily funnel modules of 2026-09-11, the core source files are
-placeholders or types. Nothing pretends to be a runnable strategy or demo; the
+2026-09-10, the #2 archive, ingestion modules and dataset of the same day,
+the #3 daily funnel modules of 2026-09-11 and the #4 stage-6 and replay
+modules of 2026-09-13, the core source files are placeholders or types. Nothing pretends to be a runnable strategy or demo; the
 ingestion path loads local files only and no evaluation is stored yet.
 
 ## Local infrastructure and agent tooling
@@ -115,17 +115,20 @@ ingestion path loads local files only and no evaluation is stored yet.
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
   jobs. Claude Code hooks and subagents (2026-09-09 below).
-- The demo, replay and verify CLI commands, the stage-6 numeric rules (the
-  30-minute aggregation, the epsilon band, invalidation and expiry arithmetic,
-  the calendar-derived interval counts) and the reclaim state machine, report
-  generation, live feeds, LLM calls, social ingestion, real result APIs,
-  systemd/VPS deployment, queue workers, notifications, multi-user access and
-  provider SDKs. The local demo is the issue backlog (#4–#8; the work order is
-  in [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
+- The demo, replay and verify CLI commands, the persistence of evaluations,
+  snapshots, setup instances and signal events, report generation, live
+  feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
+  deployment, queue workers, notifications, multi-user access and provider
+  SDKs. The local demo is the issue backlog (#5–#8; the work order is in
+  [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
   migration runner and `swing db upgrade` left this list on 2026-09-10,
   fixture generation with file-only ingestion (`swing ingest`) later that day
-  (#2 below), and the daily numeric rules of stages 1–5 with the versioned
-  setup on 2026-09-11 (#3 below). Broker orders are outside the product scope.
+  (#2 below), the daily numeric rules of stages 1–5 with the versioned setup
+  on 2026-09-11 (#3 below), and the stage-6 numeric rules (the 30-minute
+  aggregation, the epsilon band, invalidation and expiry, the interval counts
+  derived from the session bounds), the reclaim state machine and the
+  original-run replay with the canonical comparison on 2026-09-13 (#4 below).
+  Broker orders are outside the product scope.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run. The `/work-issue`
   skill added on 2026-09-09 is a working protocol for one issue, not a
@@ -806,3 +809,110 @@ and taken as recorded here; the four #3 decisions stand.
 
 Status: implemented and verified on 2026-09-11 (worklog entry "Issue #10"); the fixture
 watchlist and its canonical document are unchanged by the defect fixes.
+
+## Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)
+
+**Decision:** issue #4 is implemented as pure modules on the #3 snapshot contract and the #2
+fixtures. Four choices the design leaves to #4 were put to the owner on 2026-09-11 and taken
+as recorded here; the independent design review of the same day led to the refinements
+recorded below. Scope leaving Deferred: the stage-6 numeric rules, the reclaim state machine
+and the original-run replay with the canonical comparison. Persistence, the CLI commands and
+the calendar versions stay with #5 and #7.
+
+- **Sessions as an explicit input (owner decision).** Stage 6 takes the ordered session list
+  as an input, today `fixtures/demo/sessions.csv` through `parse_session_file` as #3 does.
+  `sessions.closed_intervals` derives the closed 30-minute intervals from a session's UTC
+  bounds (`SessionWindow`, or the #1 `MarketSession`, whose holiday carries no bounds and
+  yields none): 13 for a regular session, 7 for a 13:00 early close, 0 for a holiday or an
+  absent date; a span that is not a whole number of intervals is a contract error. The DST
+  shift is inside the bounds (measured on the fixture rows 2025-10-31 / 2025-11-03 and
+  2026-03-06 / 2026-03-09: the UTC anchor moves one hour, the local 09:30 does not). #7
+  supplies the same values from the calendar with `calendar_version` and `tzdata_version`;
+  no code holds a table. `INTERVAL_LENGTH` (30 minutes) and the minute price basis `raw` are
+  contract constants recorded in the run configuration, not setup-file fields: moving them
+  into `setups/base_reclaim_v1.json` would change `definition_hash ffaaf7a9…ca61` and is its
+  own change if the owner wants it.
+- **No persistence (owner decision, as for #3).** The state machine, the typed events with
+  their stable idempotency key, the replay and the comparison are pure contracts; #4 proves
+  that runs with different execution ids yield identical keys and canonical documents.
+  `signal_event.idempotency_key UNIQUE` exists since `0001_core.sql`; #5 wires the inserts
+  with the `calculation_run` row.
+- **Aggregation.** `series.select_bars` generalises the #3 selection rule to any timeframe
+  (`select_daily_bars` is its DAY wrapper, unchanged). A `DerivedBar` exists only when every
+  minute of its interval has a selected revision whose end is its start plus one minute:
+  first open, highest high, lowest low, last close, summed volume as exact unquantized
+  Decimals; `received_at` and `ready_at` are the maxima over the minutes; a missing minute
+  leaves the interval unavailable, never a partial bar (the open snapshot of `SYN-A2` is
+  filtered by `is_closed`, so its interval waits for the closed revision). The bar's
+  `source_hash` is the sha256 of the canonical document `{"minute_revisions": [content
+  hashes in interval order]}`: a derived lineage identity, a third family beside the raw
+  content hashes and the decimal-v1 value hashes, never a `bar_revision.content_hash`. The
+  closing minute's full `BarKey` and content hash name the stored revision whose close ended
+  the interval (a hash alone is not unique under `bar_revision_observation`), so #5 can set
+  `signal_event.triggering_bar_revision_id`.
+- **State machine (owner decision, rule set as recommended).** Strict inequalities only:
+  WAIT_ABOVE to ABOVE on a close above P + ε, ABOVE to LOST on a close below P − ε, LOST to
+  RECLAIMED on a close above P + ε with exactly one event; the band edges change nothing; a
+  close below the invalidation boundary is INVALID `base_broken` (equality is not a break);
+  RECLAIMED and INVALID are terminal and the consumed bars stop there; every interval
+  consumed without an event is EXPIRED `session_ended`. Status: PASS for RECLAIMED, FAIL for
+  INVALID and EXPIRED, UNKNOWN otherwise, always naming what is missing.
+- **Gaps versus delayed data (refinement).** An interval unavailable while a later one is
+  available is a data gap: INVALID `interval_missing`. Trailing unavailable intervals leave
+  the row UNKNOWN `interval_pending`, naming the pending interval starts, whatever the clock
+  says: the last bar of 2026-08-28 is ready at 20:01:00Z, after the expiry 20:00:00Z, so a
+  cutoff at 20:00:30Z must stay undecided rather than expire or invalidate; EXPIRED needs
+  every interval available. The accepted wording had "still missing at expiry is INVALID";
+  it is not implemented, for this reason.
+- **Splits at stage 6 (refinement).** With `corporate_actions=None` no row can trigger
+  (UNKNOWN `corporate_actions_unknown`). A split known at the stage-6 cutoff, effective after
+  the setup's session and on or before the reclaim session, is INVALID `split_pending`; one
+  effective on or before `d` but learned after the daily cutoff is INVALID
+  `split_unresolved` (the frozen levels predate the knowledge). Splits stage 5 already saw
+  are its responsibility; dividends never gate.
+- **Event and idempotency key (refinement).** `SignalEvent` (kind `reclaim_observed`)
+  carries the setup identity (setup id, version, definition hash, the daily cutoff, the
+  expiry, pivot, epsilon), the observation (session date, interval, `event_time` = interval
+  end, the bar's `ready_at`, the close) and the lineage (feed, basis, timeframe,
+  `source_hash`, the closing revision key and hash); the run id and the setup-instance id
+  are execution identity outside the canonical document. The key is the sha256 of the
+  canonical JSON of the nine identity fields only, so it identifies the setup instance's one
+  event (design 03) and a corrected revision that moves the trigger cannot create a second
+  one; the accepted wording included the interval and would have. Hand value for the fixture
+  event: 329 canonical bytes, `1aa36508…4a59`.
+- **Canonical result (`canonical-output-v1`).** `result.canonical_result_document` wraps the
+  unchanged #3 snapshot document under `snapshot` and adds `reclaim` (cutoff, session date,
+  feed, basis, timeframe, one evaluation per row with state, status, reason code, missing
+  names, interval counts, consumed bars and events) or `null` for a daily-only run;
+  `canonical_result_hash` is its sha256. This is the document #5's `swing verify` and #6
+  compare; `replay/comparison.compare_documents` lists every difference by path.
+- **Run record and the manifest's `as_of` (refinement).** The manifest's `as_of` is the
+  run's whole information boundary (root rule: never data learned after `as_of`), so it is
+  the stage-6 cutoff when stage 6 ran; the daily cutoff is the hashed configuration field
+  `snapshot_as_of` (never after `as_of`). `record.RunConfiguration` (`snapshot_as_of`, feed,
+  benchmark, sector proxies, the content hashes of the session list and the corporate-action
+  file, the stage-6 timeframe and basis or `null`) is the producer of `configuration_hash`
+  (sha256 of its canonical JSON; the #1 field set is unchanged); the hand-hashed fixture
+  configuration is 381 bytes, `5e43f35e…10cb`. `RunRecord` = that manifest, the execution
+  metadata apart (run id, clock times), the configuration, the dataset manifest's hashed
+  fields inline and the original `result_hash`; document `run-record-v1`; every recorded
+  hash is recomputed on load. The demo (#5) must store `sessions.csv` and
+  `corporate_actions.csv` in the raw archive, because the manifest's inputs do not list them.
+- **Replay outcomes.** `replay_original_run` reports `incompatible` (run mode, policy or
+  contract version, setup identity or hash), `non_reproducible` (a missing or damaged
+  retained object, naming every ref; a parse or contract error while evaluating; nothing is
+  substituted and no partial result exists), `reproduced`, `diverged` or `unverified` (no
+  recorded hash). The code revision and lock hash of the current checkout are compared only
+  when the caller supplies them and reported beside the result. The note and claim inputs
+  are resolved by hash and never used; the import scan in `test_replay.py` shows no network,
+  process or model module.
+- **Reason codes** added to `ReasonCode`: `base_broken`, `interval_missing`,
+  `interval_pending`, `session_ended`, `session_unknown`; `ReclaimState` is a separate
+  vocabulary, because extending `Stage` would change every #3 snapshot document.
+
+Status: implemented and verified on 2026-09-13 (worklog entry of that date): 446 tests (70
+new), the fixture reproduces the documented sequence (one `SYN-A1` event at 16:00:00Z,
+`SYN-A2` expired) and a replay under another run id reproduces the original hash while a
+correction stored later, a missing object, another setup hash or a wrong recorded hash give
+the explicit statuses. Persistence, `swing demo/replay/verify` and the calendar values stay
+with #5 and #7.

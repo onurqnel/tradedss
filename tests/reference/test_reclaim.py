@@ -1,0 +1,764 @@
+"""Independent references for the stage-6 reclaim state machine and its events (issue #4).
+
+The fixture sequence is the one `fixtures/demo/README.md` documents for 2026-08-28 (SYN-A1
+above, neutral, lost, neutral, reclaimed at the fifth close; SYN-A2 first breakout only);
+the pivot, boundary and epsilon are the hand values of `test_daily_funnel.py`; the
+idempotency key and the lineage hashes are `sha256sum` results over hand-written canonical
+documents (worklog 2026-09-11). Hand-built cases use a synthetic setup (P 50.00, epsilon 0.20,
+boundary 47.00) on a five-interval session. Nothing here derives an expectation from the
+module under test.
+"""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from swing.calculation.contracts import (
+    ContractError,
+    canonical_json_bytes,
+    make_bar_key,
+    make_bar_revision,
+    make_corporate_action_revision,
+)
+from swing.calculation.funnel import (
+    DailyInputs,
+    RunIdentity,
+    candidate_snapshot_document,
+    evaluate_daily,
+)
+from swing.calculation.numeric import MarketDecimalText
+from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
+from swing.calculation.reclaim import EVENT_KIND_RECLAIM, evaluate_reclaim
+from swing.calculation.result import (
+    EvaluationResult,
+    canonical_result_document,
+    canonical_result_hash,
+    reclaim_snapshot_document,
+    signal_event_document,
+)
+from swing.calculation.setup import SetupDefinition
+from swing.calculation.types import (
+    BarRevision,
+    CandidateSnapshot,
+    CorporateActionRevision,
+    CorporateActionType,
+    PriceBasis,
+    QualityStatus,
+    ReclaimEvaluation,
+    ReclaimInputs,
+    ReclaimSnapshot,
+    SessionWindow,
+    SetupInstance,
+    Timeframe,
+    WatchlistRow,
+)
+from swing.infrastructure.setups import load_setup_file
+from swing.ingestion.market_data import (
+    parse_bar_file,
+    parse_corporate_actions_file,
+    parse_instrument_file,
+    parse_sector_membership_file,
+    parse_session_file,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_DIR = ROOT / "fixtures" / "demo"
+FEED = "fixture"
+DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
+RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
+RUN = RunIdentity(
+    calculation_run_id="run-test-0001",
+    dataset_manifest_hash="b0a59cd6" + "0" * 56,
+    created_at=datetime(2026, 8, 27, 20, 6, tzinfo=UTC),
+)
+SESSIONS = parse_session_file((FIXTURE_DIR / "sessions.csv").read_bytes())
+CORPORATE_ACTIONS = parse_corporate_actions_file(
+    (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
+)
+
+# sha256sum of the hand-written 329-byte canonical key document {"epsilon":"0.17000000",
+# "event_kind":"reclaim_observed","expires_at":"2026-08-28T20:00:00.000000Z","instrument_id":
+# "SYN-A1","pivot":"100.00000000","setup_as_of":"2026-08-27T20:05:00.000000Z",
+# "setup_definition_hash":"ffaaf7a9...ca61","setup_id":"base_reclaim","setup_version":"v1"}
+EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
+TRIGGER_SOURCE_HASH = "6d7849ad1110f992b488f709752a3411a87290551b390ae3fb983499f6d6a3f3"
+TRIGGER_CLOSING_HASH = "03a75093842e3d1f2aab8fa9991be046917dc6c38c9c8be3d65fb39471e928af"
+INTERVAL_STARTS = [
+    f"2026-08-28T{hour:02d}:{minute:02d}:00.000000Z"
+    for hour, minute in (
+        (13, 30),
+        (14, 0),
+        (14, 30),
+        (15, 0),
+        (15, 30),
+        (16, 0),
+        (16, 30),
+        (17, 0),
+        (17, 30),
+        (18, 0),
+        (18, 30),
+        (19, 0),
+        (19, 30),
+    )
+]
+
+
+def _read_bars(relative: str) -> tuple[BarRevision, ...]:
+    data = (FIXTURE_DIR / relative).read_bytes()
+    return parse_bar_file(data, feed=FEED, raw_object_hash=hashlib.sha256(data).hexdigest())
+
+
+def _daily_bars() -> tuple[BarRevision, ...]:
+    bars: list[BarRevision] = []
+    for path in sorted((FIXTURE_DIR / "bars" / "daily").glob("*.csv")):
+        bars.extend(_read_bars(f"bars/daily/{path.name}"))
+    return tuple(bars)
+
+
+def _minute_bars() -> tuple[BarRevision, ...]:
+    bars: list[BarRevision] = []
+    for path in sorted((FIXTURE_DIR / "bars" / "minute").glob("*.csv")):
+        bars.extend(_read_bars(f"bars/minute/{path.name}"))
+    return tuple(bars)
+
+
+@pytest.fixture(scope="module")
+def setup() -> SetupDefinition:
+    return load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=ROOT / "schemas")
+
+
+@pytest.fixture(scope="module")
+def snapshot(setup: SetupDefinition) -> CandidateSnapshot:
+    manifest = json.loads((FIXTURE_DIR / "manifest.json").read_text(encoding="utf-8"))
+    sectors = manifest["fixture"]["sectors"]
+    inputs = DailyInputs(
+        instruments=parse_instrument_file(
+            (FIXTURE_DIR / "instruments/instruments.csv").read_bytes()
+        ),
+        sector_memberships=parse_sector_membership_file(
+            (FIXTURE_DIR / "instruments/sector_membership.csv").read_bytes()
+        ),
+        sector_proxies={name: item["proxy"] for name, item in sectors.items()},
+        benchmark_instrument_id=manifest["fixture"]["benchmark"],
+        sessions=SESSIONS,
+        bars=_daily_bars(),
+        corporate_actions=CORPORATE_ACTIONS,
+        feed=FEED,
+    )
+    return evaluate_daily(inputs, setup, as_of=DAILY_AS_OF, run=RUN)
+
+
+@pytest.fixture(scope="module")
+def minutes() -> tuple[BarRevision, ...]:
+    return _minute_bars()
+
+
+def _inputs(
+    snapshot: CandidateSnapshot,
+    minutes: tuple[BarRevision, ...],
+    *,
+    corporate_actions: tuple[CorporateActionRevision, ...] | None = CORPORATE_ACTIONS,
+    sessions: tuple[SessionWindow, ...] = SESSIONS,
+) -> ReclaimInputs:
+    return ReclaimInputs(
+        snapshot=snapshot,
+        sessions=sessions,
+        bars=minutes,
+        corporate_actions=corporate_actions,
+        feed=FEED,
+        price_basis=PriceBasis.RAW,
+    )
+
+
+@pytest.fixture(scope="module")
+def reclaim(snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]) -> ReclaimSnapshot:
+    return evaluate_reclaim(_inputs(snapshot, minutes), as_of=RECLAIM_AS_OF, run=RUN)
+
+
+def _evaluation(reclaim: ReclaimSnapshot, instrument_id: str) -> ReclaimEvaluation:
+    matches = [e for e in reclaim.evaluations if e.instrument_id == instrument_id]
+    assert len(matches) == 1, instrument_id
+    return matches[0]
+
+
+def _observed(evaluation: ReclaimEvaluation) -> list[tuple[str, ReclaimState]]:
+    return [(str(bar.close), bar.state) for bar in evaluation.bars]
+
+
+# --- the fixture sequence -----------------------------------------------------------------
+
+
+def test_syn_a1_reclaims_once_with_the_documented_sequence(
+    reclaim: ReclaimSnapshot, setup: SetupDefinition
+) -> None:
+    a1 = _evaluation(reclaim, "SYN-A1")
+    assert (a1.state, a1.status, a1.reason_code, a1.missing) == (
+        ReclaimState.RECLAIMED,
+        StageStatus.PASS,
+        None,
+        (),
+    )
+    assert (a1.rank, a1.intervals_expected, a1.intervals_available) == (1, 13, 13)
+    # the first breakout is not a signal, equality at P +- epsilon changes nothing, the walk
+    # stops at the event: no bar after the reclaim is recorded and none emits a second event
+    assert _observed(a1) == [
+        ("100.40", ReclaimState.ABOVE),
+        ("100.17", ReclaimState.ABOVE),
+        ("99.70", ReclaimState.LOST),
+        ("99.83", ReclaimState.LOST),
+        ("100.50", ReclaimState.RECLAIMED),
+    ]
+    assert len(a1.events) == 1
+    event = a1.events[0]
+    assert event.event_kind == EVENT_KIND_RECLAIM == "reclaim_observed"
+    assert event.instrument_id == "SYN-A1"
+    assert (event.setup_id, event.setup_version) == ("base_reclaim", "v1")
+    assert event.setup_definition_hash == setup.definition_hash
+    assert event.setup_as_of == DAILY_AS_OF
+    assert event.expires_at == datetime(2026, 8, 28, 20, 0, tzinfo=UTC)
+    assert (event.pivot, event.epsilon) == (Decimal("100.00000000"), Decimal("0.17000000"))
+    assert event.session_date == date(2026, 8, 28)
+    assert event.interval_start == datetime(2026, 8, 28, 15, 30, tzinfo=UTC)
+    assert event.interval_end == datetime(2026, 8, 28, 16, 0, tzinfo=UTC)
+    assert event.event_time == datetime(2026, 8, 28, 16, 0, tzinfo=UTC)
+    assert event.ready_at == datetime(2026, 8, 28, 16, 1, tzinfo=UTC)
+    assert event.close == Decimal("100.50")
+    assert (event.feed, event.price_basis, event.timeframe) == (
+        FEED,
+        PriceBasis.RAW,
+        Timeframe.THIRTY_MINUTE,
+    )
+    assert event.bar_source_hash == TRIGGER_SOURCE_HASH
+    assert event.closing_revision_hash == TRIGGER_CLOSING_HASH
+    assert event.closing_revision_key == make_bar_key(
+        instrument_id="SYN-A1",
+        feed=FEED,
+        timeframe=Timeframe.MINUTE,
+        interval_start=datetime(2026, 8, 28, 15, 59, tzinfo=UTC),
+        price_basis=PriceBasis.RAW,
+    )
+    assert event.idempotency_key == EVENT_KEY
+    assert event.calculation_run_id == RUN.calculation_run_id
+    assert event.setup_instance_id == "run-test-0001:SYN-A1"
+    assert reclaim.events == (event,)
+
+
+def test_syn_a2_breaks_out_once_and_expires_without_an_event(reclaim: ReclaimSnapshot) -> None:
+    a2 = _evaluation(reclaim, "SYN-A2")
+    assert (a2.state, a2.status, a2.reason_code, a2.missing) == (
+        ReclaimState.EXPIRED,
+        StageStatus.FAIL,
+        ReasonCode.SESSION_ENDED,
+        (),
+    )
+    assert (a2.rank, a2.intervals_expected, a2.intervals_available) == (2, 13, 13)
+    observed = _observed(a2)
+    assert len(observed) == 13
+    # 109.80 lies inside [109.495, 109.905]; 110.00 breaks out; nothing closes below 109.495
+    assert observed[0] == ("109.80", ReclaimState.WAIT_ABOVE)
+    assert observed[1] == ("110.00", ReclaimState.ABOVE)
+    assert {state for _, state in observed[1:]} == {ReclaimState.ABOVE}
+    assert a2.events == ()
+
+
+def test_the_reclaim_snapshot_carries_cutoff_session_and_identity(
+    reclaim: ReclaimSnapshot,
+) -> None:
+    assert reclaim.as_of == RECLAIM_AS_OF
+    assert reclaim.session_date == date(2026, 8, 28)
+    assert (reclaim.feed, reclaim.price_basis, reclaim.timeframe) == (
+        FEED,
+        PriceBasis.RAW,
+        Timeframe.THIRTY_MINUTE,
+    )
+    assert reclaim.calculation_run_id == RUN.calculation_run_id
+    assert reclaim.created_at == RUN.created_at
+    assert [(e.rank, e.instrument_id) for e in reclaim.evaluations] == [
+        (1, "SYN-A1"),
+        (2, "SYN-A2"),
+    ]
+
+
+# --- cutoff availability -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("as_of", "state", "available", "missing_from"),
+    [
+        # interval 5 (15:30-16:00) has ended but its last minute is ready only at 16:01:00Z
+        (datetime(2026, 8, 28, 15, 59, 59, tzinfo=UTC), ReclaimState.LOST, 4, 4),
+        (datetime(2026, 8, 28, 16, 0, 30, tzinfo=UTC), ReclaimState.LOST, 4, 4),
+        # before the session opens nothing is available
+        (datetime(2026, 8, 28, 13, 0, tzinfo=UTC), ReclaimState.WAIT_ABOVE, 0, 0),
+    ],
+)
+def test_delayed_or_absent_data_cannot_trigger(
+    snapshot: CandidateSnapshot,
+    minutes: tuple[BarRevision, ...],
+    as_of: datetime,
+    state: ReclaimState,
+    available: int,
+    missing_from: int,
+) -> None:
+    a1 = _evaluation(evaluate_reclaim(_inputs(snapshot, minutes), as_of=as_of, run=RUN), "SYN-A1")
+    assert (a1.state, a1.status, a1.reason_code) == (
+        state,
+        StageStatus.UNKNOWN,
+        ReasonCode.INTERVAL_PENDING,
+    )
+    assert a1.intervals_available == available
+    assert list(a1.missing) == INTERVAL_STARTS[missing_from:]
+    assert a1.events == ()
+
+
+def test_the_event_appears_when_the_triggering_bar_becomes_ready(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    at_ready = evaluate_reclaim(
+        _inputs(snapshot, minutes), as_of=datetime(2026, 8, 28, 16, 1, tzinfo=UTC), run=RUN
+    )
+    a1 = _evaluation(at_ready, "SYN-A1")
+    assert a1.state is ReclaimState.RECLAIMED and a1.status is StageStatus.PASS
+    assert a1.intervals_available == 5
+    assert len(a1.events) == 1 and a1.events[0].idempotency_key == EVENT_KEY
+
+
+def test_the_last_interval_is_pending_not_expired_until_it_is_ready(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    # the session closed at 20:00:00Z but the 19:30 bar is ready only at 20:01:00Z
+    pending = evaluate_reclaim(
+        _inputs(snapshot, minutes), as_of=datetime(2026, 8, 28, 20, 0, 30, tzinfo=UTC), run=RUN
+    )
+    a2 = _evaluation(pending, "SYN-A2")
+    assert (a2.state, a2.status, a2.reason_code) == (
+        ReclaimState.ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.INTERVAL_PENDING,
+    )
+    assert a2.intervals_available == 12 and list(a2.missing) == INTERVAL_STARTS[12:]
+    ended = evaluate_reclaim(
+        _inputs(snapshot, minutes), as_of=datetime(2026, 8, 28, 20, 1, tzinfo=UTC), run=RUN
+    )
+    assert _evaluation(ended, "SYN-A2").state is ReclaimState.EXPIRED
+
+
+def test_the_cutoff_cannot_precede_the_snapshot_and_must_be_aware(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    with pytest.raises(ContractError):
+        evaluate_reclaim(
+            _inputs(snapshot, minutes), as_of=datetime(2026, 8, 27, 20, 4, tzinfo=UTC), run=RUN
+        )
+    with pytest.raises(ValueError):
+        evaluate_reclaim(_inputs(snapshot, minutes), as_of=datetime(2026, 8, 28, 20, 5), run=RUN)  # noqa: DTZ001
+
+
+# --- identity and documents --------------------------------------------------------------
+
+
+def test_execution_identity_changes_neither_the_key_nor_the_documents(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...], reclaim: ReclaimSnapshot
+) -> None:
+    other = evaluate_reclaim(
+        _inputs(snapshot, minutes),
+        as_of=RECLAIM_AS_OF,
+        run=RunIdentity(
+            calculation_run_id="run-test-0002",
+            dataset_manifest_hash=RUN.dataset_manifest_hash,
+            created_at=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+        ),
+    )
+    assert other.events[0].idempotency_key == reclaim.events[0].idempotency_key == EVENT_KEY
+    assert other.events[0].calculation_run_id == "run-test-0002"
+    assert signal_event_document(other.events[0]) == signal_event_document(reclaim.events[0])
+    assert reclaim_snapshot_document(other) == reclaim_snapshot_document(reclaim)
+    text = canonical_json_bytes(reclaim_snapshot_document(reclaim)).decode("ascii")
+    assert "run-test-0001" not in text and "2026-08-27T20:06" not in text
+    assert "run-test-0001:SYN-A1" not in text
+
+
+def test_the_event_document_is_the_documented_contract(
+    reclaim: ReclaimSnapshot, setup: SetupDefinition
+) -> None:
+    assert signal_event_document(reclaim.events[0]) == {
+        "event_kind": "reclaim_observed",
+        "instrument_id": "SYN-A1",
+        "setup_id": "base_reclaim",
+        "setup_version": "v1",
+        "setup_definition_hash": setup.definition_hash,
+        "setup_as_of": "2026-08-27T20:05:00.000000Z",
+        "expires_at": "2026-08-28T20:00:00.000000Z",
+        "pivot": "100.00000000",
+        "epsilon": "0.17000000",
+        "session_date": "2026-08-28",
+        "interval_start": "2026-08-28T15:30:00.000000Z",
+        "interval_end": "2026-08-28T16:00:00.000000Z",
+        "event_time": "2026-08-28T16:00:00.000000Z",
+        "ready_at": "2026-08-28T16:01:00.000000Z",
+        "close": "100.50000000",
+        "feed": "fixture",
+        "price_basis": "raw",
+        "timeframe": "30m",
+        "bar_source_hash": TRIGGER_SOURCE_HASH,
+        "closing_revision": {
+            "key": "SYN-A1|fixture|1m|2026-08-28T15:59:00.000000Z|raw",
+            "content_hash": TRIGGER_CLOSING_HASH,
+        },
+        "idempotency_key": EVENT_KEY,
+    }
+
+
+def test_the_canonical_result_wraps_the_snapshot_and_the_reclaim(
+    snapshot: CandidateSnapshot, reclaim: ReclaimSnapshot
+) -> None:
+    result = EvaluationResult(snapshot=snapshot, reclaim=reclaim)
+    document = canonical_result_document(result)
+    assert set(document) == {"canonical_output_contract_version", "snapshot", "reclaim"}
+    assert document["canonical_output_contract_version"] == "canonical-output-v1"
+    assert document["snapshot"] == candidate_snapshot_document(snapshot)
+    assert document["reclaim"] == reclaim_snapshot_document(reclaim)
+    reclaim_document = document["reclaim"]
+    assert isinstance(reclaim_document, dict)
+    assert reclaim_document["as_of"] == "2026-08-28T20:05:00.000000Z"
+    assert reclaim_document["session_date"] == "2026-08-28"
+    evaluations = reclaim_document["evaluations"]
+    assert isinstance(evaluations, list) and len(evaluations) == 2
+    first = evaluations[0]
+    assert isinstance(first, dict)
+    assert (first["instrument_id"], first["state"], first["status"], first["reason_code"]) == (
+        "SYN-A1",
+        "reclaimed",
+        "pass",
+        None,
+    )
+    assert first["intervals"] == {"expected": 13, "available": 13}
+    assert first["bars"] == [
+        {"interval_start": INTERVAL_STARTS[i], "interval_end": end, "close": close, "state": state}
+        for i, (end, close, state) in enumerate(
+            (
+                ("2026-08-28T14:00:00.000000Z", "100.40000000", "above"),
+                ("2026-08-28T14:30:00.000000Z", "100.17000000", "above"),
+                ("2026-08-28T15:00:00.000000Z", "99.70000000", "lost"),
+                ("2026-08-28T15:30:00.000000Z", "99.83000000", "lost"),
+                ("2026-08-28T16:00:00.000000Z", "100.50000000", "reclaimed"),
+            )
+        )
+    ]
+    assert len(canonical_result_hash(result)) == 64
+    daily_only = canonical_result_document(EvaluationResult(snapshot=snapshot, reclaim=None))
+    assert daily_only["reclaim"] is None
+    assert canonical_result_hash(EvaluationResult(snapshot=snapshot, reclaim=None)) != (
+        canonical_result_hash(result)
+    )
+
+
+# --- missing inputs and splits -----------------------------------------------------------
+
+
+def test_no_corporate_action_source_cannot_trigger(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    blind = evaluate_reclaim(
+        _inputs(snapshot, minutes, corporate_actions=None), as_of=RECLAIM_AS_OF, run=RUN
+    )
+    a1 = _evaluation(blind, "SYN-A1")
+    assert (a1.state, a1.status, a1.reason_code) == (
+        ReclaimState.WAIT_ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.CORPORATE_ACTIONS_UNKNOWN,
+    )
+    assert a1.missing == ("corporate_actions",)
+    assert a1.bars == () and a1.events == () and blind.events == ()
+
+
+def _split(effective: date, known_at: datetime) -> CorporateActionRevision:
+    return make_corporate_action_revision(
+        instrument_id="SYN-A1",
+        action_type=CorporateActionType.SPLIT,
+        announced_date=effective - timedelta(days=7),
+        effective_date=effective,
+        ratio_numerator=2,
+        ratio_denominator=1,
+        amount_text=None,
+        currency="USD",
+        known_at=known_at,
+        source="hand",
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "state", "status", "reason"),
+    [
+        # learned intraday, effective on the reclaim session: the pivot's share unit moves
+        (
+            _split(date(2026, 8, 28), datetime(2026, 8, 28, 12, 0, tzinfo=UTC)),
+            ReclaimState.INVALID,
+            StageStatus.FAIL,
+            ReasonCode.SPLIT_PENDING,
+        ),
+        # learned after the daily cutoff, effective before it: the frozen levels are unresolved
+        (
+            _split(date(2026, 8, 20), datetime(2026, 8, 27, 21, 0, tzinfo=UTC)),
+            ReclaimState.INVALID,
+            StageStatus.FAIL,
+            ReasonCode.SPLIT_UNRESOLVED,
+        ),
+        # learned after the stage-6 cutoff: invisible
+        (
+            _split(date(2026, 8, 28), datetime(2026, 8, 28, 20, 6, tzinfo=UTC)),
+            ReclaimState.RECLAIMED,
+            StageStatus.PASS,
+            None,
+        ),
+        # known at the daily cutoff and effective before it: stage 5 checked the series
+        (
+            _split(date(2026, 8, 20), datetime(2026, 8, 20, 21, 0, tzinfo=UTC)),
+            ReclaimState.RECLAIMED,
+            StageStatus.PASS,
+            None,
+        ),
+        # a dividend never gates
+        (
+            make_corporate_action_revision(
+                instrument_id="SYN-A1",
+                action_type=CorporateActionType.CASH_DIVIDEND,
+                announced_date=date(2026, 8, 21),
+                effective_date=date(2026, 8, 28),
+                ratio_numerator=None,
+                ratio_denominator=None,
+                amount_text=MarketDecimalText("0.25"),
+                currency="USD",
+                known_at=datetime(2026, 8, 28, 12, 0, tzinfo=UTC),
+                source="hand",
+            ),
+            ReclaimState.RECLAIMED,
+            StageStatus.PASS,
+            None,
+        ),
+    ],
+)
+def test_splits_learned_late_invalidate_the_frozen_setup(
+    snapshot: CandidateSnapshot,
+    minutes: tuple[BarRevision, ...],
+    action: CorporateActionRevision,
+    state: ReclaimState,
+    status: StageStatus,
+    reason: ReasonCode | None,
+) -> None:
+    evaluated = evaluate_reclaim(
+        _inputs(snapshot, minutes, corporate_actions=(*CORPORATE_ACTIONS, action)),
+        as_of=RECLAIM_AS_OF,
+        run=RUN,
+    )
+    a1 = _evaluation(evaluated, "SYN-A1")
+    assert (a1.state, a1.status, a1.reason_code) == (state, status, reason)
+    assert (len(a1.events) == 1) == (state is ReclaimState.RECLAIMED)
+    if state is ReclaimState.INVALID:
+        assert a1.bars == ()
+
+
+def test_no_session_closing_at_the_expiry_is_unknown(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    without_next = tuple(s for s in SESSIONS if s.session_date != date(2026, 8, 28))
+    evaluated = evaluate_reclaim(
+        _inputs(snapshot, minutes, sessions=without_next), as_of=RECLAIM_AS_OF, run=RUN
+    )
+    a1 = _evaluation(evaluated, "SYN-A1")
+    assert (a1.state, a1.status, a1.reason_code) == (
+        ReclaimState.WAIT_ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.SESSION_UNKNOWN,
+    )
+    assert a1.missing == ("session",)
+    assert (a1.intervals_expected, a1.intervals_available) == (0, 0)
+
+
+# --- hand-built cases --------------------------------------------------------------------
+
+
+HAND_SESSIONS = (
+    SessionWindow(
+        session_date=date(2026, 8, 27),
+        open_at=datetime(2026, 8, 27, 13, 30, tzinfo=UTC),
+        close_at=datetime(2026, 8, 27, 20, 0, tzinfo=UTC),
+    ),
+    SessionWindow(
+        session_date=date(2026, 8, 28),
+        open_at=datetime(2026, 8, 28, 13, 30, tzinfo=UTC),
+        close_at=datetime(2026, 8, 28, 16, 0, tzinfo=UTC),  # five closed intervals
+    ),
+)
+HAND_EXPIRY = datetime(2026, 8, 28, 16, 0, tzinfo=UTC)
+
+
+def _hand_snapshot() -> CandidateSnapshot:
+    instance = SetupInstance(
+        setup_instance_id="run-hand:HAND",
+        setup_id="base_reclaim",
+        setup_version="v1",
+        instrument_id="HAND",
+        calculation_run_id="run-hand",
+        pivot=Decimal("50.00000000"),
+        invalidation_boundary=Decimal("47.00000000"),
+        epsilon=Decimal("0.20000000"),
+        as_of=DAILY_AS_OF,
+        created_at=DAILY_AS_OF + timedelta(minutes=1),
+        expires_at=HAND_EXPIRY,
+    )
+    row = WatchlistRow(
+        rank=1,
+        instrument_id="HAND",
+        sector="S",
+        sector_relative_strength=Decimal("0.01000000"),
+        relative_return=Decimal("0.02000000"),
+        base_width=Decimal("0.05000000"),
+        median_dollar_volume=Decimal("30000000.00000000"),
+        setup_instance=instance,
+    )
+    return CandidateSnapshot(
+        as_of=DAILY_AS_OF,
+        session_date=date(2026, 8, 27),
+        next_session_date=date(2026, 8, 28),
+        calculation_run_id="run-hand",
+        dataset_manifest_hash="0" * 64,
+        setup_id="base_reclaim",
+        setup_version="v1",
+        setup_definition_hash="1" * 64,
+        numeric_policy_version="decimal-v1",
+        time_policy_version="utc-v1",
+        created_at=DAILY_AS_OF + timedelta(minutes=1),
+        sectors=(),
+        evaluations=(),
+        stage_counts=(),
+        watchlist=(row,),
+        beyond_limit=(),
+    )
+
+
+def _hand_minutes(closes: Sequence[str | None]) -> tuple[BarRevision, ...]:
+    """Thirty flat minutes per interval at the given close; None leaves the interval empty."""
+    session = HAND_SESSIONS[1]
+    bars: list[BarRevision] = []
+    for number, close in enumerate(closes):
+        if close is None:
+            continue
+        for k in range(30):
+            start = session.open_at + timedelta(minutes=30 * number + k)
+            key = make_bar_key(
+                instrument_id="HAND",
+                feed="hand",
+                timeframe=Timeframe.MINUTE,
+                interval_start=start,
+                price_basis=PriceBasis.RAW,
+            )
+            bars.append(
+                make_bar_revision(
+                    key,
+                    interval_end=start + timedelta(minutes=1),
+                    open_text=MarketDecimalText(close),
+                    high_text=MarketDecimalText(close),
+                    low_text=MarketDecimalText(close),
+                    close_text=MarketDecimalText(close),
+                    volume_text=MarketDecimalText("100"),
+                    is_closed=True,
+                    quality_status=QualityStatus.OK,
+                    provider_available_at=None,
+                    received_at=start + timedelta(minutes=1, seconds=5),
+                    ready_at=start + timedelta(minutes=2),
+                    raw_object_hash="0" * 64,
+                )
+            )
+    return tuple(bars)
+
+
+def _hand(closes: Sequence[str | None]) -> ReclaimEvaluation:
+    inputs = ReclaimInputs(
+        snapshot=_hand_snapshot(),
+        sessions=HAND_SESSIONS,
+        bars=_hand_minutes(closes),
+        corporate_actions=(),
+        feed="hand",
+        price_basis=PriceBasis.RAW,
+    )
+    evaluated = evaluate_reclaim(
+        inputs,
+        as_of=datetime(2026, 8, 28, 16, 5, tzinfo=UTC),
+        run=RunIdentity("run-hand-2", "0" * 64, datetime(2026, 8, 28, 16, 5, tzinfo=UTC)),
+    )
+    (evaluation,) = evaluated.evaluations
+    return evaluation
+
+
+def test_the_first_breakout_alone_is_not_a_reclaim() -> None:
+    evaluation = _hand(["50.30", "50.40", "50.50", "50.10", "50.15"])
+    assert (evaluation.state, evaluation.reason_code) == (
+        ReclaimState.EXPIRED,
+        ReasonCode.SESSION_ENDED,
+    )
+    assert [state for _, state in _observed(evaluation)] == [ReclaimState.ABOVE] * 5
+    assert evaluation.events == ()
+
+
+def test_a_close_below_the_boundary_invalidates_and_a_later_reclaim_emits_nothing() -> None:
+    evaluation = _hand(["50.30", "49.70", "46.90", "50.30", "50.40"])
+    assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
+        ReclaimState.INVALID,
+        StageStatus.FAIL,
+        ReasonCode.BASE_BROKEN,
+    )
+    assert _observed(evaluation) == [
+        ("50.30", ReclaimState.ABOVE),
+        ("49.70", ReclaimState.LOST),
+        ("46.90", ReclaimState.INVALID),
+    ]
+    assert evaluation.events == ()
+
+
+def test_a_close_exactly_at_the_boundary_is_not_a_break() -> None:
+    evaluation = _hand(["50.30", "49.70", "47.00", "50.30", "50.40"])
+    assert evaluation.state is ReclaimState.RECLAIMED
+    assert _observed(evaluation)[2] == ("47.00", ReclaimState.LOST)
+    assert len(evaluation.events) == 1
+    assert evaluation.events[0].event_time == datetime(2026, 8, 28, 15, 30, tzinfo=UTC)
+
+
+def test_a_gap_before_a_later_bar_invalidates() -> None:
+    evaluation = _hand(["50.30", None, "49.70", "50.30", "50.40"])
+    assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
+        ReclaimState.INVALID,
+        StageStatus.FAIL,
+        ReasonCode.INTERVAL_MISSING,
+    )
+    assert evaluation.missing == ("2026-08-28T14:00:00.000000Z",)
+    assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 4)
+    assert _observed(evaluation) == [("50.30", ReclaimState.ABOVE)]
+    assert evaluation.events == ()
+
+
+def test_closes_on_the_band_edges_never_move_the_state() -> None:
+    evaluation = _hand(["50.20", "49.80", "50.20", "49.80", "50.20"])
+    assert evaluation.state is ReclaimState.EXPIRED
+    assert [state for _, state in _observed(evaluation)] == [ReclaimState.WAIT_ABOVE] * 5
+    assert evaluation.events == ()
+
+
+def test_the_reclaim_is_terminal_and_emits_exactly_one_event() -> None:
+    evaluation = _hand(["50.30", "49.70", "50.30", "49.70", "50.30"])
+    assert evaluation.state is ReclaimState.RECLAIMED
+    assert len(_observed(evaluation)) == 3 and len(evaluation.events) == 1
+    event = evaluation.events[0]
+    assert event.event_time == datetime(2026, 8, 28, 15, 0, tzinfo=UTC)
+    assert event.ready_at == datetime(2026, 8, 28, 15, 1, tzinfo=UTC)
+    assert len(event.idempotency_key) == 64 and event.idempotency_key != EVENT_KEY
+    assert (event.pivot, event.epsilon, event.expires_at) == (
+        Decimal("50.00000000"),
+        Decimal("0.20000000"),
+        HAND_EXPIRY,
+    )

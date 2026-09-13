@@ -10,6 +10,7 @@ from swing.calculation.contracts import make_bar_revision
 from swing.calculation.features import n_session_return
 from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
 from swing.calculation.numeric import MarketDecimalText, to_policy_decimal
+from swing.calculation.reclaim import evaluate_reclaim
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
     BarKey,
@@ -71,3 +72,9 @@ if TYPE_CHECKING:
             run=run,
         )
         n_session_return(raw.raw_value_text, Decimal(1))  # type: ignore[arg-type]
+
+    def _check_reclaim_boundary(
+        raw: LLMExtractedRawData, instant: datetime, run: RunIdentity
+    ) -> None:
+        # Stage 6 reads the daily snapshot and minute revisions; a claim is neither.
+        evaluate_reclaim(raw, as_of=instant, run=run)  # type: ignore[arg-type]
