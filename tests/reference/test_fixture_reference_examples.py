@@ -41,6 +41,17 @@ def _closes(instrument_id: str, basis: str = "raw") -> list[Decimal]:
     return [Decimal(r["close"]) for r in _rows(f"bars/daily/{instrument_id}.{basis}.csv")]
 
 
+def _closes_by_session(instrument_id: str, basis: str) -> list[Decimal | None]:
+    """Closes aligned to the session list, so an index is a session offset even for a gapped
+    file: `SYN-A8` lacks 2026-08-14 (session 250), and its row -61 is 2026-06-01 while
+    session 199 is 2026-06-02."""
+    by_date = {
+        r["interval_start"][:10]: Decimal(r["close"])
+        for r in _rows(f"bars/daily/{instrument_id}.{basis}.csv")
+    }
+    return [by_date.get(session["session_date"]) for session in _rows("sessions.csv")]
+
+
 def _true_ranges(rows: list[dict[str, str]]) -> list[Decimal]:
     ranges = []
     for previous, row in zip(rows, rows[1:], strict=False):
@@ -302,18 +313,26 @@ def test_syn_a4_passes_consolidation_but_fails_the_accumulation_proxy() -> None:
         assert canonical_numeric_text(closes[259] / closes[199] - 1) == "0.08583691"
 
 
-# Leader ordering inside SYN-A by R60 (all on the split_adjusted basis, C_199 -> C_259):
+# Leader ordering inside SYN-A by R60 (all on the split_adjusted basis, C_199 -> C_259, both
+# session indexes of the 261-session list, never row offsets):
 #   A1 0.10974930 > A2 0.09418838 > A4 0.08583691 > A6 0.07509387 > A9 0.06006006 = A10 ... > A3
+# SYN-A8 (gapped, close_0 40.00, step 0.05): C_199 = 49.95, C_259 = 52.95,
+#   R60 = 3.00 / 49.95 = 0.060060060060... -> 0.06006006 (a row offset would give 49.90 and
+#   0.06112224, the value the 2026-09-13 review reproduced).
 def test_r60_ranks_the_two_candidates_first_in_their_sector() -> None:
     with numeric_localcontext():
         r60 = {}
         for n in range(1, 11):
             instrument_id = f"SYN-A{n}"
-            closes = _closes(instrument_id, "split_adjusted")
-            r60[instrument_id] = closes[-1] / closes[-61] - 1
+            closes = _closes_by_session(instrument_id, "split_adjusted")
+            c_259, c_199 = closes[259], closes[199]
+            assert c_259 is not None and c_199 is not None
+            r60[instrument_id] = c_259 / c_199 - 1
         ordered = sorted(r60, key=lambda k: (-r60[k], k))
         assert ordered[:3] == ["SYN-A1", "SYN-A2", "SYN-A4"]
         assert canonical_numeric_text(r60["SYN-A6"]) == "0.07509387"
+        assert canonical_numeric_text(r60["SYN-A8"]) == "0.06006006"
+        assert _closes_by_session("SYN-A8", "split_adjusted")[250] is None
 
 
 # 30-minute closes on the following session 2026-08-28 (13 closed intervals, EDT), aggregated
