@@ -56,7 +56,8 @@ numbers below are [01](01-architecture.md), [02](02-data-model.md),
 | [#3](https://github.com/onurqnel/swing-trade/issues/3) | [MVP P0] Implement the daily Python funnel (stages 1–5 of the six-stage funnel) and versioned setup | #1–#2 | 01, 02, 03, 06 |
 | [#10](https://github.com/onurqnel/swing-trade/issues/10) | [MVP P0] Fix the daily funnel review findings before #4 (follow-up to #3) | #3 | ADR "Daily funnel and `base_reclaim_v1`", README "Daily funnel engine (#3)" |
 | [#4](https://github.com/onurqnel/swing-trade/issues/4) | [MVP P0] Implement closed-bar aggregation and reclaim replay | #1–#3, #10 and #7 (the #7 edge is stated in #7's Dependencies) | 02, 03, 06 |
-| [#5](https://github.com/onurqnel/swing-trade/issues/5) | [MVP P1] Wire the offline demo CLI and provenance-linked reports | #1–#4 | 01, 02, 06 |
+| [#12](https://github.com/onurqnel/swing-trade/issues/12) | [MVP P0] Fix the stage-6 and replay review findings before #5 (follow-up to #4) | #4 | ADR "Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)", README "Stage 6, events and replay (#4)" |
+| [#5](https://github.com/onurqnel/swing-trade/issues/5) | [MVP P1] Wire the offline demo CLI and provenance-linked reports | #1–#4 and #12 | 01, 02, 06 |
 | [#6](https://github.com/onurqnel/swing-trade/issues/6) | [MVP P1] Verify point-in-time replay and the offline acceptance suite | #1–#5 | 06, 03, 02, [tests/reference/README.md](../../tests/reference/README.md) |
 | [#7](https://github.com/onurqnel/swing-trade/issues/7) | [MVP P0] Version the session calendar and time-zone data for America/New_York sessions | #1, or coordinated field names | 03 sessions paragraph; ADR utc-v1 |
 | [#8](https://github.com/onurqnel/swing-trade/issues/8) | [MVP P1] Restore Playwright browser scenarios under web/tests/ | none of #1–#6; the presentation skeleton | ADR presentation skeleton, `web/CLAUDE.md`, `web/playwright.config.ts` |
