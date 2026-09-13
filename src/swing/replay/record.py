@@ -11,7 +11,6 @@ in a loaded document is recomputed and a mismatch is a `RecordError`, never trus
 """
 
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,10 +26,12 @@ from swing.calculation.contracts import (
     make_calculation_run_manifest,
     make_dataset_manifest,
     make_dataset_manifest_input,
+    require_sha256,
     require_text,
     sha256_hex,
 )
 from swing.calculation.numeric import NumericPolicyError
+from swing.calculation.reclaim import RECLAIM_PRICE_BASIS, RECLAIM_TIMEFRAME
 from swing.calculation.timebase import (
     TimePolicyError,
     canonical_instant_text,
@@ -48,10 +49,7 @@ from swing.calculation.types import (
 from swing.ingestion.market_data import BarFileError, parse_calendar_date
 
 RUN_RECORD_VERSION: Final = "run-record-v1"
-RECLAIM_TIMEFRAME: Final = Timeframe.THIRTY_MINUTE
-"""The only stage-6 timeframe this engine implements (design 03)."""
 
-_SHA256_HEX: Final = re.compile(r"^[0-9a-f]{64}$")
 _RECORD_KEYS: Final = frozenset(
     {"record_version", "manifest", "execution", "configuration", "dataset_manifest", "result_hash"}
 )
@@ -152,23 +150,33 @@ def make_run_record(
             require_text("sector", sector)
             require_text("sector proxy", proxy)
         require_text("calculation_run_id", execution.calculation_run_id)
+        require_sha256("session_list_hash", configuration.session_list_hash)
+        if configuration.corporate_actions_hash is not None:
+            require_sha256("corporate_actions_hash", configuration.corporate_actions_hash)
+        if result_hash is not None:
+            require_sha256("result_hash", result_hash)
         snapshot_as_of = to_utc_instant(configuration.snapshot_as_of)
         started_at = to_utc_instant(execution.started_at)
         finished_at = to_optional_utc_instant(execution.finished_at)
     except (ContractError, TimePolicyError) as error:
         raise RecordError(str(error)) from error
-    _require_sha256("session_list_hash", configuration.session_list_hash)
-    if configuration.corporate_actions_hash is not None:
-        _require_sha256("corporate_actions_hash", configuration.corporate_actions_hash)
-    if result_hash is not None:
-        _require_sha256("result_hash", result_hash)
-    if (
-        configuration.reclaim is not None
-        and configuration.reclaim.timeframe is not RECLAIM_TIMEFRAME
-    ):
+    reclaim = configuration.reclaim
+    if reclaim is None:
+        if snapshot_as_of != manifest.as_of:
+            raise RecordError(
+                f"a daily-only record runs at its snapshot cutoff: snapshot_as_of "
+                f"{canonical_instant_text(snapshot_as_of)} is not the run's as_of "
+                f"{canonical_instant_text(manifest.as_of)}"
+            )
+    elif reclaim.timeframe is not RECLAIM_TIMEFRAME:
         raise RecordError(
-            f"reclaim.timeframe must be {RECLAIM_TIMEFRAME.value!r} (the only value this engine "
-            f"implements), not {configuration.reclaim.timeframe.value!r}"
+            f"reclaim.timeframe must be {RECLAIM_TIMEFRAME.value!r} (the only value this "
+            f"engine implements), not {reclaim.timeframe.value!r}"
+        )
+    elif reclaim.price_basis is not RECLAIM_PRICE_BASIS:
+        raise RecordError(
+            f"reclaim.price_basis must be {RECLAIM_PRICE_BASIS.value!r} (the minute basis "
+            f"stage 6 reads), not {reclaim.price_basis.value!r}"
         )
     if manifest.dataset_manifest_hash != dataset_manifest.manifest_hash:
         raise RecordError(
@@ -248,8 +256,12 @@ def load_run_record(path: Path) -> RunRecord:
         document = json.loads(path.read_text(encoding="utf-8"))
     except OSError as error:
         raise RecordError(f"cannot read the run record {path}: {error}") from error
+    except UnicodeDecodeError as error:
+        raise RecordError(f"the run record {path} is not UTF-8: {error}") from error
     except ValueError as error:
         raise RecordError(f"the run record {path} is not valid JSON: {error}") from error
+    except RecursionError as error:
+        raise RecordError(f"the run record {path} is nested too deeply to be a record") from error
     if not isinstance(document, dict):
         raise RecordError(f"the run record {path} must hold a JSON object")
     return run_record_from_document(document)
@@ -408,8 +420,3 @@ def _instant(value: object, name: str) -> datetime:
 
 def _optional_instant(value: object, name: str) -> datetime | None:
     return None if value is None else _instant(value, name)
-
-
-def _require_sha256(name: str, value: str) -> None:
-    if not isinstance(value, str) or _SHA256_HEX.fullmatch(value) is None:
-        raise RecordError(f"{name} must be a 64-character lowercase sha256 hex digest")

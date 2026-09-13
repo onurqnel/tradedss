@@ -13,10 +13,12 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Final
 
 from swing.calculation.numeric import (
+    CONTRACT_QUANTUM,
     NUMERIC_POLICY_VERSION,
     MarketDecimalText,
     quantize_contract_value,
@@ -61,6 +63,25 @@ type CanonicalValue = str | int | bool | None | list[CanonicalValue] | dict[str,
 
 _SHA256_HEX: Final = re.compile(r"^[0-9a-f]{64}$")
 _GIT_COMMIT_HEX: Final = re.compile(r"^[0-9a-f]{40}$")
+_MIN_EXPONENT: Final = int(CONTRACT_QUANTUM.as_tuple().exponent)
+"""The decimal-v1 quantum as an exponent (-8): a market value written with more decimals is
+refused at the boundary, the ingestion grammar's bound applied to every constructor caller."""
+_KEY_SEPARATOR: Final = "|"
+"""The join of `bar_logical_key_text`; no key part may contain it, so the text is injective."""
+
+DATASET_INPUT_KINDS: Final = frozenset(
+    {
+        "instrument_file",
+        "identifier_history_file",
+        "sector_membership_file",
+        "bar_file",
+        "note",
+        "claim",
+    }
+)
+"""The `input_kind` vocabulary of `schemas/dataset-manifest.schema.json`, owned here since
+issue #12 so that a loaded run record cannot name a kind the replay would resolve and never
+parse; `swing.ingestion.dataset.INPUT_KINDS` maps the same names to their media types."""
 
 
 class ContractError(ValueError):
@@ -100,8 +121,8 @@ def bar_content_hash(
 
 
 def bar_logical_key_text(key: BarKey) -> str:
-    """The manifest `input_ref` form of a logical bar key."""
-    return "|".join(
+    """The manifest `input_ref` form of a logical bar key; no part contains the separator."""
+    return _KEY_SEPARATOR.join(
         (
             key.instrument_id,
             key.feed,
@@ -116,7 +137,7 @@ def make_instrument(
     *, instrument_id: str, instrument_type: str, currency: str, issuer_name: str | None
 ) -> Instrument:
     return Instrument(
-        instrument_id=require_text("instrument_id", instrument_id),
+        instrument_id=_require_key_text("instrument_id", instrument_id),
         instrument_type=require_text("instrument_type", instrument_type),
         currency=require_text("currency", currency),
         issuer_name=optional_text("issuer_name", issuer_name),
@@ -136,7 +157,7 @@ def make_identifier_history(
 ) -> IdentifierHistory:
     start, end = _validity_window(valid_from, valid_to)
     return IdentifierHistory(
-        instrument_id=require_text("instrument_id", instrument_id),
+        instrument_id=_require_key_text("instrument_id", instrument_id),
         symbol=require_text("symbol", symbol),
         exchange=require_text("exchange", exchange),
         valid_from=start,
@@ -159,7 +180,7 @@ def make_sector_membership(
 ) -> SectorMembership:
     start, end = _validity_window(valid_from, valid_to)
     return SectorMembership(
-        instrument_id=require_text("instrument_id", instrument_id),
+        instrument_id=_require_key_text("instrument_id", instrument_id),
         sector=require_text("sector", sector),
         valid_from=start,
         valid_to=end,
@@ -217,7 +238,7 @@ def make_raw_object_ref(
         raise ContractError("byte_length must be a non-negative int")
     received, ready = _receipt_window(received_at, ready_at)
     return RawObjectRef(
-        content_hash=_require_sha256("content_hash", content_hash),
+        content_hash=require_sha256("content_hash", content_hash),
         uri=require_text("uri", uri),
         provider=require_text("provider", provider),
         media_type=require_text("media_type", media_type),
@@ -236,8 +257,8 @@ def make_bar_key(
     price_basis: PriceBasis,
 ) -> BarKey:
     return BarKey(
-        instrument_id=require_text("instrument_id", instrument_id),
-        feed=require_text("feed", feed),
+        instrument_id=_require_key_text("instrument_id", instrument_id),
+        feed=_require_key_text("feed", feed),
         timeframe=_vocabulary(Timeframe, "timeframe", timeframe),
         interval_start=to_utc_instant(interval_start),
         price_basis=_vocabulary(PriceBasis, "price_basis", price_basis),
@@ -264,18 +285,20 @@ def make_bar_revision(
 
     A closed revision is ready no earlier than its interval ends (decided with #4): a
     "closed" bar that is usable before its interval is over would let stage 6 trigger
-    before the close it claims to report.
+    before the close it claims to report. No value has more than eight decimals (decided
+    with #12): the canonical document renders eight, so a finer value would let a state
+    rest on a close the document cannot show.
     """
     if not isinstance(is_closed, bool):
         raise ContractError("is_closed must be a bool")
     end = to_utc_instant(interval_end)
     if end <= key.interval_start:
         raise ContractError("interval_end must be after interval_start")
-    open_value = to_policy_decimal(open_text)
-    high = to_policy_decimal(high_text)
-    low = to_policy_decimal(low_text)
-    close = to_policy_decimal(close_text)
-    volume = to_policy_decimal(volume_text)
+    open_value = _contract_decimals("open", to_policy_decimal(open_text))
+    high = _contract_decimals("high", to_policy_decimal(high_text))
+    low = _contract_decimals("low", to_policy_decimal(low_text))
+    close = _contract_decimals("close", to_policy_decimal(close_text))
+    volume = _contract_decimals("volume", to_policy_decimal(volume_text))
     if low > high:
         raise ContractError("low must not exceed high")
     if not (low <= open_value <= high and low <= close <= high):
@@ -298,7 +321,7 @@ def make_bar_revision(
         provider_available_at=to_optional_utc_instant(provider_available_at),
         received_at=received,
         ready_at=ready,
-        raw_object_hash=_require_sha256("raw_object_hash", raw_object_hash),
+        raw_object_hash=require_sha256("raw_object_hash", raw_object_hash),
         content_hash=bar_content_hash(
             open_text=open_text,
             high_text=high_text,
@@ -321,7 +344,7 @@ def make_setup_version(
     return SetupVersion(
         setup_id=require_text("setup_id", setup_id),
         setup_version=require_text("setup_version", setup_version),
-        definition_hash=_require_sha256("definition_hash", definition_hash),
+        definition_hash=require_sha256("definition_hash", definition_hash),
         approved_by=optional_text("approved_by", approved_by),
         effective_from=to_utc_instant(effective_from),
     )
@@ -350,7 +373,7 @@ def make_setup_instance(
         setup_instance_id=require_text("setup_instance_id", setup_instance_id),
         setup_id=require_text("setup_id", setup_id),
         setup_version=require_text("setup_version", setup_version),
-        instrument_id=require_text("instrument_id", instrument_id),
+        instrument_id=_require_key_text("instrument_id", instrument_id),
         calculation_run_id=require_text("calculation_run_id", calculation_run_id),
         pivot=quantize_contract_value(to_policy_decimal(pivot_text)),
         invalidation_boundary=quantize_contract_value(
@@ -398,7 +421,7 @@ def make_corporate_action_revision(
         if amount <= 0:
             raise ContractError("a cash dividend amount must be positive")
     return CorporateActionRevision(
-        instrument_id=require_text("instrument_id", instrument_id),
+        instrument_id=_require_key_text("instrument_id", instrument_id),
         action_type=kind,
         announced_date=announced_date,
         effective_date=effective_date,
@@ -414,10 +437,16 @@ def make_corporate_action_revision(
 def make_dataset_manifest_input(
     *, input_kind: str, input_ref: str, content_hash: str
 ) -> DatasetManifestInput:
+    """`input_kind` is one of `DATASET_INPUT_KINDS`; the schema enum guards only files."""
+    kind = require_text("input_kind", input_kind)
+    if kind not in DATASET_INPUT_KINDS:
+        raise ContractError(
+            f"input_kind must be one of {sorted(DATASET_INPUT_KINDS)}, not {kind!r}"
+        )
     return DatasetManifestInput(
-        input_kind=require_text("input_kind", input_kind),
+        input_kind=kind,
         input_ref=require_text("input_ref", input_ref),
-        content_hash=_require_sha256("content_hash", content_hash),
+        content_hash=require_sha256("content_hash", content_hash),
     )
 
 
@@ -445,7 +474,7 @@ def make_dataset_manifest(
     _require_policy_versions(numeric_policy_version, time_policy_version)
     if isinstance(instrument_ids, str | bytes):
         raise ContractError("instrument_ids must be a sequence of instrument ids, not one text")
-    ids = tuple(sorted(require_text("instrument_id", value) for value in instrument_ids))
+    ids = tuple(sorted(_require_key_text("instrument_id", value) for value in instrument_ids))
     if len(set(ids)) != len(ids):
         raise ContractError("instrument_ids must be unique")
     sorted_inputs = tuple(
@@ -458,7 +487,7 @@ def make_dataset_manifest(
         dataset_version=require_text("dataset_version", dataset_version),
         coverage_start=coverage_start,
         coverage_end=coverage_end,
-        feed=require_text("feed", feed),
+        feed=_require_key_text("feed", feed),
         instrument_ids=ids,
         inputs=sorted_inputs,
         numeric_policy_version=numeric_policy_version,
@@ -521,14 +550,14 @@ def make_calculation_run_manifest(
     manifest = CalculationRunManifest(
         run_mode=_run_mode(run_mode),
         as_of=to_utc_instant(as_of),
-        dataset_manifest_hash=_require_sha256("dataset_manifest_hash", dataset_manifest_hash),
+        dataset_manifest_hash=require_sha256("dataset_manifest_hash", dataset_manifest_hash),
         setup_id=require_text("setup_id", setup_id),
         setup_version=require_text("setup_version", setup_version),
-        setup_definition_hash=_require_sha256("setup_definition_hash", setup_definition_hash),
+        setup_definition_hash=require_sha256("setup_definition_hash", setup_definition_hash),
         code_revision=code_revision,
         code_revision_dirty=code_revision_dirty,
-        dependency_lock_hash=_require_sha256("dependency_lock_hash", dependency_lock_hash),
-        configuration_hash=_require_sha256("configuration_hash", configuration_hash),
+        dependency_lock_hash=require_sha256("dependency_lock_hash", dependency_lock_hash),
+        configuration_hash=require_sha256("configuration_hash", configuration_hash),
         numeric_policy_version=numeric_policy_version,
         time_policy_version=time_policy_version,
         calendar_version=optional_text("calendar_version", calendar_version),
@@ -577,6 +606,30 @@ def _require_policy_versions(numeric_policy_version: str, time_policy_version: s
         )
 
 
+def _require_key_text(name: str, value: str) -> str:
+    """A logical-key part: non-empty and free of the `|` that `bar_logical_key_text` joins
+    with, so the key text is injective over valid keys (issue #12). Every constructor that
+    names an instrument applies it, so one id is valid or refused everywhere."""
+    text = require_text(name, value)
+    if _KEY_SEPARATOR in text:
+        raise ContractError(
+            f"{name} must not contain '{_KEY_SEPARATOR}', the logical key separator"
+        )
+    return text
+
+
+def _contract_decimals(name: str, value: Decimal) -> Decimal:
+    """Refuse a value written with more decimals than decimal-v1 renders, and one too wide to
+    be rendered at all (`quantize_contract_value` raises); the value itself stays unquantized."""
+    exponent = value.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < _MIN_EXPONENT:
+        raise ContractError(
+            f"{name} {value!s} has more than eight decimals; decimal-v1 renders eight"
+        )
+    quantize_contract_value(value)
+    return value
+
+
 def require_text(name: str, value: str) -> str:
     """A non-empty string; shared by every contract and the setup definition (#10)."""
     if not isinstance(value, str) or value == "":
@@ -610,7 +663,8 @@ def _run_mode(value: object) -> RunMode:
     return _vocabulary(RunMode, "run_mode", value)
 
 
-def _require_sha256(name: str, value: str) -> str:
+def require_sha256(name: str, value: str) -> str:
+    """A lowercase sha256 hex digest; shared with the run record (#12)."""
     if not isinstance(value, str) or _SHA256_HEX.fullmatch(value) is None:
         raise ContractError(f"{name} must be a 64-character lowercase sha256 hex digest")
     return value
@@ -664,7 +718,7 @@ def make_ingestion_attempt(
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             raise ContractError(f"{name} must be a non-negative int")
     return IngestionAttempt(
-        raw_object_hash=_require_sha256("raw_object_hash", raw_object_hash),
+        raw_object_hash=require_sha256("raw_object_hash", raw_object_hash),
         input_kind=require_text("input_kind", input_kind),
         feed=optional_text("feed", feed),
         grammar_version=require_text("grammar_version", grammar_version),
@@ -737,8 +791,8 @@ def make_content_revision(
         edited_at=to_optional_utc_instant(edited_at),
         received_at=received,
         ready_at=ready,
-        raw_object_hash=_require_sha256("raw_object_hash", raw_object_hash),
-        content_hash=_require_sha256("content_hash", content_hash),
+        raw_object_hash=require_sha256("raw_object_hash", raw_object_hash),
+        content_hash=require_sha256("content_hash", content_hash),
         retention_until=to_optional_utc_instant(retention_until),
     )
 
@@ -770,8 +824,8 @@ def make_extraction_run(
         model_identity=optional_text("model_identity", model_identity),
         prompt_version=optional_text("prompt_version", prompt_version),
         schema_version=require_text("schema_version", schema_version),
-        input_hash=_require_sha256("input_hash", input_hash),
-        output_hash=_require_sha256("output_hash", output_hash),
+        input_hash=require_sha256("input_hash", input_hash),
+        output_hash=require_sha256("output_hash", output_hash),
         started_at=start,
         finished_at=end,
     )

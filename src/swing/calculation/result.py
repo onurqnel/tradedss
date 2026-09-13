@@ -9,12 +9,14 @@ do. The daily part is `candidate_snapshot_document` of #3, unchanged.
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
     CanonicalValue,
+    ContractError,
     bar_logical_key_text,
     canonical_json_bytes,
     sha256_hex,
 )
 from swing.calculation.funnel import candidate_snapshot_document
 from swing.calculation.numeric import canonical_numeric_text
+from swing.calculation.reclaim import signal_event_key
 from swing.calculation.timebase import canonical_instant_text
 from swing.calculation.types import (
     EvaluationResult,
@@ -35,8 +37,14 @@ __all__ = [
 
 def signal_event_document(event: SignalEvent) -> dict[str, CanonicalValue]:
     """The semantic event: identity, observation and lineage; no run or instance id."""
+    expected = signal_event_key(event)
+    if event.idempotency_key != expected:
+        raise ContractError(
+            f"the event's idempotency_key {event.idempotency_key} is not the key its identity "
+            f"fields produce ({expected})"
+        )
     return {
-        "event_kind": event.event_kind,
+        "event_kind": event.event_kind.value,
         "instrument_id": event.instrument_id,
         "setup_id": event.setup_id,
         "setup_version": event.setup_version,

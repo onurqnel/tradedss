@@ -3,7 +3,7 @@
 The retained inputs are the fixture files stored content-addressed in a temporary raw
 archive, exactly as `swing ingest` stores them; the run record pins them by hash. The
 configuration hash and the event key are `sha256sum` results over hand-written canonical
-documents (worklog 2026-09-11); every other expectation is a relation the design fixes
+documents (worklog 2026-09-13); every other expectation is a relation the design fixes
 (equality across execution ids, an explicit failure when evidence is missing), never a value
 produced by the module under test.
 """
@@ -12,6 +12,7 @@ import ast
 import copy
 import hashlib
 import json
+from collections import Counter
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,8 +29,11 @@ import swing.replay.original
 import swing.replay.record
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
+    ContractError,
     canonical_json_bytes,
     make_calculation_run_manifest,
+    make_dataset_manifest,
+    make_dataset_manifest_input,
 )
 from swing.calculation.funnel import RunIdentity
 from swing.calculation.result import (
@@ -38,12 +42,19 @@ from swing.calculation.result import (
     canonical_result_hash,
 )
 from swing.calculation.setup import SetupDefinition
-from swing.calculation.types import DatasetManifest, PriceBasis, RunMode, Timeframe
+from swing.calculation.types import (
+    DatasetManifest,
+    DatasetManifestInput,
+    PriceBasis,
+    RunMode,
+    Timeframe,
+)
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import load_manifest
 from swing.replay.comparison import MISSING, Difference, compare_documents
 from swing.replay.original import (
+    ReplayOutcome,
     ReplayStatus,
     evaluate_recorded_inputs,
     replay_original_run,
@@ -86,6 +97,15 @@ CONFIGURATION_BYTES = (
     + b'","snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
+# sha256sum of fixtures/demo/bars/daily/SYN-B1.raw.csv (260 rows) and of the correction file
+# corrections/SYN-B1.2026-08-27.csv (3 rows, one per basis), listed in manifest.json.
+SYN_B1_RAW_HASH = "e16b0b99a8369d84fdd31037d3a38395a48aeaf8265d61b6c14a23126b2527fc"
+CORRECTION_HASH = "60b8389e37b65500e3725b14e6d7fd317cec1d49e60bfd40837f0a10595cc37f"
+BAR_FILE_HEADER = (
+    "instrument_id,timeframe,price_basis,interval_start,interval_end,open,high,low,close,volume,"
+    "is_closed,provider_available_at,received_at,ready_at\n"
+)
+RECLAIM = ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW)
 CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
 OTHER_REVISION = "fedcba9876543210fedcba9876543210fedcba98"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -140,6 +160,7 @@ def _configuration(
     *,
     snapshot_as_of: datetime = DAILY_AS_OF,
     corporate_actions_hash: str | None = CORPORATE_ACTIONS_HASH,
+    reclaim: ReclaimConfiguration | None = RECLAIM,
 ) -> RunConfiguration:
     return RunConfiguration(
         snapshot_as_of=snapshot_as_of,
@@ -148,7 +169,22 @@ def _configuration(
         sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},
         session_list_hash=SESSION_LIST_HASH,
         corporate_actions_hash=corporate_actions_hash,
-        reclaim=ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW),
+        reclaim=reclaim,
+    )
+
+
+def _with_inputs(dataset: DatasetManifest, *extra: DatasetManifestInput) -> DatasetManifest:
+    """The fixture manifest plus further inputs: another dataset identity, same files."""
+    return make_dataset_manifest(
+        dataset_id=dataset.dataset_id,
+        dataset_version=dataset.dataset_version,
+        coverage_start=dataset.coverage_start,
+        coverage_end=dataset.coverage_end,
+        feed=dataset.feed,
+        instrument_ids=dataset.instrument_ids,
+        inputs=(*dataset.inputs, *extra),
+        numeric_policy_version=dataset.numeric_policy_version,
+        time_policy_version=dataset.time_policy_version,
     )
 
 
@@ -160,6 +196,7 @@ def _record(
     configuration: RunConfiguration | None = None,
     contract_version: str = CANONICAL_OUTPUT_CONTRACT_VERSION,
     setup_definition_hash: str = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61",
+    code_revision_dirty: bool = False,
 ) -> RunRecord:
     configuration = _configuration() if configuration is None else configuration
     manifest = make_calculation_run_manifest(
@@ -170,7 +207,7 @@ def _record(
         setup_version="v1",
         setup_definition_hash=setup_definition_hash,
         code_revision=CODE_REVISION,
-        code_revision_dirty=False,
+        code_revision_dirty=code_revision_dirty,
         dependency_lock_hash=EMPTY_SHA256,
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version="decimal-v1",
@@ -192,12 +229,18 @@ def _record(
     )
 
 
-def _run(calculation_run_id: str, created_at: datetime) -> RunIdentity:
+def _run(
+    calculation_run_id: str, created_at: datetime, dataset_manifest_hash: str = DATASET_HASH
+) -> RunIdentity:
     return RunIdentity(
         calculation_run_id=calculation_run_id,
-        dataset_manifest_hash=DATASET_HASH,
+        dataset_manifest_hash=dataset_manifest_hash,
         created_at=created_at,
     )
+
+
+def _replay_run(dataset_manifest_hash: str = DATASET_HASH) -> RunIdentity:
+    return _run("run-replay", datetime(2026, 9, 1, 9, 0, tzinfo=UTC), dataset_manifest_hash)
 
 
 @pytest.fixture(scope="module")
@@ -215,14 +258,23 @@ def original(
 
 
 def _replay(
-    record: RunRecord, archive: RawArchive, setup: SetupDefinition, **extra: str | None
-) -> Any:
+    record: RunRecord,
+    archive: RawArchive,
+    setup: SetupDefinition,
+    *,
+    run: RunIdentity | None = None,
+    current_code_revision: str | None = None,
+    current_code_revision_dirty: bool = False,
+    current_dependency_lock_hash: str | None = None,
+) -> ReplayOutcome:
     return replay_original_run(
         record,
         read_object=archive.read,
         setup=setup,
-        run=_run("run-replay", datetime(2026, 9, 1, 9, 0, tzinfo=UTC)),
-        **extra,
+        run=_replay_run() if run is None else run,
+        current_code_revision=current_code_revision,
+        current_code_revision_dirty=current_code_revision_dirty,
+        current_dependency_lock_hash=current_dependency_lock_hash,
     )
 
 
@@ -329,7 +381,7 @@ def test_a_later_correction_in_the_archive_changes_nothing(
     setup: SetupDefinition,
 ) -> None:
     stored = archive.store((FIXTURE_DIR / "corrections/SYN-B1.2026-08-27.csv").read_bytes())
-    assert stored.content_hash == "60b8389e37b65500e3725b14e6d7fd317cec1d49e60bfd40837f0a10595cc37f"
+    assert stored.content_hash == CORRECTION_HASH
     outcome = _replay(_record(dataset, result_hash=canonical_result_hash(original)), archive, setup)
     assert outcome.status is ReplayStatus.REPRODUCED
 
@@ -417,6 +469,125 @@ def test_a_contract_violation_during_evaluation_is_non_reproducible_not_a_crash(
     assert any("valid" in problem for problem in outcome.problems)
 
 
+# --- the #12 review findings ---------------------------------------------------------------
+
+
+def test_two_objects_under_one_ref_are_both_parsed_under_their_own_hash(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    doubled = _with_inputs(
+        dataset,
+        make_dataset_manifest_input(
+            input_kind="bar_file",
+            input_ref="bars/daily/SYN-B1.raw.csv",
+            content_hash=CORRECTION_HASH,
+        ),
+    )
+    assert len(doubled.inputs) == len(dataset.inputs) + 1 == 59
+    # content-addressed: the shared archive gains one object no other record names
+    archive.store((FIXTURE_DIR / "corrections/SYN-B1.2026-08-27.csv").read_bytes())
+    resolved = resolve_recorded_inputs(_record(doubled), read_object=archive.read)
+    assert resolved.resolved_inputs == 61
+    by_object = Counter(bar.raw_object_hash for bar in resolved.daily.bars)
+    assert (by_object[SYN_B1_RAW_HASH], by_object[CORRECTION_HASH]) == (260, 3)
+    closes = sorted(
+        str(bar.close)
+        for bar in resolved.daily.bars
+        if bar.key.instrument_id == "SYN-B1"
+        and bar.key.price_basis is PriceBasis.RAW
+        and bar.key.interval_start == datetime(2026, 8, 27, 13, 30, tzinfo=UTC)
+    )
+    assert closes == ["4.99", "5.02"]
+    outcome = _replay(_record(doubled), archive, setup, run=_replay_run(doubled.manifest_hash))
+    assert outcome.status is ReplayStatus.UNVERIFIED
+    assert outcome.problems == () and outcome.resolved_inputs == 61
+
+
+def test_a_run_identity_naming_another_dataset_is_incompatible(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    record = _record(dataset)
+    outcome = _replay(record, archive, setup, run=_replay_run("0" * 64))
+    assert outcome.status is ReplayStatus.INCOMPATIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert "0" * 64 in outcome.problems[0] and DATASET_HASH in outcome.problems[0]
+    resolved = resolve_recorded_inputs(record, read_object=archive.read)
+    with pytest.raises(ContractError, match="dataset"):
+        evaluate_recorded_inputs(resolved, record, setup=setup, run=_replay_run("0" * 64))
+
+
+def test_a_dirty_record_never_matches_a_code_revision(
+    original: EvaluationResult,
+    archive: RawArchive,
+    dataset: DatasetManifest,
+    setup: SetupDefinition,
+) -> None:
+    record = _record(dataset, result_hash=canonical_result_hash(original), code_revision_dirty=True)
+    outcome = _replay(record, archive, setup, current_code_revision=CODE_REVISION)
+    assert outcome.status is ReplayStatus.REPRODUCED
+    assert outcome.code_revision_matches is False
+    assert _replay(record, archive, setup).code_revision_matches is None
+    # the rule is symmetric: a dirty current checkout matches no clean record either
+    clean = _record(dataset, result_hash=canonical_result_hash(original))
+    dirty_here = _replay(
+        clean, archive, setup, current_code_revision=CODE_REVISION, current_code_revision_dirty=True
+    )
+    assert (dirty_here.status, dirty_here.code_revision_matches) == (ReplayStatus.REPRODUCED, False)
+
+
+def test_an_unparsable_retained_object_is_non_reproducible(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    # an unbalanced quote followed by 140 000 characters exceeds the csv field limit (131072)
+    bad = (
+        BAR_FILE_HEADER
+        + "SYN-A1,1m,raw,2026-08-28T13:30:00Z,2026-08-28T13:31:00Z,99.60,99.63,99.60,99.63,2000,"
+        + 'true,,2026-08-28T13:31:05Z,"'
+        + "x" * 140_000
+        + "\n"
+    ).encode()
+    manifest = _with_inputs(
+        dataset,
+        make_dataset_manifest_input(
+            input_kind="bar_file",
+            input_ref="bars/daily/BAD.raw.csv",
+            content_hash=hashlib.sha256(bad).hexdigest(),
+        ),
+    )
+    archive.store(bad)  # content-addressed and named by no other record
+    outcome = _replay(_record(manifest), archive, setup, run=_replay_run(manifest.manifest_hash))
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1 and "bars/daily/BAD.raw.csv" in outcome.problems[0]
+
+
+def test_a_record_with_an_unknown_input_kind_is_rejected_on_load(dataset: DatasetManifest) -> None:
+    tampered: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    first_bar_file = next(
+        item for item in tampered["dataset_manifest"]["inputs"] if item["input_kind"] == "bar_file"
+    )
+    first_bar_file["input_kind"] = "bar_files"
+    with pytest.raises(RecordError, match="input_kind"):
+        run_record_from_document(tampered)
+
+
+def test_a_daily_only_record_runs_at_its_snapshot_cutoff(dataset: DatasetManifest) -> None:
+    daily_only = _configuration(reclaim=None)
+    with pytest.raises(RecordError, match="snapshot_as_of"):
+        _record(dataset, configuration=daily_only)  # as_of is the stage-6 cutoff
+    record = _record(dataset, configuration=daily_only, as_of=DAILY_AS_OF)
+    assert record.configuration.reclaim is None and record.manifest.as_of == DAILY_AS_OF
+
+
+def test_the_record_pins_the_raw_minute_basis(dataset: DatasetManifest) -> None:
+    adjusted = _configuration(
+        reclaim=ReclaimConfiguration(
+            timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.SPLIT_ADJUSTED
+        )
+    )
+    with pytest.raises(RecordError, match="price_basis"):
+        _record(dataset, configuration=adjusted)
+
+
 # --- comparison ----------------------------------------------------------------------------
 
 
@@ -478,3 +649,19 @@ def test_the_fixture_data_only_files_hash_as_the_manifest_records() -> None:
         hashlib.sha256((FIXTURE_DIR / "corporate_actions.csv").read_bytes()).hexdigest()
         == CORPORATE_ACTIONS_HASH
     )
+
+
+def test_a_deeply_nested_record_file_is_a_record_error(tmp_path: Path) -> None:
+    # Issue #12: 100 000 nested arrays overflow the JSON decoder's recursion (measured
+    # 2026-09-13); the loader names the file instead of letting RecursionError escape
+    path = tmp_path / "deep.json"
+    path.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
+    with pytest.raises(RecordError, match="nested"):
+        load_run_record(path)
+
+
+def test_a_record_file_that_is_not_utf_8_is_named_as_such(tmp_path: Path) -> None:
+    path = tmp_path / "latin1.json"
+    path.write_bytes(b'{"record_version": "\xe9"}')
+    with pytest.raises(RecordError, match="UTF-8"):
+        load_run_record(path)

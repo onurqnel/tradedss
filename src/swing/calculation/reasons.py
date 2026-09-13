@@ -84,3 +84,9 @@ class ReclaimState(StrEnum):
     RECLAIMED = "reclaimed"
     INVALID = "invalid"
     EXPIRED = "expired"
+
+
+class EventKind(StrEnum):
+    """The signal event kinds stage 6 emits (issue #12: a vocabulary, not a bare text)."""
+
+    RECLAIM_OBSERVED = "reclaim_observed"

@@ -6,8 +6,11 @@ so a later correction or a future input can never be substituted: it is simply n
 record. Missing or damaged evidence, an incompatible setup or contract version and a contract
 violation while evaluating are explicit outcomes, never a partial or "latest data" result. The
 note and claim inputs are resolved like every other input and never used; no model, provider,
-network or notification is involved. The code and lock identity of the current checkout are
-compared when the caller supplies them and reported beside the result, never inside it.
+network or notification is involved. Every retained object is read and parsed once under its
+own content hash, keyed by (kind, ref, hash), so two revisions listed under one ref both count
+(issue #12). The caller's run identity must name the record's dataset manifest. The code and
+lock identity of the current checkout are compared when the caller supplies them and reported
+beside the result, never inside it; a record made from a dirty tree matches no revision.
 """
 
 from collections.abc import Callable, Sequence
@@ -87,10 +90,25 @@ class ReplayOutcome:
     dependency_lock_matches: bool | None
 
 
-def compatibility_problems(record: RunRecord, setup: SetupDefinition) -> tuple[str, ...]:
+def _dataset_identity_problem(record: RunRecord, run: RunIdentity) -> str | None:
+    """The run identity must name the record's dataset manifest: the hash enters the snapshot."""
+    if run.dataset_manifest_hash == record.dataset_manifest.manifest_hash:
+        return None
+    return (
+        f"the run identity names the dataset manifest {run.dataset_manifest_hash}, the record "
+        f"{record.dataset_manifest.manifest_hash}"
+    )
+
+
+def compatibility_problems(
+    record: RunRecord, setup: SetupDefinition, *, run: RunIdentity
+) -> tuple[str, ...]:
     """Why this checkout cannot replay the record as an original run, if it cannot."""
     manifest = record.manifest
     problems: list[str] = []
+    dataset_problem = _dataset_identity_problem(record, run)
+    if dataset_problem is not None:
+        problems.append(dataset_problem)
     if manifest.run_mode is not RunMode.ORIGINAL:
         problems.append(f"run_mode {int(manifest.run_mode)} is not the original run mode 1")
     if manifest.numeric_policy_version != NUMERIC_POLICY_VERSION:
@@ -126,18 +144,23 @@ def resolve_recorded_inputs(
 ) -> RecordedInputs:
     """Read every retained object by content hash and parse it; raises `EvidenceError`."""
     configuration = record.configuration
-    payloads: dict[str, bytes] = {}
-    problems: list[str] = []
+    session_key = (SESSION_LIST, SESSION_LIST, configuration.session_list_hash)
     wanted: list[tuple[str, str, str]] = [
         (item.input_kind, item.input_ref, item.content_hash)
         for item in record.dataset_manifest.inputs
     ]
-    wanted.append((SESSION_LIST, SESSION_LIST, configuration.session_list_hash))
+    wanted.append(session_key)
+    actions_key: tuple[str, str, str] | None = None
     if configuration.corporate_actions_hash is not None:
-        wanted.append((CORPORATE_ACTIONS, CORPORATE_ACTIONS, configuration.corporate_actions_hash))
-    for kind, ref, content_hash in wanted:
+        actions_key = (CORPORATE_ACTIONS, CORPORATE_ACTIONS, configuration.corporate_actions_hash)
+        wanted.append(actions_key)
+    # one object per (kind, ref, hash): two revisions under one ref are two objects
+    payloads: dict[tuple[str, str, str], bytes] = {}
+    problems: list[str] = []
+    for key in wanted:
+        kind, ref, content_hash = key
         try:
-            payloads[ref] = read_object(content_hash)
+            payloads[key] = read_object(content_hash)
         except _READ_ERRORS as error:
             problems.append(f"{kind} {ref} ({content_hash}): {error}")
     if problems:
@@ -147,7 +170,7 @@ def resolve_recorded_inputs(
     memberships: list[SectorMembership] = []
     bars: list[BarRevision] = []
     for item in record.dataset_manifest.inputs:
-        data = payloads[item.input_ref]
+        data = payloads[(item.input_kind, item.input_ref, item.content_hash)]
         try:
             if item.input_kind == "instrument_file":
                 instruments.extend(parse_instrument_file(data))
@@ -157,18 +180,19 @@ def resolve_recorded_inputs(
                 bars.extend(
                     parse_bar_file(data, feed=configuration.feed, raw_object_hash=item.content_hash)
                 )
-            # identifier_history_file, note and claim are retained and resolved, not engine inputs
+            # identifier_history_file, note and claim (the rest of DATASET_INPUT_KINDS) are
+            # retained and resolved for the evidence to be complete, never engine inputs
         except _PARSE_ERRORS as error:
             problems.append(f"{item.input_kind} {item.input_ref}: {error}")
     sessions: tuple[SessionWindow, ...] = ()
     try:
-        sessions = parse_session_file(payloads[SESSION_LIST])
+        sessions = parse_session_file(payloads[session_key])
     except _PARSE_ERRORS as error:
         problems.append(f"{SESSION_LIST}: {error}")
     actions: tuple[CorporateActionRevision, ...] | None = None
-    if configuration.corporate_actions_hash is not None:
+    if actions_key is not None:
         try:
-            actions = parse_corporate_actions_file(payloads[CORPORATE_ACTIONS])
+            actions = parse_corporate_actions_file(payloads[actions_key])
         except _PARSE_ERRORS as error:
             problems.append(f"{CORPORATE_ACTIONS}: {error}")
     if problems:
@@ -191,6 +215,9 @@ def evaluate_recorded_inputs(
 ) -> EvaluationResult:
     """Run the engine the original run used at the recorded cutoffs; the original run itself
     uses this function too, so a replay repeats the same calls."""
+    dataset_problem = _dataset_identity_problem(record, run)
+    if dataset_problem is not None:
+        raise ContractError(dataset_problem)
     configuration = record.configuration
     snapshot = evaluate_daily(inputs.daily, setup, as_of=configuration.snapshot_as_of, run=run)
     reclaim = None
@@ -217,13 +244,22 @@ def replay_original_run(
     setup: SetupDefinition,
     run: RunIdentity,
     current_code_revision: str | None = None,
+    current_code_revision_dirty: bool = False,
     current_dependency_lock_hash: str | None = None,
 ) -> ReplayOutcome:
-    """Replay the recorded original run and compare its canonical hash with the recorded one."""
+    """Replay the recorded original run and compare its canonical hash with the recorded one.
+
+    `current_code_revision_dirty` says whether the current checkout has uncommitted changes; a
+    dirty tree on either side is never presented as the clean commit, so it matches nothing.
+    """
     code_matches = (
         None
         if current_code_revision is None
-        else current_code_revision == record.manifest.code_revision
+        else (
+            not record.manifest.code_revision_dirty
+            and not current_code_revision_dirty
+            and current_code_revision == record.manifest.code_revision
+        )
     )
     lock_matches = (
         None
@@ -250,7 +286,7 @@ def replay_original_run(
             dependency_lock_matches=lock_matches,
         )
 
-    problems = compatibility_problems(record, setup)
+    problems = compatibility_problems(record, setup, run=run)
     if problems:
         return outcome(ReplayStatus.INCOMPATIBLE, problems=problems)
     try:
@@ -259,13 +295,14 @@ def replay_original_run(
         return outcome(ReplayStatus.NON_REPRODUCIBLE, problems=error.problems)
     try:
         result = evaluate_recorded_inputs(inputs, record, setup=setup, run=run)
+        # rendering the canonical document applies the same contracts as evaluating
+        result_hash = canonical_result_hash(result)
     except (ContractError, NumericPolicyError, TimePolicyError) as error:
         return outcome(
             ReplayStatus.NON_REPRODUCIBLE,
             problems=(f"the evaluation failed: {error}",),
             resolved_inputs=inputs.resolved_inputs,
         )
-    result_hash = canonical_result_hash(result)
     if record.result_hash is None:
         status = ReplayStatus.UNVERIFIED
     elif result_hash == record.result_hash:

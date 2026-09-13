@@ -9,16 +9,23 @@ above P + epsilon, ABOVE -> LOST on a close below P - epsilon, LOST -> RECLAIMED
 above P + epsilon with exactly one event; a close inside [P - epsilon, P + epsilon] changes
 nothing; a close below the invalidation boundary, a data gap or a split that moves the frozen
 share unit make the setup INVALID; every interval consumed without an event is EXPIRED; data
-that is not yet available leaves the outcome UNKNOWN and names the pending intervals. Nothing
-is fabricated for a missing input.
+that is not yet available leaves the outcome UNKNOWN and names the pending intervals. An
+unavailable interval reached before a terminal state is a gap only once the session is
+complete, that is once its last interval is available (issue #12); before that it is pending,
+because it may still be delayed data. A minute that arrives after the session's last bar
+therefore turns INVALID `interval_missing` into a later outcome, so #5 never persists that
+reason as final; a session whose last interval never becomes available keeps its rows pending,
+because nothing but the bars says the session's data is complete. Nothing is fabricated for a
+missing input.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Final
 
-from swing.calculation.aggregation import derive_interval_bars
+from swing.calculation.aggregation import interval_bars_from_minutes
 from swing.calculation.contracts import (
     CanonicalValue,
     ContractError,
@@ -27,27 +34,32 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.funnel import RunIdentity
 from swing.calculation.numeric import canonical_numeric_text, numeric_localcontext
-from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
+from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, StageStatus
+from swing.calculation.series import SelectedBars, select_bars, validate_sessions
 from swing.calculation.sessions import Interval, closed_intervals, session_closing_at
 from swing.calculation.timebase import canonical_instant_text, to_utc_instant
 from swing.calculation.types import (
     BarObservation,
+    BarRevision,
     CorporateActionRevision,
     CorporateActionType,
     DerivedBar,
+    PriceBasis,
     ReclaimEvaluation,
     ReclaimInputs,
     ReclaimSnapshot,
+    SessionWindow,
     SignalEvent,
     Timeframe,
     WatchlistRow,
 )
 
-EVENT_KIND_RECLAIM: Final = "reclaim_observed"
-"""The one event kind of stage 6: the reclaim condition was observed on a closed bar."""
 MISSING_SESSION: Final = "session"
 MISSING_CORPORATE_ACTIONS: Final = "corporate_actions"
-TIMEFRAME: Final = Timeframe.THIRTY_MINUTE
+RECLAIM_TIMEFRAME: Final = Timeframe.THIRTY_MINUTE
+"""The only stage-6 bar timeframe this engine implements (design 03); a run record pins it."""
+RECLAIM_PRICE_BASIS: Final = PriceBasis.RAW
+"""The minute price basis stage 6 reads (ADR, issue #4); a run record pins it."""
 _TERMINAL: Final = frozenset({ReclaimState.RECLAIMED, ReclaimState.INVALID})
 
 
@@ -61,8 +73,16 @@ def evaluate_reclaim(
             f"the stage-6 cutoff {canonical_instant_text(cutoff)} precedes the snapshot's as_of "
             f"{canonical_instant_text(snapshot.as_of)}"
         )
+    if inputs.price_basis is not RECLAIM_PRICE_BASIS:
+        raise ContractError(
+            f"stage 6 reads minute bars on the {RECLAIM_PRICE_BASIS.value!r} price_basis, not "
+            f"{inputs.price_basis.value!r}"
+        )
+    sessions = validate_sessions(inputs.sessions)
+    # one point-in-time selection per run; every row reads its own instrument from it
+    minutes = select_bars(inputs.bars, as_of=cutoff, feed=inputs.feed, timeframe=Timeframe.MINUTE)
     rows = sorted(snapshot.watchlist, key=lambda row: row.rank)
-    evaluations = tuple(_evaluate_row(row, inputs, cutoff, run) for row in rows)
+    evaluations = tuple(_evaluate_row(row, inputs, sessions, minutes, cutoff, run) for row in rows)
     return ReclaimSnapshot(
         as_of=cutoff,
         session_date=snapshot.next_session_date,
@@ -70,7 +90,7 @@ def evaluate_reclaim(
         created_at=to_utc_instant(run.created_at),
         feed=inputs.feed,
         price_basis=inputs.price_basis,
-        timeframe=TIMEFRAME,
+        timeframe=RECLAIM_TIMEFRAME,
         evaluations=evaluations,
         events=tuple(event for evaluation in evaluations for event in evaluation.events),
     )
@@ -78,7 +98,7 @@ def evaluate_reclaim(
 
 def idempotency_key(
     *,
-    event_kind: str,
+    event_kind: EventKind,
     instrument_id: str,
     setup_id: str,
     setup_version: str,
@@ -94,7 +114,7 @@ def idempotency_key(
     interval, yields the same key, so an event is never duplicated (design 02, 03).
     """
     document: dict[str, CanonicalValue] = {
-        "event_kind": event_kind,
+        "event_kind": event_kind.value,
         "instrument_id": instrument_id,
         "setup_id": setup_id,
         "setup_version": setup_version,
@@ -107,11 +127,31 @@ def idempotency_key(
     return sha256_hex(canonical_json_bytes(document))
 
 
+def signal_event_key(event: SignalEvent) -> str:
+    """The key an event's own identity fields produce; a stored key must equal it (#12)."""
+    return idempotency_key(
+        event_kind=event.event_kind,
+        instrument_id=event.instrument_id,
+        setup_id=event.setup_id,
+        setup_version=event.setup_version,
+        setup_definition_hash=event.setup_definition_hash,
+        setup_as_of=event.setup_as_of,
+        expires_at=event.expires_at,
+        pivot=event.pivot,
+        epsilon=event.epsilon,
+    )
+
+
 def _evaluate_row(
-    row: WatchlistRow, inputs: ReclaimInputs, cutoff: datetime, run: RunIdentity
+    row: WatchlistRow,
+    inputs: ReclaimInputs,
+    sessions: Sequence[SessionWindow],
+    minutes: SelectedBars,
+    cutoff: datetime,
+    run: RunIdentity,
 ) -> ReclaimEvaluation:
     instance = row.setup_instance
-    session = session_closing_at(inputs.sessions, instance.expires_at)
+    session = session_closing_at(sessions, instance.expires_at)
     if session is None:
         return _outcome(
             row,
@@ -123,6 +163,10 @@ def _evaluate_row(
             available=0,
         )
     intervals = closed_intervals(session)
+    # availability is a fact about the data at the cutoff, reported whatever stops the row
+    own: Mapping[datetime, BarRevision] = minutes.get((row.instrument_id, inputs.price_basis), {})
+    bars = interval_bars_from_minutes(own, intervals, as_of=cutoff)
+    available = sum(1 for bar in bars if bar is not None)
     if inputs.corporate_actions is None:
         return _outcome(
             row,
@@ -131,7 +175,7 @@ def _evaluate_row(
             ReasonCode.CORPORATE_ACTIONS_UNKNOWN,
             missing=(MISSING_CORPORATE_ACTIONS,),
             expected=len(intervals),
-            available=0,
+            available=available,
         )
     split = _split_reason(
         inputs.corporate_actions,
@@ -149,17 +193,9 @@ def _evaluate_row(
             split,
             missing=(),
             expected=len(intervals),
-            available=0,
+            available=available,
         )
-    bars = derive_interval_bars(
-        inputs.bars,
-        session,
-        instrument_id=row.instrument_id,
-        feed=inputs.feed,
-        price_basis=inputs.price_basis,
-        as_of=cutoff,
-    )
-    return _walk(row, inputs, session.session_date, intervals, bars, run)
+    return _walk(row, inputs, session.session_date, intervals, bars, available, run)
 
 
 def _walk(
@@ -168,26 +204,34 @@ def _walk(
     session_date: date,
     intervals: tuple[Interval, ...],
     bars: tuple[DerivedBar | None, ...],
+    available: int,
     run: RunIdentity,
 ) -> ReclaimEvaluation:
     instance = row.setup_instance
     expected = len(intervals)
-    available = sum(1 for bar in bars if bar is not None)
     with numeric_localcontext():
         upper = instance.pivot + instance.epsilon
         lower = instance.pivot - instance.epsilon
     state = ReclaimState.WAIT_ABOVE
     observations: list[BarObservation] = []
     events: list[SignalEvent] = []
-    for position, (interval, bar) in enumerate(zip(intervals, bars, strict=True)):
+    for bar in bars:
         if bar is None:
-            if any(later is not None for later in bars[position + 1 :]):
+            # every bar before this one is present, so the unavailable set is the whole tail
+            unavailable = tuple(
+                canonical_instant_text(interval.start)
+                for interval, candidate in zip(intervals, bars, strict=True)
+                if candidate is None
+            )
+            # the session is complete once its last interval is available; only then is an
+            # unavailable interval a gap rather than data that may still arrive
+            if bars[-1] is not None:
                 return _outcome(
                     row,
                     ReclaimState.INVALID,
                     StageStatus.FAIL,
                     ReasonCode.INTERVAL_MISSING,
-                    missing=(canonical_instant_text(interval.start),),
+                    missing=unavailable,
                     expected=expected,
                     available=available,
                     bars=observations,
@@ -197,7 +241,7 @@ def _walk(
                 state,
                 StageStatus.UNKNOWN,
                 ReasonCode.INTERVAL_PENDING,
-                missing=tuple(canonical_instant_text(i.start) for i in intervals[position:]),
+                missing=unavailable,
                 expected=expected,
                 available=available,
                 bars=observations,
@@ -310,8 +354,9 @@ def _event(
 ) -> SignalEvent:
     instance = row.setup_instance
     definition_hash = inputs.snapshot.setup_definition_hash
-    return SignalEvent(
-        event_kind=EVENT_KIND_RECLAIM,
+    # the key is computed from the event's own identity fields, the one way it is ever computed
+    draft = SignalEvent(
+        event_kind=EventKind.RECLAIM_OBSERVED,
         instrument_id=row.instrument_id,
         setup_id=instance.setup_id,
         setup_version=instance.setup_version,
@@ -332,20 +377,11 @@ def _event(
         bar_source_hash=bar.source_hash,
         closing_revision_key=bar.closing_revision_key,
         closing_revision_hash=bar.closing_revision_hash,
-        idempotency_key=idempotency_key(
-            event_kind=EVENT_KIND_RECLAIM,
-            instrument_id=row.instrument_id,
-            setup_id=instance.setup_id,
-            setup_version=instance.setup_version,
-            setup_definition_hash=definition_hash,
-            setup_as_of=instance.as_of,
-            expires_at=instance.expires_at,
-            pivot=instance.pivot,
-            epsilon=instance.epsilon,
-        ),
+        idempotency_key="",
         calculation_run_id=run.calculation_run_id,
         setup_instance_id=instance.setup_instance_id,
     )
+    return replace(draft, idempotency_key=signal_event_key(draft))
 
 
 def _outcome(

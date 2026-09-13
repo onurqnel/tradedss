@@ -58,6 +58,12 @@ def closed_intervals(
     )
 
 
+def interval_ended(interval: Interval, cutoff: datetime) -> bool:
+    """Whether the interval has ended at the cutoff (issue #12): no bar exists for one that has
+    not, whatever a minute revision's readiness claims; the end itself counts as ended."""
+    return interval.end <= cutoff
+
+
 def session_on(sessions: Sequence[SessionWindow], session_date: date) -> SessionWindow | None:
     """The window listed for a local date; an absent date is a holiday or an uncovered day."""
     matches = [session for session in sessions if session.session_date == session_date]

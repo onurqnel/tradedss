@@ -28,6 +28,7 @@ from test_daily_funnel import (
 
 from swing.calculation.contracts import (
     ContractError,
+    bar_content_hash,
     canonical_json_bytes,
     make_bar_key,
     make_bar_revision,
@@ -364,12 +365,12 @@ def _range_bar(index: int, low: str, high: str) -> BarRevision:
         interval_start=start,
         price_basis=PriceBasis.SPLIT_ADJUSTED,
     )
-    return make_bar_revision(
+    bar = make_bar_revision(
         key,
         interval_end=start + timedelta(hours=6, minutes=30),
         open_text=MarketDecimalText("10"),
-        high_text=MarketDecimalText(high),
-        low_text=MarketDecimalText(low),
+        high_text=MarketDecimalText("10.1"),
+        low_text=MarketDecimalText("9.9"),
         close_text=MarketDecimalText("10"),
         volume_text=MarketDecimalText("1000"),
         is_closed=True,
@@ -378,6 +379,22 @@ def _range_bar(index: int, low: str, high: str) -> BarRevision:
         received_at=start + timedelta(hours=7),
         ready_at=start + timedelta(hours=7),
         raw_object_hash="0" * 64,
+    )
+    # The ten-decimal ranges are injected past the constructor: since issue #12 the boundary
+    # refuses more than eight decimals, while the engine must still round once from an
+    # unquantized intermediate. The hand values below depend on exactly these inputs.
+    return replace(
+        bar,
+        high=Decimal(high),
+        low=Decimal(low),
+        content_hash=bar_content_hash(
+            open_text=MarketDecimalText("10"),
+            high_text=MarketDecimalText(high),
+            low_text=MarketDecimalText(low),
+            close_text=MarketDecimalText("10"),
+            volume_text=MarketDecimalText("1000"),
+            is_closed=True,
+        ),
     )
 
 

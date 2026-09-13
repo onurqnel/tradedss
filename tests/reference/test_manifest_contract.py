@@ -4,14 +4,17 @@ The canonical JSON bytes below are written by hand and hashed with `sha256sum` i
 shell (worklog 2026-09-10); the module under test never produced an expected value.
 """
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
+    DATASET_INPUT_KINDS,
     CanonicalValue,
     ContractError,
     calculation_run_manifest_document,
@@ -23,7 +26,9 @@ from swing.calculation.contracts import (
     sha256_hex,
 )
 from swing.calculation.types import CalculationRunManifest, DatasetManifest, RunMode
+from swing.ingestion.dataset import INPUT_KINDS
 
+ROOT = Path(__file__).resolve().parents[2]
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
@@ -149,6 +154,35 @@ def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
         b'"instrument_ids":["AAPL-SYN"],"numeric_policy_version":"decimal-v1",'
         b'"time_policy_version":"utc-v1"}'
     )
+
+
+def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() -> None:
+    """Issue #12: one vocabulary, owned by the contract; a loaded record cannot bypass it."""
+    kinds = frozenset(
+        {
+            "instrument_file",
+            "identifier_history_file",
+            "sector_membership_file",
+            "bar_file",
+            "note",
+            "claim",
+        }
+    )
+    assert DATASET_INPUT_KINDS == kinds
+    assert set(INPUT_KINDS) == kinds
+    schema = json.loads(
+        (ROOT / "schemas" / "dataset-manifest.schema.json").read_text(encoding="utf-8")
+    )
+    assert set(schema["$defs"]["input_kind"]["enum"]) == kinds
+    for kind in sorted(kinds):
+        item = make_dataset_manifest_input(
+            input_kind=kind, input_ref=BAR_REF, content_hash=BAR_HASH
+        )
+        assert item.input_kind == kind
+    with pytest.raises(ContractError, match="input_kind"):
+        make_dataset_manifest_input(
+            input_kind="bar_files", input_ref=BAR_REF, content_hash=BAR_HASH
+        )
 
 
 def test_dataset_manifest_sorts_members_and_rejects_duplicates() -> None:

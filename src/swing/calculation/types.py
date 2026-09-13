@@ -10,7 +10,7 @@ from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import final
 
-from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
+from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, Stage, StageStatus
 
 
 @final
@@ -522,9 +522,10 @@ class SignalEvent:
     `idempotency_key` identifies the setup instance's event (setup identity, cutoff, expiry,
     pivot, epsilon); the triggering interval and revisions are provenance. `calculation_run_id`
     and `setup_instance_id` are execution identity and stay outside the canonical document.
+    `signal_event_document` refuses an event whose key its own fields do not reproduce.
     """
 
-    event_kind: str
+    event_kind: EventKind
     instrument_id: str
     setup_id: str
     setup_version: str

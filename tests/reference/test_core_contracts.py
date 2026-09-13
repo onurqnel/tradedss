@@ -21,6 +21,7 @@ from swing.calculation.contracts import (
     bar_logical_key_text,
     make_bar_key,
     make_bar_revision,
+    make_dataset_manifest,
     make_identifier_history,
     make_instrument,
     make_market_session,
@@ -132,6 +133,18 @@ def test_ohlcv_stays_unquantized() -> None:
     assert revision.open == Decimal("100.00")
     assert str(revision.open) == "100.00"
     assert str(hand_bar_revision("100.5").close) == "100.5"
+
+
+def test_more_than_eight_decimals_is_a_contract_error() -> None:
+    """Issue #12: a value the decimal-v1 document cannot render is refused at the boundary."""
+    with pytest.raises(ContractError, match="eight decimals"):
+        hand_bar_revision("100.123456789")
+    with pytest.raises(ContractError, match="eight decimals"):
+        hand_bar_revision(volume_text="100.123456789")
+    # 23 integer digits plus the eight-decimal quantum exceed the 28-digit decimal-v1 precision:
+    # the value could never be rendered, so it is refused before any range check (review of #12)
+    with pytest.raises(NumericPolicyError):
+        hand_bar_revision("12345678901234567890123.5")
 
 
 def test_unknown_values_stay_none() -> None:
@@ -419,3 +432,34 @@ def test_optional_texts_are_none_or_non_empty_never_empty() -> None:
         ).approved_by
         is None
     )
+
+
+def test_the_logical_key_separator_is_refused_inside_its_parts() -> None:
+    """Issue #12: `bar_logical_key_text` joins five parts with `|`; the join is injective only
+    while no part contains the separator, so an instrument id or feed with `|` is refused."""
+    for instrument_id, feed in (("AAPL|SYN", "fixture"), ("AAPL-SYN", "fix|ture")):
+        with pytest.raises(ContractError, match=r"\|"):
+            make_bar_key(
+                instrument_id=instrument_id,
+                feed=feed,
+                timeframe=Timeframe.DAY,
+                interval_start=START,
+                price_basis=PriceBasis.SPLIT_ADJUSTED,
+            )
+    with pytest.raises(ContractError, match=r"\|"):
+        make_instrument(
+            instrument_id="AAPL|SYN", instrument_type="equity", currency="USD", issuer_name=None
+        )
+    for feed, instrument_ids in (("fixture", ("AAPL|SYN",)), ("fix|ture", ("AAPL-SYN",))):
+        with pytest.raises(ContractError, match=r"\|"):
+            make_dataset_manifest(
+                dataset_id="demo",
+                dataset_version="1",
+                coverage_start=date(2026, 9, 8),
+                coverage_end=date(2026, 9, 8),
+                feed=feed,
+                instrument_ids=instrument_ids,
+                inputs=(),
+                numeric_policy_version="decimal-v1",
+                time_policy_version="utc-v1",
+            )

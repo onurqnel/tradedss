@@ -4,7 +4,7 @@ Expected bars are the scripted half hours of `scripts/generate_demo_fixtures.py`
 the fixture's definition (first open, the high touched at minute 10, the low at minute 20,
 the last close, 30 times the constant minute volume), the daily rows #2 ships, and content
 hashes computed in the shell with `sha256sum` over hand-written canonical documents (worklog
-2026-09-11). Nothing here derives an expectation from the module under test.
+2026-09-13). Nothing here derives an expectation from the module under test.
 """
 
 import hashlib
@@ -85,7 +85,7 @@ A2_EARLY = [
     ("74.30", "74.70", "74.20", "74.60"),
 ]
 
-# sha256sum in the shell over hand-written canonical documents (worklog 2026-09-11):
+# sha256sum in the shell over hand-written canonical documents (worklog 2026-09-13):
 # the 15:30 minute of SYN-A1 on 2026-08-28 as {"close":"99.85","high":"99.85",
 # "is_closed":true,"low":"99.83","open":"99.83","volume":"2000"}, the 15:59 minute likewise,
 # and {"minute_revisions":[<the 30 hashes of 15:30..15:59 in order>]} (2032 bytes).
@@ -290,10 +290,46 @@ def test_select_bars_generalises_the_daily_selection_without_changing_it() -> No
         + _minutes("SYN-A1", "2026-08-28")
     )
     daily_as_of = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
-    assert select_daily_bars(bars, as_of=daily_as_of, feed=FEED) == select_bars(
-        bars, as_of=daily_as_of, feed=FEED, timeframe=Timeframe.DAY
-    )
+    # bars/daily/SYN-A1.raw.csv ships 260 raw daily rows, the last for 2026-08-27 ready at
+    # 20:01:00Z; the 15 next-session rows are ready at 2026-08-28T20:01:00Z (row counts by
+    # grep -c '', 2026-09-13). Both selections must show exactly that, not merely each other.
+    for selection in (
+        select_daily_bars(bars, as_of=daily_as_of, feed=FEED),
+        select_bars(bars, as_of=daily_as_of, feed=FEED, timeframe=Timeframe.DAY),
+    ):
+        assert set(selection) == {("SYN-A1", PriceBasis.RAW)}
+        assert len(selection[("SYN-A1", PriceBasis.RAW)]) == 260
+        assert max(selection[("SYN-A1", PriceBasis.RAW)]) == datetime(
+            2026, 8, 27, 13, 30, tzinfo=UTC
+        )
     minute = select_bars(bars, as_of=NEXT_AS_OF, feed=FEED, timeframe=Timeframe.MINUTE)
     assert set(minute) == {("SYN-A1", PriceBasis.RAW)}
     assert len(minute[("SYN-A1", PriceBasis.RAW)]) == 390
     assert select_bars(bars, as_of=daily_as_of, feed=FEED, timeframe=Timeframe.MINUTE) == {}
+
+
+def test_no_bar_exists_for_an_interval_that_has_not_ended_at_the_cutoff() -> None:
+    """Issue #12: the engine holds the rule itself. A closed minute usable before its own end
+    cannot be built through `make_bar_revision` since #11, so the case is built with
+    `dataclasses.replace`; at 14:59:45Z the third interval (14:30-15:00) has not ended."""
+    early = tuple(
+        replace(m, ready_at=m.key.interval_start + timedelta(seconds=30))
+        for m in _minutes("SYN-A1", "2026-08-28")
+    )
+    bars = _derive(
+        early, date(2026, 8, 28), "SYN-A1", datetime(2026, 8, 28, 14, 59, 45, tzinfo=UTC)
+    )
+    assert [None if bar is None else str(bar.close) for bar in bars] == [
+        "100.40",
+        "100.17",
+        *([None] * 11),
+    ]
+    session_bar = derive_session_bar(
+        early,
+        _session(date(2026, 8, 28)),
+        instrument_id="SYN-A1",
+        feed=FEED,
+        price_basis=PriceBasis.RAW,
+        as_of=datetime(2026, 8, 28, 19, 59, 59, tzinfo=UTC),
+    )
+    assert session_bar is None

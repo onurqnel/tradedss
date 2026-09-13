@@ -1,8 +1,10 @@
 """Deterministic minute-to-30-minute and minute-to-daily aggregation (stage 6, issue #4).
 
 A derived bar exists only when every minute of its interval has a closed, `ok` revision that
-was ready at the cutoff (the #3 selection rule per logical key, applied to minute bars); one
-missing minute leaves the interval unavailable, never a partial bar. OHLCV are the first open,
+was ready at the cutoff (the #3 selection rule per logical key, applied to minute bars) and the
+interval itself has ended at the cutoff (issue #12: the engine holds this rule itself, whatever
+a revision's `ready_at` claims); one missing minute leaves the interval unavailable, never a
+partial bar. OHLCV are the first open,
 the highest high, the lowest low, the last close and the summed volume as exact Decimals,
 unquantized. The bar is usable when its last-ready minute is, and its identity is the lineage
 of the minute revisions it was built from. Pure: no clock, file, database or network.
@@ -16,7 +18,8 @@ from typing import Final
 from swing.calculation.contracts import CanonicalValue, canonical_json_bytes, sha256_hex
 from swing.calculation.numeric import numeric_localcontext
 from swing.calculation.series import select_bars
-from swing.calculation.sessions import Interval, closed_intervals
+from swing.calculation.sessions import Interval, closed_intervals, interval_ended
+from swing.calculation.timebase import to_utc_instant
 from swing.calculation.types import (
     BarRevision,
     DerivedBar,
@@ -93,9 +96,27 @@ def derive_interval_bars(
     minutes = _selected_minutes(
         bars, instrument_id=instrument_id, feed=feed, price_basis=price_basis, as_of=as_of
     )
+    return interval_bars_from_minutes(minutes, closed_intervals(session), as_of=as_of)
+
+
+def interval_bars_from_minutes(
+    minutes: Mapping[datetime, BarRevision],
+    intervals: Sequence[Interval],
+    *,
+    as_of: datetime,
+) -> tuple[DerivedBar | None, ...]:
+    """The bars of the given intervals from minutes already selected at the cutoff.
+
+    The caller selects once per run (`series.select_bars` at the same `as_of`) and derives the
+    intervals once per session. An interval that has not ended at `as_of` has no bar, whatever
+    the minutes' readiness says.
+    """
+    cutoff = to_utc_instant(as_of)
     return tuple(
         aggregate_interval(minutes, interval, timeframe=Timeframe.THIRTY_MINUTE)
-        for interval in closed_intervals(session)
+        if interval_ended(interval, cutoff)
+        else None
+        for interval in intervals
     )
 
 
@@ -110,7 +131,7 @@ def derive_session_bar(
 ) -> DerivedBar | None:
     """The whole session as one daily bar from the same minutes, for the consistency check."""
     intervals = closed_intervals(session)
-    if not intervals:
+    if not intervals or not interval_ended(intervals[-1], to_utc_instant(as_of)):
         return None
     minutes = _selected_minutes(
         bars, instrument_id=instrument_id, feed=feed, price_basis=price_basis, as_of=as_of
