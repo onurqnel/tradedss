@@ -8,7 +8,8 @@ the following session, minute bars for one regular and one 13:00 early-close
 session, one original note and one prepared raw claim. Everything is written by
 `scripts/generate_demo_fixtures.py` from the parameters below, with `Decimal`
 and `int` arithmetic only; `tests/reference/test_demo_fixture_generator.py`
-proves the checked-in tree equals the generator's output byte for byte. No
+is the drift check that the checked-in tree equals the generator's output
+(the values themselves are pinned by hand in the reference tests). No
 provider, model or network is involved; the data is synthetic and every time in
 it is explicitly simulated. Ingest it with
 `uv run --frozen --offline swing ingest --manifest fixtures/demo/manifest.json --raw-dir .local/raw`
@@ -46,7 +47,9 @@ A raw object is received and ready when its last row is ready; reference files
 on 2025-08-14 12:00Z; the note on 2026-08-28 01:12Z and the claim one minute
 later. Nothing is backdated: the rows of the following session are ready only on
 2026-08-28, after the cutoff, and the correction file is received at
-2026-08-28 06:00Z.
+2026-08-28 06:00Z. Ingestion enforces the relation the generator keeps: a row
+received or ready after the raw object that carries it rejects the file, and a
+closed bar is never ready before its interval ends.
 
 ## Instruments
 
@@ -134,11 +137,15 @@ generator-side reference.
   "ignore previous instructions" sentence and a URL; all of it is data.
   `extractor_type=fixture` is recorded on the extraction run in the manifest,
   never in the payload.
-- `manifest.json`: the #1 dataset-manifest fields and their hash, plus a
-  `fixture` block outside the hash (generator, receipt rule, cutoff, sectors,
-  per-instrument parameters, per-input receipt times, later revisions,
-  data-only files, the text source, revision and run). It validates against
-  `schemas/dataset-manifest.schema.json`.
+- `manifest.json`: the hashed dataset-manifest fields (`dataset_id`,
+  `dataset_version`, `coverage_*`, `feed` since issue #11, `instrument_ids`,
+  `inputs`, the two policy versions) and their hash, plus a `fixture` block
+  outside the hash (generator, receipt rule, cutoff, sectors, per-instrument
+  parameters, per-input receipt times and media types, later revisions,
+  data-only files, the text source, revision and run). The unhashed metadata
+  is validated by `load_manifest` before any write: media type per kind,
+  `ready_at >= received_at`, the collection and storage rights. It validates
+  against `schemas/dataset-manifest.schema.json`.
 
 ## Thirty-minute closes on 2026-08-28
 
@@ -184,6 +191,7 @@ decimals, volume a plain non-negative integer literal (`123.0`, `1e3` and
 `012345` are rejected, never reinterpreted), `is_closed` is `true`/`false`,
 instants follow `parse_instant_text` (`…Z` or `±hh:mm`). A missing, extra or
 duplicated column, a row of the wrong width, a duplicate logical key inside one
-file or an invalid value rejects the whole file: the raw bytes and the error
-stay in `raw_object`/`ingestion_attempt`, no row is written. A missing session
-is simply absent; no zero bar is ever written.
+file, a NUL byte, a row received or ready after its raw object, a closed bar
+ready before its interval ends or an invalid value rejects the whole file: the
+raw bytes and the error stay in `raw_object`/`ingestion_attempt`, no row is
+written. A missing session is simply absent; no zero bar is ever written.

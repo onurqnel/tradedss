@@ -34,9 +34,10 @@ This directory pins the contract policies and the #1 contracts:
   point. Tests marked `postgres` need `POSTGRES_*` for a local PostgreSQL and
   create one throwaway database per test; without the variables they are
   reported as skipped with a reason, and `SWING_REQUIRE_DATABASE=1` turns that
-  skip into a failure. A skip is never evidence of a working database. Run
-  them with `--tb=short`: a failed connection's long traceback prints the
-  connection parameters.
+  skip into a failure. A skip is never evidence of a working database. Every
+  run uses `--tb=short` (`addopts`), because a failed connection's long
+  traceback printed the connection parameters; a subprocess test proves a fake
+  password is absent from the output.
 - Issue #2: `test_raw_archive.py` (content-addressed store, `sha256sum`
   values), `test_bar_csv_grammar.py` (the `fixture-csv-v1` grammar, reordered
   columns, every rejection, the #1 bar hash), `test_text_fixture.py` (the
@@ -47,11 +48,15 @@ This directory pins the contract policies and the #1 contracts:
   thresholds and the two traps), `test_fixture_reference_examples.py` (the
   hand-derived closed-form values for #3 and #4, checked by plain `Decimal`
   arithmetic over the fixture rows, never by the engine),
-  `test_demo_fixture_generator.py` (the checked-in tree equals the generator's
-  output) and the `postgres` suite `test_fixture_ingestion.py` (identical bytes
-  twice, changed bytes as a second revision, archive-to-row links, a rejected
-  file, the open-bar snapshot, symbol and offset round trips, no network or
-  process call during ingestion).
+  `test_demo_fixture_generator.py` (the drift check that the checked-in tree
+  equals the generator's output) and the `postgres` suite
+  `test_fixture_ingestion.py` (identical bytes twice, changed bytes as a second
+  revision, archive-to-row links, a rejected file, the open-bar snapshot loaded
+  in receipt order, symbol and offset round trips, no network or process call
+  during ingestion, and since issue #11 the refused feed change and re-hashed
+  identity, metadata and rights faults refused before any write, NUL, oversized
+  and backdated files as single rejected attempts, a role-named schema and a
+  backwards clock step).
 
 - Issue #3: `test_daily_features.py` (six hand-written bars: true range, ATR
   and its warm-up, returns, SMA, even/odd median, base width, ratios, the

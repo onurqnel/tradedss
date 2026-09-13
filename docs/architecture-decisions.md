@@ -916,3 +916,110 @@ new), the fixture reproduces the documented sequence (one `SYN-A1` event at 16:0
 correction stored later, a missing object, another setup hash or a wrong recorded hash give
 the explicit statuses. Persistence, `swing demo/replay/verify` and the calendar values stay
 with #5 and #7.
+
+## Review follow-up of #1 and #2 (2026-09-13, issue #11)
+
+**Decision:** the 24 defects the read-only review of #1 and #2 reproduced (worklog
+2026-09-13, filed as issue #11) are fixed on the #1/#2 code; the twelve choices the issue
+left to the owner were put on 2026-09-13 and taken as recorded here, every one the
+recommended option. No scope enters or leaves Deferred; the #1 and #2 decisions above
+stand except where a bullet below changes one of their parameters.
+
+- **Observation identity (item 10).** The content of a bar observation stays the hashed
+  six source texts (`open, high, low, close, volume, is_closed`). On a conflict under
+  `bar_revision_observation` the adapter compares the stored `interval_end` and
+  `quality_status` (and, defensively, the stored values and `is_closed`, which can only
+  differ when a caller supplied a hash it did not compute) and raises
+  `StoredRecordConflict`; `received_at`, `ready_at`, `provider_available_at` and
+  `raw_object_hash` are first-observation metadata, never compared. The `ON CONFLICT DO
+  NOTHING` sentence of the #1 section reads with this comparison.
+- **The feed is part of the dataset identity (item 11).** `DatasetManifest.feed` is a
+  required hashed field and a top-level manifest key (schema and generator changed), so
+  one `manifest_hash` names one bar set; `ingest_dataset` loads bars under the manifest's
+  feed and takes no override. The hashed field list of the #1 section gains `feed`; the
+  demo manifest's hash is `de0b542f…50b8` (was `b0a59cd6…8461`), changed in its own commit
+  with the two `DATASET_HASH` literals. The per-input receipt times, media types,
+  `later_revisions` and the rest of the `fixture` block stay outside the hash as
+  operational metadata, validated by `load_manifest` before any write.
+- **One hash per dataset identity (item 12).** A manifest whose `(dataset_id,
+  dataset_version)` is registered under another hash is refused before the first write,
+  naming the registered hash; the fix is a new `dataset_version`.
+- **One idempotency policy per addressing scheme (items 10, 13).** `database.ENSURED`
+  lists, per table, the identity columns, the columns compared on conflict and the
+  first-observation metadata; `_ensure` inserts with `ON CONFLICT DO NOTHING` and compares
+  the stored row column by column. Content-addressed rows: `raw_object` (compares
+  `byte_length`, `media_type`; `uri`, `provider` and receipt times are metadata),
+  `bar_revision` (above), `claim` (`DO NOTHING`). Identity-addressed rows compare every
+  non-key column: `instrument` (type, currency, issuer), `identifier_history` and
+  `sector_membership` (`valid_to`, `known_at`, `source`; a changed binding ships under a
+  new `mapping_version`), `source` (nine columns), `content_revision` (ten),
+  `extraction_run` (eight, the run times included). A changed row is a
+  `StoredRecordConflict` and the file's `rejected` attempt, never `existing`.
+- **Which layer owns which invariant (item 9).** The schema enforces NULL-ness,
+  vocabularies, ordering and ranges; non-empty text, the decimal-v1 quantum and the hash
+  texts are the constructors'. `0003_constraint_shapes.sql` replaces
+  `market_session_shape` (a non-holiday session needs a non-NULL close after its open)
+  and `bar_revision_range` (open and close within `[low, high]`); applied files are
+  immutable, so the constraints are replaced, not edited. `feature_value_unknown` waits
+  for #5 to decide whether a passing feature can lack a value.
+- **Rights are gated (item 17).** A text source whose recorded collection or storage
+  right is false is refused by `load_manifest` before any write; display gates the
+  reports (#5); model transmission stays a recorded decision while no model is called.
+  `src/swing/ingestion/CLAUDE.md` and design 04 say so; the `0002` comment that calls the
+  four rights "never runtime checks" is superseded by this bullet (the file is immutable).
+- **One error boundary per command (items 4, 18–21).** `discover_migrations` and
+  `apply_migrations` turn every failure they own (unreadable or non-UTF-8 file, SQL error,
+  a file that ends the transaction) into a `MigrationError` naming the file;
+  `load_manifest` and `ingest_dataset` turn manifest, schema, configuration and
+  infrastructure failures into an `IngestionError` naming the input; `main` prints any
+  remaining psycopg error as `swing: database error: …`. Exit codes: 2 for a missing or
+  malformed variable, 1 for everything else, never a traceback. Only a file's own faults
+  (grammar, contract and policy errors, `StoredRecordConflict`, a non-UTF-8 note,
+  `IntegrityError`, `DataError`) become its `rejected` attempt; other database errors, a
+  manifest fault and a backwards clock step leave no attempt row. Stored error text
+  escapes NUL as `\x00` and is cut at 2000 characters. The refused `TimeZone=UTC` session
+  is a `DatabaseSessionError` (exit 1), no longer a configuration error.
+- **Secret path and `.env` scope (items 22, 23).** pytest runs with `--tb=short` on every
+  invocation (`addopts`), CI included. The Makefile no longer includes `.env` or exports
+  the five names at file scope: the `test` and `db-upgrade` recipes source `.env` as a
+  POSIX shell fragment in their own shell (every name in it; a value there wins over the
+  calling shell; quote a value with spaces or `$`), no other target sees it, and
+  `compose-check` validates `.env.example`. The #1 sentence "exports exactly those five
+  names" and the `$`/`#`/quotes caveat are replaced by this bullet.
+- **Row times against the raw object (item 14).** A row received or ready after the raw
+  object that carries it rejects the file; a closed revision cannot be ready before its
+  interval ends (`make_bar_revision`, the rule decided with #4). The replay re-reads
+  bytes ingestion accepted and passes no object times.
+- **Runner rules (items 1–3, 5, 6).** An empty or comment-only file, a file with
+  transaction control outside comments and literals (lexical, conservative), a
+  `.SQL`-like suffix and a non-UTF-8 file are refused at discovery; the run holds the
+  session advisory lock `7233001` before the `schema_migration` bootstrap, so two runners
+  on an empty database both complete; the recorded history is checked against the
+  checkout before any file runs (a version the checkout lacks or a renamed file is
+  refused, nothing applied); a file that ends the transaction is rolled back; committed
+  outcomes are printed before a later failure. The #1 sentence "under
+  `pg_advisory_xact_lock`" becomes this session lock.
+- **Contracts (items 7, 8, 24).** `coverage_start`/`coverage_end` are calendar dates
+  (a `datetime` is refused, the guard `make_market_session` already had); a bare text is
+  not an `instrument_ids` sequence; every enum vocabulary maps a value outside it to
+  `ContractError`; `run_mode` refuses `bool` and `float`; `issuer_name`, `approved_by`
+  and `display_name` go through `optional_text`; `POSTGRES_PORT` is ASCII digits; claim
+  evidence offsets are real ints. `contract_value_text` is deleted
+  (`canonical_numeric_text` is the one canonical form); `dataset_manifest_document` is
+  the single builder of the hashed document.
+- **Revision selection is never by id.** Inputs of one kind load in receipt order, so the
+  SYN-A2 open snapshot gets the lower `bar_revision_id`; a loader selects through
+  `series.select_bars` or an equivalent `ready_at`/`received_at`/`is_closed` query.
+- **Test independence.** Every checksum, manifest hash and canonical byte string in the
+  #1/#2 tests is a hand or shell value (`sha256sum`, the plain `json` module); the
+  `RUN_HASH` bytes are recorded beside the constant; R60 in the reference examples is
+  computed by session index, so the gapped `SYN-A8` gives the documented `0.06006006`
+  (a row offset gave `0.06112224`); the generator test is a drift check, not proof.
+- **Not taken.** The PLAUSIBLE items of the review stay out: `feature_value` pass with
+  NULL, `connect_timeout`, the `later_revisions` hash check at ingestion, the
+  `canonical_output_contract_version` pin, the archive race and mode, `|` in key texts.
+
+Status: implemented and verified on 2026-09-13 (worklog entry of that date): 540 tests
+(93 new), three migrations, ten commits by concern with the two expected-value changes and
+the documentation on their own. #11 sits after #4 and before #12 in the work order; #5's
+persistence writers and #6's leaked-manifest test bind to the rules above.

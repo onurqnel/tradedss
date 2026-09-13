@@ -13,10 +13,12 @@ from the file.
 
 `make config-check` validates the schema syntax with the locally installed JSON
 Schema implementation and the shipped manifest, claim and setup payloads
-against them; it does not download `$schema` URLs. Explicit date/time
-checks, per-source evidence limits, entitlement checks, and symbol resolution
-must be added when ingestion is implemented. JSON format alone does not prove
-correctness.
+against them; it does not download `$schema` URLs. JSON format alone does not
+prove correctness: the ingestion code checks after the schema what it cannot
+express (instants through `parse_instant_text`, evidence offsets as real ints
+inside the note, the manifest hash, the receipt metadata and the recorded
+collection and storage rights); symbol resolution and per-source evidence
+limits have no implementing issue yet.
 
 HTTP responses are separate from the extraction schema in this directory:
 [API schemas](../src/swing/api/schemas.py) are defined with Pydantic and the

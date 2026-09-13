@@ -6,7 +6,7 @@
   (it maps issues and former design sections to files) and the
   [architecture decisions](docs/architecture-decisions.md). Inspect the files
   you touch and preserve unrelated edits.
-- The work order is GitHub issue #9 first, then #1–#3, #10, #4, #12, #5–#8, read with
+- The work order is GitHub issue #9 first, then #1–#3, #10, #4, #11, #12, #5–#8, read with
   `gh issue view N --repo onurqnel/swing-trade --comments`, together with
   the work-order table in [`06-mvp-scope.md`](docs/design/06-mvp-scope.md).
   Issues are the source for procedure and definition of done, the design files
@@ -75,8 +75,9 @@
   model reads.
 - Application code reads `POSTGRES_*` from the process environment only
   (`swing.infrastructure.settings`); no module parses `.env`, and settings
-  never print the password. The Makefile's `-include .env` exports the five
-  names into `make test` and `make db-upgrade`.
+  never print the password. The `test` and `db-upgrade` recipes source `.env`
+  in their own shell; no other make target sees it, and pytest runs with
+  `--tb=short` so a failed connection prints no parameter.
 - Do not add a database, market-data or GitHub MCP server; `gh` is used
   directly. A local sandbox does not narrow a remote MCP server's authority; a
   limit holds only when it is enforced at the server identity and tool layer.

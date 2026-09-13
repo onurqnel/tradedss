@@ -24,7 +24,7 @@ Implementation state is recorded in the
 Conventions: **Unverified**, **Decision needed** and **Assumption:** are kept
 as markers; dates are ISO (`accessed 2026-09-07`); decimal points, not commas;
 British spelling as in the ADR. The design files are the source for numbers
-and rules; GitHub issues #9, #1–#8, #10 and #12 are the source for procedure and definition of
+and rules; GitHub issues #9, #1–#8, #10, #11 and #12 are the source for procedure and definition of
 done; the ADR is the source for fixed decisions and their parameters.
 
 ## Files
@@ -63,6 +63,7 @@ done; the ADR is the source for fixed decisions and their parameters.
 | [#3](https://github.com/onurqnel/swing-trade/issues/3) daily funnel and setup | 01, 02, 03, 06 | `setups/README.md` |
 | [#10](https://github.com/onurqnel/swing-trade/issues/10) daily funnel review follow-up | 03, 02 | ADR "Daily funnel and `base_reclaim_v1`", README "Daily funnel engine (#3)" |
 | [#4](https://github.com/onurqnel/swing-trade/issues/4) aggregation and reclaim | 02, 03, 06 | #7's calendar contract |
+| [#11](https://github.com/onurqnel/swing-trade/issues/11) #1/#2 review follow-up | 02, 04 | ADR "Review follow-up of #1 and #2 (2026-09-13, issue #11)", `migrations/README.md`, `fixtures/demo/README.md` |
 | [#12](https://github.com/onurqnel/swing-trade/issues/12) stage-6 and replay review follow-up | 02, 03 | ADR "Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)", README "Stage 6, events and replay (#4)" |
 | [#5](https://github.com/onurqnel/swing-trade/issues/5) demo CLI and reports | 01, 02, 06 | 04 for HTML escaping of source notes |
 | [#6](https://github.com/onurqnel/swing-trade/issues/6) acceptance suite | 06, 03, 02 | `tests/reference/README.md` |

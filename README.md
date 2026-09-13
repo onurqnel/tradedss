@@ -57,11 +57,11 @@ storage, ingestion and CLI tests. It is independent of `make check` and fails
 when a test fails or nothing is collected (pytest exit code 5). Without
 `POSTGRES_*` in the environment the `postgres` tests are reported as skipped
 with a reason, which is not a pass; `SWING_REQUIRE_DATABASE=1 make test` turns
-that skip into a failure and is the form recorded in the worklog. Run the
-`postgres` tests with `--tb=short`: pytest's long traceback prints the
-connection parameters, password included, when a connection fails. Passing
-tests pin the contracts, the schema, the runner and the ingestion path: not the
-numeric engine or replay.
+that skip into a failure and is the form recorded in the worklog. Every pytest
+run uses `--tb=short` (`addopts`): the long traceback printed the connection
+parameters, password included, when a connection failed. Passing tests pin the
+contracts, the schema, the runner and the ingestion path: not the numeric
+engine or replay.
 All three run in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on push
 and pull request, where no database service exists. `make web-build` writes
 `web/dist/`. `make python-install`/`make web-install` install one side only.
@@ -92,29 +92,40 @@ set -a; . ./.env; set +a         # or export the five POSTGRES_* names yourself
 uv run --frozen --offline swing ingest --manifest fixtures/demo/manifest.json --raw-dir .local/raw
 ```
 
-`make db-upgrade` and `make test` read `.env` through the Makefile and export
-only `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER` and
-`POSTGRES_PASSWORD` into the process environment; Python never opens `.env`.
-Keep those values free of `$`, `#` and quotes, or export them in the shell
-instead (`set -a; . ./.env; set +a`) before `uv run --frozen --offline swing
-db upgrade`. `swing db upgrade` applies the pending files of `migrations/` and
-prints one `NNNN name applied|skipped` line each; a second run prints
-`skipped`, a changed applied file is rejected, and a missing variable exits 2
-naming the variable and nothing else. `swing --help` opens no connection. The
+`make db-upgrade` and `make test` source `.env` as a POSIX shell fragment
+inside their own recipe (every name in it; a value there wins over the calling
+shell; quote a value with spaces or `$`); no other target sees it and Python
+never opens `.env`. Or export the names in the shell (`set -a; . ./.env;
+set +a`) before `uv run --frozen --offline swing db upgrade`. `swing db
+upgrade` holds one advisory lock for the run, checks the recorded history
+against the checkout first (a version the checkout lacks, a renamed or a
+changed applied file is refused and nothing is applied), applies the pending
+files of `migrations/` and prints one `NNNN name applied|skipped` line as
+soon as it is committed; an empty or comment-only file, a file with
+transaction control, a `.SQL`-like suffix or a non-UTF-8 file is refused at
+discovery naming the file. A missing variable exits 2 naming the variable and
+nothing else; every migration, ingestion or database error exits 1 with a
+`swing: …` line and no traceback. `swing --help` opens no connection. The
 `postgres` tests create one throwaway `swing_test_<pid>_<n>` database per test
-on the configured server and drop it afterwards. `docker compose down -v`
-deletes the local data.
+(one per module for read-only ingestion tests) on the configured server and
+drop it afterwards. `docker compose down -v` deletes the local data.
 
-`swing ingest` loads a dataset manifest: it checks every input file against the
-hash the manifest records before writing anything, stores the bytes under their
-sha256 in the raw archive (`--raw-dir`, else `$SWING_RAW_DIR`, else
-`.local/raw`), records the raw object, loads the rows of each input in one
-transaction with its `ingestion_attempt`, and registers the dataset last. It
-prints one `<kind> <ref> rows=… inserted=… existing=… raw=stored|present` line
-per input and a `dataset … manifest_hash=…` line. A second run of identical
-bytes inserts nothing and reports `existing`; a file that fails the
-`fixture-csv-v1` grammar is rejected as a whole, keeping its raw object and a
-`rejected` attempt with the error text (exit 1). The dataset, its parameters,
+`swing ingest` loads a dataset manifest: it validates the manifest (schema,
+contract, hash, the recorded collection and storage rights, the receipt
+metadata), refuses a `(dataset_id, dataset_version)` already registered under
+another hash, checks every input file against the hash the manifest records,
+all before writing anything; then it stores the bytes under their sha256 in
+the raw archive (`--raw-dir`, else `$SWING_RAW_DIR`, else `.local/raw`),
+records the raw object, loads the rows of each input (in receipt order within
+a kind) in one transaction with its `ingestion_attempt`, and registers the
+dataset last. It prints one `<kind> <ref> rows=… inserted=… existing=…
+raw=stored|present` line per input and a `dataset … manifest_hash=…` line. A
+second run of identical bytes inserts nothing and reports `existing`; a
+re-delivery that contradicts a stored row is a conflict, never `existing`. A
+file at fault (grammar, contract, a row later than its raw object, a NUL
+byte, a conflict) is rejected as a whole, keeping its raw object and a
+`rejected` attempt with the error text, and the run stops there (exit 1); a
+manifest, configuration or infrastructure fault leaves no attempt row. The dataset, its parameters,
 traps and expected examples are described in
 [`fixtures/demo/README.md`](fixtures/demo/README.md); the generator is
 `scripts/generate_demo_fixtures.py`. A claim payload must fit

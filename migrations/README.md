@@ -8,19 +8,32 @@ when Compose starts, or from the API.
 Rules of the runner:
 
 - File names are `NNNN_name.sql` (`0001_core.sql`), numbered contiguously from
-  `0001`; a gap, a duplicate number, another file name ending in `.sql`, or an
-  empty directory is a discovery error, never "nothing to do".
+  `0001`; a gap, a duplicate number, another file name ending in `.sql` (any
+  spelling of the suffix), an unreadable or non-UTF-8 file, or an empty
+  directory is a discovery error, never "nothing to do".
+- A file must hold at least one statement: an empty or comment-only file is
+  refused at discovery. Files contain no transaction control: `BEGIN`,
+  `COMMIT`, `ROLLBACK`, `END`, `START TRANSACTION` or `SET TRANSACTION` outside
+  a comment or a quoted literal is refused at discovery (the check is lexical
+  and conservative, so a plpgsql body, `CASE … END` or a dollar-quoted string
+  is refused too and would need the guard extended first), and a file that
+  still ends the runner's transaction is rolled back and refused. A file is
+  sent as one plain string, so several statements and literal `%` characters
+  are fine.
 - The checksum is the sha256 of the file bytes. The runner keeps
   `schema_migration(version, name, checksum, applied_at)` itself, and an
-  applied file is immutable: a changed checksum is rejected and nothing is
-  re-run.
-- Each file is applied together with its version record in one transaction
-  under `pg_advisory_xact_lock`, so a failing file leaves neither a partial
-  table nor a version marked as applied. Files contain no `BEGIN`, `COMMIT` or
-  `SET TRANSACTION`; they are sent as one plain string, so several statements
-  and literal `%` characters are fine.
+  applied file is immutable: before any file runs, a recorded version the
+  checkout lacks, a recorded name that differs from the file, or a changed
+  checksum is refused and nothing is applied.
+- The whole run holds the session advisory lock `7233001`, taken before the
+  `schema_migration` bootstrap, so two runners on an empty database both
+  complete (one applies, one skips). Each file is applied together with its
+  version record in one transaction, so a failing file leaves neither a
+  partial table nor a version marked as applied; the outcomes committed before
+  a failure are still reported.
 - The connection must be idle; the runner refuses to work inside a caller's
-  open transaction.
+  open transaction. Every failure is a `MigrationError` naming the file;
+  `swing db upgrade` prints it as `swing: …` and exits 1.
 
 `0001_core.sql` holds the first-migration subset of the
 [data model](../docs/design/02-data-model.md): `instrument`,
@@ -36,8 +49,17 @@ attempt to load one raw object, with the error text of a rejected file),
 `source` (the four recorded rights decisions), `content_revision`,
 `extraction_run` (`extractor_type` `fixture` or `llm`; a fixture run names no
 model or prompt) and `claim` (the seven-field envelope plus review status, one
-row per run and payload hash). Add the other tables only when the related MVP
-work requires them, as a new numbered file.
+row per run and payload hash). `0003_constraint_shapes.sql` (issue #11)
+replaces `market_session_shape` (a non-holiday session needs a non-NULL close
+after its open) and `bar_revision_range` (open and close within
+`[low, high]`), because applied files are immutable: the schema enforces
+NULL-ness, vocabularies, ordering and ranges; non-empty text, the decimal-v1
+quantum and the hash texts are the constructors'. The comment in `0002` that
+calls the four rights "never runtime checks" predates the 2026-09-13 decision:
+collection and storage are checked at ingestion, display gates the reports,
+model transmission stays a recorded decision (ADR "Review follow-up of #1 and
+#2"). Add the other tables only when the related MVP work requires them, as a
+new numbered file.
 
 Local setup commands are in the [main README](../README.md); the
 `tests/reference/test_migrations.py`, `test_core_storage.py` and
