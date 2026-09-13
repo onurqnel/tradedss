@@ -216,25 +216,42 @@ rows). The state machine walks the bars in order with strict inequalities:
 WAIT_ABOVE to ABOVE on a close above P + ε, ABOVE to LOST on a close below
 P − ε, LOST to RECLAIMED on a close above P + ε with exactly one
 `SignalEvent`; a close inside the band changes nothing; a close below the
-invalidation boundary is INVALID `base_broken`; an interval missing while a
-later one is available is INVALID `interval_missing`; a split known at the
-cutoff that moves the frozen share unit is INVALID `split_pending` (effective
-on the reclaim session) or `split_unresolved` (effective on or before `d` but
-learned after the daily cutoff); every interval consumed without an event is
-EXPIRED `session_ended`. Data not yet ready leaves the row UNKNOWN
-`interval_pending` naming the pending interval starts, whatever the clock
-says, because a bar that ended before the expiry can still become ready. The
-status is PASS for RECLAIMED, FAIL for INVALID and EXPIRED, UNKNOWN otherwise.
+invalidation boundary is INVALID `base_broken`; an unavailable interval
+reached before a terminal state is a gap, INVALID `interval_missing`, only
+once the session is complete, that is once its last interval is available
+(#12; `missing` then names every unavailable start); a split known at the
+cutoff that moves the frozen share
+unit is INVALID `split_pending` (effective after the setup's session and on or
+before the reclaim session) or `split_unresolved` (effective on or before `d`
+but learned after the daily cutoff); every interval consumed without an event
+is EXPIRED `session_ended`. Data not yet ready leaves the row UNKNOWN
+`interval_pending` naming the unavailable interval starts, whatever the clock
+says, because a bar that ended before the expiry can still become ready; a
+minute that arrives after the session's last bar therefore turns
+`interval_missing` into a later outcome, so #5 never persists that reason as
+final; a session whose last interval never becomes available keeps its rows
+pending. No bar exists for an interval whose end lies after the cutoff,
+whatever a minute's `ready_at` claims, `make_bar_revision` refuses a value
+with more than eight decimals or too wide to render, so the rendered close is
+the compared close, and the engine reads the `raw` minute basis only. The
+status is PASS for RECLAIMED, FAIL for INVALID and EXPIRED, UNKNOWN otherwise;
+`intervals_available` counts the bars derived at the cutoff whatever stopped
+the row, a split or an absent corporate-action source included.
 
 A `SignalEvent` carries the setup identity (setup id, version, definition
 hash, the daily cutoff, the expiry, pivot, epsilon), the observation (session
 date, interval, `event_time` = the interval end, the bar's `ready_at`, the
 close) and the lineage (feed, price basis, timeframe, the derived bar's
 `source_hash` over its minute revision hashes, the closing minute's bar key
-and content hash). Its `idempotency_key` is the sha256 of the canonical JSON
-of the identity fields only, so two runs with different run ids, and a
+and content hash). `event_kind` is the `EventKind` vocabulary
+(`reclaim_observed`). Its `idempotency_key` is the sha256 of the canonical
+JSON of the identity fields only, so two runs with different run ids, and a
 reprocessing after a corrected revision, yield the same key; the run id and
 the setup-instance id are execution identity outside the canonical document.
+`signal_event_document` refuses an event whose stored key its own identity
+fields do not reproduce. The bar key text `instrument|feed|timeframe|start|
+basis` is injective because an instrument id or feed containing `|` is
+refused at the contract boundary.
 
 `swing.calculation.result.canonical_result_document(EvaluationResult(snapshot,
 reclaim))` is the single semantic document of a run under
@@ -255,19 +272,28 @@ feed; the benchmark; the sector proxies; the content hashes of the session
 list and the corporate-action file; the stage-6 timeframe and price basis, or
 `null` for a daily-only run), the dataset manifest's hashed fields inline and
 the original `result_hash`; every recorded hash is recomputed on load and a
-mismatch is a `RecordError`. `replay_original_run(record,
-read_object=archive.read, setup=..., run=...)` checks the run mode, the policy
-and contract versions and the setup hash (else `incompatible`), resolves
-every input, the session list and the corporate-action file by content hash
-from the raw archive (a missing or damaged object is `non_reproducible`
-naming every ref, nothing is substituted, and a correction stored later is
-not in the record and cannot be selected), runs `evaluate_daily` at
-`snapshot_as_of` and `evaluate_reclaim` at the manifest's `as_of`, and reports
-`reproduced`, `diverged` or `unverified` (no recorded hash) with the result
-and its hash; a contract violation while evaluating is `non_reproducible`,
-never a crash. The current checkout's code revision and lock hash, when the
-caller passes them, are compared and reported beside the result, never inside
-the comparison. `resolve_recorded_inputs` and `evaluate_recorded_inputs` are
+mismatch is a `RecordError`, as are a daily-only record whose `as_of` is not
+its `snapshot_as_of`, a stage-6 configuration other than the 30-minute
+timeframe on the `raw` basis, an `input_kind` outside the manifest
+vocabulary (`contracts.DATASET_INPUT_KINDS`, since #12) and a file nested too
+deeply to decode.
+`replay_original_run(record, read_object=archive.read, setup=..., run=...)`
+checks the run mode, the policy and contract versions, the setup hash and
+that the run identity names the record's dataset manifest (else
+`incompatible`, naming the mismatch), resolves every input, the session list
+and the corporate-action file by content hash from the raw archive, one
+object per (kind, ref, hash) so two revisions listed under one ref are both
+parsed under their own hash (a missing, damaged or unparsable object is
+`non_reproducible` naming every ref, nothing is substituted, and a correction
+stored later is not in the record and cannot be selected), runs
+`evaluate_daily` at `snapshot_as_of` and `evaluate_reclaim` at the manifest's
+`as_of`, and reports `reproduced`, `diverged` or `unverified` (no recorded
+hash) with the result and its hash; a contract violation while evaluating is
+`non_reproducible`, never a crash. The current checkout's code revision, its
+dirty flag and its lock hash, when the caller passes them, are compared and
+reported beside the result, never inside the comparison; a dirty tree on
+either side matches no revision. `resolve_recorded_inputs` and
+`evaluate_recorded_inputs` are
 the two halves #5's `swing demo` uses to produce the original run, so a
 replay repeats the same calls; the demo must also store `sessions.csv` and
 `corporate_actions.csv` in the raw archive. `comparison.compare_documents`

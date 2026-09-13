@@ -1044,3 +1044,111 @@ Status: implemented and verified on 2026-09-13 (worklog entry of that date): 554
 the documentation and the review refinements on their own. #11 sits after #4 and before
 #12 in the work order; #5's persistence writers and #6's leaked-manifest test bind to the
 rules above.
+
+## Stage-6 and replay review follow-up (2026-09-13, issue #12)
+
+**Decision:** the defects the 2026-09-13 review of the #4 tree reproduced (worklog of that
+date, filed as issue #12) are fixed on the #4 code; the five choices recorded in the issue body
+and the four the plan review put to the owner on 2026-09-13 were taken as recorded here, every
+one the recommended option. No scope enters or leaves Deferred; the #4 decisions above stand
+except where a bullet below changes one of their parameters.
+
+- **The cutoff bounds the intervals.** No derived bar exists for an interval whose end lies
+  after the stage-6 cutoff (`aggregation.interval_bars_from_minutes`, also the rule of
+  `derive_session_bar`), whatever a minute revision's `ready_at` claims; the contract rule
+  that a closed revision is ready no earlier than its interval ends went with #11. The engine
+  holds the rule itself because a `BarRevision` can be built past the constructor.
+- **Gaps versus delayed data (replaces the #4 refinement).** An unavailable interval is a gap,
+  INVALID `interval_missing`, only once the session is complete, that is once its last
+  interval is available; until then every unavailable interval is pending, UNKNOWN
+  `interval_pending`, because it may still be delayed data. Once the last interval is
+  available every hole is a gap, and `missing` names every unavailable start from the first
+  hole onward in both cases (before: the first hole only). The rule does not make a terminal
+  state immune to later cutoffs: a minute that arrives after the session's last bar (fixture:
+  the 14:03 minute ready at 20:30Z while the 19:30 bar is ready at 20:01Z) gives INVALID
+  `interval_missing` at 20:05Z and RECLAIMED at 20:35Z under the same idempotency key.
+  **#5 therefore never persists `interval_missing` as a final state.** The #4 sentence "an
+  interval unavailable while a later one is available is a data gap" is replaced by this
+  bullet; "EXPIRED needs every interval available" stands.
+- **One object per (kind, ref, hash).** The dataset manifest contract stays (the triple is
+  unique); `resolve_recorded_inputs` keys the retained payloads by the triple, parses each
+  object once under its own content hash as `raw_object_hash` and counts objects in
+  `resolved_inputs`. The kinds the replay retains but never parses (`identifier_history_file`,
+  `note`, `claim`) are named explicitly; any other kind is a `ContractError`, unreachable
+  behind the vocabulary below.
+- **The run identity names the record's dataset.** `RunIdentity.dataset_manifest_hash` enters
+  the snapshot document, so a replay whose run identity names another dataset manifest is
+  `incompatible` naming both hashes, and `evaluate_recorded_inputs` raises `ContractError` on
+  the same mismatch so #5's original run cannot record a wrong one.
+- **Input-kind vocabulary.** `contracts.DATASET_INPUT_KINDS` holds the six names of the
+  manifest schema's `input_kind` enum and `make_dataset_manifest_input` refuses any other; a
+  run record naming an unknown kind is a `RecordError` on load. `ingestion.INPUT_KINDS` maps
+  the same names to media types; one test ties the constant, the table and the schema
+  together. The `test_manifest_contract.py` hand literal `b623408e…0141` (417 bytes, the
+  made-up kind `bar_revision`) became `c48712a9…1c10` (413 bytes, kind `bar_file`),
+  re-derived by `sha256sum` over the rewritten hand bytes in its own commit.
+- **A dirty record matches no revision.** `code_revision_matches` is `False` when the record's
+  `code_revision_dirty` is set and the caller passes a revision, `None` when none is passed
+  (the #1 rule: a dirty tree is never presented as the clean commit).
+- **Daily-only record.** `make_run_record` requires `manifest.as_of == snapshot_as_of` when
+  `reclaim is None`: the run's information boundary is then the daily cutoff.
+- **Stage-6 constants pinned by the record.** `reclaim.RECLAIM_TIMEFRAME` (30 minutes) and
+  `reclaim.RECLAIM_PRICE_BASIS` (`raw`) are the single constants; `make_run_record` refuses
+  any other timeframe or price basis, so a record cannot claim a stage-6 run this engine
+  does not implement.
+- **Eight decimals at the boundary.** `make_bar_revision` refuses any OHLCV value with more
+  than eight decimals (the file grammar already did); stage 6 keeps comparing the raw close,
+  which can now never differ from the rendered value. The `test_core_contracts.py`
+  expectation that `100.123456789` is accepted changed in its own commit; the ATR robustness
+  tests inject their ten-decimal ranges past the constructor, because the engine must still
+  round once from an unquantized intermediate.
+- **Session list validated, one selection per run.** `evaluate_reclaim` runs
+  `validate_sessions` as the daily engine does and selects the minute revisions once per run,
+  each row reading its own instrument from that selection (same bytes, one pass).
+- **Whole-result literal.** The #3 precedent stands: the parts of the fixture result are
+  pinned by hand literals and the whole is checked for byte equality across execution
+  identities; no hash literal for the whole document is added.
+- **Low items taken into #12 (owner, 2026-09-13).** `SignalEvent.event_kind` is the
+  `reasons.EventKind` vocabulary (`reclaim_observed`), rendered by value, so the canonical
+  bytes and the hand key are unchanged; `reclaim.signal_event_key` recomputes an event's key
+  from its identity fields and `result.signal_event_document` refuses an event whose stored
+  key differs, so no canonical document carries a key its fields do not produce.
+  `intervals_available` counts the bars derived at the cutoff whatever stopped the row (a
+  split or an absent corporate-action source reported 0 before; the fixture rows are
+  unaffected). `make_bar_key` and `make_instrument` refuse a `|` in an instrument id or feed,
+  which makes `bar_logical_key_text` injective without changing its form or any hand
+  literal. `load_run_record` turns the decoder's `RecursionError` on a deeply nested file
+  into a `RecordError` naming the file.
+- **Review refinements (2026-09-13, `/code-review high` over the tree, eight angles run
+  twice).** Accepted: `evaluate_reclaim` itself refuses a `price_basis` other than
+  `RECLAIM_PRICE_BASIS`, so the engine and the record cannot drift; `replay_original_run`
+  takes `current_code_revision_dirty` and a dirty tree on either side matches nothing; the
+  run-identity check is one rule (`_dataset_identity_problem`) used by `compatibility_problems`
+  and `evaluate_recorded_inputs`; the resolver names the three retained-only kinds in a comment
+  instead of an unreachable branch inside its own error boundary; `_MIN_EXPONENT` is derived
+  from `numeric.CONTRACT_QUANTUM`, and `make_bar_revision` also refuses a value too wide for the
+  28-digit precision (`NumericPolicyError` from `quantize_contract_value`), because such a close
+  would only fail when the document is rendered; the "interval has ended at the cutoff" rule is
+  the one predicate `sessions.interval_ended`, and `interval_bars_from_minutes` takes the
+  intervals the caller already derived; every constructor that names an instrument, and the
+  dataset manifest's `feed`, refuse the `|` separator; the event key is computed once, by
+  `signal_event_key` on the event itself, and the `EVENT_KIND_RECLAIM` alias is gone; the
+  canonical hash is computed inside the replay's error boundary, so a document-level contract
+  error is `non_reproducible`, never a crash; a record file that is not UTF-8 is named as such.
+  Clarified: a hole is a gap only when reached before a terminal state (a missing interval
+  after the reclaim bar changes nothing, as #4 fixed: the consumed bars stop at the event); and
+  the completeness rule has no time bound, so a session whose last interval never becomes
+  available keeps its rows UNKNOWN `interval_pending` at every later cutoff, never EXPIRED or
+  INVALID, until a completeness signal other than the bars exists (the calendar's close plus
+  the completion wait, #7, or a feed marker; no issue owns it). Rejected with reasons in the
+  worklog: keying payloads by hash alone (the decision names the triple), moving the cutoff
+  guard into `select_bars` (the decision names the aggregation), a finality field on the
+  evaluation (a canonical-output contract change for #5), an `InputKind` enum (touches the
+  schema loader and ingestion table; a follow-up), a watchlist filter in `select_bars` (a
+  performance change for #5/#6), deriving the run hash from the record (the owner chose
+  `incompatible`). Two expected values changed by the owner's decisions are committed
+  separately, before the code that forces them.
+
+Status: implemented and verified on 2026-09-13 (worklog entry of that date); the fixture
+literals of #4 (event key, lineage and configuration hashes, the demo dataset hash) are
+unchanged.

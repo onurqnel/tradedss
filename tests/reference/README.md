@@ -27,7 +27,12 @@ This directory pins the contract policies and the #1 contracts:
   wall clock, float/bool/NaN rejection, unquantized OHLCV), the bar logical
   key versus the revision content hash, session and manifest shapes, and the
   two manifest hashes. Expected hashes are `sha256sum` over hand-written
-  canonical bytes, recorded in the 2026-09-10 worklog entry.
+  canonical bytes, recorded in the 2026-09-10 worklog entry; the dataset
+  manifest literal was re-derived on 2026-09-13 for #11 (the `feed` key) and
+  again for #12 (the input kind became the vocabulary value `bar_file`), and
+  since #12 `make_bar_revision` refuses more than eight decimals or a value
+  too wide to render, and a `|` in an instrument id or feed is refused as the
+  logical-key separator by every constructor that names one.
 - `test_database_settings.py`, `test_migrations.py`, `test_core_storage.py`
   and `test_cli.py` verify the environment-only settings, the migration
   runner, the schema's round trips and constraints, and the `swing` entry
@@ -82,21 +87,35 @@ This directory pins the contract policies and the #1 contracts:
   30-minute bars of both minute stocks against the generator's script table,
   the session bar against the shipped daily rows, readiness at the cutoff, a
   dropped minute, the open snapshot, another feed, a `suspect` revision, the
-  shell-hashed lineage of the triggering bar, the generalised selection),
+  shell-hashed lineage of the triggering bar, the generalised selection
+  against the shipped row counts and, since #12, no bar for an interval that
+  has not ended at the cutoff),
   `test_reclaim.py` (the documented above / neutral / lost / neutral /
   reclaimed sequence with one event, its full document and `sha256sum`
   idempotency key, SYN-A2's first breakout only and expiry, delayed and absent
   data, the last interval pending after the close, execution ids changing
   nothing, no corporate-action source, late-known splits, no session at the
   expiry, and hand-built cases for the first breakout, the boundary, a gap,
-  the band edges and the terminal reclaim) and `test_replay.py` (a temporary
+  the band edges and the terminal reclaim; since #12 the validated session
+  list, a delayed minute pending until the session is complete and a gap
+  after it across two cutoffs, minutes usable before their own end, a hole
+  pending while the last interval is unavailable and every hole a gap once it
+  is available, the `EventKind` vocabulary with a key the document refuses
+  when the fields do not reproduce it, availability reported on rows a
+  split or a missing source stopped, and the `raw` basis refused by the engine)
+  and `test_replay.py` (a temporary
   raw archive of the retained inputs, the hand-hashed configuration document,
   the record round trip and its tampering rejections, replay under another
   run id reproducing the hash, a later correction changing nothing, missing
   and damaged evidence, an incompatible setup or contract version, a diverged
   and an unverified record, code identity reported beside the result, a
   contract violation as an explicit failure, the comparator's paths, and the
-  import scan of the new modules). Expected values are the fixture's
+  import scan of the new modules; since #12 two objects under one ref both
+  parsed under their own hash, a run identity naming another dataset as
+  `incompatible`, a dirty record matching no revision, an unparsable retained
+  object, an unknown input kind refused on load, the daily-only and `raw`
+  basis record rules, a deeply nested and a non-UTF-8 record file, a dirty
+  current checkout matching nothing). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
   2026-09-13 worklog.
 
