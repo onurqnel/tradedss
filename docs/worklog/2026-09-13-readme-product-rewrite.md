@@ -97,3 +97,17 @@ Node 20.20.2; the web checks ran and passed anyway.
 - The README's claim that expected values are hand-computed rests on
   `tests/reference/README.md` and the previous worklogs; no test was re-derived
   in this session.
+
+## Commit, push and CI
+
+- One commit, `086441c` "Rewrite the root README as a product document and move
+  the runbook to docs/development.md": six documents, no source, test, fixture,
+  schema or configuration change. Pushed `634240b..086441c` to `main`, exit 0.
+- CI run 34785062469 watched to `success` with
+  `gh run watch --exit-status` (exit 0). `make check` printed `All checks
+  passed!` and `Success: no issues found in 64 source files`; `make test`
+  printed `521 passed, 55 skipped in 25.18s` — the same counts as the issue #12
+  run 34781781922 earlier today, which is the evidence that these six document
+  edits reached no test. The 55 skips are the `postgres` tests: CI has no
+  database service, by the minimum-CI decision.
+- This record is itself a second commit; CI for that commit is not watched.
