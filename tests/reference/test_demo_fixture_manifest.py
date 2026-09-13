@@ -6,9 +6,7 @@ DST rule, closed-form prices from `close_0 + n * step`, aggregates by max/min/fi
 Nothing here calls the engine or the ingestion code; the files are read with `csv`/`json`.
 """
 
-import csv
 import hashlib
-import io
 import json
 from datetime import date, datetime
 from decimal import Decimal
@@ -16,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import fixture_rows
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,11 +60,6 @@ HASHED_FIELDS = (
     "numeric_policy_version",
     "time_policy_version",
 )
-
-
-def _rows(relative: str) -> list[dict[str, str]]:
-    text = (FIXTURE_DIR / relative).read_text(encoding="utf-8")
-    return list(csv.DictReader(io.StringIO(text, newline="")))
 
 
 def _dates(rows: list[dict[str, str]]) -> list[date]:
@@ -156,7 +150,7 @@ def test_the_fixture_block_records_what_the_hash_does_not(manifest: dict[str, An
 
 
 def test_the_session_list_is_the_nyse_window(manifest: dict[str, Any]) -> None:
-    sessions = _rows("sessions.csv")
+    sessions = fixture_rows("sessions.csv")
     dates = [date.fromisoformat(row["session_date"]) for row in sessions]
     assert len(dates) == 261
     assert dates[0] == FIRST_SESSION
@@ -192,10 +186,12 @@ def test_the_session_list_is_the_nyse_window(manifest: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("basis", BASES)
 def test_daily_files_cover_the_260_sessions_with_the_documented_exceptions(basis: str) -> None:
-    session_dates = [date.fromisoformat(r["session_date"]) for r in _rows("sessions.csv")][:260]
+    session_dates = [date.fromisoformat(r["session_date"]) for r in fixture_rows("sessions.csv")][
+        :260
+    ]
     total = 0
     for instrument_id in INSTRUMENT_IDS:
-        rows = _rows(f"bars/daily/{instrument_id}.{basis}.csv")
+        rows = fixture_rows(f"bars/daily/{instrument_id}.{basis}.csv")
         dates = _dates(rows)
         expected = session_dates
         if instrument_id == "SYN-A8":
@@ -214,7 +210,8 @@ def test_daily_files_cover_the_260_sessions_with_the_documented_exceptions(basis
 
 def test_daily_intervals_and_receipt_times_follow_the_session_and_the_rule() -> None:
     rows = {
-        date.fromisoformat(r["interval_start"][:10]): r for r in _rows("bars/daily/SYN-A3.raw.csv")
+        date.fromisoformat(r["interval_start"][:10]): r
+        for r in fixture_rows("bars/daily/SYN-A3.raw.csv")
     }
     first = rows[FIRST_SESSION]
     assert (first["interval_start"], first["interval_end"]) == (
@@ -245,11 +242,13 @@ def test_daily_intervals_and_receipt_times_follow_the_session_and_the_rule() -> 
 
 def test_next_session_rows_are_ready_only_after_the_cutoff() -> None:
     for basis in BASES:
-        rows = _rows(f"bars/next_session/daily.{basis}.csv")
+        rows = fixture_rows(f"bars/next_session/daily.{basis}.csv")
         assert sorted(r["instrument_id"] for r in rows) == INSTRUMENT_IDS
         assert {r["interval_start"] for r in rows} == {"2026-08-28T13:30:00Z"}
         assert {r["ready_at"] for r in rows} == {"2026-08-28T20:01:00Z"}
-    trap = {r["instrument_id"]: r for r in _rows("bars/next_session/daily.raw.csv")}["SYN-B1"]
+    trap = {r["instrument_id"]: r for r in fixture_rows("bars/next_session/daily.raw.csv")}[
+        "SYN-B1"
+    ]
     assert (trap["open"], trap["high"], trap["low"], trap["close"], trap["volume"]) == (
         "4.99",
         "5.06",
@@ -261,13 +260,14 @@ def test_next_session_rows_are_ready_only_after_the_cutoff() -> None:
 
 def test_the_trap_stock_sits_below_five_dollars_until_the_future_bar_or_the_correction() -> None:
     daily = {
-        date.fromisoformat(r["interval_start"][:10]): r for r in _rows("bars/daily/SYN-B1.raw.csv")
+        date.fromisoformat(r["interval_start"][:10]): r
+        for r in fixture_rows("bars/daily/SYN-B1.raw.csv")
     }
     assert daily[CUTOFF_SESSION]["close"] == "4.99"
     assert daily[CUTOFF_SESSION]["high"] == "5.04"
     assert daily[FIRST_SESSION]["close"] == "2.40"
     assert all(Decimal(r["close"]) < Decimal("5") for r in daily.values())
-    correction = _rows("corrections/SYN-B1.2026-08-27.csv")
+    correction = fixture_rows("corrections/SYN-B1.2026-08-27.csv")
     assert sorted(r["price_basis"] for r in correction) == BASES
     for row in correction:
         assert (row["interval_start"], row["close"], row["high"]) == (
@@ -281,10 +281,12 @@ def test_the_trap_stock_sits_below_five_dollars_until_the_future_bar_or_the_corr
 
 
 def test_universe_thresholds_hold_for_members_and_fail_for_the_documented_exclusions() -> None:
-    session_dates = [date.fromisoformat(r["session_date"]) for r in _rows("sessions.csv")][:260]
+    session_dates = [date.fromisoformat(r["session_date"]) for r in fixture_rows("sessions.csv")][
+        :260
+    ]
     last20 = set(session_dates[240:])
     for instrument_id in STOCKS:
-        rows = _rows(f"bars/daily/{instrument_id}.raw.csv")
+        rows = fixture_rows(f"bars/daily/{instrument_id}.raw.csv")
         window = sorted(
             Decimal(r["close"]) * Decimal(r["volume"])
             for r in rows
@@ -307,14 +309,14 @@ def test_universe_thresholds_hold_for_members_and_fail_for_the_documented_exclus
 
 
 def test_the_price_bases_differ_only_where_a_corporate_action_says_so() -> None:
-    actions = _rows("corporate_actions.csv")
+    actions = fixture_rows("corporate_actions.csv")
     assert [(a["instrument_id"], a["action_type"], a["effective_date"]) for a in actions] == [
         ("SYN-A6", "split", "2026-03-23"),
         ("SYN-A7", "cash_dividend", "2026-06-04"),
     ]
-    split_raw = _rows("bars/daily/SYN-A6.raw.csv")
-    split_adj = _rows("bars/daily/SYN-A6.split_adjusted.csv")
-    split_tr = _rows("bars/daily/SYN-A6.total_return.csv")
+    split_raw = fixture_rows("bars/daily/SYN-A6.raw.csv")
+    split_adj = fixture_rows("bars/daily/SYN-A6.split_adjusted.csv")
+    split_tr = fixture_rows("bars/daily/SYN-A6.total_return.csv")
     assert (split_raw[0]["close"], split_raw[0]["volume"]) == ("60.00", "500000")
     assert (split_adj[0]["close"], split_adj[0]["volume"]) == ("30.00", "1000000")
     assert split_raw[150]["interval_start"][:10] == "2026-03-23"
@@ -323,9 +325,9 @@ def test_the_price_bases_differ_only_where_a_corporate_action_says_so() -> None:
     )
     assert split_raw[150]["close"] == split_adj[150]["close"] == "37.50"
     assert [r["close"] for r in split_tr] == [r["close"] for r in split_adj]
-    div_adj = _rows("bars/daily/SYN-A7.split_adjusted.csv")
-    div_tr = _rows("bars/daily/SYN-A7.total_return.csv")
-    div_raw = _rows("bars/daily/SYN-A7.raw.csv")
+    div_adj = fixture_rows("bars/daily/SYN-A7.split_adjusted.csv")
+    div_tr = fixture_rows("bars/daily/SYN-A7.total_return.csv")
+    div_raw = fixture_rows("bars/daily/SYN-A7.raw.csv")
     assert [r["close"] for r in div_raw] == [r["close"] for r in div_adj]
     assert div_adj[200]["close"] == "50.00" and div_adj[201]["interval_start"][:10] == "2026-06-04"
     assert (div_tr[0]["close"], div_tr[200]["close"], div_tr[201]["close"]) == (
@@ -336,7 +338,7 @@ def test_the_price_bases_differ_only_where_a_corporate_action_says_so() -> None:
     assert div_tr[0]["volume"] == div_adj[0]["volume"] == "1000000"
     for instrument_id in [i for i in INSTRUMENT_IDS if i not in ("SYN-A6", "SYN-A7")]:
         closes = [
-            [r["close"] for r in _rows(f"bars/daily/{instrument_id}.{basis}.csv")]
+            [r["close"] for r in fixture_rows(f"bars/daily/{instrument_id}.{basis}.csv")]
             for basis in BASES
         ]
         assert closes[0] == closes[1] == closes[2], instrument_id
@@ -397,7 +399,7 @@ def test_minute_files_are_consistent_with_their_daily_bar(
     last_start: str,
     daily: tuple[str, ...],
 ) -> None:
-    rows = _rows(f"bars/minute/{instrument_id}.{session}.csv")
+    rows = fixture_rows(f"bars/minute/{instrument_id}.{session}.csv")
     assert len(rows) == count
     assert rows[0]["interval_start"] == first_start
     assert rows[-1]["interval_start"] == last_start
@@ -419,7 +421,7 @@ def test_minute_files_are_consistent_with_their_daily_bar(
     )
     daily_row = next(
         r
-        for r in _rows(source)
+        for r in fixture_rows(source)
         if r["instrument_id"] == instrument_id and r["interval_start"][:10] == session
     )
     assert (
@@ -432,8 +434,8 @@ def test_minute_files_are_consistent_with_their_daily_bar(
 
 
 def test_the_open_snapshot_is_an_earlier_observation_of_the_last_minute_bar() -> None:
-    (snapshot,) = _rows("bars/minute/SYN-A2.2026-08-28.open-snapshot.csv")
-    closed = _rows("bars/minute/SYN-A2.2026-08-28.csv")[-1]
+    (snapshot,) = fixture_rows("bars/minute/SYN-A2.2026-08-28.open-snapshot.csv")
+    closed = fixture_rows("bars/minute/SYN-A2.2026-08-28.csv")[-1]
     assert (snapshot["instrument_id"], snapshot["interval_start"], snapshot["interval_end"]) == (
         "SYN-A2",
         "2026-08-28T19:59:00Z",
@@ -450,16 +452,20 @@ def test_the_open_snapshot_is_an_earlier_observation_of_the_last_minute_bar() ->
 
 
 def test_instrument_files_name_fifteen_instruments_and_two_sectors() -> None:
-    instruments = _rows("instruments/instruments.csv")
+    instruments = fixture_rows("instruments/instruments.csv")
     assert sorted(r["instrument_id"] for r in instruments) == INSTRUMENT_IDS
     assert {r["instrument_type"] for r in instruments if r["instrument_id"] in STOCKS} == {
         "common_stock"
     }
     assert {r["instrument_type"] for r in instruments if r["instrument_id"] in PROXIES} == {"etf"}
-    symbols = {r["instrument_id"]: r["symbol"] for r in _rows("instruments/identifier_history.csv")}
+    symbols = {
+        r["instrument_id"]: r["symbol"] for r in fixture_rows("instruments/identifier_history.csv")
+    }
     assert symbols["SYN-B1"] == "0KILO" and symbols["SYN-B2"] == "LIMA.B"
     assert len(symbols) == 15 and len(set(symbols.values())) == 15
-    sectors = {r["instrument_id"]: r["sector"] for r in _rows("instruments/sector_membership.csv")}
+    sectors = {
+        r["instrument_id"]: r["sector"] for r in fixture_rows("instruments/sector_membership.csv")
+    }
     assert sectors == {
         **{f"SYN-A{n}": "SYN-A" for n in range(1, 11)},
         "SYN-B1": "SYN-B",

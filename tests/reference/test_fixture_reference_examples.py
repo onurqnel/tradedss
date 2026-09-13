@@ -12,25 +12,16 @@ Notation follows docs/design/03-funnel-and-reclaim.md: `d` is the cutoff session
 of the last n closes, `ATRn` the mean of the last n true ranges.
 """
 
-import csv
-import io
 from collections.abc import Iterable
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from conftest import fixture_rows
 
 from swing.calculation.numeric import canonical_numeric_text, numeric_localcontext
 
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "demo"
-
-
-def _rows(relative: str) -> list[dict[str, str]]:
-    return list(
-        csv.DictReader(
-            io.StringIO((FIXTURE_DIR / relative).read_text(encoding="utf-8"), newline="")
-        )
-    )
 
 
 def _sum(values: Iterable[Decimal]) -> Decimal:
@@ -38,7 +29,7 @@ def _sum(values: Iterable[Decimal]) -> Decimal:
 
 
 def _closes(instrument_id: str, basis: str = "raw") -> list[Decimal]:
-    return [Decimal(r["close"]) for r in _rows(f"bars/daily/{instrument_id}.{basis}.csv")]
+    return [Decimal(r["close"]) for r in fixture_rows(f"bars/daily/{instrument_id}.{basis}.csv")]
 
 
 def _closes_by_session(instrument_id: str, basis: str) -> list[Decimal | None]:
@@ -47,9 +38,9 @@ def _closes_by_session(instrument_id: str, basis: str) -> list[Decimal | None]:
     session 199 is 2026-06-02."""
     by_date = {
         r["interval_start"][:10]: Decimal(r["close"])
-        for r in _rows(f"bars/daily/{instrument_id}.{basis}.csv")
+        for r in fixture_rows(f"bars/daily/{instrument_id}.{basis}.csv")
     }
-    return [by_date.get(session["session_date"]) for session in _rows("sessions.csv")]
+    return [by_date.get(session["session_date"]) for session in fixture_rows("sessions.csv")]
 
 
 def _true_ranges(rows: list[dict[str, str]]) -> list[Decimal]:
@@ -86,7 +77,7 @@ A3_EXPECTED = {
 
 
 def test_syn_a3_closed_forms() -> None:
-    rows = _rows("bars/daily/SYN-A3.raw.csv")
+    rows = fixture_rows("bars/daily/SYN-A3.raw.csv")
     closes = [Decimal(r["close"]) for r in rows]
     assert closes[0] == Decimal("100.00") and closes[259] == A3_EXPECTED["close_d"]
     assert all(b - a == Decimal("0.10") for a, b in zip(closes, closes[1:], strict=False))
@@ -160,7 +151,7 @@ def test_syn_a5_closes_below_its_sma50_so_stage_2_fails() -> None:
 
 # SYN-A8: 40.00 + 0.05 n with the 2026-08-14 session (index 250) absent, 259 rows.
 def test_syn_a8_has_a_gap_inside_the_last_twenty_sessions() -> None:
-    rows = _rows("bars/daily/SYN-A8.raw.csv")
+    rows = fixture_rows("bars/daily/SYN-A8.raw.csv")
     assert len(rows) == 259
     dates = [r["interval_start"][:10] for r in rows]
     assert "2026-08-14" not in dates and "2026-08-13" in dates and "2026-08-17" in dates
@@ -170,7 +161,7 @@ def test_syn_a8_has_a_gap_inside_the_last_twenty_sessions() -> None:
 # SYN-B2: 150 rows from index 110, close = 30.00 + 0.10 (n - 110), V = 300,000 -> C_259 = 44.90,
 # 20-session median dollar volume = (43.90 + 44.00) / 2 * 300,000 = 13,185,000 < 20,000,000.
 def test_syn_b2_is_short_and_thin() -> None:
-    rows = _rows("bars/daily/SYN-B2.raw.csv")
+    rows = fixture_rows("bars/daily/SYN-B2.raw.csv")
     assert len(rows) == 150 and rows[0]["interval_start"][:10] == "2026-01-23"
     assert Decimal(rows[-1]["close"]) == Decimal("44.90")
     dollar = sorted(Decimal(r["close"]) * Decimal(r["volume"]) for r in rows[-20:])
@@ -227,7 +218,7 @@ def test_syn_b2_is_short_and_thin() -> None:
 def test_candidate_bases_freeze_the_documented_pivot_and_epsilon(
     instrument_id: str, expected: dict[str, str]
 ) -> None:
-    rows = _rows(f"bars/daily/{instrument_id}.raw.csv")
+    rows = fixture_rows(f"bars/daily/{instrument_id}.raw.csv")
     base = rows[240:]
     assert len(rows) == 260 and len(base) == 20
     with numeric_localcontext():
@@ -264,7 +255,7 @@ def test_candidate_bases_freeze_the_documented_pivot_and_epsilon(
 #   = 0.41237113; up-day dollar volume U and down-day D over the 20 sessions give
 #   U / (U + D) < 0.55 (stage 4 fails while stage 3 passes).
 def test_syn_a4_passes_consolidation_but_fails_the_accumulation_proxy() -> None:
-    rows = _rows("bars/daily/SYN-A4.raw.csv")
+    rows = fixture_rows("bars/daily/SYN-A4.raw.csv")
     closes = [Decimal(r["close"]) for r in rows]
     assert closes[239] == Decimal("73.90")
     assert [str(c) for c in closes[240:]] == [
@@ -384,7 +375,7 @@ def test_r60_ranks_the_two_candidates_first_in_their_sector() -> None:
 def test_thirty_minute_closes_of_the_following_session(
     instrument_id: str, closes: list[str]
 ) -> None:
-    rows = _rows(f"bars/minute/{instrument_id}.2026-08-28.csv")
+    rows = fixture_rows(f"bars/minute/{instrument_id}.2026-08-28.csv")
     assert len(rows) == 390
     assert [rows[30 * i + 29]["close"] for i in range(13)] == closes
     assert [rows[30 * i]["interval_start"][11:16] for i in range(13)] == [
@@ -405,7 +396,7 @@ def test_thirty_minute_closes_of_the_following_session(
 
 
 def test_early_close_session_has_seven_thirty_minute_intervals() -> None:
-    rows = _rows("bars/minute/SYN-A1.2025-11-28.csv")
+    rows = fixture_rows("bars/minute/SYN-A1.2025-11-28.csv")
     assert len(rows) == 210
     assert [rows[30 * i + 29]["close"] for i in range(7)] == [
         "58.40",

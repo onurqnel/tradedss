@@ -5,10 +5,15 @@ plain offset arithmetic and `sha256sum` over hand-written bytes (recorded in the
 2026-09-10 worklog), never produced by running the module under test.
 """
 
-from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from conftest import BAR_END as END
+from conftest import BAR_READY as READY
+from conftest import BAR_RECEIVED as RECEIVED
+from conftest import BAR_START as START
+from conftest import HEX64_ZERO, NoOffset, hand_bar_key, hand_bar_revision
 
 from swing.calculation.contracts import (
     ContractError,
@@ -31,7 +36,6 @@ from swing.calculation.numeric import (
 )
 from swing.calculation.timebase import TimePolicyError
 from swing.calculation.types import (
-    BarKey,
     BarRevision,
     PriceBasis,
     QualityStatus,
@@ -42,7 +46,6 @@ from swing.calculation.types import (
 
 MINUS_FOUR = timezone(timedelta(hours=-4))
 MINUS_FIVE = timezone(timedelta(hours=-5))
-HEX64_ZERO = "0" * 64
 
 # sha256sum of the hand-written canonical bytes (worklog 2026-09-10):
 # {"close":"101.50","high":"102.00","is_closed":true,"low":"99.25","open":"100.00","volume":"12345"}
@@ -53,69 +56,9 @@ CORRECTED_BAR_HASH = "50a77733c821aedfb003d1b350c9b0b34733668cfa65eb821f4f87d058
 OPEN_BAR_HASH = "7b4a08583d0aa1c39e0de02bfe713dfcb95c48680502c25cb0548f8b77ba5579"
 
 
-class _NoOffset(tzinfo):
-    """Aware by attribute but not by contract: tzinfo is set while utcoffset is None."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return None
-
-
-def _key(interval_start: datetime) -> BarKey:
-    return make_bar_key(
-        instrument_id="AAPL-SYN",
-        feed="fixture",
-        timeframe=Timeframe.DAY,
-        interval_start=interval_start,
-        price_basis=PriceBasis.SPLIT_ADJUSTED,
-    )
-
-
-START = datetime(2026, 9, 8, 13, 30, tzinfo=UTC)
-END = datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
-RECEIVED = datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
-READY = datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC)
-
-
-def _revision(
-    close_text: str = "101.50",
-    *,
-    is_closed: bool = True,
-    open_text: str = "100.00",
-    high_text: str = "102.00",
-    low_text: str = "99.25",
-    volume_text: str = "12345",
-    interval_end: datetime = END,
-    received_at: datetime = RECEIVED,
-    ready_at: datetime = READY,
-    raw_object_hash: str = HEX64_ZERO,
-    quality_status: object = QualityStatus.OK,
-) -> BarRevision:
-    return make_bar_revision(
-        _key(START),
-        interval_end=interval_end,
-        open_text=MarketDecimalText(open_text),
-        high_text=MarketDecimalText(high_text),
-        low_text=MarketDecimalText(low_text),
-        close_text=MarketDecimalText(close_text),
-        volume_text=MarketDecimalText(volume_text),
-        is_closed=is_closed,
-        quality_status=quality_status,  # type: ignore[arg-type]
-        provider_available_at=None,
-        received_at=received_at,
-        ready_at=ready_at,
-        raw_object_hash=raw_object_hash,
-    )
-
-
 def _revision_with_open(open_text: MarketDecimalText) -> BarRevision:
     return make_bar_revision(
-        _key(START),
+        hand_bar_key(),
         interval_end=END,
         open_text=open_text,
         high_text=MarketDecimalText("102.00"),
@@ -142,17 +85,17 @@ def test_vocabularies_are_pinned() -> None:
 
 def test_a_naive_interval_start_is_rejected() -> None:
     with pytest.raises(TimePolicyError):
-        _key(datetime(2026, 9, 8, 13, 30))  # noqa: DTZ001
+        hand_bar_key(datetime(2026, 9, 8, 13, 30))  # noqa: DTZ001
 
 
 def test_a_tzinfo_without_an_offset_is_rejected() -> None:
     with pytest.raises(TimePolicyError):
-        _key(datetime(2026, 9, 8, 13, 30, tzinfo=_NoOffset()))
+        hand_bar_key(datetime(2026, 9, 8, 13, 30, tzinfo=NoOffset()))
 
 
 def test_equivalent_offsets_give_equal_keys_in_utc() -> None:
-    from_offset = _key(datetime(2026, 9, 8, 13, 45, 30, tzinfo=MINUS_FOUR))
-    from_utc = _key(datetime(2026, 9, 8, 17, 45, 30, tzinfo=UTC))
+    from_offset = hand_bar_key(datetime(2026, 9, 8, 13, 45, 30, tzinfo=MINUS_FOUR))
+    from_utc = hand_bar_key(datetime(2026, 9, 8, 17, 45, 30, tzinfo=UTC))
     assert from_offset == from_utc
     assert from_offset.interval_start.tzinfo is UTC
     assert from_offset.interval_start == datetime(2026, 9, 8, 17, 45, 30, tzinfo=UTC)
@@ -160,8 +103,8 @@ def test_equivalent_offsets_give_equal_keys_in_utc() -> None:
 
 def test_the_same_wall_clock_across_a_dst_boundary_gives_different_keys() -> None:
     """2026-11-01 01:30 exists twice in New York: 05:30Z under EDT and 06:30Z under EST."""
-    first = _key(datetime(2026, 11, 1, 1, 30, tzinfo=MINUS_FOUR))
-    second = _key(datetime(2026, 11, 1, 1, 30, tzinfo=MINUS_FIVE))
+    first = hand_bar_key(datetime(2026, 11, 1, 1, 30, tzinfo=MINUS_FOUR))
+    second = hand_bar_key(datetime(2026, 11, 1, 1, 30, tzinfo=MINUS_FIVE))
     assert first != second
     assert first.interval_start == datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
     assert second.interval_start == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
@@ -177,11 +120,11 @@ def test_float_and_bool_ohlcv_texts_are_rejected() -> None:
 @pytest.mark.parametrize("text", ["NaN", "Infinity", "-Infinity", "sNaN"])
 def test_non_finite_ohlcv_text_is_rejected(text: str) -> None:
     with pytest.raises(NumericPolicyError):
-        _revision(text)
+        hand_bar_revision(text)
 
 
 def test_ohlcv_stays_unquantized() -> None:
-    revision = _revision("100.123456789")
+    revision = hand_bar_revision("100.123456789")
     assert revision.close == Decimal("100.123456789")
     assert str(revision.close) == "100.123456789"
     assert revision.open == Decimal("100.00")
@@ -189,7 +132,7 @@ def test_ohlcv_stays_unquantized() -> None:
 
 
 def test_unknown_values_stay_none() -> None:
-    assert _revision().provider_available_at is None
+    assert hand_bar_revision().provider_available_at is None
     instrument = make_instrument(
         instrument_id="AAPL-SYN", instrument_type="common_stock", currency="USD", issuer_name=None
     )
@@ -208,8 +151,8 @@ def test_unknown_values_stay_none() -> None:
 
 
 def test_logical_key_equal_while_revisions_differ() -> None:
-    original = _revision("101.50")
-    corrected = _revision("101.55")
+    original = hand_bar_revision("101.50")
+    corrected = hand_bar_revision("101.55")
     assert original.key == corrected.key
     assert original.content_hash != corrected.content_hash
     assert original != corrected
@@ -218,9 +161,9 @@ def test_logical_key_equal_while_revisions_differ() -> None:
 
 
 def test_bar_content_hash_matches_hand_hashed_bytes() -> None:
-    assert _revision("101.50").content_hash == CLOSED_BAR_HASH
-    assert _revision("101.55").content_hash == CORRECTED_BAR_HASH
-    assert _revision("101.50", is_closed=False).content_hash == OPEN_BAR_HASH
+    assert hand_bar_revision("101.50").content_hash == CLOSED_BAR_HASH
+    assert hand_bar_revision("101.55").content_hash == CORRECTED_BAR_HASH
+    assert hand_bar_revision("101.50", is_closed=False).content_hash == OPEN_BAR_HASH
     direct = bar_content_hash(
         open_text=MarketDecimalText("100.00"),
         high_text=MarketDecimalText("102.00"),
@@ -234,33 +177,35 @@ def test_bar_content_hash_matches_hand_hashed_bytes() -> None:
 
 def test_bar_content_hash_is_over_the_source_text_not_the_value() -> None:
     """ "101.5" and "101.50" are one Decimal value but two source texts and two hashes."""
-    assert _revision("101.5").content_hash != CLOSED_BAR_HASH
-    assert _revision("101.5").close == _revision("101.50").close
+    assert hand_bar_revision("101.5").content_hash != CLOSED_BAR_HASH
+    assert hand_bar_revision("101.5").close == hand_bar_revision("101.50").close
 
 
 def test_bar_logical_key_text() -> None:
-    key = _key(datetime(2026, 9, 7, 20, 0, tzinfo=MINUS_FOUR))
+    key = hand_bar_key(datetime(2026, 9, 7, 20, 0, tzinfo=MINUS_FOUR))
     assert bar_logical_key_text(key) == (
         "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
     )
 
 
 def test_ohlc_range_interval_receipt_and_volume_are_checked() -> None:
-    _revision()  # the baseline is valid
+    hand_bar_revision()  # the baseline is valid
     with pytest.raises(ContractError):
-        _revision(low_text="103.00")  # low above high
+        hand_bar_revision(low_text="103.00")  # low above high
     with pytest.raises(ContractError):
-        _revision(open_text="98.00")  # open below low
+        hand_bar_revision(open_text="98.00")  # open below low
     with pytest.raises(ContractError):
-        _revision("102.50")  # close above high
+        hand_bar_revision("102.50")  # close above high
     with pytest.raises(ContractError):
-        _revision(interval_end=START)  # end not after start
+        hand_bar_revision(interval_end=START)  # end not after start
     with pytest.raises(ContractError):
-        _revision(ready_at=datetime(2026, 9, 8, 20, 0, 4, tzinfo=UTC))  # ready before receipt
+        hand_bar_revision(
+            ready_at=datetime(2026, 9, 8, 20, 0, 4, tzinfo=UTC)
+        )  # ready before receipt
     with pytest.raises(ContractError):
-        _revision(volume_text="-1")
+        hand_bar_revision(volume_text="-1")
     with pytest.raises(ContractError):
-        _revision(raw_object_hash="not-a-hash")
+        hand_bar_revision(raw_object_hash="not-a-hash")
 
 
 def test_market_session_shapes() -> None:
@@ -384,10 +329,10 @@ def test_a_closed_bar_is_never_ready_before_its_interval_ends() -> None:
     """Decided with #4: readiness of a closed revision cannot precede the interval end."""
     early = datetime(2026, 9, 8, 19, 59, 30, tzinfo=UTC)
     with pytest.raises(ContractError, match="interval_end"):
-        _revision(received_at=early, ready_at=early)
-    snapshot = _revision(is_closed=False, received_at=early, ready_at=early)
+        hand_bar_revision(received_at=early, ready_at=early)
+    snapshot = hand_bar_revision(is_closed=False, received_at=early, ready_at=early)
     assert snapshot.ready_at == early
-    assert _revision(received_at=early, ready_at=END).ready_at == END
+    assert hand_bar_revision(received_at=early, ready_at=END).ready_at == END
 
 
 @pytest.mark.parametrize(
@@ -409,7 +354,7 @@ def test_vocabulary_values_outside_the_enums_are_contract_errors(
 
 def test_quality_status_and_session_kind_outside_the_enums_are_contract_errors() -> None:
     with pytest.raises(ContractError, match="quality_status"):
-        _revision(quality_status="fine")
+        hand_bar_revision(quality_status="fine")
     with pytest.raises(ContractError, match="session_kind"):
         make_market_session(
             exchange="XNYS",

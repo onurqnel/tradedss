@@ -10,6 +10,7 @@ pins CPython's behavior, not the module's.
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 
 import pytest
+from conftest import NoOffset
 
 from swing.calculation.timebase import (
     TIME_POLICY_VERSION,
@@ -26,19 +27,6 @@ MINUS_FIVE = timezone(timedelta(hours=-5))
 PLUS_FIVE_THIRTY = timezone(timedelta(hours=5, minutes=30))
 MINUS_ONE = timezone(timedelta(hours=-1))
 PLUS_ONE = timezone(timedelta(hours=1))
-
-
-class _NoOffset(tzinfo):
-    """Aware by attribute but not by contract: tzinfo is set while utcoffset is None."""
-
-    def utcoffset(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def dst(self, dt: datetime | None) -> timedelta | None:
-        return None
-
-    def tzname(self, dt: datetime | None) -> str | None:
-        return None
 
 
 class _FoldSensitive(tzinfo):
@@ -76,7 +64,7 @@ def test_a_naive_instant_is_rejected_everywhere() -> None:
 
 def test_a_tzinfo_without_an_offset_is_rejected() -> None:
     """tzinfo is not None here, so the utcoffset check is what rejects the value."""
-    offsetless = datetime(2026, 9, 8, 13, 45, 30, 123456, tzinfo=_NoOffset())
+    offsetless = datetime(2026, 9, 8, 13, 45, 30, 123456, tzinfo=NoOffset())
     assert offsetless.tzinfo is not None
     with pytest.raises(TimePolicyError):
         to_utc_instant(offsetless)

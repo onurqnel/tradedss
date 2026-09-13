@@ -1,4 +1,9 @@
-"""The checked-in `fixtures/demo/` tree is exactly what the versioned generator writes."""
+"""Drift check: the checked-in `fixtures/demo/` tree is what the versioned generator writes.
+
+This compares the generator with its own output, so it detects an edited fixture file or a
+changed generator, never a wrong value; the expected values of the tree are pinned by hand
+in `test_fixture_reference_examples.py` and `test_demo_fixture_manifest.py`.
+"""
 
 import importlib.util
 from pathlib import Path

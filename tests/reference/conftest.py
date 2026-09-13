@@ -1,24 +1,106 @@
-"""Shared fixtures: the environment-only settings and one throwaway database per test.
+"""Shared fixtures and hand-built inputs for the reference tests.
 
-A missing configuration skips the `postgres`-marked tests with a reason that names the
-variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded
+Database: a missing configuration skips the `postgres`-marked tests with a reason that names
+the variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded
 verification run cannot pass by skipping. `module_database` serves the read-only tests of one
-module from a single throwaway database.
+module from a single throwaway database. The helpers below are shared inputs, never expected
+values: `NoOffset`, the fixture CSV reader and the hand-written bar revision of the #1 tests.
 """
 
+import csv
+import io
 import itertools
 import os
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta, tzinfo
+from pathlib import Path
 from typing import Any
 
 import pytest
 from psycopg import Connection, sql
 
+from swing.calculation.contracts import make_bar_key, make_bar_revision
+from swing.calculation.numeric import MarketDecimalText
+from swing.calculation.types import BarKey, BarRevision, PriceBasis, QualityStatus, Timeframe
 from swing.infrastructure.database import connect
 from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
 
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_DIR = ROOT / "fixtures" / "demo"
+HEX64_ZERO = "0" * 64
+# The hand-written bar of the #1 tests: sha256sum of
+# {"close":"101.50","high":"102.00","is_closed":true,"low":"99.25","open":"100.00","volume":"12345"}
+# is CLOSED_BAR_HASH (worklog 2026-09-10).
+BAR_START = datetime(2026, 9, 8, 13, 30, tzinfo=UTC)
+BAR_END = datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
+BAR_RECEIVED = datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
+BAR_READY = datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC)
+
 _counter = itertools.count(1)
+
+
+class NoOffset(tzinfo):
+    """Aware by attribute but not by contract: tzinfo is set while utcoffset is None."""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
+
+
+def fixture_rows(relative: str) -> list[dict[str, str]]:
+    """The rows of one fixture CSV file, read with the plain csv module."""
+    return list(
+        csv.DictReader(
+            io.StringIO((FIXTURE_DIR / relative).read_text(encoding="utf-8"), newline="")
+        )
+    )
+
+
+def hand_bar_key(interval_start: datetime = BAR_START) -> BarKey:
+    return make_bar_key(
+        instrument_id="AAPL-SYN",
+        feed="fixture",
+        timeframe=Timeframe.DAY,
+        interval_start=interval_start,
+        price_basis=PriceBasis.SPLIT_ADJUSTED,
+    )
+
+
+def hand_bar_revision(
+    close_text: str = "101.50",
+    *,
+    is_closed: bool = True,
+    open_text: str = "100.00",
+    high_text: str = "102.00",
+    low_text: str = "99.25",
+    volume_text: str = "12345",
+    interval_end: datetime = BAR_END,
+    received_at: datetime = BAR_RECEIVED,
+    ready_at: datetime = BAR_READY,
+    raw_object_hash: str = HEX64_ZERO,
+    quality_status: object = QualityStatus.OK,
+) -> BarRevision:
+    return make_bar_revision(
+        hand_bar_key(),
+        interval_end=interval_end,
+        open_text=MarketDecimalText(open_text),
+        high_text=MarketDecimalText(high_text),
+        low_text=MarketDecimalText(low_text),
+        close_text=MarketDecimalText(close_text),
+        volume_text=MarketDecimalText(volume_text),
+        is_closed=is_closed,
+        quality_status=quality_status,  # type: ignore[arg-type]
+        provider_available_at=None,
+        received_at=received_at,
+        ready_at=ready_at,
+        raw_object_hash=raw_object_hash,
+    )
 
 
 @pytest.fixture(scope="session")

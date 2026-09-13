@@ -11,11 +11,10 @@ from typing import Any
 
 import psycopg
 import pytest
+from conftest import hand_bar_revision
 from psycopg import Connection, errors
 
 from swing.calculation.contracts import (
-    make_bar_key,
-    make_bar_revision,
     make_content_revision,
     make_dataset_manifest,
     make_dataset_manifest_input,
@@ -26,8 +25,7 @@ from swing.calculation.contracts import (
     make_sector_membership,
     make_source_record,
 )
-from swing.calculation.numeric import MarketDecimalText
-from swing.calculation.types import BarRevision, PriceBasis, QualityStatus, Timeframe
+from swing.calculation.types import PriceBasis, QualityStatus, Timeframe
 from swing.infrastructure.database import (
     ENSURED,
     StoredRecordConflict,
@@ -83,39 +81,14 @@ def migrated(db_connection: Connection[tuple[Any, ...]]) -> Connection[tuple[Any
     return db_connection
 
 
-def _revision(close_text: str = "101.50") -> BarRevision:
-    key = make_bar_key(
-        instrument_id="AAPL-SYN",
-        feed="fixture",
-        timeframe=Timeframe.DAY,
-        interval_start=datetime(2026, 9, 8, 13, 30, tzinfo=UTC),
-        price_basis=PriceBasis.SPLIT_ADJUSTED,
-    )
-    return make_bar_revision(
-        key,
-        interval_end=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
-        open_text=MarketDecimalText("100.00"),
-        high_text=MarketDecimalText("102.00"),
-        low_text=MarketDecimalText("99.25"),
-        close_text=MarketDecimalText(close_text),
-        volume_text=MarketDecimalText("12345"),
-        is_closed=True,
-        quality_status=QualityStatus.OK,
-        provider_available_at=None,
-        received_at=datetime(2026, 9, 8, 16, 0, 5, tzinfo=MINUS_FOUR),
-        ready_at=datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC),
-        raw_object_hash=RAW_HASH,
-    )
-
-
 def test_duplicate_observation_is_ignored_and_a_correction_coexists(
     migrated: Connection[tuple[Any, ...]],
 ) -> None:
-    first = insert_bar_revision(migrated, _revision("101.50"))
+    first = insert_bar_revision(migrated, hand_bar_revision("101.50"))
     assert first is not None
-    assert insert_bar_revision(migrated, _revision("101.50")) is None
+    assert insert_bar_revision(migrated, hand_bar_revision("101.50")) is None
     assert migrated.execute("SELECT count(*) FROM bar_revision").fetchone() == (1,)
-    corrected = insert_bar_revision(migrated, _revision("101.55"))
+    corrected = insert_bar_revision(migrated, hand_bar_revision("101.55"))
     assert corrected is not None and corrected != first
     rows = migrated.execute(
         "SELECT instrument_id, feed, timeframe, interval_start, price_basis, close "
@@ -128,14 +101,14 @@ def test_duplicate_observation_is_ignored_and_a_correction_coexists(
 
 def test_timestamptz_round_trip_is_utc_aware(migrated: Connection[tuple[Any, ...]]) -> None:
     assert migrated.execute("SHOW TimeZone").fetchone() == ("UTC",)
-    insert_bar_revision(migrated, _revision())
+    insert_bar_revision(migrated, hand_bar_revision())
     (received_at,) = migrated.execute("SELECT received_at FROM bar_revision").fetchone() or (None,)
     assert received_at == datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
     assert received_at.tzinfo is UTC
 
 
 def test_numeric_round_trip_is_exact(migrated: Connection[tuple[Any, ...]]) -> None:
-    insert_bar_revision(migrated, _revision("100.12345678"))
+    insert_bar_revision(migrated, hand_bar_revision("100.12345678"))
     (close,) = migrated.execute("SELECT close FROM bar_revision").fetchone() or (None,)
     assert close == Decimal("100.12345678")
     assert str(close) == "100.12345678"
@@ -148,7 +121,7 @@ def test_numeric_round_trip_is_exact(migrated: Connection[tuple[Any, ...]]) -> N
 def test_check_constraints_pin_the_vocabularies(migrated: Connection[tuple[Any, ...]]) -> None:
     for basis in PriceBasis:
         for timeframe in Timeframe:
-            revision = _revision()
+            revision = hand_bar_revision()
             revision = replace(
                 revision, key=replace(revision.key, price_basis=basis, timeframe=timeframe)
             )
@@ -232,7 +205,7 @@ def test_a_naive_instant_never_reaches_the_database(
 ) -> None:
     from swing.calculation.timebase import TimePolicyError
 
-    revision = _revision()
+    revision = hand_bar_revision()
     naive = replace(revision, received_at=datetime(2026, 9, 8, 16, 0, 5))  # noqa: DTZ001
     with pytest.raises(TimePolicyError):
         insert_bar_revision(migrated, naive)
@@ -486,7 +459,7 @@ def test_a_raw_object_compares_its_length_and_media_type_only(
 def test_a_bar_re_delivery_must_agree_on_interval_end_and_status(
     migrated: Connection[tuple[Any, ...]],
 ) -> None:
-    baseline = _revision()
+    baseline = hand_bar_revision()
     assert insert_bar_revision(migrated, baseline) is not None
     later = datetime(2026, 9, 9, 6, 0, tzinfo=UTC)
     # Receipt times and provenance are first-observation metadata: not compared.
@@ -511,10 +484,14 @@ def test_a_bar_re_delivery_must_agree_on_interval_end_and_status(
 def test_the_batch_path_reports_existing_rows_and_the_same_conflicts(
     migrated: Connection[tuple[Any, ...]],
 ) -> None:
-    revisions = [_revision("101.50"), _revision("101.55"), _revision("101.60")]
+    revisions = [
+        hand_bar_revision("101.50"),
+        hand_bar_revision("101.55"),
+        hand_bar_revision("101.60"),
+    ]
     assert insert_bar_revisions(migrated, revisions) == (3, 0)
     assert insert_bar_revisions(migrated, revisions) == (0, 3)
-    assert insert_bar_revisions(migrated, [*revisions, _revision("101.65")]) == (1, 3)
+    assert insert_bar_revisions(migrated, [*revisions, hand_bar_revision("101.65")]) == (1, 3)
     with pytest.raises(StoredRecordConflict, match="quality_status"), migrated.transaction():
         insert_bar_revisions(
             migrated,
