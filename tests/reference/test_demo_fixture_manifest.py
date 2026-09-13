@@ -18,8 +18,6 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from swing.calculation.contracts import make_dataset_manifest, make_dataset_manifest_input
-
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
 MANIFEST_SCHEMA = ROOT / "schemas" / "dataset-manifest.schema.json"
@@ -47,6 +45,22 @@ HOLIDAYS_IN_WINDOW = {
 EARLY_CLOSES_IN_WINDOW = {date(2025, 11, 28), date(2025, 12, 24)}
 ROWS_PER_BASIS = 13 * 260 + 259 + 150  # SYN-A8 has one gap, SYN-B2 has 150 sessions
 INPUT_COUNT = 3 + 45 + 3 + 5 + 2
+# sha256sum over the 9,368 sorted-keys canonical bytes of the hashed fields below, produced
+# in the shell with the plain json module (2026-09-13, issue #11: `feed` is hashed; the
+# 2026-09-10 value b0a59cd6…8461 had no feed key).
+MANIFEST_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
+MANIFEST_BYTES = 9368
+HASHED_FIELDS = (
+    "coverage_end",
+    "coverage_start",
+    "dataset_id",
+    "dataset_version",
+    "feed",
+    "inputs",
+    "instrument_ids",
+    "numeric_policy_version",
+    "time_policy_version",
+)
 
 
 def _rows(relative: str) -> list[dict[str, str]]:
@@ -79,21 +93,20 @@ def test_the_hashed_fields_and_the_manifest_hash_follow_the_issue_1_contract(
     assert manifest["dataset_version"] == "1"
     assert manifest["coverage_start"] == "2025-08-15"
     assert manifest["coverage_end"] == "2026-08-28"
+    assert manifest["feed"] == "fixture"
     assert manifest["instrument_ids"] == INSTRUMENT_IDS
     assert manifest["numeric_policy_version"] == "decimal-v1"
     assert manifest["time_policy_version"] == "utc-v1"
     assert len(manifest["inputs"]) == INPUT_COUNT
-    rebuilt = make_dataset_manifest(
-        dataset_id=manifest["dataset_id"],
-        dataset_version=manifest["dataset_version"],
-        coverage_start=date.fromisoformat(manifest["coverage_start"]),
-        coverage_end=date.fromisoformat(manifest["coverage_end"]),
-        instrument_ids=manifest["instrument_ids"],
-        inputs=[make_dataset_manifest_input(**item) for item in manifest["inputs"]],
-        numeric_policy_version=manifest["numeric_policy_version"],
-        time_policy_version=manifest["time_policy_version"],
-    )
-    assert rebuilt.manifest_hash == manifest["manifest_hash"]
+    assert manifest["manifest_hash"] == MANIFEST_HASH
+    hashed = {name: manifest[name] for name in HASHED_FIELDS}
+    hashed["inputs"] = [
+        {key: item[key] for key in ("content_hash", "input_kind", "input_ref")}
+        for item in manifest["inputs"]
+    ]
+    canonical = json.dumps(hashed, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    assert len(canonical.encode("utf-8")) == MANIFEST_BYTES
+    assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == MANIFEST_HASH
     # The contract orders inputs by (input_kind, input_ref, content_hash).
     keys = [(item["input_kind"], item["input_ref"]) for item in manifest["inputs"]]
     assert keys == sorted(keys)
@@ -125,7 +138,7 @@ def test_every_input_hash_is_the_sha256_of_the_file(manifest: dict[str, Any]) ->
 
 def test_the_fixture_block_records_what_the_hash_does_not(manifest: dict[str, Any]) -> None:
     fixture = manifest["fixture"]
-    assert fixture["feed"] == "fixture"
+    assert "feed" not in fixture  # hashed since issue #11
     assert fixture["bar_file_grammar"] == "fixture-csv-v1"
     assert fixture["receipt_rule"]["received_after_interval_end_seconds"] == 5
     assert fixture["receipt_rule"]["ready_after_interval_end_seconds"] == 60

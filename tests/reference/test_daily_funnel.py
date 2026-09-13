@@ -102,7 +102,7 @@ def _inputs(extra_bars: Iterable[BarRevision] = ()) -> DailyInputs:
         corporate_actions=parse_corporate_actions_file(
             (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
         ),
-        feed=manifest["fixture"]["feed"],
+        feed=manifest["feed"],
     )
 
 

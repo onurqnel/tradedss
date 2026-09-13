@@ -27,7 +27,9 @@ from swing.calculation.types import CalculationRunManifest, DatasetManifest, Run
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
-DATASET_HASH = "a8c0be8abc70b311006ba9a19a55c28140abf279f1fafa4cba77bec30a405416"
+# sha256sum of the 417 hand-written canonical bytes asserted below (2026-09-13, issue #11:
+# `feed` entered the hashed document; the 2026-09-10 value a8c0be8a… had no feed key).
+DATASET_HASH = "b623408e2b79bd27cf005245665b9a6f1dffdd3791c95fd165a5bf918fc50141"
 # sha256sum of the hand-written canonical bytes RUN_DOCUMENT_BYTES below (2026-09-13).
 RUN_HASH = "054e1a8c86837dca7ff6efa049757733491d6ef4e5c83ef119325d66b2c81f64"
 RUN_DOCUMENT_BYTES = (
@@ -69,12 +71,14 @@ def _dataset(
     *,
     coverage_start: date = date(2026, 9, 8),
     coverage_end: date = date(2026, 9, 8),
+    feed: str = "fixture",
 ) -> DatasetManifest:
     return make_dataset_manifest(
         dataset_id="demo",
         dataset_version="1",
         coverage_start=coverage_start,
         coverage_end=coverage_end,
+        feed=feed,
         instrument_ids=instrument_ids,
         inputs=(
             make_dataset_manifest_input(
@@ -137,7 +141,9 @@ def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
     assert manifest.manifest_hash == DATASET_HASH
     assert canonical_json_bytes(dataset_manifest_document(manifest)) == (
         b'{"coverage_end":"2026-09-08","coverage_start":"2026-09-08","dataset_id":"demo",'
-        b'"dataset_version":"1","inputs":[{"content_hash":"' + BAR_HASH.encode() + b'",'
+        b'"dataset_version":"1","feed":"fixture","inputs":[{"content_hash":"'
+        + BAR_HASH.encode()
+        + b'",'
         b'"input_kind":"bar_revision","input_ref":"' + BAR_REF.encode() + b'"}],'
         b'"instrument_ids":["AAPL-SYN"],"numeric_policy_version":"decimal-v1",'
         b'"time_policy_version":"utc-v1"}'
@@ -159,6 +165,7 @@ def test_dataset_manifest_sorts_members_and_rejects_duplicates() -> None:
             dataset_version="1",
             coverage_start=date(2026, 9, 9),
             coverage_end=date(2026, 9, 8),
+            feed="fixture",
             instrument_ids=("AAPL-SYN",),
             inputs=(),
             numeric_policy_version="decimal-v1",
@@ -227,6 +234,7 @@ def test_policy_versions_must_match_the_modules() -> None:
             dataset_version="1",
             coverage_start=date(2026, 9, 8),
             coverage_end=date(2026, 9, 8),
+            feed="fixture",
             instrument_ids=("AAPL-SYN",),
             inputs=(),
             numeric_policy_version="decimal-v1",
@@ -295,3 +303,11 @@ def test_run_mode_must_be_one_of_the_int_vocabulary(run_mode: Any) -> None:
 def test_run_mode_accepts_the_enum_and_its_int() -> None:
     assert _run(run_mode=1).manifest_hash == RUN_HASH
     assert _run(run_mode=RunMode.ORIGINAL).run_mode is RunMode.ORIGINAL
+
+
+def test_the_feed_is_part_of_the_dataset_identity() -> None:
+    """One manifest hash names one bar set: the feed the bars are stored under is hashed."""
+    assert _dataset(feed="other-feed").manifest_hash != DATASET_HASH
+    assert dataset_manifest_document(_dataset())["feed"] == "fixture"
+    with pytest.raises(ContractError, match="feed"):
+        _dataset(feed="")

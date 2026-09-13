@@ -69,7 +69,10 @@ FIXTURE_DIR = ROOT / "fixtures" / "demo"
 SCHEMA_DIR = ROOT / "schemas"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
-DATASET_HASH = "b0a59cd6434d6e06fe6ef5c9369060854de8ce99369e1f9b7367ccf234d18461"
+# sha256sum of the demo manifest's hashed fields as sorted-keys JSON, computed in the shell
+# with the plain json module (2026-09-13, issue #11: the feed entered the hashed document;
+# the 2026-09-10 value was b0a59cd6…8461).
+DATASET_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
 SESSION_LIST_HASH = "7b8b3a93b04777157fd6f046981337c63a770fc2b6563e0c7b0c06ce8f4e5df7"
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
 # sha256sum of the hand-written 381-byte canonical configuration document below.
