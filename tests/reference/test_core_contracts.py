@@ -124,11 +124,14 @@ def test_non_finite_ohlcv_text_is_rejected(text: str) -> None:
 
 
 def test_ohlcv_stays_unquantized() -> None:
-    revision = hand_bar_revision("100.123456789")
-    assert revision.close == Decimal("100.123456789")
-    assert str(revision.close) == "100.123456789"
+    # Changed 2026-09-13 (issue #12, owner decision): the boundary refuses more than eight
+    # decimals, so "unquantized" shows as the text form staying as written, never padded.
+    revision = hand_bar_revision("100.12345678")
+    assert revision.close == Decimal("100.12345678")
+    assert str(revision.close) == "100.12345678"
     assert revision.open == Decimal("100.00")
     assert str(revision.open) == "100.00"
+    assert str(hand_bar_revision("100.5").close) == "100.5"
 
 
 def test_unknown_values_stay_none() -> None:
