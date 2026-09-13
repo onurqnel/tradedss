@@ -1,4 +1,10 @@
-"""Independent references for the environment-only database settings contract."""
+"""Independent references for the environment-only database settings contract, and for the
+secret path of a failed connection under the documented `make test` form."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -56,3 +62,74 @@ def test_error_text_for_a_missing_password_names_no_other_value() -> None:
     with pytest.raises(ConfigurationError) as excinfo:
         DatabaseSettings.from_environment({**COMPLETE, "POSTGRES_PASSWORD": ""})
     assert "swing_trade" not in str(excinfo.value)
+
+
+ROOT = Path(__file__).resolve().parents[2]
+_CHILD_MARKER = "SWING_SECRET_PATH_PROBE_CHILD"
+
+
+def test_a_failed_connection_under_the_documented_test_form_prints_no_parameter(
+    tmp_path: Path,
+) -> None:
+    """Issue #11 item 22: pytest's long traceback printed `conninfo` with the password.
+
+    A scratch test lets the connection error escape (the worst case) and pytest runs it
+    under the repository's configuration; the fake password must not appear anywhere.
+    """
+    probe = tmp_path / "test_probe_leak.py"
+    # The value reaches the scratch test through the environment, as a real password would,
+    # so no source line pytest echoes carries it.
+    probe.write_text(
+        "import os\n"
+        "\n"
+        "from swing.infrastructure.database import connect\n"
+        "from swing.infrastructure.settings import DatabaseSettings\n"
+        "\n"
+        "\n"
+        "def test_connect_to_a_closed_port() -> None:\n"
+        "    settings = DatabaseSettings.from_environment(os.environ)\n"
+        "    connect(settings)\n",
+        encoding="utf-8",
+    )
+    if os.environ.get(_CHILD_MARKER) == "1":
+        pytest.skip("the child pytest of the secret-path test never runs this test again")
+    # The child inherits neither PYTEST_ADDOPTS (a file list there would make it collect this
+    # test and recurse) nor any POSTGRES_* name of the parent.
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith("POSTGRES_") and name != "PYTEST_ADDOPTS"
+    }
+    environment[_CHILD_MARKER] = "1"
+    environment.update(
+        POSTGRES_HOST="127.0.0.1",
+        POSTGRES_PORT="1",
+        POSTGRES_DB="probe",
+        POSTGRES_USER="probe",
+        POSTGRES_PASSWORD="FAKE-SECRET-PROBE",
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-c",
+            str(ROOT / "pyproject.toml"),
+            "-p",
+            "no:cacheprovider",
+            "-q",
+            str(probe),
+        ],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 1
+    assert "1 failed" in output
+    assert "OperationalError" in output
+    leaked = "FAKE-SECRET-PROBE" in output
+    assert leaked is False

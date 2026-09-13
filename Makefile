@@ -6,12 +6,13 @@ WEB_PORT ?= 5173
 export UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 
-# Local database settings for `make test` and `make db-upgrade`: the ignored .env, when it
-# exists, is read by make and only these five names are exported into the recipes. Python
-# reads the process environment and never a file. Keep the values free of $, # and quotes;
-# exporting them in the shell instead (`set -a; . ./.env; set +a`) is equivalent.
--include .env
-export POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD
+# Local database settings: the ignored .env, when it exists, is sourced by the shell of the
+# `test` and `db-upgrade` recipes only (`LOAD_ENV` below), never by make itself, so no other
+# target sees POSTGRES_* and `compose-check` validates the checked-in example. The file is a
+# POSIX shell fragment (quote a value with spaces or `$`); every name in it is exported into
+# those two recipes, and a value in .env wins over one exported in the calling shell. Python
+# reads the process environment and never a file.
+LOAD_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi
 
 .PHONY: install python-install web-install check test db-upgrade lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
 
@@ -28,12 +29,12 @@ check: lint typecheck config-check web-check
 # Runtime reference tests, deliberately separate from the static `check` gate.
 # pytest exits 5 when it collects nothing, so an empty test tree fails this target.
 test:
-	$(UV) run --frozen --offline pytest
+	$(LOAD_ENV); $(UV) run --frozen --offline pytest
 
 # Applies pending numbered migrations from migrations/ to the database named by POSTGRES_*.
 # Nothing else runs migrations: not an import, not Compose, not the API.
 db-upgrade:
-	$(UV) run --frozen --offline swing db upgrade
+	$(LOAD_ENV); $(UV) run --frozen --offline swing db upgrade
 
 lint:
 	$(UV) run --frozen --offline ruff check .

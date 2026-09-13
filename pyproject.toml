@@ -45,7 +45,9 @@ select = ["E", "F", "I", "UP", "B", "DTZ"]
 [tool.pytest.ini_options]
 minversion = "8.4"
 testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config"]
+# --tb=short on every run, CI included: pytest's long traceback prints the connection
+# parameters, password included, when a database connection fails (issue #11, item 22).
+addopts = ["--strict-markers", "--strict-config", "--tb=short"]
 markers = [
     "postgres: needs POSTGRES_* for an isolated local PostgreSQL; skipped with a reason when unset, failed when SWING_REQUIRE_DATABASE=1",
 ]
