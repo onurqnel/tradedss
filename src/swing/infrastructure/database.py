@@ -5,14 +5,15 @@ bound, because psycopg dumps a naive datetime as `timestamp` and the server woul
 it with the session zone silently (measured 2026-09-10).
 """
 
-from collections.abc import Sequence
-from typing import Any, Final
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Final, final
 
 import psycopg
-from psycopg import Connection
+from psycopg import Connection, sql
 from psycopg.types.json import Jsonb
 
-from swing.calculation.contracts import dataset_manifest_document
+from swing.calculation.contracts import bar_logical_key_text, dataset_manifest_document
 from swing.calculation.timebase import to_optional_utc_instant, to_utc_instant
 from swing.calculation.types import (
     BarRevision,
@@ -51,6 +52,150 @@ def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connecti
     return connection
 
 
+class StoredRecordConflict(Exception):
+    """A record with this identity exists with different content; nothing is overwritten."""
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class EnsuredTable:
+    """The idempotency policy of one table (ADR 2026-09-13, issue #11).
+
+    `key` selects the stored row, `compared` must be equal on conflict, `extra` is inserted
+    with the row but never compared (first-observation metadata), `conflict` is the
+    `ON CONFLICT` target.
+    """
+
+    table: str
+    key: tuple[str, ...]
+    compared: tuple[str, ...]
+    conflict: str
+    extra: tuple[str, ...] = ()
+
+
+ENSURED: Final[Mapping[str, EnsuredTable]] = {
+    "raw_object": EnsuredTable(
+        "raw_object",
+        ("content_hash",),
+        ("byte_length", "media_type"),
+        "(content_hash)",
+        extra=("uri", "provider", "received_at", "ready_at"),
+    ),
+    "instrument": EnsuredTable(
+        "instrument",
+        ("instrument_id",),
+        ("instrument_type", "currency", "issuer_name"),
+        "(instrument_id)",
+    ),
+    "identifier_history": EnsuredTable(
+        "identifier_history",
+        ("instrument_id", "symbol", "exchange", "valid_from", "mapping_version"),
+        ("valid_to", "known_at", "source"),
+        "ON CONSTRAINT identifier_history_binding",
+    ),
+    "sector_membership": EnsuredTable(
+        "sector_membership",
+        ("instrument_id", "sector", "valid_from", "mapping_version"),
+        ("valid_to", "known_at", "source"),
+        "ON CONSTRAINT sector_membership_binding",
+    ),
+    "source": EnsuredTable(
+        "source",
+        ("source_id",),
+        (
+            "platform",
+            "platform_user_id",
+            "display_name",
+            "rights_collection",
+            "rights_model_transmission",
+            "rights_storage",
+            "rights_display",
+            "rights_note",
+            "rights_decided_at",
+        ),
+        "(source_id)",
+    ),
+    "content_revision": EnsuredTable(
+        "content_revision",
+        ("content_revision_id",),
+        (
+            "source_id",
+            "platform_content_id",
+            "language",
+            "published_at",
+            "edited_at",
+            "received_at",
+            "ready_at",
+            "raw_object_hash",
+            "content_hash",
+            "retention_until",
+        ),
+        "(content_revision_id)",
+    ),
+    "extraction_run": EnsuredTable(
+        "extraction_run",
+        ("extraction_run_id",),
+        (
+            "extractor_type",
+            "model_identity",
+            "prompt_version",
+            "schema_version",
+            "input_hash",
+            "output_hash",
+            "started_at",
+            "finished_at",
+        ),
+        "(extraction_run_id)",
+    ),
+}
+
+
+def _ensure(
+    connection: Connection[tuple[Any, ...]],
+    spec: EnsuredTable,
+    *,
+    key: tuple[Any, ...],
+    content: tuple[Any, ...],
+    extra: tuple[Any, ...] = (),
+) -> bool:
+    """Insert once; an identical existing row returns False, a differing one is a conflict."""
+    columns = (*spec.key, *spec.compared, *spec.extra)
+    insert = sql.SQL(
+        "INSERT INTO {table} ({columns}) VALUES ({values}) "
+        "ON CONFLICT {conflict} DO NOTHING RETURNING 1"
+    ).format(
+        table=sql.Identifier(spec.table),
+        columns=sql.SQL(", ").join(sql.Identifier(name) for name in columns),
+        values=sql.SQL(", ").join(sql.Placeholder() for _ in columns),
+        conflict=sql.SQL(spec.conflict),
+    )
+    if connection.execute(insert, (*key, *content, *extra)).fetchone() is not None:
+        return True
+    select = sql.SQL("SELECT {columns} FROM {table} WHERE {where}").format(
+        columns=sql.SQL(", ").join(sql.Identifier(name) for name in spec.compared),
+        table=sql.Identifier(spec.table),
+        where=sql.SQL(" AND ").join(
+            sql.SQL("{} = {}").format(sql.Identifier(name), sql.Placeholder()) for name in spec.key
+        ),
+    )
+    stored = connection.execute(select, key).fetchone()
+    identity = ", ".join(f"{name}={value!r}" for name, value in zip(spec.key, key, strict=True))
+    if stored is None:
+        raise StoredRecordConflict(
+            f"{spec.table} ({identity}) conflicted with a row outside its identity columns"
+        )
+    differing = [
+        name
+        for name, mine, theirs in zip(spec.compared, content, stored, strict=True)
+        if mine != theirs
+    ]
+    if differing:
+        raise StoredRecordConflict(
+            f"{spec.table} ({identity}) exists with different {', '.join(differing)}"
+        )
+    return False
+
+
 def insert_instrument(connection: Connection[tuple[Any, ...]], instrument: Instrument) -> None:
     connection.execute(
         "INSERT INTO instrument (instrument_id, instrument_type, currency, issuer_name) "
@@ -64,131 +209,74 @@ def insert_instrument(connection: Connection[tuple[Any, ...]], instrument: Instr
     )
 
 
+def ensure_instrument(connection: Connection[tuple[Any, ...]], instrument: Instrument) -> bool:
+    return _ensure(
+        connection,
+        ENSURED["instrument"],
+        key=(instrument.instrument_id,),
+        content=(instrument.instrument_type, instrument.currency, instrument.issuer_name),
+    )
+
+
 def insert_raw_object(connection: Connection[tuple[Any, ...]], ref: RawObjectRef) -> bool:
-    """Store a content-addressed raw object; identical bytes already stored return False."""
-    row = connection.execute(
-        "INSERT INTO raw_object (content_hash, uri, provider, media_type, byte_length, "
-        "received_at, ready_at) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (content_hash) DO NOTHING RETURNING content_hash",
-        (
-            ref.content_hash,
+    """Store a content-addressed raw object; identical bytes already stored return False.
+
+    The uri, provider and receipt times of the first observation stay; a later delivery of
+    the same bytes under another name is the same object.
+    """
+    return _ensure(
+        connection,
+        ENSURED["raw_object"],
+        key=(ref.content_hash,),
+        content=(ref.byte_length, ref.media_type),
+        extra=(
             ref.uri,
             ref.provider,
-            ref.media_type,
-            ref.byte_length,
             to_utc_instant(ref.received_at),
             to_utc_instant(ref.ready_at),
         ),
-    ).fetchone()
-    return row is not None
-
-
-def insert_bar_revision(
-    connection: Connection[tuple[Any, ...]], revision: BarRevision
-) -> int | None:
-    """Insert one observed revision; the same content under the same key returns None."""
-    key = revision.key
-    row = connection.execute(
-        "INSERT INTO bar_revision (instrument_id, feed, timeframe, interval_start, "
-        "price_basis, interval_end, open, high, low, close, volume, is_closed, "
-        "quality_status, provider_available_at, received_at, ready_at, raw_object_hash, "
-        "content_hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-        "%s, %s, %s) ON CONFLICT ON CONSTRAINT bar_revision_observation DO NOTHING "
-        "RETURNING bar_revision_id",
-        (
-            key.instrument_id,
-            key.feed,
-            key.timeframe.value,
-            to_utc_instant(key.interval_start),
-            key.price_basis.value,
-            to_utc_instant(revision.interval_end),
-            revision.open,
-            revision.high,
-            revision.low,
-            revision.close,
-            revision.volume,
-            revision.is_closed,
-            revision.quality_status.value,
-            to_optional_utc_instant(revision.provider_available_at),
-            to_utc_instant(revision.received_at),
-            to_utc_instant(revision.ready_at),
-            revision.raw_object_hash,
-            revision.content_hash,
-        ),
-    ).fetchone()
-    return None if row is None else int(row[0])
-
-
-class StoredRecordConflict(Exception):
-    """A record with this identity exists with different content; nothing is overwritten."""
-
-
-def ensure_instrument(connection: Connection[tuple[Any, ...]], instrument: Instrument) -> bool:
-    """Insert once; an identical existing row returns False, a differing one is a conflict."""
-    row = connection.execute(
-        "INSERT INTO instrument (instrument_id, instrument_type, currency, issuer_name) "
-        "VALUES (%s, %s, %s, %s) ON CONFLICT (instrument_id) DO NOTHING RETURNING instrument_id",
-        (
-            instrument.instrument_id,
-            instrument.instrument_type,
-            instrument.currency,
-            instrument.issuer_name,
-        ),
-    ).fetchone()
-    if row is not None:
-        return True
-    stored = connection.execute(
-        "SELECT instrument_type, currency, issuer_name FROM instrument WHERE instrument_id = %s",
-        (instrument.instrument_id,),
-    ).fetchone()
-    if stored != (instrument.instrument_type, instrument.currency, instrument.issuer_name):
-        raise StoredRecordConflict(
-            f"instrument {instrument.instrument_id} exists with different content"
-        )
-    return False
+    )
 
 
 def insert_identifier_history(
     connection: Connection[tuple[Any, ...]], history: IdentifierHistory
 ) -> bool:
-    row = connection.execute(
-        "INSERT INTO identifier_history (instrument_id, symbol, exchange, valid_from, valid_to, "
-        "known_at, source, mapping_version) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT ON CONSTRAINT identifier_history_binding DO NOTHING "
-        "RETURNING identifier_history_id",
-        (
+    return _ensure(
+        connection,
+        ENSURED["identifier_history"],
+        key=(
             history.instrument_id,
             history.symbol,
             history.exchange,
             to_utc_instant(history.valid_from),
+            history.mapping_version,
+        ),
+        content=(
             to_optional_utc_instant(history.valid_to),
             to_utc_instant(history.known_at),
             history.source,
-            history.mapping_version,
         ),
-    ).fetchone()
-    return row is not None
+    )
 
 
 def insert_sector_membership(
     connection: Connection[tuple[Any, ...]], membership: SectorMembership
 ) -> bool:
-    row = connection.execute(
-        "INSERT INTO sector_membership (instrument_id, sector, valid_from, valid_to, known_at, "
-        "source, mapping_version) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT ON CONSTRAINT sector_membership_binding DO NOTHING "
-        "RETURNING sector_membership_id",
-        (
+    return _ensure(
+        connection,
+        ENSURED["sector_membership"],
+        key=(
             membership.instrument_id,
             membership.sector,
             to_utc_instant(membership.valid_from),
+            membership.mapping_version,
+        ),
+        content=(
             to_optional_utc_instant(membership.valid_to),
             to_utc_instant(membership.known_at),
             membership.source,
-            membership.mapping_version,
         ),
-    ).fetchone()
-    return row is not None
+    )
 
 
 _BAR_REVISION_INSERT: Final = (
@@ -197,6 +285,28 @@ _BAR_REVISION_INSERT: Final = (
     "provider_available_at, received_at, ready_at, raw_object_hash, content_hash) "
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
     "ON CONFLICT ON CONSTRAINT bar_revision_observation DO NOTHING RETURNING bar_revision_id"
+)
+# The content of an observation is the hashed OHLCV text and `is_closed`; `interval_end` and
+# `quality_status` must agree on a re-delivery, and the stored values are compared too so a
+# caller that kept a stale hash is caught (ADR 2026-09-13). Receipt times, the provider
+# availability and the raw object are first-observation metadata.
+_BAR_REVISION_COMPARED: Final = (
+    "interval_end",
+    "quality_status",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "is_closed",
+)
+_BAR_REVISION_STORED: Final = (
+    "SELECT k.ordinality, b.interval_end, b.quality_status, b.open, b.high, b.low, b.close, "
+    "b.volume, b.is_closed FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], "
+    "%s::text[], %s::text[]) WITH ORDINALITY AS k(instrument_id, feed, timeframe, "
+    "interval_start, price_basis, content_hash, ordinality) JOIN bar_revision b ON "
+    "(b.instrument_id, b.feed, b.timeframe, b.interval_start, b.price_basis, b.content_hash) "
+    "= (k.instrument_id, k.feed, k.timeframe, k.interval_start, k.price_basis, k.content_hash)"
 )
 
 
@@ -224,6 +334,75 @@ def _bar_revision_parameters(revision: BarRevision) -> tuple[Any, ...]:
     )
 
 
+def _bar_revision_content(revision: BarRevision) -> tuple[Any, ...]:
+    return (
+        to_utc_instant(revision.interval_end),
+        revision.quality_status.value,
+        revision.open,
+        revision.high,
+        revision.low,
+        revision.close,
+        revision.volume,
+        revision.is_closed,
+    )
+
+
+def _check_existing_bar_revisions(
+    connection: Connection[tuple[Any, ...]],
+    revisions: Sequence[BarRevision],
+    existing: Sequence[int],
+) -> None:
+    """Compare every revision the insert skipped with the stored row under its observation key."""
+    columns: list[list[Any]] = [[], [], [], [], [], []]
+    for index in existing:
+        key = revisions[index].key
+        for column, value in zip(
+            columns,
+            (
+                key.instrument_id,
+                key.feed,
+                key.timeframe.value,
+                to_utc_instant(key.interval_start),
+                key.price_basis.value,
+                revisions[index].content_hash,
+            ),
+            strict=True,
+        ):
+            column.append(value)
+    stored = {
+        int(row[0]): tuple(row[1:])
+        for row in connection.execute(_BAR_REVISION_STORED, tuple(columns)).fetchall()
+    }
+    for position, index in enumerate(existing, start=1):
+        revision = revisions[index]
+        label = f"bar {bar_logical_key_text(revision.key)} content {revision.content_hash[:12]}"
+        if position not in stored:
+            raise StoredRecordConflict(f"{label} conflicted but no stored observation was found")
+        differing = [
+            name
+            for name, mine, theirs in zip(
+                _BAR_REVISION_COMPARED,
+                _bar_revision_content(revision),
+                stored[position],
+                strict=True,
+            )
+            if mine != theirs
+        ]
+        if differing:
+            raise StoredRecordConflict(f"{label} exists with different {', '.join(differing)}")
+
+
+def insert_bar_revision(
+    connection: Connection[tuple[Any, ...]], revision: BarRevision
+) -> int | None:
+    """Insert one observed revision; the same content under the same key returns None."""
+    row = connection.execute(_BAR_REVISION_INSERT, _bar_revision_parameters(revision)).fetchone()
+    if row is None:
+        _check_existing_bar_revisions(connection, (revision,), (0,))
+        return None
+    return int(row[0])
+
+
 def insert_bar_revisions(
     connection: Connection[tuple[Any, ...]], revisions: Sequence[BarRevision]
 ) -> tuple[int, int]:
@@ -231,15 +410,30 @@ def insert_bar_revisions(
     if not revisions:
         return (0, 0)
     parameters = [_bar_revision_parameters(revision) for revision in revisions]
-    inserted = 0
+    existing: list[int] = []
     with connection.cursor() as cursor:
         cursor.executemany(_BAR_REVISION_INSERT, parameters, returning=True)
+        index = 0
         while True:
-            if cursor.fetchone() is not None:
-                inserted += 1
+            if cursor.fetchone() is None:
+                existing.append(index)
+            index += 1
             if not cursor.nextset():
                 break
-    return (inserted, len(revisions) - inserted)
+    if existing:
+        _check_existing_bar_revisions(connection, revisions, existing)
+    return (len(revisions) - len(existing), len(existing))
+
+
+def registered_manifest_hash(
+    connection: Connection[tuple[Any, ...]], dataset_id: str, dataset_version: str
+) -> str | None:
+    """The manifest hash registered under a dataset identity, or None when it is free."""
+    row = connection.execute(
+        "SELECT manifest_hash FROM dataset_manifest WHERE dataset_id = %s AND dataset_version = %s",
+        (dataset_id, dataset_version),
+    ).fetchone()
+    return None if row is None else str(row[0])
 
 
 def insert_dataset_manifest(
@@ -299,54 +493,38 @@ def insert_ingestion_attempt(
             attempt.error,
         ),
     ).fetchone()
-    if row is None:
-        raise StoredRecordConflict("ingestion_attempt insert returned no id")
+    assert row is not None  # a plain INSERT … RETURNING always yields its row  # noqa: S101
     return int(row[0])
 
 
 def ensure_source(connection: Connection[tuple[Any, ...]], source: SourceRecord) -> bool:
-    values = (
-        source.platform,
-        source.platform_user_id,
-        source.display_name,
-        source.rights_collection,
-        source.rights_model_transmission,
-        source.rights_storage,
-        source.rights_display,
-        source.rights_note,
-        to_utc_instant(source.rights_decided_at),
+    return _ensure(
+        connection,
+        ENSURED["source"],
+        key=(source.source_id,),
+        content=(
+            source.platform,
+            source.platform_user_id,
+            source.display_name,
+            source.rights_collection,
+            source.rights_model_transmission,
+            source.rights_storage,
+            source.rights_display,
+            source.rights_note,
+            to_utc_instant(source.rights_decided_at),
+        ),
     )
-    row = connection.execute(
-        "INSERT INTO source (source_id, platform, platform_user_id, display_name, "
-        "rights_collection, rights_model_transmission, rights_storage, rights_display, "
-        "rights_note, rights_decided_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (source_id) DO NOTHING RETURNING source_id",
-        (source.source_id, *values),
-    ).fetchone()
-    if row is not None:
-        return True
-    stored = connection.execute(
-        "SELECT platform, platform_user_id, display_name, rights_collection, "
-        "rights_model_transmission, rights_storage, rights_display, rights_note, "
-        "rights_decided_at FROM source WHERE source_id = %s",
-        (source.source_id,),
-    ).fetchone()
-    if stored != values:
-        raise StoredRecordConflict(f"source {source.source_id} exists with different content")
-    return False
 
 
 def ensure_content_revision(
     connection: Connection[tuple[Any, ...]], revision: ContentRevision
 ) -> bool:
-    """A revision id names one content hash forever; a different hash under it is a conflict."""
-    row = connection.execute(
-        "INSERT INTO content_revision (content_revision_id, source_id, platform_content_id, "
-        "language, published_at, edited_at, received_at, ready_at, raw_object_hash, "
-        "content_hash, retention_until) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (content_revision_id) DO NOTHING RETURNING content_revision_id",
-        (
-            revision.content_revision_id,
+    """A revision id names one content forever; a different value under it is a conflict."""
+    return _ensure(
+        connection,
+        ENSURED["content_revision"],
+        key=(revision.content_revision_id,),
+        content=(
             revision.source_id,
             revision.platform_content_id,
             revision.language,
@@ -358,54 +536,25 @@ def ensure_content_revision(
             revision.content_hash,
             to_optional_utc_instant(revision.retention_until),
         ),
-    ).fetchone()
-    if row is not None:
-        return True
-    stored = connection.execute(
-        "SELECT source_id, platform_content_id, content_hash FROM content_revision "
-        "WHERE content_revision_id = %s",
-        (revision.content_revision_id,),
-    ).fetchone()
-    if stored != (revision.source_id, revision.platform_content_id, revision.content_hash):
-        raise StoredRecordConflict(
-            f"content revision {revision.content_revision_id} exists with different content"
-        )
-    return False
+    )
 
 
 def ensure_extraction_run(connection: Connection[tuple[Any, ...]], run: ExtractionRun) -> bool:
-    values = (
-        run.extractor_type,
-        run.model_identity,
-        run.prompt_version,
-        run.schema_version,
-        run.input_hash,
-        run.output_hash,
-    )
-    row = connection.execute(
-        "INSERT INTO extraction_run (extraction_run_id, extractor_type, model_identity, "
-        "prompt_version, schema_version, input_hash, output_hash, started_at, finished_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (extraction_run_id) DO NOTHING RETURNING extraction_run_id",
-        (
-            run.extraction_run_id,
-            *values,
+    return _ensure(
+        connection,
+        ENSURED["extraction_run"],
+        key=(run.extraction_run_id,),
+        content=(
+            run.extractor_type,
+            run.model_identity,
+            run.prompt_version,
+            run.schema_version,
+            run.input_hash,
+            run.output_hash,
             to_utc_instant(run.started_at),
             to_utc_instant(run.finished_at),
         ),
-    ).fetchone()
-    if row is not None:
-        return True
-    stored = connection.execute(
-        "SELECT extractor_type, model_identity, prompt_version, schema_version, input_hash, "
-        "output_hash FROM extraction_run WHERE extraction_run_id = %s",
-        (run.extraction_run_id,),
-    ).fetchone()
-    if stored != values:
-        raise StoredRecordConflict(
-            f"extraction run {run.extraction_run_id} exists with different content"
-        )
-    return False
+    )
 
 
 def insert_claim(

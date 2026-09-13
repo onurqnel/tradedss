@@ -16,16 +16,34 @@ from psycopg import Connection, errors
 from swing.calculation.contracts import (
     make_bar_key,
     make_bar_revision,
+    make_content_revision,
+    make_dataset_manifest,
+    make_dataset_manifest_input,
+    make_extraction_run,
+    make_identifier_history,
     make_instrument,
     make_raw_object_ref,
+    make_sector_membership,
+    make_source_record,
 )
 from swing.calculation.numeric import MarketDecimalText
 from swing.calculation.types import BarRevision, PriceBasis, QualityStatus, Timeframe
 from swing.infrastructure.database import (
+    ENSURED,
+    StoredRecordConflict,
     connect,
+    ensure_content_revision,
+    ensure_extraction_run,
+    ensure_instrument,
+    ensure_source,
     insert_bar_revision,
+    insert_bar_revisions,
+    insert_dataset_manifest,
+    insert_identifier_history,
     insert_instrument,
     insert_raw_object,
+    insert_sector_membership,
+    registered_manifest_hash,
 )
 from swing.infrastructure.migrations import apply_migrations, discover_migrations
 from swing.infrastructure.settings import DatabaseSettings
@@ -237,4 +255,293 @@ def test_a_wrong_password_error_omits_the_password(database_settings: DatabaseSe
         connect(wrong)
     assert "wrong-password-probe" not in str(excinfo.value)
     assert "wrong-password-probe" not in repr(excinfo.value)
-    assert database_settings.password not in str(excinfo.value)
+    # A masked boolean: the real password is never an assertion operand pytest could print.
+    leaked = database_settings.password in str(excinfo.value)
+    assert leaked is False
+
+
+# The idempotency policy per table (ADR 2026-09-13, issue #11 items 10 and 13), written here as
+# the specification: identity columns select the stored row, compared columns must be equal,
+# everything else is first-observation metadata.
+COMPARED_COLUMNS = {
+    "raw_object": ("byte_length", "media_type"),
+    "instrument": ("instrument_type", "currency", "issuer_name"),
+    "identifier_history": ("valid_to", "known_at", "source"),
+    "sector_membership": ("valid_to", "known_at", "source"),
+    "source": (
+        "platform",
+        "platform_user_id",
+        "display_name",
+        "rights_collection",
+        "rights_model_transmission",
+        "rights_storage",
+        "rights_display",
+        "rights_note",
+        "rights_decided_at",
+    ),
+    "content_revision": (
+        "source_id",
+        "platform_content_id",
+        "language",
+        "published_at",
+        "edited_at",
+        "received_at",
+        "ready_at",
+        "raw_object_hash",
+        "content_hash",
+        "retention_until",
+    ),
+    "extraction_run": (
+        "extractor_type",
+        "model_identity",
+        "prompt_version",
+        "schema_version",
+        "input_hash",
+        "output_hash",
+        "started_at",
+        "finished_at",
+    ),
+}
+KEY_COLUMNS = {
+    "raw_object": ("content_hash",),
+    "instrument": ("instrument_id",),
+    "identifier_history": ("instrument_id", "symbol", "exchange", "valid_from", "mapping_version"),
+    "sector_membership": ("instrument_id", "sector", "valid_from", "mapping_version"),
+    "source": ("source_id",),
+    "content_revision": ("content_revision_id",),
+    "extraction_run": ("extraction_run_id",),
+}
+KNOWN_AT = datetime(2025, 1, 1, tzinfo=UTC)
+
+
+def test_the_compared_columns_of_every_ensure_adapter_are_the_specification() -> None:
+    assert {name: spec.compared for name, spec in ENSURED.items()} == COMPARED_COLUMNS
+    assert {name: spec.key for name, spec in ENSURED.items()} == KEY_COLUMNS
+
+
+def _history(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "instrument_id": "AAPL-SYN",
+        "symbol": "AAPL",
+        "exchange": "XNAS",
+        "valid_from": KNOWN_AT,
+        "valid_to": None,
+        "known_at": KNOWN_AT,
+        "source": "fixture",
+        "mapping_version": "fixture-v1",
+    }
+    fields.update(changes)
+    return make_identifier_history(**fields)
+
+
+def _membership(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "instrument_id": "AAPL-SYN",
+        "sector": "SYN-A",
+        "valid_from": KNOWN_AT,
+        "valid_to": None,
+        "known_at": KNOWN_AT,
+        "source": "fixture",
+        "mapping_version": "fixture-v1",
+    }
+    fields.update(changes)
+    return make_sector_membership(**fields)
+
+
+def _source(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "source_id": "src-1",
+        "platform": "fixture",
+        "platform_user_id": "user-1",
+        "display_name": None,
+        "rights_collection": True,
+        "rights_model_transmission": False,
+        "rights_storage": True,
+        "rights_display": True,
+        "rights_note": "synthetic",
+        "rights_decided_at": KNOWN_AT,
+    }
+    fields.update(changes)
+    return make_source_record(**fields)
+
+
+def _content_revision(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "content_revision_id": "note-1-r1",
+        "source_id": "src-1",
+        "platform_content_id": "note-1",
+        "language": "en",
+        "published_at": None,
+        "edited_at": None,
+        "received_at": KNOWN_AT,
+        "ready_at": KNOWN_AT,
+        "raw_object_hash": RAW_HASH,
+        "content_hash": RAW_HASH,
+        "retention_until": None,
+    }
+    fields.update(changes)
+    return make_content_revision(**fields)
+
+
+def _extraction_run(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "extraction_run_id": "run-1",
+        "extractor_type": "fixture",
+        "model_identity": None,
+        "prompt_version": None,
+        "schema_version": "extraction-v1",
+        "input_hash": RAW_HASH,
+        "output_hash": RAW_HASH,
+        "started_at": KNOWN_AT,
+        "finished_at": KNOWN_AT,
+    }
+    fields.update(changes)
+    return make_extraction_run(**fields)
+
+
+def _raw_object(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "content_hash": "1" * 64,
+        "uri": "fixture://demo/1/a.csv",
+        "provider": "fixture",
+        "media_type": "text/csv",
+        "byte_length": 10,
+        "received_at": KNOWN_AT,
+        "ready_at": KNOWN_AT,
+    }
+    fields.update(changes)
+    return make_raw_object_ref(**fields)
+
+
+def test_identity_addressed_rows_are_compared_on_conflict_column_by_column(
+    migrated: Connection[tuple[Any, ...]],
+) -> None:
+    later = datetime(2026, 6, 1, tzinfo=UTC)
+    cases: list[tuple[Any, Any, Any, str]] = [
+        (ensure_instrument, None, None, ""),  # the AAPL-SYN row of the fixture is the baseline
+        (
+            insert_identifier_history,
+            _history(),
+            _history(valid_to=later, known_at=later),
+            "valid_to",
+        ),
+        (insert_sector_membership, _membership(), _membership(source="other"), "source"),
+        (ensure_source, _source(), _source(rights_storage=False), "rights_storage"),
+        (
+            ensure_content_revision,
+            _content_revision(),
+            _content_revision(language="de"),
+            "language",
+        ),
+        (
+            ensure_extraction_run,
+            _extraction_run(),
+            _extraction_run(finished_at=later),
+            "finished_at",
+        ),
+    ]
+    baseline_instrument = make_instrument(
+        instrument_id="AAPL-SYN", instrument_type="common_stock", currency="USD", issuer_name=None
+    )
+    changed_instrument = replace(baseline_instrument, currency="EUR")
+    cases[0] = (ensure_instrument, None, changed_instrument, "currency")
+    for adapter, record, changed, column in cases:
+        if record is not None:
+            assert adapter(migrated, record) is True
+            assert adapter(migrated, record) is False
+        else:
+            assert adapter(migrated, baseline_instrument) is False
+        with pytest.raises(StoredRecordConflict, match=column):
+            adapter(migrated, changed)
+    assert migrated.execute(
+        "SELECT valid_to FROM identifier_history WHERE instrument_id = 'AAPL-SYN'"
+    ).fetchone() == (None,)
+    assert migrated.execute("SELECT currency FROM instrument").fetchone() == ("USD",)
+
+
+def test_a_raw_object_compares_its_length_and_media_type_only(
+    migrated: Connection[tuple[Any, ...]],
+) -> None:
+    assert insert_raw_object(migrated, _raw_object()) is True
+    assert insert_raw_object(migrated, _raw_object()) is False
+    later = datetime(2026, 6, 1, tzinfo=UTC)
+    assert (
+        insert_raw_object(
+            migrated,
+            _raw_object(
+                uri="fixture://other/2/a.csv", provider="other", received_at=later, ready_at=later
+            ),
+        )
+        is False
+    )
+    with pytest.raises(StoredRecordConflict, match="byte_length"):
+        insert_raw_object(migrated, _raw_object(byte_length=999))
+    with pytest.raises(StoredRecordConflict, match="media_type"):
+        insert_raw_object(migrated, _raw_object(media_type="text/plain"))
+    assert migrated.execute(
+        "SELECT uri, provider, byte_length FROM raw_object WHERE content_hash = %s", ("1" * 64,)
+    ).fetchone() == ("fixture://demo/1/a.csv", "fixture", 10)
+
+
+def test_a_bar_re_delivery_must_agree_on_interval_end_and_status(
+    migrated: Connection[tuple[Any, ...]],
+) -> None:
+    baseline = _revision()
+    assert insert_bar_revision(migrated, baseline) is not None
+    later = datetime(2026, 9, 9, 6, 0, tzinfo=UTC)
+    # Receipt times and provenance are first-observation metadata: not compared.
+    assert (
+        insert_bar_revision(migrated, replace(baseline, received_at=later, ready_at=later)) is None
+    )
+    with pytest.raises(StoredRecordConflict, match="quality_status"):
+        insert_bar_revision(migrated, replace(baseline, quality_status=QualityStatus.SUSPECT))
+    with pytest.raises(StoredRecordConflict, match="interval_end"):
+        insert_bar_revision(
+            migrated, replace(baseline, interval_end=datetime(2026, 9, 8, 21, 0, tzinfo=UTC))
+        )
+    # A caller that bypassed the constructor and kept a stale hash is caught by the values.
+    with pytest.raises(StoredRecordConflict, match="close"):
+        insert_bar_revision(migrated, replace(baseline, close=Decimal("101.55")))
+    assert migrated.execute("SELECT count(*) FROM bar_revision").fetchone() == (1,)
+    assert migrated.execute("SELECT ready_at FROM bar_revision").fetchone() == (
+        datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC),
+    )
+
+
+def test_the_batch_path_reports_existing_rows_and_the_same_conflicts(
+    migrated: Connection[tuple[Any, ...]],
+) -> None:
+    revisions = [_revision("101.50"), _revision("101.55"), _revision("101.60")]
+    assert insert_bar_revisions(migrated, revisions) == (3, 0)
+    assert insert_bar_revisions(migrated, revisions) == (0, 3)
+    assert insert_bar_revisions(migrated, [*revisions, _revision("101.65")]) == (1, 3)
+    with pytest.raises(StoredRecordConflict, match="quality_status"), migrated.transaction():
+        insert_bar_revisions(
+            migrated,
+            [revisions[0], replace(revisions[1], quality_status=QualityStatus.SUSPECT)],
+        )
+    assert migrated.execute("SELECT count(*) FROM bar_revision").fetchone() == (4,)
+
+
+def test_the_registered_hash_of_a_dataset_identity_is_readable(
+    migrated: Connection[tuple[Any, ...]],
+) -> None:
+    manifest = make_dataset_manifest(
+        dataset_id="demo",
+        dataset_version="1",
+        coverage_start=datetime(2026, 9, 8, tzinfo=UTC).date(),
+        coverage_end=datetime(2026, 9, 8, tzinfo=UTC).date(),
+        instrument_ids=("AAPL-SYN",),
+        inputs=(
+            make_dataset_manifest_input(
+                input_kind="bar_file", input_ref="a.csv", content_hash=RAW_HASH
+            ),
+        ),
+        numeric_policy_version="decimal-v1",
+        time_policy_version="utc-v1",
+    )
+    assert registered_manifest_hash(migrated, "demo", "1") is None
+    assert insert_dataset_manifest(migrated, manifest) is True
+    assert registered_manifest_hash(migrated, "demo", "1") == manifest.manifest_hash
+    assert registered_manifest_hash(migrated, "demo", "2") is None
+    assert insert_dataset_manifest(migrated, manifest) is False
