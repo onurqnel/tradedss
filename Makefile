@@ -9,10 +9,11 @@ export npm_config_cache ?= $(CURDIR)/.cache/npm
 # Local database settings: the ignored .env, when it exists, is sourced by the shell of the
 # `test` and `db-upgrade` recipes only (`LOAD_ENV` below), never by make itself, so no other
 # target sees POSTGRES_* and `compose-check` validates the checked-in example. The file is a
-# POSIX shell fragment (quote a value with spaces or `$`); every name in it is exported into
-# those two recipes, and a value in .env wins over one exported in the calling shell. Python
-# reads the process environment and never a file.
-LOAD_ENV = if [ -f .env ]; then set -a; . ./.env; set +a; fi
+# POSIX shell fragment (quote a value with spaces or `$`; a line the shell cannot run stops
+# the recipe, so a malformed file is loud, never a silent skip); every name in it is exported
+# into those two recipes, and a value in .env wins over one exported in the calling shell.
+# Python reads the process environment and never a file.
+LOAD_ENV = if [ -f .env ]; then set -ae; . ./.env; set +ae; fi
 
 .PHONY: install python-install web-install check test db-upgrade lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
 

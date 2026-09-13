@@ -11,10 +11,8 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import psycopg
-from psycopg import Connection
 
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.database import DatabaseSessionError, connect
@@ -99,17 +97,9 @@ def build_parser() -> argparse.ArgumentParser:
 def _db_upgrade(arguments: argparse.Namespace) -> int:
     settings = DatabaseSettings.from_environment(os.environ)
     migrations = discover_migrations(arguments.migrations_dir)
-    with _connect(settings) as connection:
+    with connect(settings) as connection:
         apply_migrations(connection, migrations, on_outcome=_print_outcome)
     return 0
-
-
-def _connect(settings: DatabaseSettings) -> Connection[tuple[Any, ...]]:
-    """Open the connection; a refused or unreachable server is reported as such, not raw."""
-    try:
-        return connect(settings)
-    except psycopg.OperationalError as error:
-        raise DatabaseSessionError(f"database connection failed: {error}") from error
 
 
 def _print_outcome(outcome: MigrationOutcome) -> None:
@@ -122,7 +112,7 @@ def _ingest(arguments: argparse.Namespace) -> int:
     if raw_dir is None:
         raw_dir = Path(os.environ.get(RAW_DIR_VARIABLE) or DEFAULT_RAW_DIR)
     archive = RawArchive(raw_dir)
-    with _connect(settings) as connection:
+    with connect(settings) as connection:
         report = ingest_dataset(
             connection, archive, arguments.manifest, schema_dir=arguments.schema_dir
         )

@@ -102,6 +102,38 @@
   fork bomb. Fixed as above; every later pytest run was started under a `ulimit -u`
   cap 250 above the session's thread count.
 
+- **Review of the ten commits (`/code-review high` on `f739dd4..9b975bf`, eight finder
+  angles, same day).** Confirmed and fixed in the eleventh commit, test first (red: 13
+  failed on the six affected files, among them `DID NOT RAISE MigrationDiscoveryError`
+  for the literal-`--` file, `DID NOT RAISE IngestionError` for the note-time and
+  second-note manifests, `DID NOT RAISE RecordError` for the feed mismatch, the 0004
+  discovery list): a `--` or `/*` inside a quoted literal unbalanced the guard's literal
+  scan and hid a later `COMMIT` (measured: the file was accepted, the COMMIT would have
+  committed the DDL with no version row); the guard now removes literals and comments in
+  one pass, matches transaction control at statement position (`ABORT`, `PREPARE
+  TRANSACTION` added, `CASE … END` accepted) and refuses dollar quoting and escape-string
+  literals; the migration bytes are read once for both the text and the checksum;
+  `connect()` turns psycopg's connection failure into `DatabaseSessionError` with no
+  chained cause (the secret-path test now asserts no `OperationalError` text at all);
+  `0004_closed_bar_readiness.sql` (`sha256sum` `6374616b…3707`) mirrors the closed-bar
+  readiness rule; a manifest with two `note` inputs or a note revision received or ready
+  after its raw object is refused before any write; `ProgramLimitExceeded` (a 3000-byte
+  instrument id the index cannot hold) is the file's `rejected` attempt; a run record
+  whose configuration feed differs from the dataset manifest's is refused; `.env` is
+  sourced under `set -e` (measured: `POSTGRES_PASSWORD = secret` stops `make test` with
+  exit 2 instead of skipping the database tests); one compare-on-conflict helper, one
+  schema-loader wrapper, `ENSURED` built from one tuple, the bar comparison sliced from the
+  insert parameters, `insert_instrument` deleted, `MIGRATIONS_DIR` and the manifest hash
+  recipe shared through the conftest. Recorded in the ADR paragraph "Review refinements";
+  the fixtures README tells an operator with a pre-2026-09-13 database to recreate it.
+  Not taken, with the reason in the ADR: `dataset_manifest` through `_ensure`, dropping
+  the load-order promise, a record version bump, precomposed `_ensure` statements and
+  the module-scoped storage database (function-scoped tests commit).
+- The run of the six affected files first died twice with exit 137: the python edit
+  script used a regex `(?:    .*\n|\n)+?(?=\ndef )` to cut a function, which
+  backtracks catastrophically on the longer function; the cut was redone with `str.index`
+  slicing. Not a test problem this time; the process cap and timeout stayed on.
+
 ## Verification (with exit codes)
 
 All on 2026-09-13 on the final tree (`e1a110e` plus this commit's documents); `uv` is
@@ -114,8 +146,11 @@ every test log was searched for "password" (0 occurrences).
 | Command | Exit | Result |
 |---|---|---|
 | `make UV=.tools/bootstrap/bin/uv check` | 0 | `All checks passed!`, `115 files already formatted`, mypy `Success: no issues found in 64 source files`, `Validated 2 TOML file(s), 1 JSON settings file(s), dependency declarations, 3 JSON schema(s), and 3 payload(s).`, Prettier `All matched files use Prettier code style!` |
-| `SWING_REQUIRE_DATABASE=1 make UV=.tools/bootstrap/bin/uv test` (under `ulimit -u`) | 0 | `540 passed in 39.03s`, 0 skipped (447 before this issue) |
-| `.tools/bootstrap/bin/uv lock --check --offline` | 0 | `Resolved 34 packages in 6ms` |
+| `SWING_REQUIRE_DATABASE=1 make UV=.tools/bootstrap/bin/uv test` (under `ulimit -u`) | 0 | before the review `540 passed in 39.03s`; after the review fixes see the rerun row below |
+| `.tools/bootstrap/bin/uv lock --check --offline` | 0 | `Resolved 34 packages in 6ms`; after the review fixes `0.50ms` |
+| after the review fixes: `SWING_REQUIRE_DATABASE=1 make UV=… test` | 0 | `554 passed in 43.27s`, 0 skipped (540 before the review, 447 before this issue) |
+| after the review fixes: `make UV=… check`, `make compose-check`, `git diff --check` | 0 / 0 / 0 | `All checks passed!`, `116 files already formatted`, mypy `Success: no issues found in 64 source files`, Prettier clean; `docker compose --env-file .env.example config --quiet`; no whitespace errors |
+| `make UV=… db-upgrade` (the owner's local database, on request) | 0 | `0001 core skipped`, `0002 ingestion_text skipped`, `0003 constraint_shapes applied` then, after 0004 was written, `0004 closed_bar_readiness applied` (exit 0) |
 | `git diff --check` (after this entry) | 0 | no whitespace errors |
 | `make compose-check` (Makefile changed) | 0 | `docker compose --env-file .env.example config --quiet` |
 | `POSTGRES_PORT=59999 make compose-check` | 0 | exit 0 as well; `docker compose … config` with the same export still shows `published: "59999"` (the environment beats `--env-file`), so the recipe scope, not Compose, is what changed |
@@ -134,8 +169,7 @@ prints `0003 constraint_shapes applied` on a throwaway database instead, so the 
 - Nothing pushed; issue #11 not commented or closed; the CI run waits for the push.
   `/code-review` was not run on the ten commits (the owner ran it before closing #10
   and #4; recommended here too before closing).
-- The owner's local `swing_trade` database still lacks `0003`; `make db-upgrade`
-  applies it.
+- The owner's local `swing_trade` database is at `0004` (applied on request).
 - The review session's worklog `2026-09-13-review-issues-1-2.md` and its index row,
   left uncommitted by that session, are committed here as their own commit so that
   this entry's provenance links resolve.

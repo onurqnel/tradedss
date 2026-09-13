@@ -6,12 +6,10 @@ Expected instants are plain offset arithmetic; expected decimals are the source 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
-import psycopg
 import pytest
-from conftest import hand_bar_revision
+from conftest import MIGRATIONS_DIR, hand_bar_revision
 from psycopg import Connection, errors
 
 from swing.calculation.contracts import (
@@ -28,6 +26,7 @@ from swing.calculation.contracts import (
 from swing.calculation.types import PriceBasis, QualityStatus, Timeframe
 from swing.infrastructure.database import (
     ENSURED,
+    DatabaseSessionError,
     StoredRecordConflict,
     connect,
     ensure_content_revision,
@@ -38,7 +37,6 @@ from swing.infrastructure.database import (
     insert_bar_revisions,
     insert_dataset_manifest,
     insert_identifier_history,
-    insert_instrument,
     insert_raw_object,
     insert_sector_membership,
     registered_manifest_hash,
@@ -48,7 +46,6 @@ from swing.infrastructure.settings import DatabaseSettings
 
 pytestmark = pytest.mark.postgres
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 MINUS_FOUR = timezone(timedelta(hours=-4))
 RAW_HASH = "0" * 64
 
@@ -56,7 +53,7 @@ RAW_HASH = "0" * 64
 @pytest.fixture
 def migrated(db_connection: Connection[tuple[Any, ...]]) -> Connection[tuple[Any, ...]]:
     apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
-    insert_instrument(
+    ensure_instrument(
         db_connection,
         make_instrument(
             instrument_id="AAPL-SYN",
@@ -198,6 +195,21 @@ def test_the_schema_mirrors_the_constructor_range_rules(
     with migrated.transaction():
         migrated.execute(bar_insert, ("99.25", "102.00", RAW_HASH, "2" * 64))
     assert migrated.execute("SELECT count(*) FROM bar_revision").fetchone() == (1,)
+    # 0004: a closed bar is never ready before its interval ends; an open snapshot may be.
+    early = bar_insert.replace("'2026-09-08T20:01:00Z'", "'2026-09-08T19:59:00Z'").replace(
+        "'2026-09-08T20:00:05Z'", "'2026-09-08T19:58:00Z'"
+    )
+    assert early != bar_insert
+    with (
+        pytest.raises(errors.CheckViolation, match="bar_revision_closed_readiness"),
+        migrated.transaction(),
+    ):
+        migrated.execute(early, ("100.00", "101.50", RAW_HASH, "3" * 64))
+    with migrated.transaction():
+        migrated.execute(
+            early.replace("true, 'ok'", "false, 'ok'"), ("100.00", "101.50", RAW_HASH, "4" * 64)
+        )
+    assert migrated.execute("SELECT count(*) FROM bar_revision").fetchone() == (2,)
 
 
 def test_a_naive_instant_never_reaches_the_database(
@@ -224,8 +236,9 @@ def test_the_documented_connection_reads_the_same_settings(
 
 def test_a_wrong_password_error_omits_the_password(database_settings: DatabaseSettings) -> None:
     wrong = replace(database_settings, password="wrong-password-probe")
-    with pytest.raises(psycopg.OperationalError) as excinfo:
+    with pytest.raises(DatabaseSessionError) as excinfo:
         connect(wrong)
+    assert excinfo.value.__cause__ is None  # no psycopg frame with the parameters is chained
     assert "wrong-password-probe" not in str(excinfo.value)
     assert "wrong-password-probe" not in repr(excinfo.value)
     # A masked boolean: the real password is never an assertion operand pytest could print.
@@ -390,8 +403,12 @@ def test_identity_addressed_rows_are_compared_on_conflict_column_by_column(
     migrated: Connection[tuple[Any, ...]],
 ) -> None:
     later = datetime(2026, 6, 1, tzinfo=UTC)
+    baseline_instrument = make_instrument(
+        instrument_id="AAPL-SYN", instrument_type="common_stock", currency="USD", issuer_name=None
+    )
     cases: list[tuple[Any, Any, Any, str]] = [
-        (ensure_instrument, None, None, ""),  # the AAPL-SYN row of the fixture is the baseline
+        # The AAPL-SYN row of the fixture is the baseline: the first call already returns False.
+        (ensure_instrument, None, replace(baseline_instrument, currency="EUR"), "currency"),
         (
             insert_identifier_history,
             _history(),
@@ -413,11 +430,6 @@ def test_identity_addressed_rows_are_compared_on_conflict_column_by_column(
             "finished_at",
         ),
     ]
-    baseline_instrument = make_instrument(
-        instrument_id="AAPL-SYN", instrument_type="common_stock", currency="USD", issuer_name=None
-    )
-    changed_instrument = replace(baseline_instrument, currency="EUR")
-    cases[0] = (ensure_instrument, None, changed_instrument, "currency")
     for adapter, record, changed, column in cases:
         if record is not None:
             assert adapter(migrated, record) is True
@@ -470,7 +482,7 @@ def test_a_bar_re_delivery_must_agree_on_interval_end_and_status(
         insert_bar_revision(migrated, replace(baseline, quality_status=QualityStatus.SUSPECT))
     with pytest.raises(StoredRecordConflict, match="interval_end"):
         insert_bar_revision(
-            migrated, replace(baseline, interval_end=datetime(2026, 9, 8, 21, 0, tzinfo=UTC))
+            migrated, replace(baseline, interval_end=datetime(2026, 9, 8, 19, 30, tzinfo=UTC))
         )
     # A caller that bypassed the constructor and kept a stale hash is caught by the values.
     with pytest.raises(StoredRecordConflict, match="close"):

@@ -130,6 +130,7 @@ def test_a_failed_connection_under_the_documented_test_form_prints_no_parameter(
     output = completed.stdout + completed.stderr
     assert completed.returncode == 1
     assert "1 failed" in output
-    assert "OperationalError" in output
+    assert "DatabaseSessionError" in output  # psycopg's frames never enter the traceback
+    assert "OperationalError" not in output
     leaked = "FAKE-SECRET-PROBE" in output
     assert leaked is False

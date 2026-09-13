@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import DEMO_MANIFEST_HASH, MIGRATIONS_DIR, plain_manifest_hash
 from psycopg import Connection
 
 import swing.ingestion.dataset as dataset_module
@@ -37,19 +38,6 @@ INPUT_COUNT = 58
 ROWS_PER_BASIS = 13 * 260 + 259 + 150
 BAR_ROWS = 3 * ROWS_PER_BASIS + 45 + 2 * (210 + 390) + 1
 TRAP_KEY = ("SYN-B1", "fixture", "1d", datetime(2026, 8, 27, 13, 30, tzinfo=UTC), "raw")
-# The demo manifest's hash (sha256sum over the sorted-keys JSON of its hashed fields).
-DEMO_MANIFEST_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
-HASHED_FIELDS = (
-    "coverage_end",
-    "coverage_start",
-    "dataset_id",
-    "dataset_version",
-    "feed",
-    "inputs",
-    "instrument_ids",
-    "numeric_policy_version",
-    "time_policy_version",
-)
 CORRECTION = FIXTURE_DIR / "corrections" / "SYN-B1.2026-08-27.csv"
 CORRECTION_SEEN = datetime(2026, 8, 28, 6, 0, tzinfo=UTC)
 TABLES = (
@@ -82,7 +70,7 @@ FIRST_LOAD_COUNTS = {
 
 @pytest.fixture
 def migrated(db_connection: Connection[tuple[Any, ...]]) -> Connection[tuple[Any, ...]]:
-    apply_migrations(db_connection, discover_migrations(ROOT / "migrations"))
+    apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
     return db_connection
 
 
@@ -98,7 +86,7 @@ def ingested(
     """The demo dataset loaded once for the read-only tests of this module."""
     archive = RawArchive(tmp_path_factory.mktemp("raw"))
     with connect(module_database) as connection:
-        apply_migrations(connection, discover_migrations(ROOT / "migrations"))
+        apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
         report = ingest_dataset(connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
         assert report.dataset_registered is True
         yield connection, archive
@@ -115,16 +103,6 @@ def _counts(connection: Connection[tuple[Any, ...]]) -> dict[str, int]:
     return {table: _count(connection, table) for table in TABLES}
 
 
-def _plain_manifest_hash(document: dict[str, Any]) -> str:
-    hashed = {name: document[name] for name in HASHED_FIELDS}
-    hashed["inputs"] = [
-        {key: item[key] for key in ("content_hash", "input_kind", "input_ref")}
-        for item in document["inputs"]
-    ]
-    canonical = json.dumps(hashed, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
 def _manifest_copy(
     tmp_path: Path, mutate: Callable[[Path, dict[str, Any]], None], *, rehash: bool
 ) -> Path:
@@ -134,7 +112,7 @@ def _manifest_copy(
     document: dict[str, Any] = json.loads((copy / "manifest.json").read_text(encoding="utf-8"))
     mutate(copy, document)
     if rehash:
-        document["manifest_hash"] = _plain_manifest_hash(document)
+        document["manifest_hash"] = plain_manifest_hash(document)
     (copy / "manifest.json").write_text(
         json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -553,6 +531,20 @@ def test_a_rehashed_manifest_under_a_registered_identity_is_refused_before_any_w
             "collection",
             id="collection right refused",
         ),
+        pytest.param(
+            lambda _, d: d["fixture"]["text"]["content_revision"].update(
+                received_at="2026-09-01T00:00:00.000000Z", ready_at="2026-09-01T00:00:00.000000Z"
+            ),
+            "note-0001.md",
+            id="note revision received after its raw object",
+        ),
+        pytest.param(
+            lambda _, d: d["fixture"]["text"]["content_revision"].update(
+                ready_at="2026-08-28T01:12:01.000000Z"
+            ),
+            "note-0001.md",
+            id="note revision ready after its raw object",
+        ),
     ],
 )
 def test_manifest_metadata_faults_are_refused_before_any_write(
@@ -570,6 +562,56 @@ def test_manifest_metadata_faults_are_refused_before_any_write(
     assert _count(migrated, "ingestion_attempt") == 0
     assert _count(migrated, "source") == 0
     assert not (tmp_path / "raw").exists()
+
+
+def test_a_manifest_with_two_note_inputs_is_refused_before_any_write(
+    migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
+) -> None:
+    """One text slice per manifest: a second note could be bound under the revision id."""
+
+    def add_note(copy: Path, document: dict[str, Any]) -> None:
+        data = b"# Another note\n"
+        (copy / "text" / "note-0000.md").write_bytes(data)
+        document["inputs"].append(
+            {
+                "content_hash": hashlib.sha256(data).hexdigest(),
+                "input_kind": "note",
+                "input_ref": "text/note-0000.md",
+            }
+        )
+        document["fixture"]["inputs"]["text/note-0000.md"] = {
+            "description": "an earlier note",
+            "media_type": "text/markdown",
+            "received_at": "2026-08-28T01:00:00.000000Z",
+            "ready_at": "2026-08-28T01:00:00.000000Z",
+        }
+
+    manifest = _manifest_copy(tmp_path, add_note, rehash=True)
+    with pytest.raises(IngestionError, match="note"):
+        ingest_dataset(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
+    assert _count(migrated, "raw_object") == 0
+    assert _count(migrated, "content_revision") == 0
+
+
+def test_a_row_the_server_cannot_index_is_the_files_rejected_attempt(
+    migrated: Connection[tuple[Any, ...]], archive: RawArchive
+) -> None:
+    """A server limit hit by the file's own data (class 54) is the file's fault, not ours."""
+    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    huge = CORRECTION.read_bytes().replace(b"SYN-B1,", b"X" * 3000 + b",")
+    with pytest.raises(IngestionError, match="corrections/huge.csv"):
+        ingest_bar_file(
+            migrated,
+            archive,
+            huge,
+            uri="fixture://demo/1/corrections/huge.csv",
+            feed="fixture",
+            received_at=CORRECTION_SEEN,
+            ready_at=CORRECTION_SEEN,
+        )
+    assert migrated.info.transaction_status.name == "IDLE"
+    assert _attempts(migrated)[-1][0] == "rejected"
+    assert _count(migrated, "bar_revision") == BAR_ROWS
 
 
 def test_a_missing_claim_schema_is_an_ingestion_error_before_any_write(
@@ -614,7 +656,7 @@ def test_ingest_works_when_the_roles_own_schema_exists(
     """Item 16: with a schema named after the role, unqualified names resolve there."""
     with db_connection.transaction():
         db_connection.execute("CREATE SCHEMA AUTHORIZATION CURRENT_USER")
-    apply_migrations(db_connection, discover_migrations(ROOT / "migrations"))
+    apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
     with db_connection.transaction():
         (schema,) = db_connection.execute(
             "SELECT table_schema FROM information_schema.tables WHERE table_name = 'raw_object'"

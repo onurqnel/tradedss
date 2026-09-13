@@ -144,8 +144,14 @@ generator-side reference.
   parameters, per-input receipt times and media types, later revisions,
   data-only files, the text source, revision and run). The unhashed metadata
   is validated by `load_manifest` before any write: media type per kind,
-  `ready_at >= received_at`, the collection and storage rights. It validates
-  against `schemas/dataset-manifest.schema.json`.
+  `ready_at >= received_at`, the collection and storage rights, exactly one
+  `note` and one `claim` input, and the note revision's receipt times no later
+  than its raw object's. It validates against
+  `schemas/dataset-manifest.schema.json`. A database that ingested this
+  dataset before 2026-09-13 holds `demo 1` under the earlier hash
+  `b0a59cd6…8461`; ingestion now refuses the current manifest there by design
+  (one identity, one hash), so recreate that database (`docker compose down
+  -v`, then `make db-upgrade`) rather than bumping `dataset_version`.
 
 ## Thirty-minute closes on 2026-08-28
 

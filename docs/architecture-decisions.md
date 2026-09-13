@@ -1019,7 +1019,28 @@ stand except where a bullet below changes one of their parameters.
   NULL, `connect_timeout`, the `later_revisions` hash check at ingestion, the
   `canonical_output_contract_version` pin, the archive race and mode, `|` in key texts.
 
-Status: implemented and verified on 2026-09-13 (worklog entry of that date): 540 tests
-(93 new), three migrations, ten commits by concern with the two expected-value changes and
-the documentation on their own. #11 sits after #4 and before #12 in the work order; #5's
-persistence writers and #6's leaked-manifest test bind to the rules above.
+**Review refinements (2026-09-13, `/code-review` of the ten commits).** The transaction
+guard removes literals and comments in one left-to-right pass and matches transaction
+control at statement position only (`ABORT` and `PREPARE TRANSACTION` added; `CASE … END`
+accepted; dollar quoting and escape-string literals refused as unreadable), because a `--`
+inside a literal could hide a later `COMMIT` from the first version; the checksum and the
+executed text come from one read. `connect()` converts psycopg's connection failure into
+`DatabaseSessionError` with no chained cause, so no traceback style can print the
+parameters (the `--tb=short` default stays). `0004_closed_bar_readiness.sql` mirrors the
+closed-bar readiness rule in the schema. A manifest lists exactly one `note` and one
+`claim` input, and the note revision's receipt times are checked against its raw object's,
+before any write. `psycopg.errors.ProgramLimitExceeded` (class 54, a row the server cannot
+index) counts as the file's fault. A run record whose configuration feed differs from the
+dataset manifest's feed is refused. The `.env` sourcing runs under `set -e`, so a malformed
+file stops the recipe instead of skipping the database tests. The compare-on-conflict
+helper, the schema-loader wrapper, the manifest hash recipe and `MIGRATIONS_DIR` exist
+once. Not taken: `dataset_manifest` registration through `_ensure` (the pre-check is the
+decided form; a concurrent second run of the same identity still ends at
+`dataset_manifest_identity` as a database error), the load-order promise (kept; the rule
+remains "never by id"), a `run-record-v2` version (no record is persisted before #5).
+
+Status: implemented and verified on 2026-09-13 (worklog entry of that date): 554 tests
+(107 new), four migrations, eleven commits by concern with the two expected-value changes,
+the documentation and the review refinements on their own. #11 sits after #4 and before
+#12 in the work order; #5's persistence writers and #6's leaked-manifest test bind to the
+rules above.

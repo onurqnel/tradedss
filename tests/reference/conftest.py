@@ -8,8 +8,10 @@ values: `NoOffset`, the fixture CSV reader and the hand-written bar revision of 
 """
 
 import csv
+import hashlib
 import io
 import itertools
+import json
 import os
 from collections.abc import Iterator
 from dataclasses import replace
@@ -28,7 +30,24 @@ from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
+MIGRATIONS_DIR = ROOT / "migrations"
 HEX64_ZERO = "0" * 64
+# The demo manifest's hash: sha256sum over the 9,368 sorted-keys canonical bytes of its
+# hashed fields, produced in the shell with the plain json module (2026-09-13, issue #11:
+# `feed` is hashed; the 2026-09-10 value b0a59cd6…8461 had no feed key).
+DEMO_MANIFEST_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
+DEMO_MANIFEST_BYTES = 9368
+HASHED_MANIFEST_FIELDS = (
+    "coverage_end",
+    "coverage_start",
+    "dataset_id",
+    "dataset_version",
+    "feed",
+    "inputs",
+    "instrument_ids",
+    "numeric_policy_version",
+    "time_policy_version",
+)
 # The hand-written bar of the #1 tests: sha256sum of
 # {"close":"101.50","high":"102.00","is_closed":true,"low":"99.25","open":"100.00","volume":"12345"}
 # is CLOSED_BAR_HASH (worklog 2026-09-10).
@@ -51,6 +70,22 @@ class NoOffset(tzinfo):
 
     def tzname(self, dt: datetime | None) -> str | None:
         return None
+
+
+def plain_manifest_bytes(document: dict[str, Any]) -> bytes:
+    """The hashed fields of a manifest document as canonical bytes, with the plain json module."""
+    hashed = {name: document[name] for name in HASHED_MANIFEST_FIELDS}
+    hashed["inputs"] = [
+        {key: item[key] for key in ("content_hash", "input_kind", "input_ref")}
+        for item in document["inputs"]
+    ]
+    return json.dumps(hashed, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
+        "utf-8"
+    )
+
+
+def plain_manifest_hash(document: dict[str, Any]) -> str:
+    return hashlib.sha256(plain_manifest_bytes(document)).hexdigest()
 
 
 def fixture_rows(relative: str) -> list[dict[str, str]]:

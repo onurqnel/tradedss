@@ -28,15 +28,20 @@ SCHEMA_MIGRATION_DDL: Final = (
     "applied_at timestamptz NOT NULL)"
 )
 
-# The lexical guard is deliberately conservative: it strips `--` and `/* */` comments and
-# single-quoted literals, then refuses the transaction-control words anywhere else. A
-# plpgsql body, a `CASE … END` expression or a dollar-quoted string is refused too, never
-# silently accepted; a migration that needs one must extend the guard first.
-_SQL_COMMENT: Final = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
-_SQL_LITERAL: Final = re.compile(r"'(?:[^']|'')*'")
+# The lexical guard is deliberately conservative. One left-to-right pass removes quoted
+# literals and `--` / `/* */` comments (so a `--` inside a literal cannot hide what follows),
+# then a transaction-control statement at statement position (the file start or after a
+# `;`) is refused. Dollar quoting and escape-string literals are outside what the pass
+# reads, so a file using them is refused as well, never silently accepted; a migration that
+# needs them must extend the guard first. The post-execution INTRANS check is the backstop.
+_SQL_TOKEN: Final = re.compile(r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", re.DOTALL)
 _TRANSACTION_CONTROL: Final = re.compile(
-    r"\b(?:BEGIN|COMMIT|ROLLBACK|END|START\s+TRANSACTION|SET\s+TRANSACTION)\b", re.IGNORECASE
+    r"(?:^|;)\s*(BEGIN|COMMIT|END|ROLLBACK|ABORT|START\s+TRANSACTION|SET\s+TRANSACTION"
+    r"|PREPARE\s+TRANSACTION)\b",
+    re.IGNORECASE,
 )
+_DOLLAR_QUOTE: Final = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$")
+_ESCAPE_STRING: Final = re.compile(r"\b[EeUu]&?'")
 
 
 class MigrationError(Exception):
@@ -77,9 +82,9 @@ class MigrationOutcome:
     status: Literal["applied", "skipped"]
 
 
-def statement_text(sql: str) -> str:
+def _statement_text(sql: str) -> str:
     """The file without comments and quoted literals, the text the content guard inspects."""
-    return _SQL_LITERAL.sub("''", _SQL_COMMENT.sub(" ", sql))
+    return _SQL_TOKEN.sub(lambda match: "''" if match[0].startswith("'") else " ", sql)
 
 
 def discover_migrations(directory: Path) -> tuple[Migration, ...]:
@@ -112,12 +117,13 @@ def discover_migrations(directory: Path) -> tuple[Migration, ...]:
             raise MigrationDiscoveryError(
                 f"version {version:04d} appears twice: {found[version].path.name} and {path.name}"
             )
+        data = _read_migration_bytes(path)
         found[version] = Migration(
             version=version,
             name=match["name"],
             path=path,
-            sql=_read_migration_text(path),
-            checksum=sha256_hex(path.read_bytes()),
+            sql=_migration_text(path, data),
+            checksum=sha256_hex(data),
         )
     if not found:
         raise MigrationDiscoveryError(f"no migration file in {directory}")
@@ -129,23 +135,37 @@ def discover_migrations(directory: Path) -> tuple[Migration, ...]:
     return tuple(found[version] for version in expected)
 
 
-def _read_migration_text(path: Path) -> str:
+def _read_migration_bytes(path: Path) -> bytes:
+    """One read: the checksum and the executed text come from the same bytes."""
     try:
-        data = path.read_bytes()
+        return path.read_bytes()
     except OSError as error:
         raise MigrationDiscoveryError(f"cannot read {path.name}: {error}") from error
+
+
+def _migration_text(path: Path, data: bytes) -> str:
     try:
         sql = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise MigrationDiscoveryError(f"{path.name} is not UTF-8: {error}") from error
-    text = statement_text(sql)
+    text = _statement_text(sql)
     if text.strip(" ;\t\r\n") == "":
         raise MigrationDiscoveryError(f"{path.name} contains no SQL statement")
     control = _TRANSACTION_CONTROL.search(text)
     if control is not None:
         raise MigrationDiscoveryError(
-            f"{path.name} contains transaction control ({control[0]!r}); the runner owns "
+            f"{path.name} contains transaction control ({control[1]!r}); the runner owns "
             "the transaction"
+        )
+    if _DOLLAR_QUOTE.search(text) is not None:
+        raise MigrationDiscoveryError(
+            f"{path.name} uses dollar quoting, which the transaction-control guard does not "
+            "read; extend the guard before using it"
+        )
+    if _ESCAPE_STRING.search(text) is not None:
+        raise MigrationDiscoveryError(
+            f"{path.name} uses an escape-string literal (E'…' or U&'…'), which the "
+            "transaction-control guard does not read; write a plain literal instead"
         )
     return sql
 

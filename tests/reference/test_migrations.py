@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import MIGRATIONS_DIR
 from psycopg import Connection
 
 from swing.infrastructure.database import connect
@@ -29,7 +30,6 @@ from swing.infrastructure.migrations import (
 )
 from swing.infrastructure.settings import DatabaseSettings
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 PROBE_SQL = "CREATE TABLE probe (id integer PRIMARY KEY);\n"
 PROBE_CHECKSUM = "dd7a46da58364dabfdb9d26645e7a8369d6f7c8df5fd61cd369257952d050f54"
 # `sha256sum migrations/0001_core.sql`, worklog 2026-09-10 (issue #1) and 2026-09-13.
@@ -38,16 +38,25 @@ CORE_CHECKSUM = "1bf63f7fb898a28236f401bec96ce8aa0bf1be36afb661df37543b0e7f9185c
 INGESTION_TEXT_CHECKSUM = "a21f00c202e2cd5815529ccc2a4e607f1e223e407938b1bde05d6d630363ef7b"
 # `sha256sum migrations/0003_constraint_shapes.sql`, worklog 2026-09-13 (issue #11).
 CONSTRAINT_SHAPES_CHECKSUM = "80b5f2fe7a6ccf5f0c04ae6b4e9c401c6d773497bebd0a7889035429f6aea7fe"
+# `sha256sum migrations/0004_closed_bar_readiness.sql`, worklog 2026-09-13 (issue #11 review).
+CLOSED_BAR_READINESS_CHECKSUM = "6374616b9f6a6184b82555d7f4e51c795d23bc9cebfe062b1b6e56811c4b3707"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
     (3, "constraint_shapes", CONSTRAINT_SHAPES_CHECKSUM),
+    (4, "closed_bar_readiness", CLOSED_BAR_READINESS_CHECKSUM),
 ]
-# The specification of "files contain no transaction control": these words, outside `--`
-# and `/* */` comments and outside quoted literals, are refused at discovery.
+# The specification of "files contain no transaction control": a transaction-control
+# statement at statement position (the file start or after a `;`), with `--` and `/* */`
+# comments and quoted literals removed in one left-to-right pass, is refused at discovery;
+# dollar quoting and escape-string literals are outside what the guard reads and are refused.
 TRANSACTION_CONTROL = re.compile(
-    r"\b(?:BEGIN|COMMIT|ROLLBACK|END|START\s+TRANSACTION|SET\s+TRANSACTION)\b", re.IGNORECASE
+    r"(?:^|;)\s*(?:BEGIN|COMMIT|END|ROLLBACK|ABORT|START\s+TRANSACTION|SET\s+TRANSACTION"
+    r"|PREPARE\s+TRANSACTION)\b",
+    re.IGNORECASE,
 )
+DOLLAR_QUOTE = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$")
+ESCAPE_STRING = re.compile(r"\b[EeUu]&?'")
 
 CORE_TABLES = {
     "instrument",
@@ -76,8 +85,12 @@ INGESTION_TEXT_TABLES = {
 
 
 def _without_comments_and_literals(sql: str) -> str:
-    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
-    return re.sub(r"'(?:[^']|'')*'", "''", text)
+    return re.sub(
+        r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/",
+        lambda m: "''" if m.group(0).startswith("'") else " ",
+        sql,
+        flags=re.DOTALL,
+    )
 
 
 def _tables(connection: Connection[tuple[Any, ...]]) -> set[str]:
@@ -116,8 +129,10 @@ def test_discovery_reads_the_repository_migrations() -> None:
     migrations = discover_migrations(MIGRATIONS_DIR)
     assert [(m.version, m.name, m.checksum) for m in migrations] == REPOSITORY_MIGRATIONS
     for migration in migrations:
-        assert TRANSACTION_CONTROL.search(_without_comments_and_literals(migration.sql)) is None
-        assert _without_comments_and_literals(migration.sql).strip(" ;\n\t") != ""
+        text = _without_comments_and_literals(migration.sql)
+        assert TRANSACTION_CONTROL.search(text) is None
+        assert DOLLAR_QUOTE.search(text) is None and ESCAPE_STRING.search(text) is None
+        assert text.strip(" ;\n\t") != ""
 
 
 def test_checksum_is_the_sha256_of_the_file_bytes(tmp_path: Path) -> None:
@@ -167,6 +182,21 @@ def test_discovery_rejects_gaps_duplicates_and_bad_names(
         (b"CREATE TABLE a (id int);\nEND;\n", "END"),
         (b"CREATE TABLE a (id int);\n/* commit */ Commit;\n", "Commit"),
         (b"\xff\xfe CREATE TABLE a (id int);\n", "UTF-8"),
+        (b"CREATE TABLE a (id int);\nABORT;\n", "ABORT"),
+        (b"CREATE TABLE a (id int);\nPREPARE TRANSACTION 'x';\n", "PREPARE TRANSACTION"),
+        (
+            b"CREATE TABLE t (x text CHECK (x ~ '^--'));\nINSERT INTO t VALUES ('a');\n"
+            b"COMMIT;\nINSERT INTO t VALUES ('b');\n",
+            "COMMIT",
+        ),
+        (b"INSERT INTO t VALUES ('/*');\nCOMMIT;\nINSERT INTO t VALUES ('c');\n", "COMMIT"),
+        (b"INSERT INTO t VALUES (E'it\\'s');\nCOMMIT;\n", "COMMIT"),
+        (b"INSERT INTO t VALUES (E'plain');\n", "escape"),
+        (
+            b"CREATE FUNCTION f() RETURNS int AS $$ SELECT 1 $$ LANGUAGE sql;\n",
+            "dollar",
+        ),
+        (b"SELECT $body$ x $body$;\n", "dollar"),
     ],
 )
 def test_discovery_rejects_empty_and_transaction_controlling_files(
@@ -187,6 +217,9 @@ def test_discovery_rejects_empty_and_transaction_controlling_files(
         b"CREATE TABLE a (t text CHECK (t <> 'COMMIT'));\n",
         b"CREATE TABLE a (t text CHECK (t <> 'it''s the end'));\n",
         b"CREATE TABLE commits (ending int, beginning int);\n",
+        b"CREATE TABLE a (x int, y int GENERATED ALWAYS AS (CASE WHEN x > 0 THEN 1 ELSE 0 END) "
+        b"STORED);\n",
+        b"CREATE TABLE a (t text CHECK (t ~ '^--' AND t <> '/*'));\nCREATE TABLE b (id int);\n",
     ],
 )
 def test_discovery_accepts_the_words_in_comments_literals_and_identifiers(

@@ -68,7 +68,6 @@ from swing.ingestion.market_data import (
 from swing.ingestion.text import (
     CLAIM_SCHEMA_FILE_NAME,
     ClaimValidationError,
-    load_claim_schema,
     validate_claim_payload,
 )
 
@@ -112,6 +111,7 @@ _REJECTED_ERRORS: Final = (
     UnicodeDecodeError,
     psycopg.IntegrityError,
     psycopg.DataError,
+    psycopg.errors.ProgramLimitExceeded,  # class 54: a row the server cannot index or store
 )
 
 
@@ -146,7 +146,6 @@ class IngestionReport:
 class InputReceipt:
     """The unhashed receipt metadata of one input, validated when the manifest is loaded."""
 
-    media_type: str
     received_at: datetime
     ready_at: datetime
 
@@ -182,7 +181,6 @@ class LoadedManifest:
     path: Path
     root: Path
     manifest: DatasetManifest
-    document: dict[str, Any]
     receipts: Mapping[str, InputReceipt]
     text: TextMetadata
 
@@ -205,7 +203,7 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
         raise IngestionError(f"manifest {path} is not UTF-8: {error}") from error
     except ValueError as error:
         raise IngestionError(f"manifest {path} is not valid JSON: {error}") from error
-    validator = _load_validator(schema_dir / MANIFEST_SCHEMA_FILE_NAME)
+    validator = _load_validator(schema_dir / MANIFEST_SCHEMA_FILE_NAME, "schema")
     errors = sorted(validator.iter_errors(document), key=lambda e: e.json_path)
     if errors:
         raise IngestionError(
@@ -255,19 +253,26 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
             raise IngestionError(
                 f"{item.input_ref}: ready_at precedes received_at in the manifest metadata"
             )
-        receipts[item.input_ref] = InputReceipt(expected_media_type, received_at, ready_at)
+        receipts[item.input_ref] = InputReceipt(received_at, ready_at)
     for name, kind in ((text.note_ref, "note"), (text.claim_ref, "claim")):
         if refs.get(name) != kind:
             raise IngestionError(
                 f"manifest {path} names {name} in fixture.text but not as a {kind} input"
             )
+        others = sorted(ref for ref, ref_kind in refs.items() if ref_kind == kind and ref != name)
+        if others:
+            raise IngestionError(
+                f"manifest {path} lists more than one {kind} input ({', '.join(others)}); "
+                f"fixture.text binds exactly one to {name}"
+            )
+    note = receipts[text.note_ref]
+    if text.received_at > note.received_at or text.ready_at > note.ready_at:
+        raise IngestionError(
+            f"{text.note_ref}: the content revision is received or ready after the raw object "
+            "that carries it"
+        )
     return LoadedManifest(
-        path=path,
-        root=path.parent,
-        manifest=manifest,
-        document=document,
-        receipts=receipts,
-        text=text,
+        path=path, root=path.parent, manifest=manifest, receipts=receipts, text=text
     )
 
 
@@ -335,7 +340,7 @@ def ingest_dataset(
     manifest = loaded.manifest
     _require_schema(connection)
     _require_free_or_same_identity(connection, manifest)
-    validator = _load_claim_validator(schema_dir / CLAIM_SCHEMA_FILE_NAME)
+    validator = _load_validator(schema_dir / CLAIM_SCHEMA_FILE_NAME, "claim schema")
     payloads = _read_and_check_inputs(loaded)
     grammar = {
         kind: spec.grammar_version or _schema_id(validator) for kind, spec in INPUT_KINDS.items()
@@ -676,22 +681,13 @@ def _require_free_or_same_identity(
         )
 
 
-def _load_validator(path: Path) -> Draft202012Validator:
+def _load_validator(path: Path, label: str) -> Draft202012Validator:
     try:
         return load_schema_validator(path)
     except OSError as error:
-        raise IngestionError(f"cannot read schema {path}: {error}") from error
+        raise IngestionError(f"cannot read {label} {path}: {error}") from error
     except (ValueError, SchemaError) as error:
-        raise IngestionError(f"schema {path} is not a valid JSON schema: {error}") from error
-
-
-def _load_claim_validator(path: Path) -> Draft202012Validator:
-    try:
-        return load_claim_schema(path)
-    except OSError as error:
-        raise IngestionError(f"cannot read claim schema {path}: {error}") from error
-    except (ValueError, SchemaError) as error:
-        raise IngestionError(f"claim schema {path} is not a valid JSON schema: {error}") from error
+        raise IngestionError(f"{label} {path} is not a valid JSON schema: {error}") from error
 
 
 def _schema_id(validator: Draft202012Validator) -> str:

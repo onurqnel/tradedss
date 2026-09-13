@@ -181,6 +181,11 @@ def make_run_record(
             f"the manifest's configuration_hash {manifest.configuration_hash} is not the "
             f"configuration's canonical hash {expected}"
         )
+    if configuration.feed != dataset_manifest.feed:
+        raise RecordError(
+            f"the configuration's feed {configuration.feed!r} is not the dataset manifest's "
+            f"feed {dataset_manifest.feed!r}; the feed is part of the dataset identity"
+        )
     if snapshot_as_of > manifest.as_of:
         raise RecordError(
             f"snapshot_as_of {canonical_instant_text(snapshot_as_of)} lies after the run's as_of "

@@ -282,6 +282,10 @@ def test_the_run_record_document_round_trips_and_rejects_tampering(
         _record(dataset, as_of=datetime(2026, 8, 27, 20, 4, tzinfo=UTC))
     with pytest.raises(RecordError):
         _record(dataset, result_hash="not-a-hash")
+    # The feed is part of the dataset identity: the configuration cannot evaluate another.
+    other_feed = replace(_configuration(), feed="other-feed")
+    with pytest.raises(RecordError, match="feed"):
+        _record(dataset, configuration=other_feed)
 
 
 # --- original evaluation and replay -----------------------------------------------------

@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from conftest import MIGRATIONS_DIR
 from psycopg import errors
 
 import swing.cli
@@ -20,7 +21,6 @@ from swing.infrastructure.database import DatabaseSessionError
 from swing.infrastructure.settings import REQUIRED_VARIABLES, DatabaseSettings
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATIONS_DIR = ROOT / "migrations"
 SCHEMA_DIR = ROOT / "schemas"
 MANIFEST = ROOT / "fixtures" / "demo" / "manifest.json"
 DEMO_INPUTS = 58
@@ -144,7 +144,7 @@ def test_db_upgrade_applies_to_the_isolated_database(
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     first = capsys.readouterr().out.splitlines()
     assert first[0] == "0001 core applied"
-    assert first[-1] == "0003 constraint_shapes applied"
+    assert first[-1] == "0004 closed_bar_readiness applied"
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     assert "0001 core skipped" in capsys.readouterr().out
 

@@ -36,16 +36,24 @@ class DatabaseSessionError(Exception):
 
 
 def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connection[tuple[Any, ...]]:
-    """Open a loopback connection with the session time zone fixed to UTC."""
-    connection = psycopg.connect(
-        host=settings.host,
-        port=settings.port,
-        dbname=settings.dbname,
-        user=settings.user,
-        password=settings.password,
-        options="-c TimeZone=UTC",
-        autocommit=autocommit,
-    )
+    """Open a loopback connection with the session time zone fixed to UTC.
+
+    A failed connection is a `DatabaseSessionError` with psycopg's message and no chained
+    cause: psycopg's own frames carry the connection parameters, password included, and
+    a traceback printer must never see them (issue #11, item 22).
+    """
+    try:
+        connection = psycopg.connect(
+            host=settings.host,
+            port=settings.port,
+            dbname=settings.dbname,
+            user=settings.user,
+            password=settings.password,
+            options="-c TimeZone=UTC",
+            autocommit=autocommit,
+        )
+    except psycopg.OperationalError as error:
+        raise DatabaseSessionError(f"database connection failed: {error}") from None
     if connection.info.parameter_status("TimeZone") != "UTC":
         connection.close()
         raise DatabaseSessionError("the database session did not accept TimeZone=UTC")
@@ -73,33 +81,33 @@ class EnsuredTable:
     extra: tuple[str, ...] = ()
 
 
-ENSURED: Final[Mapping[str, EnsuredTable]] = {
-    "raw_object": EnsuredTable(
+_ENSURED_TABLES: Final = (
+    EnsuredTable(
         "raw_object",
         ("content_hash",),
         ("byte_length", "media_type"),
         "(content_hash)",
         extra=("uri", "provider", "received_at", "ready_at"),
     ),
-    "instrument": EnsuredTable(
+    EnsuredTable(
         "instrument",
         ("instrument_id",),
         ("instrument_type", "currency", "issuer_name"),
         "(instrument_id)",
     ),
-    "identifier_history": EnsuredTable(
+    EnsuredTable(
         "identifier_history",
         ("instrument_id", "symbol", "exchange", "valid_from", "mapping_version"),
         ("valid_to", "known_at", "source"),
         "ON CONSTRAINT identifier_history_binding",
     ),
-    "sector_membership": EnsuredTable(
+    EnsuredTable(
         "sector_membership",
         ("instrument_id", "sector", "valid_from", "mapping_version"),
         ("valid_to", "known_at", "source"),
         "ON CONSTRAINT sector_membership_binding",
     ),
-    "source": EnsuredTable(
+    EnsuredTable(
         "source",
         ("source_id",),
         (
@@ -115,7 +123,7 @@ ENSURED: Final[Mapping[str, EnsuredTable]] = {
         ),
         "(source_id)",
     ),
-    "content_revision": EnsuredTable(
+    EnsuredTable(
         "content_revision",
         ("content_revision_id",),
         (
@@ -132,7 +140,7 @@ ENSURED: Final[Mapping[str, EnsuredTable]] = {
         ),
         "(content_revision_id)",
     ),
-    "extraction_run": EnsuredTable(
+    EnsuredTable(
         "extraction_run",
         ("extraction_run_id",),
         (
@@ -147,7 +155,17 @@ ENSURED: Final[Mapping[str, EnsuredTable]] = {
         ),
         "(extraction_run_id)",
     ),
-}
+)
+ENSURED: Final[Mapping[str, EnsuredTable]] = {spec.table: spec for spec in _ENSURED_TABLES}
+
+
+def _differing_columns(
+    names: Sequence[str], mine: Sequence[Any], stored: Sequence[Any]
+) -> list[str]:
+    """The compared columns whose stored value differs, in the spec's order."""
+    return [
+        name for name, value, theirs in zip(names, mine, stored, strict=True) if value != theirs
+    ]
 
 
 def _ensure(
@@ -184,29 +202,12 @@ def _ensure(
         raise StoredRecordConflict(
             f"{spec.table} ({identity}) conflicted with a row outside its identity columns"
         )
-    differing = [
-        name
-        for name, mine, theirs in zip(spec.compared, content, stored, strict=True)
-        if mine != theirs
-    ]
+    differing = _differing_columns(spec.compared, content, stored)
     if differing:
         raise StoredRecordConflict(
             f"{spec.table} ({identity}) exists with different {', '.join(differing)}"
         )
     return False
-
-
-def insert_instrument(connection: Connection[tuple[Any, ...]], instrument: Instrument) -> None:
-    connection.execute(
-        "INSERT INTO instrument (instrument_id, instrument_type, currency, issuer_name) "
-        "VALUES (%s, %s, %s, %s)",
-        (
-            instrument.instrument_id,
-            instrument.instrument_type,
-            instrument.currency,
-            instrument.issuer_name,
-        ),
-    )
 
 
 def ensure_instrument(connection: Connection[tuple[Any, ...]], instrument: Instrument) -> bool:
@@ -289,22 +290,26 @@ _BAR_REVISION_INSERT: Final = (
 # The content of an observation is the hashed OHLCV text and `is_closed`; `interval_end` and
 # `quality_status` must agree on a re-delivery, and the stored values are compared too so a
 # caller that kept a stale hash is caught (ADR 2026-09-13). Receipt times, the provider
-# availability and the raw object are first-observation metadata.
+# availability and the raw object are first-observation metadata. The compared columns are
+# positions 5..12 of `_BAR_REVISION_INSERT`'s column list, in that order, so one parameter
+# tuple serves the insert, the key and the comparison.
 _BAR_REVISION_COMPARED: Final = (
     "interval_end",
-    "quality_status",
     "open",
     "high",
     "low",
     "close",
     "volume",
     "is_closed",
+    "quality_status",
 )
+_BAR_REVISION_KEY_SLICE: Final = slice(0, 5)
+_BAR_REVISION_COMPARED_SLICE: Final = slice(5, 13)
 _BAR_REVISION_STORED: Final = (
-    "SELECT k.ordinality, b.interval_end, b.quality_status, b.open, b.high, b.low, b.close, "
-    "b.volume, b.is_closed FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], "
-    "%s::text[], %s::text[]) WITH ORDINALITY AS k(instrument_id, feed, timeframe, "
-    "interval_start, price_basis, content_hash, ordinality) JOIN bar_revision b ON "
+    "SELECT k.ordinality, b.interval_end, b.open, b.high, b.low, b.close, b.volume, "
+    "b.is_closed, b.quality_status FROM unnest(%s::text[], %s::text[], %s::text[], "
+    "%s::timestamptz[], %s::text[], %s::text[]) WITH ORDINALITY AS k(instrument_id, feed, "
+    "timeframe, interval_start, price_basis, content_hash, ordinality) JOIN bar_revision b ON "
     "(b.instrument_id, b.feed, b.timeframe, b.interval_start, b.price_basis, b.content_hash) "
     "= (k.instrument_id, k.feed, k.timeframe, k.interval_start, k.price_basis, k.content_hash)"
 )
@@ -334,40 +339,17 @@ def _bar_revision_parameters(revision: BarRevision) -> tuple[Any, ...]:
     )
 
 
-def _bar_revision_content(revision: BarRevision) -> tuple[Any, ...]:
-    return (
-        to_utc_instant(revision.interval_end),
-        revision.quality_status.value,
-        revision.open,
-        revision.high,
-        revision.low,
-        revision.close,
-        revision.volume,
-        revision.is_closed,
-    )
-
-
 def _check_existing_bar_revisions(
     connection: Connection[tuple[Any, ...]],
     revisions: Sequence[BarRevision],
+    parameters: Sequence[tuple[Any, ...]],
     existing: Sequence[int],
 ) -> None:
     """Compare every revision the insert skipped with the stored row under its observation key."""
     columns: list[list[Any]] = [[], [], [], [], [], []]
     for index in existing:
-        key = revisions[index].key
-        for column, value in zip(
-            columns,
-            (
-                key.instrument_id,
-                key.feed,
-                key.timeframe.value,
-                to_utc_instant(key.interval_start),
-                key.price_basis.value,
-                revisions[index].content_hash,
-            ),
-            strict=True,
-        ):
+        key_values = (*parameters[index][_BAR_REVISION_KEY_SLICE], parameters[index][-1])
+        for column, value in zip(columns, key_values, strict=True):
             column.append(value)
     stored = {
         int(row[0]): tuple(row[1:])
@@ -378,16 +360,11 @@ def _check_existing_bar_revisions(
         label = f"bar {bar_logical_key_text(revision.key)} content {revision.content_hash[:12]}"
         if position not in stored:
             raise StoredRecordConflict(f"{label} conflicted but no stored observation was found")
-        differing = [
-            name
-            for name, mine, theirs in zip(
-                _BAR_REVISION_COMPARED,
-                _bar_revision_content(revision),
-                stored[position],
-                strict=True,
-            )
-            if mine != theirs
-        ]
+        differing = _differing_columns(
+            _BAR_REVISION_COMPARED,
+            parameters[index][_BAR_REVISION_COMPARED_SLICE],
+            stored[position],
+        )
         if differing:
             raise StoredRecordConflict(f"{label} exists with different {', '.join(differing)}")
 
@@ -396,9 +373,10 @@ def insert_bar_revision(
     connection: Connection[tuple[Any, ...]], revision: BarRevision
 ) -> int | None:
     """Insert one observed revision; the same content under the same key returns None."""
-    row = connection.execute(_BAR_REVISION_INSERT, _bar_revision_parameters(revision)).fetchone()
+    parameters = _bar_revision_parameters(revision)
+    row = connection.execute(_BAR_REVISION_INSERT, parameters).fetchone()
     if row is None:
-        _check_existing_bar_revisions(connection, (revision,), (0,))
+        _check_existing_bar_revisions(connection, (revision,), (parameters,), (0,))
         return None
     return int(row[0])
 
@@ -421,7 +399,7 @@ def insert_bar_revisions(
             if not cursor.nextset():
                 break
     if existing:
-        _check_existing_bar_revisions(connection, revisions, existing)
+        _check_existing_bar_revisions(connection, revisions, parameters, existing)
     return (len(revisions) - len(existing), len(existing))
 
 
@@ -493,7 +471,8 @@ def insert_ingestion_attempt(
             attempt.error,
         ),
     ).fetchone()
-    assert row is not None  # a plain INSERT … RETURNING always yields its row  # noqa: S101
+    if row is None:  # only a trigger suppressing the row could reach this
+        raise psycopg.ProgrammingError("ingestion_attempt insert returned no row")
     return int(row[0])
 
 

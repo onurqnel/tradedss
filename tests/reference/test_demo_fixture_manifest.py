@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import fixture_rows
+from conftest import (
+    DEMO_MANIFEST_BYTES,
+    DEMO_MANIFEST_HASH,
+    fixture_rows,
+    plain_manifest_bytes,
+    plain_manifest_hash,
+)
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,22 +50,6 @@ HOLIDAYS_IN_WINDOW = {
 EARLY_CLOSES_IN_WINDOW = {date(2025, 11, 28), date(2025, 12, 24)}
 ROWS_PER_BASIS = 13 * 260 + 259 + 150  # SYN-A8 has one gap, SYN-B2 has 150 sessions
 INPUT_COUNT = 3 + 45 + 3 + 5 + 2
-# sha256sum over the 9,368 sorted-keys canonical bytes of the hashed fields below, produced
-# in the shell with the plain json module (2026-09-13, issue #11: `feed` is hashed; the
-# 2026-09-10 value b0a59cd6…8461 had no feed key).
-MANIFEST_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
-MANIFEST_BYTES = 9368
-HASHED_FIELDS = (
-    "coverage_end",
-    "coverage_start",
-    "dataset_id",
-    "dataset_version",
-    "feed",
-    "inputs",
-    "instrument_ids",
-    "numeric_policy_version",
-    "time_policy_version",
-)
 
 
 def _dates(rows: list[dict[str, str]]) -> list[date]:
@@ -92,15 +82,9 @@ def test_the_hashed_fields_and_the_manifest_hash_follow_the_issue_1_contract(
     assert manifest["numeric_policy_version"] == "decimal-v1"
     assert manifest["time_policy_version"] == "utc-v1"
     assert len(manifest["inputs"]) == INPUT_COUNT
-    assert manifest["manifest_hash"] == MANIFEST_HASH
-    hashed = {name: manifest[name] for name in HASHED_FIELDS}
-    hashed["inputs"] = [
-        {key: item[key] for key in ("content_hash", "input_kind", "input_ref")}
-        for item in manifest["inputs"]
-    ]
-    canonical = json.dumps(hashed, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    assert len(canonical.encode("utf-8")) == MANIFEST_BYTES
-    assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == MANIFEST_HASH
+    assert manifest["manifest_hash"] == DEMO_MANIFEST_HASH
+    assert len(plain_manifest_bytes(manifest)) == DEMO_MANIFEST_BYTES
+    assert plain_manifest_hash(manifest) == DEMO_MANIFEST_HASH
     # The contract orders inputs by (input_kind, input_ref, content_hash).
     keys = [(item["input_kind"], item["input_ref"]) for item in manifest["inputs"]]
     assert keys == sorted(keys)

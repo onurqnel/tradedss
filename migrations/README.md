@@ -13,10 +13,14 @@ Rules of the runner:
   directory is a discovery error, never "nothing to do".
 - A file must hold at least one statement: an empty or comment-only file is
   refused at discovery. Files contain no transaction control: `BEGIN`,
-  `COMMIT`, `ROLLBACK`, `END`, `START TRANSACTION` or `SET TRANSACTION` outside
-  a comment or a quoted literal is refused at discovery (the check is lexical
-  and conservative, so a plpgsql body, `CASE … END` or a dollar-quoted string
-  is refused too and would need the guard extended first), and a file that
+  `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `START TRANSACTION`, `SET TRANSACTION`
+  or `PREPARE TRANSACTION` at statement position (the file start or after a
+  `;`) is refused at discovery, after quoted literals and `--` / `/* */`
+  comments are removed in one left-to-right pass (so a `--` inside a literal
+  hides nothing). The guard reads plain single-quoted literals only: a
+  dollar-quoted body (`$$ … $$`, so every plpgsql function) or an
+  escape-string literal (`E'…'`, `U&'…'`) is refused as well and would need
+  the guard extended first; `CASE … END` in an expression is fine. A file that
   still ends the runner's transaction is rolled back and refused. A file is
   sent as one plain string, so several statements and literal `%` characters
   are fine.
@@ -54,7 +58,10 @@ replaces `market_session_shape` (a non-holiday session needs a non-NULL close
 after its open) and `bar_revision_range` (open and close within
 `[low, high]`), because applied files are immutable: the schema enforces
 NULL-ness, vocabularies, ordering and ranges; non-empty text, the decimal-v1
-quantum and the hash texts are the constructors'. The comment in `0002` that
+quantum and the hash texts are the constructors'. `0004_closed_bar_readiness.sql`
+adds `bar_revision_closed_readiness` (a closed revision is ready no earlier
+than its interval ends, the rule `make_bar_revision` enforces since #11). The
+comment in `0002` that
 calls the four rights "never runtime checks" predates the 2026-09-13 decision:
 collection and storage are checked at ingestion, display gates the reports,
 model transmission stays a recorded decision (ADR "Review follow-up of #1 and
