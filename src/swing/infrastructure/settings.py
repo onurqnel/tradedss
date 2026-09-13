@@ -36,7 +36,7 @@ class DatabaseSettings:
             )
         host = environ.get(HOST_VARIABLE, "") or DEFAULT_HOST
         port_text = values["POSTGRES_PORT"]
-        if not port_text.isdecimal() or not 1 <= int(port_text) <= 65535:
+        if not (port_text.isascii() and port_text.isdecimal()) or not 1 <= int(port_text) <= 65535:
             raise ConfigurationError("POSTGRES_PORT must be an integer between 1 and 65535")
         return cls(
             host=host,

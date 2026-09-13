@@ -37,7 +37,9 @@ def test_a_missing_or_empty_variable_is_named(variable: str) -> None:
         DatabaseSettings.from_environment({**COMPLETE, variable: ""})
 
 
-@pytest.mark.parametrize("port", ["abc", "0", "65536", "-1", "5432.0"])
+@pytest.mark.parametrize(
+    "port", ["abc", "0", "65536", "-1", "5432.0", "５４３２", "٥٤٣٢", " 5432", "5432 ", "+5432"]
+)
 def test_a_bad_port_names_the_variable(port: str) -> None:
     with pytest.raises(ConfigurationError, match="POSTGRES_PORT"):
         DatabaseSettings.from_environment({**COMPLETE, "POSTGRES_PORT": port})

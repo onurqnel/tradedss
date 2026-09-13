@@ -14,7 +14,6 @@ from swing.calculation.contracts import (
     ContractError,
     bar_content_hash,
     bar_logical_key_text,
-    contract_value_text,
     make_bar_key,
     make_bar_revision,
     make_identifier_history,
@@ -22,8 +21,14 @@ from swing.calculation.contracts import (
     make_market_session,
     make_raw_object_ref,
     make_setup_instance,
+    make_setup_version,
+    make_source_record,
 )
-from swing.calculation.numeric import MarketDecimalText, NumericPolicyError
+from swing.calculation.numeric import (
+    MarketDecimalText,
+    NumericPolicyError,
+    canonical_numeric_text,
+)
 from swing.calculation.timebase import TimePolicyError
 from swing.calculation.types import (
     BarKey,
@@ -86,8 +91,10 @@ def _revision(
     low_text: str = "99.25",
     volume_text: str = "12345",
     interval_end: datetime = END,
+    received_at: datetime = RECEIVED,
     ready_at: datetime = READY,
     raw_object_hash: str = HEX64_ZERO,
+    quality_status: object = QualityStatus.OK,
 ) -> BarRevision:
     return make_bar_revision(
         _key(START),
@@ -98,9 +105,9 @@ def _revision(
         close_text=MarketDecimalText(close_text),
         volume_text=MarketDecimalText(volume_text),
         is_closed=is_closed,
-        quality_status=QualityStatus.OK,
+        quality_status=quality_status,  # type: ignore[arg-type]
         provider_available_at=None,
-        received_at=RECEIVED,
+        received_at=received_at,
         ready_at=ready_at,
         raw_object_hash=raw_object_hash,
     )
@@ -352,11 +359,11 @@ def test_setup_instance_values_are_fixed_at_the_contract_boundary() -> None:
     # Decimal equality compares values; `str` would render 2E-8, so the canonical text
     # is checked through the decimal-v1 fixed-point form.
     assert instance.pivot == Decimal("12.00000000")
-    assert contract_value_text(instance.pivot) == "12.00000000"
+    assert canonical_numeric_text(instance.pivot) == "12.00000000"
     assert instance.invalidation_boundary == Decimal("11.50000000")
-    assert contract_value_text(instance.invalidation_boundary) == "11.50000000"
+    assert canonical_numeric_text(instance.invalidation_boundary) == "11.50000000"
     assert instance.epsilon == Decimal("0.00000002")
-    assert contract_value_text(instance.epsilon) == "0.00000002"
+    assert canonical_numeric_text(instance.epsilon) == "0.00000002"
     with pytest.raises(ContractError):
         make_setup_instance(
             setup_instance_id="inst-1",
@@ -371,3 +378,96 @@ def test_setup_instance_values_are_fixed_at_the_contract_boundary() -> None:
             created_at=datetime(2026, 9, 8, 20, 0, 7, tzinfo=UTC),
             expires_at=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
         )
+
+
+def test_a_closed_bar_is_never_ready_before_its_interval_ends() -> None:
+    """Decided with #4: readiness of a closed revision cannot precede the interval end."""
+    early = datetime(2026, 9, 8, 19, 59, 30, tzinfo=UTC)
+    with pytest.raises(ContractError, match="interval_end"):
+        _revision(received_at=early, ready_at=early)
+    snapshot = _revision(is_closed=False, received_at=early, ready_at=early)
+    assert snapshot.ready_at == early
+    assert _revision(received_at=early, ready_at=END).ready_at == END
+
+
+@pytest.mark.parametrize(
+    ("timeframe", "price_basis"),
+    [("2h", "split_adjusted"), ("1d", "adjusted"), ("", "raw"), (None, "raw"), (1, "raw")],
+)
+def test_vocabulary_values_outside_the_enums_are_contract_errors(
+    timeframe: object, price_basis: object
+) -> None:
+    with pytest.raises(ContractError):
+        make_bar_key(
+            instrument_id="AAPL-SYN",
+            feed="fixture",
+            timeframe=timeframe,  # type: ignore[arg-type]
+            interval_start=START,
+            price_basis=price_basis,  # type: ignore[arg-type]
+        )
+
+
+def test_quality_status_and_session_kind_outside_the_enums_are_contract_errors() -> None:
+    with pytest.raises(ContractError, match="quality_status"):
+        _revision(quality_status="fine")
+    with pytest.raises(ContractError, match="session_kind"):
+        make_market_session(
+            exchange="XNYS",
+            session_date=date(2026, 9, 8),
+            session_kind="weekend",  # type: ignore[arg-type]
+            open_at=None,
+            close_at=None,
+            calendar_version="test-calendar-v0",
+            tzdata_version="test-tzdata-v0",
+        )
+
+
+def test_a_session_date_that_is_an_instant_is_rejected() -> None:
+    with pytest.raises(ContractError, match="session_date"):
+        make_market_session(
+            exchange="XNYS",
+            session_date=datetime(2026, 9, 8, tzinfo=UTC),
+            session_kind=SessionKind.HOLIDAY,
+            open_at=None,
+            close_at=None,
+            calendar_version="test-calendar-v0",
+            tzdata_version="test-tzdata-v0",
+        )
+
+
+def test_optional_texts_are_none_or_non_empty_never_empty() -> None:
+    with pytest.raises(ContractError, match="issuer_name"):
+        make_instrument(
+            instrument_id="AAPL-SYN", instrument_type="common_stock", currency="USD", issuer_name=""
+        )
+    with pytest.raises(ContractError, match="approved_by"):
+        make_setup_version(
+            setup_id="base_reclaim_v1",
+            setup_version="1",
+            definition_hash=HEX64_ZERO,
+            approved_by="",
+            effective_from=START,
+        )
+    with pytest.raises(ContractError, match="display_name"):
+        make_source_record(
+            source_id="src-1",
+            platform="fixture",
+            platform_user_id="user-1",
+            display_name="",
+            rights_collection=True,
+            rights_model_transmission=False,
+            rights_storage=True,
+            rights_display=True,
+            rights_note="synthetic",
+            rights_decided_at=START,
+        )
+    assert (
+        make_setup_version(
+            setup_id="base_reclaim_v1",
+            setup_version="1",
+            definition_hash=HEX64_ZERO,
+            approved_by=None,
+            effective_from=START,
+        ).approved_by
+        is None
+    )

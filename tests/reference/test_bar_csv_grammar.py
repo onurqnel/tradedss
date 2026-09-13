@@ -104,11 +104,18 @@ def test_a_gap_is_simply_absent_and_an_open_bar_is_marked() -> None:
     revisions = parse_bar_file(
         _file(
             ROW,
-            _row(interval_start="2026-09-10T13:30:00Z", interval_end="2026-09-10T20:00:00Z"),
+            _row(
+                interval_start="2026-09-10T13:30:00Z",
+                interval_end="2026-09-10T20:00:00Z",
+                received_at="2026-09-10T20:00:05Z",
+                ready_at="2026-09-10T20:01:00Z",
+            ),
             _row(
                 interval_start="2026-09-11T13:30:00Z",
                 interval_end="2026-09-11T20:00:00Z",
                 is_closed="false",
+                received_at="2026-09-11T15:00:00Z",
+                ready_at="2026-09-11T15:00:00Z",
             ),
         ),
         feed="fixture",

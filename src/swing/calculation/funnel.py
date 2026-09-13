@@ -28,7 +28,6 @@ from swing.calculation.contracts import (
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
-    contract_value_text,
     sha256_hex,
 )
 from swing.calculation.features import (
@@ -43,6 +42,7 @@ from swing.calculation.features import (
 )
 from swing.calculation.numeric import (
     NUMERIC_POLICY_VERSION,
+    canonical_numeric_text,
     numeric_localcontext,
     quantize_contract_value,
 )
@@ -1068,18 +1068,18 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
             "rank": row.rank,
             "instrument_id": row.instrument_id,
             "sector": row.sector,
-            "sector_relative_strength": contract_value_text(row.sector_relative_strength),
-            "relative_return": contract_value_text(row.relative_return),
-            "base_width": contract_value_text(row.base_width),
-            "median_dollar_volume": contract_value_text(row.median_dollar_volume),
+            "sector_relative_strength": canonical_numeric_text(row.sector_relative_strength),
+            "relative_return": canonical_numeric_text(row.relative_return),
+            "base_width": canonical_numeric_text(row.base_width),
+            "median_dollar_volume": canonical_numeric_text(row.median_dollar_volume),
             "setup": {
                 "setup_id": row.setup_instance.setup_id,
                 "setup_version": row.setup_instance.setup_version,
-                "pivot": contract_value_text(row.setup_instance.pivot),
-                "invalidation_boundary": contract_value_text(
+                "pivot": canonical_numeric_text(row.setup_instance.pivot),
+                "invalidation_boundary": canonical_numeric_text(
                     row.setup_instance.invalidation_boundary
                 ),
-                "epsilon": contract_value_text(row.setup_instance.epsilon),
+                "epsilon": canonical_numeric_text(row.setup_instance.epsilon),
                 "as_of": canonical_instant_text(row.setup_instance.as_of),
                 "expires_at": canonical_instant_text(row.setup_instance.expires_at),
             },
@@ -1247,14 +1247,14 @@ def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, Canon
     if len(set(names)) != len(names):
         raise ContractError(f"duplicate feature names in one evaluation: {sorted(names)}")
     return {
-        v.feature_name: {"value": contract_value_text(v.value), "unit": v.unit}
+        v.feature_name: {"value": canonical_numeric_text(v.value), "unit": v.unit}
         for v in sorted(values, key=lambda v: v.feature_name)
     }
 
 
 def _thresholds_document(thresholds: Sequence[ThresholdValue]) -> dict[str, CanonicalValue]:
     return {
-        t.name: {"value": contract_value_text(t.value), "unit": t.unit}
+        t.name: {"value": canonical_numeric_text(t.value), "unit": t.unit}
         for t in sorted(thresholds, key=lambda t: t.name)
     }
 
@@ -1264,7 +1264,7 @@ def _text_list(values: Iterable[str]) -> list[CanonicalValue]:
 
 
 def _optional_text(value: Decimal | None) -> str | None:
-    return None if value is None else contract_value_text(value)
+    return None if value is None else canonical_numeric_text(value)
 
 
 def _known(value: Decimal | None) -> Decimal:

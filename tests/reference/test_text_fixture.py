@@ -119,6 +119,8 @@ def test_an_unknown_publication_time_stays_none(note_text: str) -> None:
         ),
         pytest.param(_payload(evidence_start="113"), id="offset as text"),
         pytest.param(_payload(evidence_start=True), id="offset as bool"),
+        pytest.param(_payload(evidence_start=113.0), id="offset as an integral float"),
+        pytest.param(_payload(evidence_end=121.0), id="end as an integral float"),
         pytest.param(_payload(evidence_start=-1), id="negative offset"),
         pytest.param(_payload(evidence_end=760), id="end beyond the note"),
         pytest.param(_payload(evidence_start=121, evidence_end=113), id="reversed offsets"),

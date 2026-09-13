@@ -11,10 +11,10 @@ from swing.calculation.contracts import (
     CanonicalValue,
     bar_logical_key_text,
     canonical_json_bytes,
-    contract_value_text,
     sha256_hex,
 )
 from swing.calculation.funnel import candidate_snapshot_document
+from swing.calculation.numeric import canonical_numeric_text
 from swing.calculation.timebase import canonical_instant_text
 from swing.calculation.types import (
     EvaluationResult,
@@ -43,14 +43,14 @@ def signal_event_document(event: SignalEvent) -> dict[str, CanonicalValue]:
         "setup_definition_hash": event.setup_definition_hash,
         "setup_as_of": canonical_instant_text(event.setup_as_of),
         "expires_at": canonical_instant_text(event.expires_at),
-        "pivot": contract_value_text(event.pivot),
-        "epsilon": contract_value_text(event.epsilon),
+        "pivot": canonical_numeric_text(event.pivot),
+        "epsilon": canonical_numeric_text(event.epsilon),
         "session_date": event.session_date.isoformat(),
         "interval_start": canonical_instant_text(event.interval_start),
         "interval_end": canonical_instant_text(event.interval_end),
         "event_time": canonical_instant_text(event.event_time),
         "ready_at": canonical_instant_text(event.ready_at),
-        "close": contract_value_text(event.close),
+        "close": canonical_numeric_text(event.close),
         "feed": event.feed,
         "price_basis": event.price_basis.value,
         "timeframe": event.timeframe.value,
@@ -68,7 +68,7 @@ def reclaim_evaluation_document(evaluation: ReclaimEvaluation) -> dict[str, Cano
         {
             "interval_start": canonical_instant_text(bar.interval_start),
             "interval_end": canonical_instant_text(bar.interval_end),
-            "close": contract_value_text(bar.close),
+            "close": canonical_numeric_text(bar.close),
             "state": bar.state.value,
         }
         for bar in evaluation.bars

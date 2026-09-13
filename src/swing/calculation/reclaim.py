@@ -23,11 +23,10 @@ from swing.calculation.contracts import (
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
-    contract_value_text,
     sha256_hex,
 )
 from swing.calculation.funnel import RunIdentity
-from swing.calculation.numeric import numeric_localcontext
+from swing.calculation.numeric import canonical_numeric_text, numeric_localcontext
 from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
 from swing.calculation.sessions import Interval, closed_intervals, session_closing_at
 from swing.calculation.timebase import canonical_instant_text, to_utc_instant
@@ -102,8 +101,8 @@ def idempotency_key(
         "setup_definition_hash": setup_definition_hash,
         "setup_as_of": canonical_instant_text(setup_as_of),
         "expires_at": canonical_instant_text(expires_at),
-        "pivot": contract_value_text(pivot),
-        "epsilon": contract_value_text(epsilon),
+        "pivot": canonical_numeric_text(pivot),
+        "epsilon": canonical_numeric_text(epsilon),
     }
     return sha256_hex(canonical_json_bytes(document))
 

@@ -4,7 +4,9 @@ The canonical JSON bytes below are written by hand and hashed with `sha256sum` i
 shell (worklog 2026-09-10); the module under test never produced an expected value.
 """
 
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
+from typing import Any
 
 import pytest
 
@@ -26,7 +28,20 @@ EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
 DATASET_HASH = "a8c0be8abc70b311006ba9a19a55c28140abf279f1fafa4cba77bec30a405416"
+# sha256sum of the hand-written canonical bytes RUN_DOCUMENT_BYTES below (2026-09-13).
 RUN_HASH = "054e1a8c86837dca7ff6efa049757733491d6ef4e5c83ef119325d66b2c81f64"
+RUN_DOCUMENT_BYTES = (
+    b'{"as_of":"2026-09-08T17:45:30.123456Z","calendar_version":null,'
+    b'"canonical_output_contract_version":"canonical-output-v1",'
+    b'"code_revision":"0123456789abcdef0123456789abcdef01234567","code_revision_dirty":false,'
+    b'"configuration_hash":"' + EMPTY_SHA256.encode() + b'",'
+    b'"dataset_manifest_hash":"' + EMPTY_SHA256.encode() + b'",'
+    b'"dependency_lock_hash":"' + EMPTY_SHA256.encode() + b'",'
+    b'"numeric_policy_version":"decimal-v1","run_mode":1,'
+    b'"setup_definition_hash":"' + EMPTY_SHA256.encode() + b'",'
+    b'"setup_id":"base_reclaim_v1","setup_version":"1","time_policy_version":"utc-v1",'
+    b'"tzdata_version":null}'
+)
 CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
 MINUS_FOUR = timezone(timedelta(hours=-4))
 
@@ -49,12 +64,17 @@ RUN_DOCUMENT_KEYS = {
 }
 
 
-def _dataset(instrument_ids: tuple[str, ...] = ("AAPL-SYN",)) -> DatasetManifest:
+def _dataset(
+    instrument_ids: Sequence[str] = ("AAPL-SYN",),
+    *,
+    coverage_start: date = date(2026, 9, 8),
+    coverage_end: date = date(2026, 9, 8),
+) -> DatasetManifest:
     return make_dataset_manifest(
         dataset_id="demo",
         dataset_version="1",
-        coverage_start=date(2026, 9, 8),
-        coverage_end=date(2026, 9, 8),
+        coverage_start=coverage_start,
+        coverage_end=coverage_end,
         instrument_ids=instrument_ids,
         inputs=(
             make_dataset_manifest_input(
@@ -67,10 +87,13 @@ def _dataset(instrument_ids: tuple[str, ...] = ("AAPL-SYN",)) -> DatasetManifest
 
 
 def _run(
-    *, code_revision_dirty: bool = False, code_revision: str = CODE_REVISION
+    *,
+    code_revision_dirty: bool = False,
+    code_revision: str = CODE_REVISION,
+    run_mode: Any = RunMode.ORIGINAL,
 ) -> CalculationRunManifest:
     return make_calculation_run_manifest(
-        run_mode=RunMode.ORIGINAL,
+        run_mode=run_mode,
         as_of=datetime(2026, 9, 8, 13, 45, 30, 123456, tzinfo=MINUS_FOUR),
         dataset_manifest_hash=EMPTY_SHA256,
         setup_id="base_reclaim_v1",
@@ -146,6 +169,7 @@ def test_dataset_manifest_sorts_members_and_rejects_duplicates() -> None:
 def test_calculation_run_manifest_hash_matches_hand_hashed_bytes() -> None:
     manifest = _run()
     assert manifest.manifest_hash == RUN_HASH
+    assert canonical_json_bytes(calculation_run_manifest_document(manifest)) == RUN_DOCUMENT_BYTES
     assert manifest.as_of == datetime(2026, 9, 8, 17, 45, 30, 123456, tzinfo=UTC)
     assert manifest.calendar_version is None
     assert manifest.tzdata_version is None
@@ -231,3 +255,43 @@ def test_a_naive_as_of_is_rejected() -> None:
             tzdata_version=None,
             canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
         )
+
+
+@pytest.mark.parametrize(
+    ("coverage_start", "coverage_end"),
+    [
+        pytest.param(
+            datetime(2026, 9, 8, tzinfo=UTC), datetime(2026, 9, 8, tzinfo=UTC), id="aware pair"
+        ),
+        pytest.param(datetime(2026, 9, 8), datetime(2026, 9, 8), id="naive pair"),  # noqa: DTZ001
+        pytest.param(date(2026, 9, 8), datetime(2026, 9, 8, tzinfo=UTC), id="mixed pair"),
+        pytest.param(datetime(2026, 9, 8, tzinfo=UTC), date(2026, 9, 8), id="mixed pair back"),
+        pytest.param("2026-09-08", "2026-09-08", id="text"),
+    ],
+)
+def test_coverage_bounds_are_calendar_dates_never_instants(
+    coverage_start: Any, coverage_end: Any
+) -> None:
+    """A datetime is a date subclass; hashing it as an instant would give a second hash."""
+    with pytest.raises(ContractError, match="coverage"):
+        _dataset(coverage_start=coverage_start, coverage_end=coverage_end)
+
+
+def test_instrument_ids_must_be_a_sequence_of_texts_not_one_text() -> None:
+    with pytest.raises(ContractError, match="instrument_ids"):
+        _dataset("XYZ")
+    with pytest.raises(ContractError, match="instrument_ids"):
+        _dataset(b"XYZ")  # type: ignore[arg-type]
+    with pytest.raises(ContractError):
+        _dataset(("AAPL-SYN", ""))
+
+
+@pytest.mark.parametrize("run_mode", [True, False, 1.0, 4, 0, "1", None])
+def test_run_mode_must_be_one_of_the_int_vocabulary(run_mode: Any) -> None:
+    with pytest.raises(ContractError, match="run_mode"):
+        _run(run_mode=run_mode)
+
+
+def test_run_mode_accepts_the_enum_and_its_int() -> None:
+    assert _run(run_mode=1).manifest_hash == RUN_HASH
+    assert _run(run_mode=RunMode.ORIGINAL).run_mode is RunMode.ORIGINAL

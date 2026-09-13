@@ -7,18 +7,18 @@ are fixed by `quantize_contract_value`. It is pure: no network, database, file s
 clock.
 """
 
+import dataclasses
 import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from decimal import Decimal
+from enum import Enum
 from typing import Final
 
 from swing.calculation.numeric import (
     NUMERIC_POLICY_VERSION,
     MarketDecimalText,
-    canonical_numeric_text,
     quantize_contract_value,
     to_policy_decimal,
 )
@@ -119,7 +119,7 @@ def make_instrument(
         instrument_id=require_text("instrument_id", instrument_id),
         instrument_type=require_text("instrument_type", instrument_type),
         currency=require_text("currency", currency),
-        issuer_name=issuer_name,
+        issuer_name=optional_text("issuer_name", issuer_name),
     )
 
 
@@ -180,9 +180,8 @@ def make_market_session(
     tzdata_version: str,
 ) -> MarketSession:
     """A holiday has no instants; every other kind has an open strictly before its close."""
-    if not isinstance(session_date, date) or isinstance(session_date, datetime):
-        raise ContractError("session_date is a local calendar date, not an instant")
-    kind = SessionKind(session_kind)
+    _require_calendar_date("session_date", session_date)
+    kind = _vocabulary(SessionKind, "session_kind", session_kind)
     open_instant = to_optional_utc_instant(open_at)
     close_instant = to_optional_utc_instant(close_at)
     if kind is SessionKind.HOLIDAY:
@@ -239,9 +238,9 @@ def make_bar_key(
     return BarKey(
         instrument_id=require_text("instrument_id", instrument_id),
         feed=require_text("feed", feed),
-        timeframe=Timeframe(timeframe),
+        timeframe=_vocabulary(Timeframe, "timeframe", timeframe),
         interval_start=to_utc_instant(interval_start),
-        price_basis=PriceBasis(price_basis),
+        price_basis=_vocabulary(PriceBasis, "price_basis", price_basis),
     )
 
 
@@ -261,7 +260,12 @@ def make_bar_revision(
     ready_at: datetime,
     raw_object_hash: str,
 ) -> BarRevision:
-    """Read OHLCV through decimal-v1 without quantizing; hash the source texts."""
+    """Read OHLCV through decimal-v1 without quantizing; hash the source texts.
+
+    A closed revision is ready no earlier than its interval ends (decided with #4): a
+    "closed" bar that is usable before its interval is over would let stage 6 trigger
+    before the close it claims to report.
+    """
     if not isinstance(is_closed, bool):
         raise ContractError("is_closed must be a bool")
     end = to_utc_instant(interval_end)
@@ -279,6 +283,8 @@ def make_bar_revision(
     if volume < 0:
         raise ContractError("volume must not be negative")
     received, ready = _receipt_window(received_at, ready_at)
+    if is_closed and ready < end:
+        raise ContractError("a closed revision cannot be ready before its interval_end")
     return BarRevision(
         key=key,
         interval_end=end,
@@ -288,7 +294,7 @@ def make_bar_revision(
         close=close,
         volume=volume,
         is_closed=is_closed,
-        quality_status=QualityStatus(quality_status),
+        quality_status=_vocabulary(QualityStatus, "quality_status", quality_status),
         provider_available_at=to_optional_utc_instant(provider_available_at),
         received_at=received,
         ready_at=ready,
@@ -316,7 +322,7 @@ def make_setup_version(
         setup_id=require_text("setup_id", setup_id),
         setup_version=require_text("setup_version", setup_version),
         definition_hash=_require_sha256("definition_hash", definition_hash),
-        approved_by=approved_by,
+        approved_by=optional_text("approved_by", approved_by),
         effective_from=to_utc_instant(effective_from),
     )
 
@@ -371,10 +377,9 @@ def make_corporate_action_revision(
     source: str,
 ) -> CorporateActionRevision:
     """A split names its share ratio and no amount; a cash dividend the reverse."""
-    kind = CorporateActionType(action_type)
-    for name, value in (("announced_date", announced_date), ("effective_date", effective_date)):
-        if not isinstance(value, date) or isinstance(value, datetime):
-            raise ContractError(f"{name} is a local calendar date, not an instant")
+    kind = _vocabulary(CorporateActionType, "action_type", action_type)
+    _require_calendar_date("announced_date", announced_date)
+    _require_calendar_date("effective_date", effective_date)
     if effective_date < announced_date:
         raise ContractError("effective_date must not precede announced_date")
     amount = None if amount_text is None else to_policy_decimal(amount_text)
@@ -428,9 +433,13 @@ def make_dataset_manifest(
     time_policy_version: str,
 ) -> DatasetManifest:
     """Members and inputs are sorted so the hash does not depend on arrival order."""
+    _require_calendar_date("coverage_start", coverage_start)
+    _require_calendar_date("coverage_end", coverage_end)
     if coverage_end < coverage_start:
         raise ContractError("coverage_end must not precede coverage_start")
     _require_policy_versions(numeric_policy_version, time_policy_version)
+    if isinstance(instrument_ids, str | bytes):
+        raise ContractError("instrument_ids must be a sequence of instrument ids, not one text")
     ids = tuple(sorted(require_text("instrument_id", value) for value in instrument_ids))
     if len(set(ids)) != len(ids):
         raise ContractError("instrument_ids must be unique")
@@ -439,7 +448,7 @@ def make_dataset_manifest(
     )
     if len(set(sorted_inputs)) != len(sorted_inputs):
         raise ContractError("inputs must be unique")
-    document = _dataset_document(
+    manifest = DatasetManifest(
         dataset_id=require_text("dataset_id", dataset_id),
         dataset_version=require_text("dataset_version", dataset_version),
         coverage_start=coverage_start,
@@ -448,32 +457,34 @@ def make_dataset_manifest(
         inputs=sorted_inputs,
         numeric_policy_version=numeric_policy_version,
         time_policy_version=time_policy_version,
+        manifest_hash="",
     )
-    return DatasetManifest(
-        dataset_id=dataset_id,
-        dataset_version=dataset_version,
-        coverage_start=coverage_start,
-        coverage_end=coverage_end,
-        instrument_ids=ids,
-        inputs=sorted_inputs,
-        numeric_policy_version=numeric_policy_version,
-        time_policy_version=time_policy_version,
-        manifest_hash=sha256_hex(canonical_json_bytes(document)),
+    return dataclasses.replace(
+        manifest,
+        manifest_hash=sha256_hex(canonical_json_bytes(dataset_manifest_document(manifest))),
     )
 
 
 def dataset_manifest_document(manifest: DatasetManifest) -> dict[str, CanonicalValue]:
     """The hashed document; `manifest_hash` itself is not part of it."""
-    return _dataset_document(
-        dataset_id=manifest.dataset_id,
-        dataset_version=manifest.dataset_version,
-        coverage_start=manifest.coverage_start,
-        coverage_end=manifest.coverage_end,
-        instrument_ids=manifest.instrument_ids,
-        inputs=manifest.inputs,
-        numeric_policy_version=manifest.numeric_policy_version,
-        time_policy_version=manifest.time_policy_version,
-    )
+    input_documents: list[CanonicalValue] = [
+        {
+            "input_kind": item.input_kind,
+            "input_ref": item.input_ref,
+            "content_hash": item.content_hash,
+        }
+        for item in manifest.inputs
+    ]
+    return {
+        "dataset_id": manifest.dataset_id,
+        "dataset_version": manifest.dataset_version,
+        "coverage_start": manifest.coverage_start.isoformat(),
+        "coverage_end": manifest.coverage_end.isoformat(),
+        "instrument_ids": list(manifest.instrument_ids),
+        "inputs": input_documents,
+        "numeric_policy_version": manifest.numeric_policy_version,
+        "time_policy_version": manifest.time_policy_version,
+    }
 
 
 def make_calculation_run_manifest(
@@ -501,7 +512,7 @@ def make_calculation_run_manifest(
         raise ContractError("code_revision must be a full 40-character lowercase commit hash")
     _require_policy_versions(numeric_policy_version, time_policy_version)
     manifest = CalculationRunManifest(
-        run_mode=RunMode(run_mode),
+        run_mode=_run_mode(run_mode),
         as_of=to_utc_instant(as_of),
         dataset_manifest_hash=_require_sha256("dataset_manifest_hash", dataset_manifest_hash),
         setup_id=require_text("setup_id", setup_id),
@@ -521,10 +532,7 @@ def make_calculation_run_manifest(
         manifest_hash="",
     )
     document = calculation_run_manifest_document(manifest)
-    return CalculationRunManifest(
-        **{name: getattr(manifest, name) for name in manifest.__slots__ if name != "manifest_hash"},
-        manifest_hash=sha256_hex(canonical_json_bytes(document)),
-    )
+    return dataclasses.replace(manifest, manifest_hash=sha256_hex(canonical_json_bytes(document)))
 
 
 def calculation_run_manifest_document(
@@ -550,42 +558,6 @@ def calculation_run_manifest_document(
     }
 
 
-def contract_value_text(value: Decimal) -> str:
-    """The JSON/hash text of a contract-boundary value (decimal-v1 canonical form)."""
-    return canonical_numeric_text(value)
-
-
-def _dataset_document(
-    *,
-    dataset_id: str,
-    dataset_version: str,
-    coverage_start: date,
-    coverage_end: date,
-    instrument_ids: tuple[str, ...],
-    inputs: tuple[DatasetManifestInput, ...],
-    numeric_policy_version: str,
-    time_policy_version: str,
-) -> dict[str, CanonicalValue]:
-    input_documents: list[CanonicalValue] = [
-        {
-            "input_kind": item.input_kind,
-            "input_ref": item.input_ref,
-            "content_hash": item.content_hash,
-        }
-        for item in inputs
-    ]
-    return {
-        "dataset_id": dataset_id,
-        "dataset_version": dataset_version,
-        "coverage_start": coverage_start.isoformat(),
-        "coverage_end": coverage_end.isoformat(),
-        "instrument_ids": list(instrument_ids),
-        "inputs": input_documents,
-        "numeric_policy_version": numeric_policy_version,
-        "time_policy_version": time_policy_version,
-    }
-
-
 def _require_policy_versions(numeric_policy_version: str, time_policy_version: str) -> None:
     if numeric_policy_version != NUMERIC_POLICY_VERSION:
         raise ContractError(
@@ -607,6 +579,28 @@ def require_text(name: str, value: str) -> str:
 
 def optional_text(name: str, value: str | None) -> str | None:
     return None if value is None else require_text(name, value)
+
+
+def _require_calendar_date(name: str, value: date) -> date:
+    """A local calendar date; a `datetime` is a `date` subclass and would hash as an instant."""
+    if not isinstance(value, date) or isinstance(value, datetime):
+        raise ContractError(f"{name} is a local calendar date, not an instant")
+    return value
+
+
+def _vocabulary[E: Enum](vocabulary: type[E], name: str, value: object) -> E:
+    """Map a value onto its enum; a value outside the vocabulary is a contract error."""
+    try:
+        return vocabulary(value)
+    except ValueError as error:
+        raise ContractError(f"{name} must be one of {[m.value for m in vocabulary]}") from error
+
+
+def _run_mode(value: object) -> RunMode:
+    """`RunMode` is an `IntEnum`: a bool or float would coerce, so only an int is accepted."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ContractError("run_mode must be an int run mode")
+    return _vocabulary(RunMode, "run_mode", value)
 
 
 def _require_sha256(name: str, value: str) -> str:
@@ -702,7 +696,7 @@ def make_source_record(
         source_id=require_text("source_id", source_id),
         platform=require_text("platform", platform),
         platform_user_id=require_text("platform_user_id", platform_user_id),
-        display_name=display_name,
+        display_name=optional_text("display_name", display_name),
         rights_collection=rights_collection,
         rights_model_transmission=rights_model_transmission,
         rights_storage=rights_storage,

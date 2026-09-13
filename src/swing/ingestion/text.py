@@ -44,8 +44,8 @@ def validate_claim_payload(
         None if published_at_text is None else _instant("published_at", published_at_text)
     )
     received_at = _instant("received_at", payload["received_at"])
-    start = payload["evidence_start"]
-    end = payload["evidence_end"]
+    start = _offset("evidence_start", payload["evidence_start"])
+    end = _offset("evidence_end", payload["evidence_end"])
     length = len(source_text)
     if not 0 <= start < end <= length:
         raise ClaimValidationError(
@@ -61,6 +61,13 @@ def validate_claim_payload(
         published_at=published_at,
         received_at=received_at,
     )
+
+
+def _offset(name: str, value: object) -> int:
+    """jsonschema's `integer` accepts an integral float; the offset must be a real int."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ClaimValidationError(f"{name} must be an int code-point offset")
+    return value
 
 
 def _instant(name: str, text: object) -> datetime:
