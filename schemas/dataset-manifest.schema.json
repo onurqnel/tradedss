@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:swing-trade:schema:dataset-manifest:v1",
   "title": "Dataset manifest file",
-  "description": "The hashed dataset-manifest fields of the 2026-09-10 core-contracts decision plus the manifest hash and a descriptive fixture block that stays outside the hash. Payload validity is checked by scripts/check_scaffold.py and the ingestion loader; the hash itself is recomputed with the contract.",
+  "description": "The hashed dataset-manifest fields of the 2026-09-10 core-contracts decision (with the feed hashed since 2026-09-13, issue #11) plus the manifest hash and a descriptive fixture block that stays outside the hash. Payload validity is checked by scripts/check_scaffold.py and the ingestion loader; the hash itself is recomputed with the contract.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -10,6 +10,7 @@
     "dataset_version",
     "coverage_start",
     "coverage_end",
+    "feed",
     "instrument_ids",
     "inputs",
     "numeric_policy_version",
@@ -64,6 +65,7 @@
     "dataset_version": {"$ref": "#/$defs/text"},
     "coverage_start": {"$ref": "#/$defs/date"},
     "coverage_end": {"$ref": "#/$defs/date"},
+    "feed": {"$ref": "#/$defs/text"},
     "instrument_ids": {
       "type": "array",
       "minItems": 1,
@@ -79,7 +81,6 @@
       "additionalProperties": false,
       "required": [
         "generator",
-        "feed",
         "bar_file_grammar",
         "receipt_rule",
         "sessions_file",
@@ -99,7 +100,6 @@
           "required": ["script", "version"],
           "properties": {"script": {"$ref": "#/$defs/text"}, "version": {"$ref": "#/$defs/text"}}
         },
-        "feed": {"$ref": "#/$defs/text"},
         "bar_file_grammar": {"const": "fixture-csv-v1"},
         "receipt_rule": {
           "type": "object",

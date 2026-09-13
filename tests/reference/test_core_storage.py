@@ -531,6 +531,7 @@ def test_the_registered_hash_of_a_dataset_identity_is_readable(
         dataset_version="1",
         coverage_start=datetime(2026, 9, 8, tzinfo=UTC).date(),
         coverage_end=datetime(2026, 9, 8, tzinfo=UTC).date(),
+        feed="fixture",
         instrument_ids=("AAPL-SYN",),
         inputs=(
             make_dataset_manifest_input(

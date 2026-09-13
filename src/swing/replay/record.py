@@ -339,6 +339,7 @@ def _from_document(document: Mapping[str, object]) -> RunRecord:
         coverage_end=parse_calendar_date(
             _text(dataset_block["coverage_end"], "coverage_end"), "coverage_end"
         ),
+        feed=_text(dataset_block["feed"], "feed"),
         instrument_ids=[_text(item, "instrument_id") for item in ids_value],
         inputs=[
             make_dataset_manifest_input(

@@ -3,6 +3,7 @@
   "coverage_start": "2025-08-15",
   "dataset_id": "demo",
   "dataset_version": "1",
+  "feed": "fixture",
   "fixture": {
     "bar_file_grammar": "fixture-csv-v1",
     "benchmark": "BENCH",
@@ -23,7 +24,6 @@
         "input_ref": "corporate_actions.csv"
       }
     ],
-    "feed": "fixture",
     "generator": {
       "script": "scripts/generate_demo_fixtures.py",
       "version": "demo-fixtures-v1"
@@ -856,7 +856,7 @@
     "SYN-B1",
     "SYN-B2"
   ],
-  "manifest_hash": "b0a59cd6434d6e06fe6ef5c9369060854de8ce99369e1f9b7367ccf234d18461",
+  "manifest_hash": "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8",
   "numeric_policy_version": "decimal-v1",
   "time_policy_version": "utc-v1"
 }

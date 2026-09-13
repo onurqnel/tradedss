@@ -11,7 +11,6 @@ Usage: uv run --frozen --offline python scripts/generate_demo_fixtures.py [--out
 
 import argparse
 import csv
-import hashlib
 import io
 import json
 from collections.abc import Iterable, Mapping, Sequence
@@ -21,8 +20,16 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Final, final
 
-from swing.calculation.contracts import make_dataset_manifest, make_dataset_manifest_input
+from swing.calculation.contracts import (
+    dataset_manifest_document,
+    make_dataset_manifest,
+    make_dataset_manifest_input,
+    sha256_hex,
+)
+from swing.calculation.numeric import numeric_localcontext
 from swing.calculation.timebase import canonical_instant_text
+from swing.ingestion.dataset import MEDIA_TYPES
+from swing.ingestion.market_data import BAR_COLUMNS
 
 GENERATOR_VERSION: Final = "demo-fixtures-v1"
 DATASET_ID: Final = "demo"
@@ -61,22 +68,6 @@ EARLY_MINUTE_INDEX: Final = 73  # 2025-11-28
 RECEIVED_AFTER_END: Final = timedelta(seconds=5)
 READY_AFTER_END: Final = timedelta(seconds=60)
 
-BAR_COLUMNS: Final = (
-    "instrument_id",
-    "timeframe",
-    "price_basis",
-    "interval_start",
-    "interval_end",
-    "open",
-    "high",
-    "low",
-    "close",
-    "volume",
-    "is_closed",
-    "provider_available_at",
-    "received_at",
-    "ready_at",
-)
 BASES: Final = ("raw", "split_adjusted", "total_return")
 
 
@@ -520,7 +511,8 @@ def minute_bars(
         open_, high, low, close = _d(o), _d(h), _d(lo), _d(c)
         previous = open_
         for k in range(30):
-            minute_close = (open_ + (close - open_) * (k + 1) / 30).quantize(CENT)
+            with numeric_localcontext():
+                minute_close = (open_ + (close - open_) * (k + 1) / 30).quantize(CENT)
             minute_high = high if k == 9 else max(previous, minute_close)
             minute_low = low if k == 19 else min(previous, minute_close)
             start = session.open_at + timedelta(minutes=30 * bar_number + k)
@@ -528,7 +520,7 @@ def minute_bars(
                 MinuteBar(start, Bar(previous, minute_high, minute_low, minute_close, volume))
             )
             previous = minute_close
-    expected_minutes = int((session.close_at - session.open_at).total_seconds()) // 60
+    expected_minutes = (session.close_at - session.open_at) // timedelta(minutes=1)
     assert len(minutes) == expected_minutes, (len(minutes), expected_minutes)
     return minutes
 
@@ -583,7 +575,8 @@ def zulu(instant: datetime) -> str:
 
 
 def price(value: Decimal, places: int) -> str:
-    return format(value.quantize(Decimal(1).scaleb(-places)), "f")
+    with numeric_localcontext():
+        return format(value.quantize(Decimal(1).scaleb(-places)), "f")
 
 
 def bar_row(
@@ -918,7 +911,7 @@ def generate(output: Path) -> None:
         make_dataset_manifest_input(
             input_kind=kinds[name],
             input_ref=name,
-            content_hash=hashlib.sha256(files[name]).hexdigest(),
+            content_hash=sha256_hex(files[name]),
         )
         for name in sorted(kinds)
     ]
@@ -927,142 +920,119 @@ def generate(output: Path) -> None:
         dataset_version=DATASET_VERSION,
         coverage_start=SESSIONS[0].day,
         coverage_end=SESSIONS[NEXT_INDEX].day,
+        feed=FEED,
         instrument_ids=[s.instrument_id for s in instruments],
         inputs=inputs,
         numeric_policy_version="decimal-v1",
         time_policy_version="utc-v1",
     )
-    document = {
-        "dataset_id": manifest.dataset_id,
-        "dataset_version": manifest.dataset_version,
-        "coverage_start": manifest.coverage_start.isoformat(),
-        "coverage_end": manifest.coverage_end.isoformat(),
-        "instrument_ids": list(manifest.instrument_ids),
-        "inputs": [
-            {"input_kind": i.input_kind, "input_ref": i.input_ref, "content_hash": i.content_hash}
-            for i in manifest.inputs
+    document: dict[str, object] = dict(dataset_manifest_document(manifest))
+    document["manifest_hash"] = manifest.manifest_hash
+    document["fixture"] = {
+        "generator": {
+            "script": "scripts/generate_demo_fixtures.py",
+            "version": GENERATOR_VERSION,
+        },
+        "bar_file_grammar": "fixture-csv-v1",
+        "receipt_rule": {
+            "received_after_interval_end_seconds": int(RECEIVED_AFTER_END.total_seconds()),
+            "ready_after_interval_end_seconds": int(READY_AFTER_END.total_seconds()),
+            "description": "Simulated live collection: every bar is received 5 s and ready 60 "
+            "s after its interval end (the design's completion wait); a raw object is "
+            "received when its last row is ready. Nothing is backdated.",
+        },
+        "sessions_file": "sessions.csv",
+        "cutoff": {
+            "session_date": SESSIONS[CUTOFF_INDEX].day.isoformat(),
+            "suggested_as_of": canonical_instant_text(
+                SESSIONS[CUTOFF_INDEX].close_at + timedelta(minutes=5)
+            ),
+            "next_session_date": SESSIONS[NEXT_INDEX].day.isoformat(),
+        },
+        "sectors": {"SYN-A": {"proxy": "SECT-A"}, "SYN-B": {"proxy": "SECT-B"}},
+        "benchmark": "BENCH",
+        "instruments": {
+            s.instrument_id: {
+                "symbol": s.symbol,
+                "instrument_type": s.instrument_type,
+                "sector": s.sector,
+                "role": s.role,
+                "series": s.series,
+            }
+            for s in instruments
+        },
+        "inputs": {
+            name: {
+                "media_type": MEDIA_TYPES[kinds[name]],
+                "received_at": canonical_instant_text(receipts[name][0]),
+                "ready_at": canonical_instant_text(receipts[name][1]),
+                "description": receipts[name][2],
+            }
+            for name in sorted(kinds)
+        },
+        "later_revisions": [
+            {
+                "input_kind": "bar_file",
+                "input_ref": correction_name,
+                "content_hash": sha256_hex(files[correction_name]),
+                "received_at": canonical_instant_text(correction_seen),
+                "ready_at": canonical_instant_text(correction_seen),
+                "description": "Correction of SYN-B1's 2026-08-27 bar (close 5.02 instead of "
+                "4.99) received after the cutoff; a replay under this manifest must not "
+                "see it, a run that includes it flips the trap stock into the universe.",
+            }
         ],
-        "numeric_policy_version": manifest.numeric_policy_version,
-        "time_policy_version": manifest.time_policy_version,
-        "manifest_hash": manifest.manifest_hash,
-        "fixture": {
-            "generator": {
-                "script": "scripts/generate_demo_fixtures.py",
-                "version": GENERATOR_VERSION,
+        "data_only_files": [
+            {
+                "input_ref": "sessions.csv",
+                "content_hash": sha256_hex(files["sessions.csv"]),
+                "description": "The fixture's own session list (dates, kinds, UTC bounds); "
+                "not loaded, the versioned calendar of #7 must reproduce it.",
             },
-            "feed": FEED,
-            "bar_file_grammar": "fixture-csv-v1",
-            "receipt_rule": {
-                "received_after_interval_end_seconds": int(RECEIVED_AFTER_END.total_seconds()),
-                "ready_after_interval_end_seconds": int(READY_AFTER_END.total_seconds()),
-                "description": "Simulated live collection: every bar is received 5 s and ready 60 "
-                "s after its interval end (the design's completion wait); a raw object is "
-                "received when its last row is ready. Nothing is backdated.",
+            {
+                "input_ref": "corporate_actions.csv",
+                "content_hash": sha256_hex(files["corporate_actions.csv"]),
+                "description": "The split and the dividend behind the price bases; not loaded "
+                "until the corporate-action contract exists (#3/#4).",
             },
-            "sessions_file": "sessions.csv",
-            "cutoff": {
-                "session_date": SESSIONS[CUTOFF_INDEX].day.isoformat(),
-                "suggested_as_of": canonical_instant_text(
-                    SESSIONS[CUTOFF_INDEX].close_at + timedelta(minutes=5)
-                ),
-                "next_session_date": SESSIONS[NEXT_INDEX].day.isoformat(),
+        ],
+        "text": {
+            "source": {
+                "source_id": "owner-notes",
+                "platform": "owner_note",
+                "platform_user_id": "owner",
+                "display_name": "Owner notes",
+                "rights": {
+                    "collection": True,
+                    "model_transmission": False,
+                    "storage": True,
+                    "display": True,
+                    "note": "Original note by the owner: collection, storage and display "
+                    "permitted; no model transmission while no model is called (design "
+                    "04, step 1).",
+                    "decided_at": canonical_instant_text(datetime(2026, 8, 28, 1, 0, tzinfo=UTC)),
+                },
             },
-            "sectors": {"SYN-A": {"proxy": "SECT-A"}, "SYN-B": {"proxy": "SECT-B"}},
-            "benchmark": "BENCH",
-            "instruments": {
-                s.instrument_id: {
-                    "symbol": s.symbol,
-                    "instrument_type": s.instrument_type,
-                    "sector": s.sector,
-                    "role": s.role,
-                    "series": s.series,
-                }
-                for s in instruments
+            "content_revision": {
+                "content_revision_id": "note-0001-r1",
+                "platform_content_id": "note-0001",
+                "language": "en",
+                "published_at": canonical_instant_text(datetime(2026, 8, 28, 1, 10, tzinfo=UTC)),
+                "edited_at": None,
+                "received_at": canonical_instant_text(note_received),
+                "ready_at": canonical_instant_text(note_received),
+                "retention_until": None,
+                "input_ref": "text/note-0001.md",
             },
-            "inputs": {
-                name: {
-                    "media_type": {
-                        "instrument_file": "text/csv",
-                        "identifier_history_file": "text/csv",
-                        "sector_membership_file": "text/csv",
-                        "bar_file": "text/csv",
-                        "note": "text/markdown",
-                        "claim": "application/json",
-                    }[kinds[name]],
-                    "received_at": canonical_instant_text(receipts[name][0]),
-                    "ready_at": canonical_instant_text(receipts[name][1]),
-                    "description": receipts[name][2],
-                }
-                for name in sorted(kinds)
-            },
-            "later_revisions": [
-                {
-                    "input_kind": "bar_file",
-                    "input_ref": correction_name,
-                    "content_hash": hashlib.sha256(files[correction_name]).hexdigest(),
-                    "received_at": canonical_instant_text(correction_seen),
-                    "ready_at": canonical_instant_text(correction_seen),
-                    "description": "Correction of SYN-B1's 2026-08-27 bar (close 5.02 instead of "
-                    "4.99) received after the cutoff; a replay under this manifest must not "
-                    "see it, a run that includes it flips the trap stock into the universe.",
-                }
-            ],
-            "data_only_files": [
-                {
-                    "input_ref": "sessions.csv",
-                    "content_hash": hashlib.sha256(files["sessions.csv"]).hexdigest(),
-                    "description": "The fixture's own session list (dates, kinds, UTC bounds); "
-                    "not loaded, the versioned calendar of #7 must reproduce it.",
-                },
-                {
-                    "input_ref": "corporate_actions.csv",
-                    "content_hash": hashlib.sha256(files["corporate_actions.csv"]).hexdigest(),
-                    "description": "The split and the dividend behind the price bases; not loaded "
-                    "until the corporate-action contract exists (#3/#4).",
-                },
-            ],
-            "text": {
-                "source": {
-                    "source_id": "owner-notes",
-                    "platform": "owner_note",
-                    "platform_user_id": "owner",
-                    "display_name": "Owner notes",
-                    "rights": {
-                        "collection": True,
-                        "model_transmission": False,
-                        "storage": True,
-                        "display": True,
-                        "note": "Original note by the owner: collection, storage and display "
-                        "permitted; no model transmission while no model is called (design "
-                        "04, step 1).",
-                        "decided_at": canonical_instant_text(
-                            datetime(2026, 8, 28, 1, 0, tzinfo=UTC)
-                        ),
-                    },
-                },
-                "content_revision": {
-                    "content_revision_id": "note-0001-r1",
-                    "platform_content_id": "note-0001",
-                    "language": "en",
-                    "published_at": canonical_instant_text(
-                        datetime(2026, 8, 28, 1, 10, tzinfo=UTC)
-                    ),
-                    "edited_at": None,
-                    "received_at": canonical_instant_text(note_received),
-                    "ready_at": canonical_instant_text(note_received),
-                    "retention_until": None,
-                    "input_ref": "text/note-0001.md",
-                },
-                "extraction_run": {
-                    "extraction_run_id": "xr-fixture-0001",
-                    "extractor_type": "fixture",
-                    "model_identity": None,
-                    "prompt_version": None,
-                    "schema_version": "urn:swing-trade:schema:extracted-raw-data:v1",
-                    "started_at": canonical_instant_text(claim_received),
-                    "finished_at": canonical_instant_text(claim_received),
-                    "claim_ref": "text/note-0001.claim.json",
-                },
+            "extraction_run": {
+                "extraction_run_id": "xr-fixture-0001",
+                "extractor_type": "fixture",
+                "model_identity": None,
+                "prompt_version": None,
+                "schema_version": "urn:swing-trade:schema:extracted-raw-data:v1",
+                "started_at": canonical_instant_text(claim_received),
+                "finished_at": canonical_instant_text(claim_received),
+                "claim_ref": "text/note-0001.claim.json",
             },
         },
     }

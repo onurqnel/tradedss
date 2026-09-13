@@ -171,6 +171,7 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
             dataset_version=document["dataset_version"],
             coverage_start=_date(document["coverage_start"]),
             coverage_end=_date(document["coverage_end"]),
+            feed=document["feed"],
             instrument_ids=document["instrument_ids"],
             inputs=[make_dataset_manifest_input(**item) for item in document["inputs"]],
             numeric_policy_version=document["numeric_policy_version"],
@@ -200,11 +201,10 @@ def ingest_dataset(
     manifest_path: Path,
     *,
     schema_dir: Path,
-    feed: str | None = None,
 ) -> IngestionReport:
     loaded = load_manifest(manifest_path, schema_dir=schema_dir)
     fixture: Mapping[str, Any] = loaded.document["fixture"]
-    feed_name: str = fixture["feed"] if feed is None else feed
+    feed_name = loaded.manifest.feed
     _require_schema(connection)
     payloads = _read_and_check_inputs(loaded)
     validator = load_claim_schema(schema_dir / CLAIM_SCHEMA_FILE_NAME)

@@ -214,10 +214,13 @@ class DatasetManifestInput:
 @final
 @dataclass(frozen=True, slots=True)
 class DatasetManifest:
+    """The hashed identity of a dataset; `feed` names the feed its bars are stored under."""
+
     dataset_id: str
     dataset_version: str
     coverage_start: date
     coverage_end: date
+    feed: str
     instrument_ids: tuple[str, ...]
     inputs: tuple[DatasetManifestInput, ...]
     numeric_policy_version: str

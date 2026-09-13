@@ -427,12 +427,17 @@ def make_dataset_manifest(
     dataset_version: str,
     coverage_start: date,
     coverage_end: date,
+    feed: str,
     instrument_ids: Sequence[str],
     inputs: Sequence[DatasetManifestInput],
     numeric_policy_version: str,
     time_policy_version: str,
 ) -> DatasetManifest:
-    """Members and inputs are sorted so the hash does not depend on arrival order."""
+    """Members and inputs are sorted so the hash does not depend on arrival order.
+
+    The feed is hashed (2026-09-13): the same files loaded under another feed are another
+    bar set, so they must be another dataset identity.
+    """
     _require_calendar_date("coverage_start", coverage_start)
     _require_calendar_date("coverage_end", coverage_end)
     if coverage_end < coverage_start:
@@ -453,6 +458,7 @@ def make_dataset_manifest(
         dataset_version=require_text("dataset_version", dataset_version),
         coverage_start=coverage_start,
         coverage_end=coverage_end,
+        feed=require_text("feed", feed),
         instrument_ids=ids,
         inputs=sorted_inputs,
         numeric_policy_version=numeric_policy_version,
@@ -480,6 +486,7 @@ def dataset_manifest_document(manifest: DatasetManifest) -> dict[str, CanonicalV
         "dataset_version": manifest.dataset_version,
         "coverage_start": manifest.coverage_start.isoformat(),
         "coverage_end": manifest.coverage_end.isoformat(),
+        "feed": manifest.feed,
         "instrument_ids": list(manifest.instrument_ids),
         "inputs": input_documents,
         "numeric_policy_version": manifest.numeric_policy_version,
