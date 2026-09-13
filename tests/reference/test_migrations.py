@@ -36,9 +36,12 @@ PROBE_CHECKSUM = "dd7a46da58364dabfdb9d26645e7a8369d6f7c8df5fd61cd369257952d050f
 CORE_CHECKSUM = "1bf63f7fb898a28236f401bec96ce8aa0bf1be36afb661df37543b0e7f9185ca"
 # `sha256sum migrations/0002_ingestion_text.sql`, worklog 2026-09-13.
 INGESTION_TEXT_CHECKSUM = "a21f00c202e2cd5815529ccc2a4e607f1e223e407938b1bde05d6d630363ef7b"
+# `sha256sum migrations/0003_constraint_shapes.sql`, worklog 2026-09-13 (issue #11).
+CONSTRAINT_SHAPES_CHECKSUM = "80b5f2fe7a6ccf5f0c04ae6b4e9c401c6d773497bebd0a7889035429f6aea7fe"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
+    (3, "constraint_shapes", CONSTRAINT_SHAPES_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": these words, outside `--`
 # and `/* */` comments and outside quoted literals, are refused at discovery.
@@ -372,7 +375,8 @@ def test_two_runners_on_an_empty_database_both_complete(
         ),
         key=str,
     )
-    assert statuses == [("applied", "applied"), ("skipped", "skipped")]
+    count = len(REPOSITORY_MIGRATIONS)
+    assert statuses == [("applied",) * count, ("skipped",) * count]
     with connect(isolated_database) as connection:
         assert _applied(connection) == REPOSITORY_MIGRATIONS
 

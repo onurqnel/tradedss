@@ -141,7 +141,9 @@ def test_db_upgrade_applies_to_the_isolated_database(
 ) -> None:
     _configure(monkeypatch, isolated_database)
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
-    assert "0001 core applied" in capsys.readouterr().out
+    first = capsys.readouterr().out.splitlines()
+    assert first[0] == "0001 core applied"
+    assert first[-1] == "0003 constraint_shapes applied"
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     assert "0001 core skipped" in capsys.readouterr().out
 

@@ -172,6 +172,43 @@ def test_check_constraints_pin_the_vocabularies(migrated: Connection[tuple[Any, 
         migrated.execute(run_insert, ("run-4", hashes[0], 4, *hashes[1:]))
 
 
+def test_the_schema_mirrors_the_constructor_range_rules(
+    migrated: Connection[tuple[Any, ...]],
+) -> None:
+    """0003 (issue #11 item 9): a regular session needs a close and OHLC stays in [low, high].
+
+    Both rows are the review's reproductions, which 0001's CHECKs accepted: `close_at > open_at`
+    is NULL for a NULL close and `FALSE OR NULL` passes; `bar_revision_range` checked only the
+    volume and `low <= high`.
+    """
+    session_insert = (
+        "INSERT INTO market_session (exchange, session_date, session_kind, open_at, close_at, "
+        "calendar_version, tzdata_version) VALUES ('XNYS', '2026-09-08', 'regular', "
+        "'2026-09-08T13:30:00Z', %s, 'test-calendar-v0', 'test-tzdata-v0')"
+    )
+    with pytest.raises(errors.CheckViolation, match="market_session_shape"), migrated.transaction():
+        migrated.execute(session_insert, (None,))
+    with migrated.transaction():
+        migrated.execute(session_insert, ("2026-09-08T20:00:00Z",))
+    bar_insert = (
+        "INSERT INTO bar_revision (instrument_id, feed, timeframe, interval_start, price_basis, "
+        "interval_end, open, high, low, close, volume, is_closed, quality_status, "
+        "provider_available_at, received_at, ready_at, raw_object_hash, content_hash) VALUES "
+        "('AAPL-SYN', 'fixture', '1d', '2026-09-08T13:30:00Z', 'split_adjusted', "
+        "'2026-09-08T20:00:00Z', %s, 102.00, 99.25, %s, 12345, true, 'ok', NULL, "
+        "'2026-09-08T20:00:05Z', '2026-09-08T20:01:00Z', %s, %s)"
+    )
+    for open_value, close_value in (("98.00", "101.50"), ("100.00", "102.50"), ("100.00", "99.00")):
+        with (
+            pytest.raises(errors.CheckViolation, match="bar_revision_range"),
+            migrated.transaction(),
+        ):
+            migrated.execute(bar_insert, (open_value, close_value, RAW_HASH, "1" * 64))
+    with migrated.transaction():
+        migrated.execute(bar_insert, ("99.25", "102.00", RAW_HASH, "2" * 64))
+    assert migrated.execute("SELECT count(*) FROM bar_revision").fetchone() == (1,)
+
+
 def test_a_naive_instant_never_reaches_the_database(
     migrated: Connection[tuple[Any, ...]],
 ) -> None:
