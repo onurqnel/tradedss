@@ -33,6 +33,7 @@ together with GitHub issue #9 first, then #1–#3, #10, #4, #12, #5–#8.
 | 2026-09-11 | [Issue #10: the daily funnel review follow-up](worklog/2026-09-11-issue-10-review-follow-up.md) |
 | 2026-09-11 | [Issue #10 push, CI run and close](worklog/2026-09-11-issue-10-push-and-close.md) |
 | 2026-09-13 | [Issue #4: closed-bar aggregation, the reclaim state machine and original replay](worklog/2026-09-13-issue-4-aggregation-reclaim-replay.md) |
+| 2026-09-13 | [Code review of the closed issues #1 and #2](worklog/2026-09-13-review-issues-1-2.md) |
 | 2026-09-13 | [Code review of the issue #4 work before commit and close](worklog/2026-09-13-review-issue-4.md) |
 | 2026-09-13 | [Reference test for point-in-time revision selection on the SYN-A2 19:59 pair](worklog/2026-09-13-syn-a2-revision-selection-test.md) |
 | 2026-09-13 | [Issue #4 push, CI run, follow-up #12 and close](worklog/2026-09-13-issue-4-push-and-close.md) |
