@@ -27,7 +27,11 @@ from swing.calculation.types import (
     SectorMembership,
     SourceRecord,
 )
-from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
+from swing.infrastructure.settings import DatabaseSettings
+
+
+class DatabaseSessionError(Exception):
+    """The server accepted the connection but refused a session setting the adapters need."""
 
 
 def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connection[tuple[Any, ...]]:
@@ -43,7 +47,7 @@ def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connecti
     )
     if connection.info.parameter_status("TimeZone") != "UTC":
         connection.close()
-        raise ConfigurationError("the database session did not accept TimeZone=UTC")
+        raise DatabaseSessionError("the database session did not accept TimeZone=UTC")
     return connection
 
 

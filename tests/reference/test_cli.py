@@ -1,55 +1,98 @@
-"""References for the `swing` console entry point: help without a database, clear failures."""
+"""References for the `swing` console entry point: help without a database, clear failures.
+
+Every command runs in-process through `swing.cli.main` with explicit paths, so the tests do
+not depend on the working directory; one subprocess smoke test proves the module entry.
+"""
 
 import importlib
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 
 import swing.cli
-from swing.infrastructure.settings import DatabaseSettings
+from swing.infrastructure.database import DatabaseSessionError
+from swing.infrastructure.settings import REQUIRED_VARIABLES, DatabaseSettings
+
+ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS_DIR = ROOT / "migrations"
+SCHEMA_DIR = ROOT / "schemas"
+MANIFEST = ROOT / "fixtures" / "demo" / "manifest.json"
+DEMO_INPUTS = 58
 
 
 def _environment_without_database() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not name.startswith("POSTGRES_")}
 
 
-def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "swing.cli", *arguments],
+def _configure(monkeypatch: pytest.MonkeyPatch, settings: DatabaseSettings) -> None:
+    monkeypatch.setenv("POSTGRES_HOST", settings.host)
+    monkeypatch.setenv("POSTGRES_PORT", str(settings.port))
+    monkeypatch.setenv("POSTGRES_DB", settings.dbname)
+    monkeypatch.setenv("POSTGRES_USER", settings.user)
+    monkeypatch.setenv("POSTGRES_PASSWORD", settings.password)
+
+
+def _unconfigure(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("POSTGRES_HOST", *REQUIRED_VARIABLES):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_the_module_entry_prints_help_without_a_database() -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "swing.cli", "--help"],
         env=_environment_without_database(),
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
     )
-
-
-def test_help_runs_without_a_database() -> None:
-    completed = _run("--help")
     assert completed.returncode == 0
     assert "db" in completed.stdout
+    assert "ingest" in completed.stdout
     assert completed.stderr == ""
-    upgrade_help = _run("db", "upgrade", "--help")
-    assert upgrade_help.returncode == 0
-    assert "--migrations-dir" in upgrade_help.stdout
 
 
-def test_db_upgrade_without_configuration_exits_two_without_a_traceback() -> None:
-    completed = _run("db", "upgrade")
-    assert completed.returncode == 2
-    assert "POSTGRES_PASSWORD" in completed.stderr
-    assert "Traceback" not in completed.stderr
-    assert completed.stdout == ""
+def test_help_names_the_settings_and_flags(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        swing.cli.main(["db", "upgrade", "--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "--migrations-dir" in out
+    for name in ("POSTGRES_HOST", *REQUIRED_VARIABLES):
+        assert name in out
+    with pytest.raises(SystemExit) as excinfo:
+        swing.cli.main(["ingest", "--help"])
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    for flag in ("--manifest", "--raw-dir", "--schema-dir"):
+        assert flag in out
 
 
-def test_no_subcommand_is_a_usage_error_not_a_success() -> None:
-    completed = _run()
-    assert completed.returncode == 2
-    assert completed.stdout == ""
+@pytest.mark.parametrize(
+    "arguments",
+    [["db", "upgrade"], ["ingest", "--manifest", str(MANIFEST)]],
+)
+def test_a_command_without_configuration_exits_two_naming_the_variables(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    _unconfigure(monkeypatch)
+    assert swing.cli.main(arguments) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("swing: ")
+    assert "POSTGRES_PASSWORD" in captured.err
+
+
+def test_no_subcommand_is_a_usage_error_not_a_success(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        swing.cli.main([])
+    assert excinfo.value.code == 2
+    assert capsys.readouterr().out == ""
 
 
 def test_importing_and_helping_open_no_connection(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,38 +106,83 @@ def test_importing_and_helping_open_no_connection(monkeypatch: pytest.MonkeyPatc
     assert excinfo.value.code == 0
 
 
+def test_a_refused_session_setting_exits_one_not_two(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exit 2 is reserved for configuration; a session the server refuses is a database error."""
+    _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "not-a-real-secret"))
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise DatabaseSessionError("the database session did not accept TimeZone=UTC")
+
+    monkeypatch.setattr(swing.cli, "connect", refuse)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: ")
+    assert "TimeZone" in captured.err
+
+
+def test_a_closed_port_exits_one_without_a_traceback_or_the_password(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "FAKE-SECRET-PROBE"))
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: database connection failed")
+    assert "FAKE-SECRET-PROBE" not in captured.err
+    assert "Traceback" not in captured.err
+
+
 @pytest.mark.postgres
 def test_db_upgrade_applies_to_the_isolated_database(
     isolated_database: DatabaseSettings,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("POSTGRES_HOST", isolated_database.host)
-    monkeypatch.setenv("POSTGRES_PORT", str(isolated_database.port))
-    monkeypatch.setenv("POSTGRES_DB", isolated_database.dbname)
-    monkeypatch.setenv("POSTGRES_USER", isolated_database.user)
-    monkeypatch.setenv("POSTGRES_PASSWORD", isolated_database.password)
-    assert swing.cli.main(["db", "upgrade"]) == 0
+    _configure(monkeypatch, isolated_database)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     assert "0001 core applied" in capsys.readouterr().out
-    assert swing.cli.main(["db", "upgrade"]) == 0
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     assert "0001 core skipped" in capsys.readouterr().out
 
 
-def test_ingest_help_runs_without_a_database() -> None:
-    completed = _run("ingest", "--help")
-    assert completed.returncode == 0
-    assert "--manifest" in completed.stdout
-    assert "--raw-dir" in completed.stdout
-    assert "--schema-dir" in completed.stdout
-    assert completed.stderr == ""
+@pytest.mark.postgres
+def test_a_failing_migration_prints_the_committed_outcomes_and_exits_one(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _configure(monkeypatch, isolated_database)
+    (tmp_path / "0001_core.sql").write_bytes((MIGRATIONS_DIR / "0001_core.sql").read_bytes())
+    (tmp_path / "0002_bad.sql").write_text("INSERT INTO nowhere VALUES (1);\n", encoding="utf-8")
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "0001 core applied\n"
+    assert captured.err.startswith("swing: ")
+    assert "0002_bad" in captured.err
+    assert "nowhere" in captured.err
+    assert "Traceback" not in captured.err
 
 
-def test_ingest_without_configuration_exits_two_without_a_traceback() -> None:
-    completed = _run("ingest", "--manifest", "fixtures/demo/manifest.json")
-    assert completed.returncode == 2
-    assert "POSTGRES_PASSWORD" in completed.stderr
-    assert "Traceback" not in completed.stderr
-    assert completed.stdout == ""
+@pytest.mark.parametrize(
+    "content",
+    [b"", b"-- todo\n", b"CREATE TABLE a (id int);\nCOMMIT;\n"],
+)
+def test_a_rejected_migration_file_exits_one_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    content: bytes,
+) -> None:
+    _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "not-a-real-secret"))
+    (tmp_path / "0001_core.sql").write_bytes((MIGRATIONS_DIR / "0001_core.sql").read_bytes())
+    (tmp_path / "0002_empty.sql").write_bytes(content)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("swing: ")
+    assert "0002_empty.sql" in captured.err
 
 
 @pytest.mark.postgres
@@ -102,40 +190,33 @@ def test_ingest_loads_the_demo_fixtures_and_reports_each_input(
     isolated_database: DatabaseSettings,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    tmp_path: Any,
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("POSTGRES_HOST", isolated_database.host)
-    monkeypatch.setenv("POSTGRES_PORT", str(isolated_database.port))
-    monkeypatch.setenv("POSTGRES_DB", isolated_database.dbname)
-    monkeypatch.setenv("POSTGRES_USER", isolated_database.user)
-    monkeypatch.setenv("POSTGRES_PASSWORD", isolated_database.password)
-    assert swing.cli.main(["ingest", "--manifest", "fixtures/demo/manifest.json"]) == 1
-    assert "swing db upgrade" in capsys.readouterr().err
-    assert swing.cli.main(["db", "upgrade"]) == 0
-    capsys.readouterr()
+    _configure(monkeypatch, isolated_database)
     raw_dir = str(tmp_path / "raw")
-    assert (
-        swing.cli.main(
-            ["ingest", "--manifest", "fixtures/demo/manifest.json", "--raw-dir", raw_dir]
-        )
-        == 0
-    )
+    ingest = [
+        "ingest",
+        "--manifest",
+        str(MANIFEST),
+        "--schema-dir",
+        str(SCHEMA_DIR),
+        "--raw-dir",
+        raw_dir,
+    ]
+    assert swing.cli.main(ingest) == 1
+    assert "swing db upgrade" in capsys.readouterr().err
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    capsys.readouterr()
+    assert swing.cli.main(ingest) == 0
     first = capsys.readouterr().out.splitlines()
-    assert len(first) == 58 + 1
+    assert len(first) == DEMO_INPUTS + 1
     assert first[0].startswith("bar_file bars/daily/BENCH.raw.csv rows=260 inserted=260 existing=0")
     assert first[-1].startswith("dataset demo 1 manifest_hash=")
-    assert (
-        swing.cli.main(
-            ["ingest", "--manifest", "fixtures/demo/manifest.json", "--raw-dir", raw_dir]
-        )
-        == 0
-    )
+    assert first[-1].endswith(" registered")
+    assert swing.cli.main(ingest) == 0
     second = capsys.readouterr().out.splitlines()
     assert "inserted=0 existing=260" in second[0]
-    assert (
-        swing.cli.main(
-            ["ingest", "--manifest", "fixtures/absent/manifest.json", "--raw-dir", raw_dir]
-        )
-        == 1
-    )
+    assert second[-1].endswith(" already registered")
+    absent = str(ROOT / "fixtures" / "absent" / "manifest.json")
+    assert swing.cli.main(["ingest", "--manifest", absent, "--raw-dir", raw_dir]) == 1
     assert "absent" in capsys.readouterr().err

@@ -1,22 +1,25 @@
 """Independent references for migration discovery and the psycopg migration runner.
 
-The checksum expectation is `sha256sum` over the literal file bytes (worklog 2026-09-10);
-the table list is the DDL of `migrations/0001_core.sql` read as a specification.
+The checksum expectations are `sha256sum` over the literal file bytes (worklogs 2026-09-10
+and 2026-09-13); the table list is the DDL of `migrations/0001_core.sql` read as a
+specification. The transaction-control words are the runner's documented rule
+(`migrations/README.md`), written here again as the specification.
 """
 
-import hashlib
+import re
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
-from psycopg import Connection, errors
+from psycopg import Connection
 
 from swing.infrastructure.database import connect
 from swing.infrastructure.migrations import (
     ADVISORY_LOCK_KEY,
     SCHEMA_MIGRATION_DDL,
+    Migration,
     MigrationChecksumError,
     MigrationDiscoveryError,
     MigrationError,
@@ -29,6 +32,19 @@ from swing.infrastructure.settings import DatabaseSettings
 MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "migrations"
 PROBE_SQL = "CREATE TABLE probe (id integer PRIMARY KEY);\n"
 PROBE_CHECKSUM = "dd7a46da58364dabfdb9d26645e7a8369d6f7c8df5fd61cd369257952d050f54"
+# `sha256sum migrations/0001_core.sql`, worklog 2026-09-10 (issue #1) and 2026-09-13.
+CORE_CHECKSUM = "1bf63f7fb898a28236f401bec96ce8aa0bf1be36afb661df37543b0e7f9185ca"
+# `sha256sum migrations/0002_ingestion_text.sql`, worklog 2026-09-13.
+INGESTION_TEXT_CHECKSUM = "a21f00c202e2cd5815529ccc2a4e607f1e223e407938b1bde05d6d630363ef7b"
+REPOSITORY_MIGRATIONS = [
+    (1, "core", CORE_CHECKSUM),
+    (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
+]
+# The specification of "files contain no transaction control": these words, outside `--`
+# and `/* */` comments and outside quoted literals, are refused at discovery.
+TRANSACTION_CONTROL = re.compile(
+    r"\b(?:BEGIN|COMMIT|ROLLBACK|END|START\s+TRANSACTION|SET\s+TRANSACTION)\b", re.IGNORECASE
+)
 
 CORE_TABLES = {
     "instrument",
@@ -54,6 +70,11 @@ INGESTION_TEXT_TABLES = {
     "extraction_run",
     "claim",
 }
+
+
+def _without_comments_and_literals(sql: str) -> str:
+    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
+    return re.sub(r"'(?:[^']|'')*'", "''", text)
 
 
 def _tables(connection: Connection[tuple[Any, ...]]) -> set[str]:
@@ -83,12 +104,17 @@ def _applied(connection: Connection[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
     return rows
 
 
+def _copy_repository_migrations(directory: Path, *names: str) -> None:
+    for name in names:
+        (directory / name).write_bytes((MIGRATIONS_DIR / name).read_bytes())
+
+
 def test_discovery_reads_the_repository_migrations() -> None:
     migrations = discover_migrations(MIGRATIONS_DIR)
-    assert [(m.version, m.name) for m in migrations] == [(1, "core"), (2, "ingestion_text")]
-    assert migrations[0].checksum == hashlib.sha256(migrations[0].path.read_bytes()).hexdigest()
-    assert "BEGIN" not in migrations[0].sql.upper().split()
-    assert "COMMIT" not in migrations[0].sql.upper().split()
+    assert [(m.version, m.name, m.checksum) for m in migrations] == REPOSITORY_MIGRATIONS
+    for migration in migrations:
+        assert TRANSACTION_CONTROL.search(_without_comments_and_literals(migration.sql)) is None
+        assert _without_comments_and_literals(migration.sql).strip(" ;\n\t") != ""
 
 
 def test_checksum_is_the_sha256_of_the_file_bytes(tmp_path: Path) -> None:
@@ -109,6 +135,8 @@ def test_checksum_is_the_sha256_of_the_file_bytes(tmp_path: Path) -> None:
         ("01_a.sql",),
         ("0001-a.sql",),
         ("0001_A.sql",),
+        ("0001_a.sql", "0002_b.SQL"),
+        ("0001_a.sql", "0002_b.Sql"),
     ],
 )
 def test_discovery_rejects_gaps_duplicates_and_bad_names(
@@ -120,9 +148,61 @@ def test_discovery_rejects_gaps_duplicates_and_bad_names(
         discover_migrations(tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"", "no SQL statement"),
+        (b"\n\n", "no SQL statement"),
+        (b"-- todo\n", "no SQL statement"),
+        (b"/* later */\n", "no SQL statement"),
+        (b";\n", "no SQL statement"),
+        (b"CREATE TABLE a (id int);\nCOMMIT;\nINSERT INTO nowhere VALUES (1);\n", "COMMIT"),
+        (b"begin;\nCREATE TABLE a (id int);\n", "begin"),
+        (b"CREATE TABLE a (id int);\nROLLBACK;\n", "ROLLBACK"),
+        (b"START TRANSACTION;\nCREATE TABLE a (id int);\n", "START TRANSACTION"),
+        (b"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;\n", "SET TRANSACTION"),
+        (b"CREATE TABLE a (id int);\nEND;\n", "END"),
+        (b"CREATE TABLE a (id int);\n/* commit */ Commit;\n", "Commit"),
+        (b"\xff\xfe CREATE TABLE a (id int);\n", "UTF-8"),
+    ],
+)
+def test_discovery_rejects_empty_and_transaction_controlling_files(
+    tmp_path: Path, content: bytes, reason: str
+) -> None:
+    (tmp_path / "0001_a.sql").write_text(PROBE_SQL, encoding="utf-8")
+    (tmp_path / "0002_b.sql").write_bytes(content)
+    with pytest.raises(MigrationDiscoveryError, match="0002_b.sql") as excinfo:
+        discover_migrations(tmp_path)
+    assert reason in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"CREATE TABLE a (id int); -- COMMIT\n",
+        b"/* BEGIN\nCOMMIT */\nCREATE TABLE a (id int);\n",
+        b"CREATE TABLE a (t text CHECK (t <> 'COMMIT'));\n",
+        b"CREATE TABLE a (t text CHECK (t <> 'it''s the end'));\n",
+        b"CREATE TABLE commits (ending int, beginning int);\n",
+    ],
+)
+def test_discovery_accepts_the_words_in_comments_literals_and_identifiers(
+    tmp_path: Path, content: bytes
+) -> None:
+    (tmp_path / "0001_a.sql").write_bytes(content)
+    (migration,) = discover_migrations(tmp_path)
+    assert migration.sql == content.decode("utf-8")
+
+
 def test_a_missing_directory_is_a_discovery_error(tmp_path: Path) -> None:
     with pytest.raises(MigrationDiscoveryError):
         discover_migrations(tmp_path / "absent")
+
+
+def test_an_unreadable_entry_is_a_discovery_error_naming_it(tmp_path: Path) -> None:
+    (tmp_path / "0001_a.sql").mkdir()
+    with pytest.raises(MigrationDiscoveryError, match="0001_a.sql"):
+        discover_migrations(tmp_path)
 
 
 @pytest.mark.postgres
@@ -130,18 +210,10 @@ def test_upgrade_creates_the_core_tables(db_connection: Connection[tuple[Any, ..
     assert _tables(db_connection) == set()
     outcomes = apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
     assert [(o.version, o.name, o.status) for o in outcomes] == [
-        (1, "core", "applied"),
-        (2, "ingestion_text", "applied"),
+        (version, name, "applied") for version, name, _ in REPOSITORY_MIGRATIONS
     ]
     assert _tables(db_connection) == CORE_TABLES | INGESTION_TEXT_TABLES | {"schema_migration"}
-    assert _applied(db_connection) == [
-        (
-            version,
-            name,
-            hashlib.sha256((MIGRATIONS_DIR / f"{version:04d}_{name}.sql").read_bytes()).hexdigest(),
-        )
-        for version, name in ((1, "core"), (2, "ingestion_text"))
-    ]
+    assert _applied(db_connection) == REPOSITORY_MIGRATIONS
 
 
 @pytest.mark.postgres
@@ -151,7 +223,7 @@ def test_a_second_run_changes_nothing(db_connection: Connection[tuple[Any, ...]]
     columns_before = _columns(db_connection)
     applied_before = _applied(db_connection)
     outcomes = apply_migrations(db_connection, migrations)
-    assert [o.status for o in outcomes] == ["skipped", "skipped"]
+    assert [o.status for o in outcomes] == ["skipped"] * len(REPOSITORY_MIGRATIONS)
     assert _columns(db_connection) == columns_before
     assert _applied(db_connection) == applied_before
     assert len(columns_before) > 0
@@ -174,6 +246,44 @@ def test_a_changed_applied_migration_is_rejected(
 
 
 @pytest.mark.postgres
+def test_a_database_ahead_of_the_checkout_is_reported_and_nothing_applied(
+    db_connection: Connection[tuple[Any, ...]], tmp_path: Path
+) -> None:
+    ahead = tmp_path / "ahead"
+    ahead.mkdir()
+    _copy_repository_migrations(ahead, "0001_core.sql")
+    (ahead / "0002_more.sql").write_text(PROBE_SQL, encoding="utf-8")
+    apply_migrations(db_connection, discover_migrations(ahead))
+    applied_before = _applied(db_connection)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    _copy_repository_migrations(checkout, "0001_core.sql")
+    with pytest.raises(MigrationError, match="0002_more") as excinfo:
+        apply_migrations(db_connection, discover_migrations(checkout))
+    assert "checkout" in str(excinfo.value)
+    assert _applied(db_connection) == applied_before
+
+
+@pytest.mark.postgres
+def test_a_recorded_name_that_differs_from_the_file_is_rejected(
+    db_connection: Connection[tuple[Any, ...]], tmp_path: Path
+) -> None:
+    first = tmp_path / "first"
+    first.mkdir()
+    _copy_repository_migrations(first, "0001_core.sql")
+    apply_migrations(db_connection, discover_migrations(first))
+    renamed = tmp_path / "renamed"
+    renamed.mkdir()
+    (renamed / "0001_base.sql").write_bytes((MIGRATIONS_DIR / "0001_core.sql").read_bytes())
+    (renamed / "0002_probe.sql").write_text(PROBE_SQL, encoding="utf-8")
+    with pytest.raises(MigrationChecksumError, match="0001_core") as excinfo:
+        apply_migrations(db_connection, discover_migrations(renamed))
+    assert "0001_base" in str(excinfo.value)
+    assert _applied(db_connection) == [(1, "core", CORE_CHECKSUM)]
+    assert "probe" not in _tables(db_connection)
+
+
+@pytest.mark.postgres
 def test_a_failing_migration_leaves_no_record_and_no_partial_table(
     db_connection: Connection[tuple[Any, ...]], tmp_path: Path
 ) -> None:
@@ -182,11 +292,34 @@ def test_a_failing_migration_leaves_no_record_and_no_partial_table(
         "CREATE TABLE partial_probe (id integer PRIMARY KEY);\nINSERT INTO nowhere VALUES (1);\n",
         encoding="utf-8",
     )
-    with pytest.raises(errors.UndefinedTable):
-        apply_migrations(db_connection, discover_migrations(tmp_path))
+    committed: list[MigrationOutcome] = []
+    with pytest.raises(MigrationError, match="0002_broken") as excinfo:
+        apply_migrations(db_connection, discover_migrations(tmp_path), on_outcome=committed.append)
+    assert "nowhere" in str(excinfo.value)
+    assert committed == [MigrationOutcome(1, "core", "applied")]
     assert "partial_probe" not in _tables(db_connection)
     assert [row[0] for row in _applied(db_connection)] == [1]
     assert db_connection.execute("SELECT 1").fetchone() == (1,)
+    db_connection.rollback()
+    assert db_connection.execute(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()"
+    ).fetchone() == (0,)
+    db_connection.rollback()
+
+
+@pytest.mark.postgres
+def test_a_file_that_ends_the_transaction_is_refused_by_the_runtime_guard(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    """The lexical guard is the rule; the runner also checks the transaction is still open.
+
+    Discovery would refuse this text, so the migration record is built by hand here.
+    """
+    sql = "CREATE TABLE guard_probe (id integer PRIMARY KEY);\nCOMMIT;\n"
+    migration = Migration(1, "guard", Path("0001_guard.sql"), sql, "0" * 64)
+    with pytest.raises(MigrationError, match="0001_guard"):
+        apply_migrations(db_connection, (migration,))
+    assert _applied(db_connection) == []
 
 
 @pytest.mark.postgres
@@ -211,14 +344,48 @@ def test_percent_in_migration_text_is_literal(
 
 
 @pytest.mark.postgres
+def test_two_runners_on_an_empty_database_both_complete(
+    isolated_database: DatabaseSettings,
+) -> None:
+    """The bootstrap of `schema_migration` runs under the lock: no `UniqueViolation` race."""
+    migrations = discover_migrations(MIGRATIONS_DIR)
+    results: dict[str, tuple[MigrationOutcome, ...] | str] = {}
+    barrier = threading.Barrier(2)
+
+    def run(name: str) -> None:
+        try:
+            with connect(isolated_database) as connection:
+                barrier.wait(timeout=10)
+                results[name] = apply_migrations(connection, migrations)
+        except Exception as error:  # noqa: BLE001 - the failure mode is the result
+            results[name] = f"{type(error).__name__}: {error}"
+
+    runners = [threading.Thread(target=run, args=(name,)) for name in ("a", "b")]
+    for runner in runners:
+        runner.start()
+    for runner in runners:
+        runner.join(timeout=30)
+    statuses = sorted(
+        (
+            tuple(o.status for o in outcome) if not isinstance(outcome, str) else outcome
+            for outcome in results.values()
+        ),
+        key=str,
+    )
+    assert statuses == [("applied", "applied"), ("skipped", "skipped")]
+    with connect(isolated_database) as connection:
+        assert _applied(connection) == REPOSITORY_MIGRATIONS
+
+
+@pytest.mark.postgres
 def test_a_second_runner_waits_for_the_lock_and_then_skips(
     isolated_database: DatabaseSettings,
 ) -> None:
     """Two runners serialise: the second blocks on the advisory lock and never applies twice.
 
     The holder plays the first runner inside one open transaction (lock, DDL, version
-    row); the real runner on a second connection must wait as a `Lock` in
-    `pg_stat_activity` and, once the holder commits, report `skipped`.
+    row written as the table specification); the real runner on a second connection must
+    wait as a `Lock` in `pg_stat_activity` and, once the holder commits, report `skipped`.
     """
     migration = discover_migrations(MIGRATIONS_DIR)[0]
     outcomes: list[tuple[MigrationOutcome, ...]] = []
@@ -230,8 +397,8 @@ def test_a_second_runner_waits_for_the_lock_and_then_skips(
             holder.execute(migration.sql)
             holder.execute(
                 "INSERT INTO schema_migration (version, name, checksum, applied_at) "
-                "VALUES (%s, %s, %s, now())",
-                (migration.version, migration.name, migration.checksum),
+                "VALUES (1, 'core', %s, '2026-09-13T00:00:00Z')",
+                (CORE_CHECKSUM,),
             )
             runner = threading.Thread(
                 target=lambda: outcomes.append(apply_migrations(second, (migration,)))
@@ -253,5 +420,5 @@ def test_a_second_runner_waits_for_the_lock_and_then_skips(
         runner.join(timeout=10)
         assert not runner.is_alive()
         assert outcomes == [(MigrationOutcome(1, "core", "skipped"),)]
-        assert _applied(holder) == [(1, "core", migration.checksum)]
+        assert _applied(holder) == [(1, "core", CORE_CHECKSUM)]
         assert _tables(holder) == CORE_TABLES | {"schema_migration"}

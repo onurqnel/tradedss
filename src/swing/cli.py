@@ -15,13 +15,20 @@ from pathlib import Path
 import psycopg
 
 from swing.infrastructure.archive import RawArchive
-from swing.infrastructure.database import connect
+from swing.infrastructure.database import DatabaseSessionError, connect
 from swing.infrastructure.migrations import (
     MigrationError,
+    MigrationOutcome,
     apply_migrations,
     discover_migrations,
 )
-from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
+from swing.infrastructure.settings import (
+    DEFAULT_HOST,
+    HOST_VARIABLE,
+    REQUIRED_VARIABLES,
+    ConfigurationError,
+    DatabaseSettings,
+)
 from swing.ingestion.dataset import IngestionError, ingest_dataset
 
 DEFAULT_MIGRATIONS_DIR = Path("migrations")
@@ -43,8 +50,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="apply pending numbered migrations using the POSTGRES_* environment",
         description=(
             "Apply pending migrations from the migrations directory to the database named "
-            "by POSTGRES_HOST (default 127.0.0.1), POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER "
-            "and POSTGRES_PASSWORD. Applied files are checked by sha256 and never re-run."
+            f"by {HOST_VARIABLE} (default {DEFAULT_HOST}), {', '.join(REQUIRED_VARIABLES[:-1])} "
+            f"and {REQUIRED_VARIABLES[-1]}. Applied files are checked by sha256 and never "
+            "re-run; each outcome is printed as soon as it is committed."
         ),
     )
     upgrade.add_argument(
@@ -90,10 +98,12 @@ def _db_upgrade(arguments: argparse.Namespace) -> int:
     settings = DatabaseSettings.from_environment(os.environ)
     migrations = discover_migrations(arguments.migrations_dir)
     with connect(settings) as connection:
-        outcomes = apply_migrations(connection, migrations)
-    for outcome in outcomes:
-        print(f"{outcome.version:04d} {outcome.name} {outcome.status}")
+        apply_migrations(connection, migrations, on_outcome=_print_outcome)
     return 0
+
+
+def _print_outcome(outcome: MigrationOutcome) -> None:
+    print(f"{outcome.version:04d} {outcome.name} {outcome.status}", flush=True)
 
 
 def _ingest(arguments: argparse.Namespace) -> int:
@@ -127,11 +137,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigurationError as error:
         print(f"swing: {error}", file=sys.stderr)
         return 2
-    except (MigrationError, IngestionError) as error:
+    except (MigrationError, IngestionError, DatabaseSessionError) as error:
         print(f"swing: {error}", file=sys.stderr)
         return 1
     except psycopg.OperationalError as error:
         print(f"swing: database connection failed: {error}", file=sys.stderr)
+        return 1
+    except psycopg.Error as error:
+        print(f"swing: database error: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
     return result
 
