@@ -1,16 +1,18 @@
-"""Manifest-driven, file-only ingestion into the raw archive and PostgreSQL (issue #2).
+"""Manifest-driven, file-only ingestion into the raw archive and PostgreSQL (issues #2, #11).
 
-`ingest_dataset` reads every input named by a dataset manifest, checks its bytes against the
-manifest's hash before anything is written, stores the bytes content-addressed, records the
-raw object, loads the rows of that input in one transaction together with its
-`ingestion_attempt`, and registers the dataset manifest last. Identical bytes on a second
-run create no new object, row or revision; a file that fails its grammar keeps its raw
-object and a `rejected` attempt and writes no row. No provider, model, network or subprocess
-is involved: the inputs are local files and the manifest is data. When the caller already
-holds a transaction, the per-input transactions become savepoints and the caller commits.
+`ingest_dataset` validates the manifest (schema, contract, hash, rights, receipt metadata),
+checks the schema and the registered dataset identity, reads every input and compares its
+bytes with the manifest's hash before anything is written, then per input stores the bytes
+content-addressed, records the raw object, loads the rows in one transaction together with
+their `ingestion_attempt`, and registers the dataset manifest last. Identical bytes on a
+second run create no new object, row or revision; a file at fault keeps its raw object and a
+`rejected` attempt and writes no row; a fault of the manifest, the configuration or the
+infrastructure is an `IngestionError` with no attempt row. No provider, model, network or
+subprocess is involved: the inputs are local files and the manifest is data. When the
+caller already holds a transaction, the per-input transactions become savepoints and the
+caller commits.
 """
 
-import hashlib
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any, Final, final
 
 import psycopg
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, SchemaError
 from psycopg import Connection
 
 from swing.calculation.contracts import (
@@ -36,7 +38,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
-from swing.calculation.types import DatasetManifest
+from swing.calculation.types import DatasetManifest, SourceRecord
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.database import (
     StoredRecordConflict,
@@ -51,6 +53,7 @@ from swing.infrastructure.database import (
     insert_ingestion_attempt,
     insert_raw_object,
     insert_sector_membership,
+    registered_manifest_hash,
 )
 from swing.infrastructure.schemas import load_schema_validator
 from swing.ingestion.market_data import (
@@ -72,33 +75,43 @@ from swing.ingestion.text import (
 MANIFEST_SCHEMA_FILE_NAME: Final = "dataset-manifest.schema.json"
 NOTE_GRAMMAR_VERSION: Final = "markdown-note-v1"
 
-MEDIA_TYPES: Final = {
-    "instrument_file": "text/csv",
-    "identifier_history_file": "text/csv",
-    "sector_membership_file": "text/csv",
-    "bar_file": "text/csv",
-    "note": "text/markdown",
-    "claim": "application/json",
+
+@final
+@dataclass(frozen=True, slots=True)
+class InputKindSpec:
+    """The media type stored for a kind and its grammar version (None: the claim schema's id)."""
+
+    media_type: str
+    grammar_version: str | None
+
+
+# One descriptor per input kind, in load order: rows reference earlier rows (bars need
+# instruments, a claim needs its note). Reports go back in manifest order.
+INPUT_KINDS: Final[Mapping[str, InputKindSpec]] = {
+    "instrument_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    "identifier_history_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    "sector_membership_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    "bar_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    "note": InputKindSpec("text/markdown", NOTE_GRAMMAR_VERSION),
+    "claim": InputKindSpec("application/json", None),
 }
-# Rows reference earlier rows (bars need instruments, a claim needs its note), so inputs are
-# loaded by kind in this order and reported back in manifest order.
-LOAD_ORDER: Final = (
-    "instrument_file",
-    "identifier_history_file",
-    "sector_membership_file",
-    "bar_file",
-    "note",
-    "claim",
-)
+MEDIA_TYPES: Final[Mapping[str, str]] = {
+    kind: spec.media_type for kind, spec in INPUT_KINDS.items()
+}
 _ERROR_TEXT_LIMIT: Final = 2000
-_ROW_ERRORS: Final = (
+# The file's fault: recorded as its `rejected` attempt, then the run stops. Anything else
+# (infrastructure errors, the runner's own bugs, a manifest fault) is an `IngestionError`
+# with no attempt row.
+_REJECTED_ERRORS: Final = (
     BarFileError,
     ClaimValidationError,
     ContractError,
     NumericPolicyError,
     TimePolicyError,
     StoredRecordConflict,
-    psycopg.Error,
+    UnicodeDecodeError,
+    psycopg.IntegrityError,
+    psycopg.DataError,
 )
 
 
@@ -130,11 +143,48 @@ class IngestionReport:
 
 @final
 @dataclass(frozen=True, slots=True)
+class InputReceipt:
+    """The unhashed receipt metadata of one input, validated when the manifest is loaded."""
+
+    media_type: str
+    received_at: datetime
+    ready_at: datetime
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class TextMetadata:
+    """The text slice of the fixture block with every instant parsed and the rights gated."""
+
+    source: SourceRecord
+    content_revision_id: str
+    platform_content_id: str
+    language: str
+    published_at: datetime | None
+    edited_at: datetime | None
+    received_at: datetime
+    ready_at: datetime
+    retention_until: datetime | None
+    note_ref: str
+    extraction_run_id: str
+    extractor_type: str
+    model_identity: str | None
+    prompt_version: str | None
+    schema_version: str
+    started_at: datetime
+    finished_at: datetime
+    claim_ref: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class LoadedManifest:
     path: Path
     root: Path
     manifest: DatasetManifest
     document: dict[str, Any]
+    receipts: Mapping[str, InputReceipt]
+    text: TextMetadata
 
 
 type Counts = tuple[int, int, int]
@@ -145,18 +195,17 @@ type Loader = Callable[[Connection[tuple[Any, ...]], bytes, str], Counts]
 
 
 def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
-    """Read and validate a manifest file: schema, then the #1 contract and its hash."""
+    """Read and validate a manifest file: schema, the #1 contract and its hash, the rights,
+    then the receipt metadata and text references the hash does not cover."""
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(path.read_bytes().decode("utf-8"))
     except OSError as error:
         raise IngestionError(f"cannot read manifest {path}: {error}") from error
+    except UnicodeDecodeError as error:
+        raise IngestionError(f"manifest {path} is not UTF-8: {error}") from error
     except ValueError as error:
         raise IngestionError(f"manifest {path} is not valid JSON: {error}") from error
-    schema_path = schema_dir / MANIFEST_SCHEMA_FILE_NAME
-    try:
-        validator = load_schema_validator(schema_path)
-    except OSError as error:
-        raise IngestionError(f"cannot read manifest schema {schema_path}: {error}") from error
+    validator = _load_validator(schema_dir / MANIFEST_SCHEMA_FILE_NAME)
     errors = sorted(validator.iter_errors(document), key=lambda e: e.json_path)
     if errors:
         raise IngestionError(
@@ -177,22 +226,102 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
             numeric_policy_version=document["numeric_policy_version"],
             time_policy_version=document["time_policy_version"],
         )
-    except (ContractError, ValueError) as error:
+    except (ContractError, ValueError, TypeError) as error:
         raise IngestionError(f"manifest {path} violates the dataset contract: {error}") from error
     if manifest.manifest_hash != document["manifest_hash"]:
         raise IngestionError(
             f"manifest {path} declares manifest_hash {document['manifest_hash']} but its hashed "
             f"fields give {manifest.manifest_hash}"
         )
-    refs = {item.input_ref for item in manifest.inputs}
-    missing = sorted(refs - set(document["fixture"]["inputs"]))
-    if missing:
-        raise IngestionError(f"manifest {path} lacks fixture.inputs metadata for {missing}")
-    text = document["fixture"]["text"]
-    for name in (text["content_revision"]["input_ref"], text["extraction_run"]["claim_ref"]):
-        if name not in refs:
-            raise IngestionError(f"manifest {path} names {name} in fixture.text but not in inputs")
-    return LoadedManifest(path=path, root=path.parent, manifest=manifest, document=document)
+    fixture: Mapping[str, Any] = document["fixture"]
+    text = _text_metadata(fixture["text"], path)
+    refs = {item.input_ref: item.input_kind for item in manifest.inputs}
+    receipts: dict[str, InputReceipt] = {}
+    for item in manifest.inputs:
+        meta = fixture["inputs"].get(item.input_ref)
+        if meta is None:
+            raise IngestionError(
+                f"manifest {path} lacks fixture.inputs metadata for {item.input_ref}"
+            )
+        expected_media_type = INPUT_KINDS[item.input_kind].media_type
+        if meta["media_type"] != expected_media_type:
+            raise IngestionError(
+                f"{item.input_ref}: media_type {meta['media_type']!r} is not the {item.input_kind} "
+                f"media type {expected_media_type!r}"
+            )
+        received_at = _instant(meta["received_at"], item.input_ref)
+        ready_at = _instant(meta["ready_at"], item.input_ref)
+        if ready_at < received_at:
+            raise IngestionError(
+                f"{item.input_ref}: ready_at precedes received_at in the manifest metadata"
+            )
+        receipts[item.input_ref] = InputReceipt(expected_media_type, received_at, ready_at)
+    for name, kind in ((text.note_ref, "note"), (text.claim_ref, "claim")):
+        if refs.get(name) != kind:
+            raise IngestionError(
+                f"manifest {path} names {name} in fixture.text but not as a {kind} input"
+            )
+    return LoadedManifest(
+        path=path,
+        root=path.parent,
+        manifest=manifest,
+        document=document,
+        receipts=receipts,
+        text=text,
+    )
+
+
+def _text_metadata(text: Mapping[str, Any], path: Path) -> TextMetadata:
+    source = text["source"]
+    rights = source["rights"]
+    revision = text["content_revision"]
+    run = text["extraction_run"]
+    note_ref = str(revision["input_ref"])
+    claim_ref = str(run["claim_ref"])
+    # Rights gate (design 04 step 1, decided 2026-09-13): collection and storage must be
+    # permitted before a byte is archived; display gates the reports (#5); model
+    # transmission is a recorded decision while no model is called.
+    refused = [name for name in ("collection", "storage") if rights[name] is not True]
+    if refused:
+        raise IngestionError(
+            f"manifest {path}: source {source['source_id']} refuses {' and '.join(refused)}; "
+            "ingestion needs both rights and nothing was written"
+        )
+    try:
+        record = make_source_record(
+            source_id=source["source_id"],
+            platform=source["platform"],
+            platform_user_id=source["platform_user_id"],
+            display_name=source["display_name"],
+            rights_collection=rights["collection"],
+            rights_model_transmission=rights["model_transmission"],
+            rights_storage=rights["storage"],
+            rights_display=rights["display"],
+            rights_note=rights["note"],
+            rights_decided_at=_instant(rights["decided_at"], note_ref),
+        )
+    except (ContractError, TimePolicyError) as error:
+        raise IngestionError(f"manifest {path}: fixture.text.source: {error}") from error
+    return TextMetadata(
+        source=record,
+        content_revision_id=revision["content_revision_id"],
+        platform_content_id=revision["platform_content_id"],
+        language=revision["language"],
+        published_at=_optional_instant(revision["published_at"], note_ref),
+        edited_at=_optional_instant(revision["edited_at"], note_ref),
+        received_at=_instant(revision["received_at"], note_ref),
+        ready_at=_instant(revision["ready_at"], note_ref),
+        retention_until=_optional_instant(revision["retention_until"], note_ref),
+        note_ref=note_ref,
+        extraction_run_id=run["extraction_run_id"],
+        extractor_type=run["extractor_type"],
+        model_identity=run["model_identity"],
+        prompt_version=run["prompt_version"],
+        schema_version=run["schema_version"],
+        started_at=_instant(run["started_at"], claim_ref),
+        finished_at=_instant(run["finished_at"], claim_ref),
+        claim_ref=claim_ref,
+    )
 
 
 def ingest_dataset(
@@ -203,50 +332,45 @@ def ingest_dataset(
     schema_dir: Path,
 ) -> IngestionReport:
     loaded = load_manifest(manifest_path, schema_dir=schema_dir)
-    fixture: Mapping[str, Any] = loaded.document["fixture"]
-    feed_name = loaded.manifest.feed
+    manifest = loaded.manifest
     _require_schema(connection)
+    _require_free_or_same_identity(connection, manifest)
+    validator = _load_claim_validator(schema_dir / CLAIM_SCHEMA_FILE_NAME)
     payloads = _read_and_check_inputs(loaded)
-    validator = load_claim_schema(schema_dir / CLAIM_SCHEMA_FILE_NAME)
-    note_ref: str = fixture["text"]["content_revision"]["input_ref"]
-    try:
-        note_text = payloads[note_ref].decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise IngestionError(f"{note_ref}: the note is not UTF-8: {error}") from error
+    grammar = {
+        kind: spec.grammar_version or _schema_id(validator) for kind, spec in INPUT_KINDS.items()
+    }
     reports: dict[str, InputReport] = {}
-    for kind in LOAD_ORDER:
-        for item in loaded.manifest.inputs:
-            if item.input_kind != kind:
-                continue
-            meta = fixture["inputs"][item.input_ref]
+    for kind in INPUT_KINDS:
+        for item in _in_receipt_order(loaded, kind):
+            receipt = loaded.receipts[item.input_ref]
             reports[item.input_ref] = _ingest_input(
                 connection,
                 archive,
                 payloads[item.input_ref],
                 input_kind=kind,
                 input_ref=item.input_ref,
-                uri=_uri(loaded.manifest, item.input_ref),
-                provider=feed_name,
-                feed=feed_name if kind == "bar_file" else None,
-                grammar_version=_grammar_version(kind, validator),
-                received_at=_instant(meta["received_at"], item.input_ref),
-                ready_at=_instant(meta["ready_at"], item.input_ref),
+                uri=_uri(manifest, item.input_ref),
+                provider=manifest.feed,
+                feed=manifest.feed if kind == "bar_file" else None,
+                grammar_version=grammar[kind],
+                received_at=receipt.received_at,
+                ready_at=receipt.ready_at,
                 loader=_loader_for(
                     kind,
-                    feed=feed_name,
-                    fixture=fixture,
+                    loaded=loaded,
                     validator=validator,
-                    note_text=note_text,
-                    input_ref=item.input_ref,
+                    payloads=payloads,
+                    receipt=receipt,
                 ),
             )
     with connection.transaction():
-        registered = insert_dataset_manifest(connection, loaded.manifest)
+        registered = insert_dataset_manifest(connection, manifest)
     return IngestionReport(
-        dataset_id=loaded.manifest.dataset_id,
-        dataset_version=loaded.manifest.dataset_version,
-        manifest_hash=loaded.manifest.manifest_hash,
-        inputs=tuple(reports[item.input_ref] for item in loaded.manifest.inputs),
+        dataset_id=manifest.dataset_id,
+        dataset_version=manifest.dataset_version,
+        manifest_hash=manifest.manifest_hash,
+        inputs=tuple(reports[item.input_ref] for item in manifest.inputs),
         dataset_registered=registered,
     )
 
@@ -276,7 +400,7 @@ def ingest_bar_file(
         grammar_version=BAR_FILE_GRAMMAR_VERSION,
         received_at=received_at,
         ready_at=ready_at,
-        loader=_bar_loader(feed),
+        loader=_bar_loader(feed, received_at=received_at, ready_at=ready_at),
     )
 
 
@@ -295,27 +419,29 @@ def _ingest_input(
     ready_at: datetime,
     loader: Loader,
 ) -> InputReport:
-    started_at = datetime.now(UTC)
+    started_at = _now()
     try:
         stored = archive.store(data)
     except (RawArchiveError, OSError) as error:
         raise IngestionError(f"{input_ref}: cannot archive the raw bytes: {error}") from error
     content_hash = stored.content_hash
-    with connection.transaction():
-        raw_created = insert_raw_object(
-            connection,
-            make_raw_object_ref(
-                content_hash=content_hash,
-                uri=uri,
-                provider=provider,
-                media_type=MEDIA_TYPES[input_kind],
-                byte_length=len(data),
-                received_at=received_at,
-                ready_at=ready_at,
-            ),
+    try:
+        ref = make_raw_object_ref(
+            content_hash=content_hash,
+            uri=uri,
+            provider=provider,
+            media_type=INPUT_KINDS[input_kind].media_type,
+            byte_length=len(data),
+            received_at=received_at,
+            ready_at=ready_at,
         )
+        with connection.transaction():
+            raw_created = insert_raw_object(connection, ref)
+    except (ContractError, TimePolicyError, StoredRecordConflict) as error:
+        raise IngestionError(f"{input_ref}: the raw object cannot be recorded: {error}") from error
 
     def record(status: str, counts: Counts, error: str | None) -> None:
+        started, finished = _run_window(started_at, input_ref)
         insert_ingestion_attempt(
             connection,
             make_ingestion_attempt(
@@ -323,8 +449,8 @@ def _ingest_input(
                 input_kind=input_kind,
                 feed=feed,
                 grammar_version=grammar_version,
-                started_at=started_at,
-                finished_at=datetime.now(UTC),
+                started_at=started,
+                finished_at=finished,
                 status=status,
                 rows_read=counts[0],
                 revisions_inserted=counts[1],
@@ -337,8 +463,8 @@ def _ingest_input(
         with connection.transaction():
             counts = loader(connection, data, content_hash)
             record("succeeded", counts, None)
-    except (*_ROW_ERRORS, IngestionError) as error:
-        message = f"{type(error).__name__}: {error}"[:_ERROR_TEXT_LIMIT]
+    except _REJECTED_ERRORS as error:
+        message = _error_text(error)
         with connection.transaction():
             record("rejected", (0, 0, 0), message)
         raise IngestionError(f"{input_ref}: {message}") from error
@@ -353,14 +479,33 @@ def _ingest_input(
     )
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _run_window(started_at: datetime, input_ref: str) -> tuple[datetime, datetime]:
+    """Both clock reads of an attempt; a backwards step is an error, never a rejected file."""
+    finished_at = _now()
+    if finished_at < started_at:
+        raise IngestionError(
+            f"{input_ref}: the clock stepped backwards during ingestion "
+            f"({started_at.isoformat()} -> {finished_at.isoformat()}); no attempt was recorded"
+        )
+    return started_at, finished_at
+
+
+def _error_text(error: BaseException) -> str:
+    """The stored error text: the NUL byte is escaped so the record itself is storable."""
+    return f"{type(error).__name__}: {error}".replace("\x00", "\\x00")[:_ERROR_TEXT_LIMIT]
+
+
 def _loader_for(
     kind: str,
     *,
-    feed: str,
-    fixture: Mapping[str, Any],
+    loaded: LoadedManifest,
     validator: Draft202012Validator,
-    note_text: str,
-    input_ref: str,
+    payloads: Mapping[str, bytes],
+    receipt: InputReceipt,
 ) -> Loader:
     match kind:
         case "instrument_file":
@@ -382,61 +527,49 @@ def _loader_for(
                 ]
             )
         case "bar_file":
-            return _bar_loader(feed)
+            return _bar_loader(
+                loaded.manifest.feed, received_at=receipt.received_at, ready_at=receipt.ready_at
+            )
         case "note":
-            return _note_loader(fixture, input_ref)
+            return _note_loader(loaded.text)
         case "claim":
-            return _claim_loader(fixture, validator, note_text, input_ref)
+            return _claim_loader(loaded.text, validator, payloads[loaded.text.note_ref])
     raise IngestionError(f"unknown input kind {kind!r}")
 
 
-def _bar_loader(feed: str) -> Loader:
+def _bar_loader(feed: str, *, received_at: datetime, ready_at: datetime) -> Loader:
     def load(connection: Connection[tuple[Any, ...]], data: bytes, content_hash: str) -> Counts:
-        revisions = parse_bar_file(data, feed=feed, raw_object_hash=content_hash)
+        revisions = parse_bar_file(
+            data,
+            feed=feed,
+            raw_object_hash=content_hash,
+            received_at=received_at,
+            ready_at=ready_at,
+        )
         inserted, existing = insert_bar_revisions(connection, revisions)
         return (len(revisions), inserted, existing)
 
     return load
 
 
-def _note_loader(fixture: Mapping[str, Any], input_ref: str) -> Loader:
+def _note_loader(text: TextMetadata) -> Loader:
     def load(connection: Connection[tuple[Any, ...]], data: bytes, content_hash: str) -> Counts:
         data.decode("utf-8")  # a note is UTF-8 text; nothing in it is interpreted
-        text = fixture["text"]
-        source = text["source"]
-        rights = source["rights"]
-        revision = text["content_revision"]
-        if revision["input_ref"] != input_ref:
-            raise IngestionError(f"{input_ref} is not the note named by fixture.text")
-        ensure_source(
-            connection,
-            make_source_record(
-                source_id=source["source_id"],
-                platform=source["platform"],
-                platform_user_id=source["platform_user_id"],
-                display_name=source["display_name"],
-                rights_collection=rights["collection"],
-                rights_model_transmission=rights["model_transmission"],
-                rights_storage=rights["storage"],
-                rights_display=rights["display"],
-                rights_note=rights["note"],
-                rights_decided_at=_instant(rights["decided_at"], input_ref),
-            ),
-        )
+        ensure_source(connection, text.source)
         created = ensure_content_revision(
             connection,
             make_content_revision(
-                content_revision_id=revision["content_revision_id"],
-                source_id=source["source_id"],
-                platform_content_id=revision["platform_content_id"],
-                language=revision["language"],
-                published_at=_optional_instant(revision["published_at"], input_ref),
-                edited_at=_optional_instant(revision["edited_at"], input_ref),
-                received_at=_instant(revision["received_at"], input_ref),
-                ready_at=_instant(revision["ready_at"], input_ref),
+                content_revision_id=text.content_revision_id,
+                source_id=text.source.source_id,
+                platform_content_id=text.platform_content_id,
+                language=text.language,
+                published_at=text.published_at,
+                edited_at=text.edited_at,
+                received_at=text.received_at,
+                ready_at=text.ready_at,
                 raw_object_hash=content_hash,
                 content_hash=content_hash,
-                retention_until=_optional_instant(revision["retention_until"], input_ref),
+                retention_until=text.retention_until,
             ),
         )
         return (1, int(created), int(not created))
@@ -444,42 +577,36 @@ def _note_loader(fixture: Mapping[str, Any], input_ref: str) -> Loader:
     return load
 
 
-def _claim_loader(
-    fixture: Mapping[str, Any], validator: Draft202012Validator, note_text: str, input_ref: str
-) -> Loader:
+def _claim_loader(text: TextMetadata, validator: Draft202012Validator, note: bytes) -> Loader:
     def load(connection: Connection[tuple[Any, ...]], data: bytes, content_hash: str) -> Counts:
-        text = fixture["text"]
-        run = text["extraction_run"]
-        revision = text["content_revision"]
-        if run["claim_ref"] != input_ref:
-            raise IngestionError(f"{input_ref} is not the claim named by fixture.text")
+        note_text = note.decode("utf-8")  # the note loaded before the claim, so it decodes
         try:
             payload = json.loads(data.decode("utf-8"))
         except ValueError as error:
             raise ClaimValidationError(f"the claim file is not valid JSON: {error}") from error
         validated = validate_claim_payload(payload, validator=validator, source_text=note_text)
-        if validated.source_revision_id != revision["content_revision_id"]:
+        if validated.source_revision_id != text.content_revision_id:
             raise ClaimValidationError(
                 f"source_revision_id {validated.source_revision_id!r} is not the note's "
-                f"revision {revision['content_revision_id']!r}"
+                f"revision {text.content_revision_id!r}"
             )
-        if validated.extraction_run_id != run["extraction_run_id"]:
+        if validated.extraction_run_id != text.extraction_run_id:
             raise ClaimValidationError(
                 f"extraction_run_id {validated.extraction_run_id!r} is not the fixture run "
-                f"{run['extraction_run_id']!r}"
+                f"{text.extraction_run_id!r}"
             )
         ensure_extraction_run(
             connection,
             make_extraction_run(
-                extraction_run_id=run["extraction_run_id"],
-                extractor_type=run["extractor_type"],
-                model_identity=run["model_identity"],
-                prompt_version=run["prompt_version"],
-                schema_version=run["schema_version"],
-                input_hash=hashlib.sha256(note_text.encode("utf-8")).hexdigest(),
+                extraction_run_id=text.extraction_run_id,
+                extractor_type=text.extractor_type,
+                model_identity=text.model_identity,
+                prompt_version=text.prompt_version,
+                schema_version=text.schema_version,
+                input_hash=sha256_hex(note),
                 output_hash=content_hash,
-                started_at=_instant(run["started_at"], input_ref),
-                finished_at=_instant(run["finished_at"], input_ref),
+                started_at=text.started_at,
+                finished_at=text.finished_at,
             ),
         )
         created = insert_claim(
@@ -499,7 +626,7 @@ def _read_and_check_inputs(loaded: LoadedManifest) -> dict[str, bytes]:
             data = path.read_bytes()
         except OSError as error:
             raise IngestionError(f"{item.input_ref}: cannot read {path}: {error}") from error
-        actual = hashlib.sha256(data).hexdigest()
+        actual = sha256_hex(data)
         if actual != item.content_hash:
             raise IngestionError(
                 f"{item.input_ref}: the file hashes to {actual}, the manifest records "
@@ -509,28 +636,72 @@ def _read_and_check_inputs(loaded: LoadedManifest) -> dict[str, bytes]:
     return payloads
 
 
+def _in_receipt_order(loaded: LoadedManifest, kind: str) -> list[Any]:
+    """The inputs of one kind ordered as they were received, then ready, then by manifest."""
+    position = {item.input_ref: index for index, item in enumerate(loaded.manifest.inputs)}
+    return sorted(
+        (item for item in loaded.manifest.inputs if item.input_kind == kind),
+        key=lambda item: (
+            loaded.receipts[item.input_ref].received_at,
+            loaded.receipts[item.input_ref].ready_at,
+            position[item.input_ref],
+        ),
+    )
+
+
 def _require_schema(connection: Connection[tuple[Any, ...]]) -> None:
-    """Check inside its own transaction so an idle connection stays idle afterwards."""
+    """Probe through the session's search path, inside its own transaction, so an idle
+    connection stays idle afterwards and a role-named schema resolves like the runner's."""
     with connection.transaction():
-        row = connection.execute("SELECT to_regclass('public.ingestion_attempt')").fetchone()
+        row = connection.execute("SELECT to_regclass('ingestion_attempt')").fetchone()
     if row is None or row[0] is None:
         raise IngestionError(
             "the ingestion tables are missing; run `swing db upgrade` before `swing ingest`"
         )
 
 
+def _require_free_or_same_identity(
+    connection: Connection[tuple[Any, ...]], manifest: DatasetManifest
+) -> None:
+    """One `(dataset_id, dataset_version)` names one manifest hash; refuse before any write."""
+    with connection.transaction():
+        registered = registered_manifest_hash(
+            connection, manifest.dataset_id, manifest.dataset_version
+        )
+    if registered is not None and registered != manifest.manifest_hash:
+        raise IngestionError(
+            f"dataset {manifest.dataset_id} {manifest.dataset_version} is registered under "
+            f"manifest_hash {registered}; this manifest hashes to {manifest.manifest_hash}; "
+            "bump dataset_version; nothing was written"
+        )
+
+
+def _load_validator(path: Path) -> Draft202012Validator:
+    try:
+        return load_schema_validator(path)
+    except OSError as error:
+        raise IngestionError(f"cannot read schema {path}: {error}") from error
+    except (ValueError, SchemaError) as error:
+        raise IngestionError(f"schema {path} is not a valid JSON schema: {error}") from error
+
+
+def _load_claim_validator(path: Path) -> Draft202012Validator:
+    try:
+        return load_claim_schema(path)
+    except OSError as error:
+        raise IngestionError(f"cannot read claim schema {path}: {error}") from error
+    except (ValueError, SchemaError) as error:
+        raise IngestionError(f"claim schema {path} is not a valid JSON schema: {error}") from error
+
+
+def _schema_id(validator: Draft202012Validator) -> str:
+    schema = validator.schema
+    schema_id = schema.get("$id") if isinstance(schema, Mapping) else None
+    return str(schema_id) if schema_id else CLAIM_SCHEMA_FILE_NAME
+
+
 def _counts(created: list[bool]) -> Counts:
     return (len(created), sum(created), len(created) - sum(created))
-
-
-def _grammar_version(kind: str, validator: Draft202012Validator) -> str:
-    if kind == "claim":
-        schema = validator.schema
-        schema_id = schema.get("$id") if isinstance(schema, Mapping) else None
-        return str(schema_id) if schema_id else CLAIM_SCHEMA_FILE_NAME
-    if kind == "note":
-        return NOTE_GRAMMAR_VERSION
-    return BAR_FILE_GRAMMAR_VERSION
 
 
 def _uri(manifest: DatasetManifest, input_ref: str) -> str:
@@ -552,3 +723,16 @@ def _instant(text: object, input_ref: str) -> datetime:
 
 def _optional_instant(text: object, input_ref: str) -> datetime | None:
     return None if text is None else _instant(text, input_ref)
+
+
+__all__ = [
+    "INPUT_KINDS",
+    "MEDIA_TYPES",
+    "IngestionError",
+    "IngestionReport",
+    "InputReport",
+    "LoadedManifest",
+    "ingest_bar_file",
+    "ingest_dataset",
+    "load_manifest",
+]

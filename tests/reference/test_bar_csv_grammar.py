@@ -21,6 +21,9 @@ from swing.ingestion.market_data import (
 )
 
 RAW_HASH = "0" * 64
+# The raw object carrying the rows: every row is received and ready no later than it.
+OBJECT_RECEIVED = datetime(2026, 9, 12, 0, 0, tzinfo=UTC)
+OBJECT_READY = datetime(2026, 9, 12, 0, 1, tzinfo=UTC)
 CLOSED_BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 HEADER = (
     "instrument_id,timeframe,price_basis,interval_start,interval_end,open,high,low,close,"
@@ -47,7 +50,13 @@ def test_the_grammar_version_is_pinned() -> None:
 
 
 def test_a_row_becomes_one_revision_with_the_source_texts_hashed() -> None:
-    (revision,) = parse_bar_file(_file(ROW), feed="fixture", raw_object_hash=RAW_HASH)
+    (revision,) = parse_bar_file(
+        _file(ROW),
+        feed="fixture",
+        raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
+    )
     assert revision.key.instrument_id == "AAPL-SYN"
     assert revision.key.feed == "fixture"
     assert revision.key.timeframe is Timeframe.DAY
@@ -77,15 +86,35 @@ def test_reordered_columns_load_the_identical_revision() -> None:
     values = ROW.split(",")
     order = list(reversed(range(len(names))))
     reordered = _file(",".join(values[i] for i in order), header=",".join(names[i] for i in order))
-    assert parse_bar_file(reordered, feed="fixture", raw_object_hash=RAW_HASH) == parse_bar_file(
-        _file(ROW), feed="fixture", raw_object_hash=RAW_HASH
+    assert parse_bar_file(
+        reordered,
+        feed="fixture",
+        raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
+    ) == parse_bar_file(
+        _file(ROW),
+        feed="fixture",
+        raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
     )
 
 
 def test_an_offset_receipt_time_equals_its_utc_form_and_stays_out_of_the_hash() -> None:
-    (with_offset,) = parse_bar_file(_file(ROW), feed="fixture", raw_object_hash=RAW_HASH)
+    (with_offset,) = parse_bar_file(
+        _file(ROW),
+        feed="fixture",
+        raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
+    )
     (in_utc,) = parse_bar_file(
-        _file(_row(received_at="2026-09-08T20:00:05Z")), feed="fixture", raw_object_hash=RAW_HASH
+        _file(_row(received_at="2026-09-08T20:00:05Z")),
+        feed="fixture",
+        raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
     )
     assert with_offset == in_utc
     assert in_utc.content_hash == CLOSED_BAR_HASH
@@ -96,6 +125,8 @@ def test_identifiers_are_kept_verbatim() -> None:
         _file(_row(instrument_id="BRK.B"), _row(instrument_id="0SYN6")),
         feed="fixture",
         raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
     )
     assert [r.key.instrument_id for r in revisions] == ["BRK.B", "0SYN6"]
 
@@ -120,6 +151,8 @@ def test_a_gap_is_simply_absent_and_an_open_bar_is_marked() -> None:
         ),
         feed="fixture",
         raw_object_hash=RAW_HASH,
+        received_at=OBJECT_RECEIVED,
+        ready_at=OBJECT_READY,
     )
     assert [r.key.interval_start.day for r in revisions] == [8, 10, 11]
     assert [r.is_closed for r in revisions] == [True, True, False]
@@ -163,11 +196,31 @@ def test_a_gap_is_simply_absent_and_an_open_bar_is_marked() -> None:
         pytest.param(_file(ROW, ROW), id="duplicate identical rows"),
         pytest.param(_file(ROW, _row(close="101.55")), id="duplicate key different content"),
         pytest.param(_file(ROW)[:-1] + b"\xff\n", id="not utf-8"),
+        pytest.param(_file(ROW).replace(b"instrument_id,", b"instrument_id\x00,"), id="NUL header"),
+        pytest.param(_file(_row(instrument_id="X\x00")), id="NUL value"),
+        pytest.param(_file(ROW, 'X,"' + "x" * 140_000), id="csv field over the parser limit"),
+        pytest.param(
+            _file(_row(received_at="2026-09-12T00:00:01Z", ready_at="2026-09-12T00:00:01Z")),
+            id="row received after the raw object",
+        ),
+        pytest.param(
+            _file(_row(ready_at="2026-09-12T00:01:01Z")), id="row ready after the raw object"
+        ),
+        pytest.param(
+            _file(_row(received_at="2026-09-08T19:58:00Z", ready_at="2026-09-08T19:59:00Z")),
+            id="closed bar ready before its interval ends",
+        ),
     ],
 )
 def test_malformed_files_are_rejected_as_a_whole(data: bytes) -> None:
     with pytest.raises(BarFileError):
-        parse_bar_file(data, feed="fixture", raw_object_hash=RAW_HASH)
+        parse_bar_file(
+            data,
+            feed="fixture",
+            raw_object_hash=RAW_HASH,
+            received_at=OBJECT_RECEIVED,
+            ready_at=OBJECT_READY,
+        )
 
 
 def test_the_error_names_the_offending_row_number() -> None:
@@ -183,6 +236,8 @@ def test_the_error_names_the_offending_row_number() -> None:
             ),
             feed="fixture",
             raw_object_hash=RAW_HASH,
+            received_at=OBJECT_RECEIVED,
+            ready_at=OBJECT_READY,
         )
 
 

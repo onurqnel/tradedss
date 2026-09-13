@@ -2,7 +2,8 @@
 
 A missing configuration skips the `postgres`-marked tests with a reason that names the
 variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded
-verification run cannot pass by skipping.
+verification run cannot pass by skipping. `module_database` serves the read-only tests of one
+module from a single throwaway database.
 """
 
 import itertools
@@ -30,16 +31,26 @@ def database_settings() -> DatabaseSettings:
         pytest.skip(f"PostgreSQL tests skipped, not passed: {error}")
 
 
+def _throwaway_database(settings: DatabaseSettings) -> Iterator[DatabaseSettings]:
+    name = f"swing_test_{os.getpid()}_{next(_counter)}"
+    with connect(settings, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(name)))
+        try:
+            yield replace(settings, dbname=name)
+        finally:
+            admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
 @pytest.fixture
 def isolated_database(database_settings: DatabaseSettings) -> Iterator[DatabaseSettings]:
     """Create a fresh database for one test and drop it afterwards, sessions included."""
-    name = f"swing_test_{os.getpid()}_{next(_counter)}"
-    with connect(database_settings, autocommit=True) as admin:
-        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(name)))
-        try:
-            yield replace(database_settings, dbname=name)
-        finally:
-            admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+    yield from _throwaway_database(database_settings)
+
+
+@pytest.fixture(scope="module")
+def module_database(database_settings: DatabaseSettings) -> Iterator[DatabaseSettings]:
+    """One fresh database for the read-only tests of a module; dropped after the module."""
+    yield from _throwaway_database(database_settings)
 
 
 @pytest.fixture

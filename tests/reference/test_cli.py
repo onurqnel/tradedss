@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from psycopg import errors
 
 import swing.cli
 from swing.infrastructure.database import DatabaseSessionError
@@ -222,3 +223,67 @@ def test_ingest_loads_the_demo_fixtures_and_reports_each_input(
     absent = str(ROOT / "fixtures" / "absent" / "manifest.json")
     assert swing.cli.main(["ingest", "--manifest", absent, "--raw-dir", raw_dir]) == 1
     assert "absent" in capsys.readouterr().err
+
+
+def test_a_database_error_during_a_command_exits_one_without_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "not-a-real-secret"))
+
+    class _Connection:
+        def __enter__(self) -> _Connection:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(swing.cli, "connect", lambda settings: _Connection())
+
+    def cancelled(*args: Any, **kwargs: Any) -> Any:
+        raise errors.QueryCanceled("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(swing.cli, "ingest_dataset", cancelled)
+    assert (
+        swing.cli.main(["ingest", "--manifest", str(MANIFEST), "--schema-dir", str(SCHEMA_DIR)])
+        == 1
+    )
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: database error: QueryCanceled")
+    assert "Traceback" not in captured.err
+
+
+@pytest.mark.postgres
+def test_a_manifest_or_schema_fault_exits_one_naming_it(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    import json
+    import shutil
+
+    _configure(monkeypatch, isolated_database)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    capsys.readouterr()
+    raw_dir = str(tmp_path / "raw")
+    schema_dir = tmp_path / "schemas"
+    schema_dir.mkdir()
+    shutil.copy(SCHEMA_DIR / "dataset-manifest.schema.json", schema_dir)
+    arguments = ["ingest", "--manifest", str(MANIFEST), "--raw-dir", raw_dir, "--schema-dir"]
+    assert swing.cli.main([*arguments, str(schema_dir)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: ") and "extraction.schema.json" in captured.err
+    assert "Traceback" not in captured.err
+    copy = tmp_path / "demo"
+    shutil.copytree(MANIFEST.parent, copy)
+    document = json.loads((copy / "manifest.json").read_text(encoding="utf-8"))
+    document["fixture"]["text"]["source"]["rights"]["storage"] = False
+    (copy / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+    assert (
+        swing.cli.main(["ingest", "--manifest", str(copy / "manifest.json"), "--raw-dir", raw_dir])
+        == 1
+    )
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: ") and "storage" in captured.err
+    assert captured.out == ""
+    assert not Path(raw_dir).exists()

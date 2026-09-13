@@ -24,7 +24,7 @@ from swing.calculation.contracts import (
     make_sector_membership,
 )
 from swing.calculation.numeric import MarketDecimalText, NumericPolicyError
-from swing.calculation.timebase import TimePolicyError, parse_instant_text
+from swing.calculation.timebase import TimePolicyError, canonical_instant_text, parse_instant_text
 from swing.calculation.types import (
     BarKey,
     BarRevision,
@@ -106,14 +106,36 @@ class BarFileError(ValueError):
     """The file as a whole is rejected; the message names the first offending row."""
 
 
-def parse_bar_file(data: bytes, *, feed: str, raw_object_hash: str) -> tuple[BarRevision, ...]:
-    """Read every row as a `BarRevision`; a duplicate logical key in one file rejects the file."""
+def parse_bar_file(
+    data: bytes,
+    *,
+    feed: str,
+    raw_object_hash: str,
+    received_at: datetime | None = None,
+    ready_at: datetime | None = None,
+) -> tuple[BarRevision, ...]:
+    """Read every row as a `BarRevision`; a duplicate logical key in one file rejects the file.
+
+    `received_at` and `ready_at` are the raw object's when the caller has them (ingestion
+    does; the replay re-reads bytes ingestion accepted): a row received or ready after the
+    object that carries it contradicts its own receipt and rejects the file (issue #11).
+    """
     revisions: list[BarRevision] = []
     seen: set[BarKey] = set()
     for number, row in _rows(data, BAR_COLUMNS):
         revision = _guard(
             number, row, lambda r: _bar_revision(r, feed=feed, raw_object_hash=raw_object_hash)
         )
+        if received_at is not None and revision.received_at > received_at:
+            raise BarFileError(
+                f"row {number}: received_at {canonical_instant_text(revision.received_at)} is "
+                f"after the raw object's received_at {canonical_instant_text(received_at)}"
+            )
+        if ready_at is not None and revision.ready_at > ready_at:
+            raise BarFileError(
+                f"row {number}: ready_at {canonical_instant_text(revision.ready_at)} is after "
+                f"the raw object's ready_at {canonical_instant_text(ready_at)}"
+            )
         if revision.key in seen:
             raise BarFileError(
                 f"row {number}: duplicate logical key {bar_logical_key_text(revision.key)} "
@@ -288,23 +310,32 @@ def _rows(data: bytes, columns: Sequence[str]) -> list[tuple[int, dict[str, str]
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise BarFileError(f"the file is not UTF-8: {error}") from error
+    if "\x00" in text:
+        raise BarFileError(f"the file contains a NUL byte at offset {text.index(chr(0))}")
     reader = csv.reader(io.StringIO(text, newline=""))
     try:
         header = next(reader)
     except StopIteration:
         raise BarFileError("the file is empty") from None
+    except csv.Error as error:
+        raise BarFileError(f"the csv structure is invalid: {error}") from error
     if sorted(header) != sorted(columns):
         raise BarFileError(
             f"the header must name exactly the columns {', '.join(columns)} in any order; "
             f"got {', '.join(header) or '(nothing)'}"
         )
     rows: list[tuple[int, dict[str, str]]] = []
-    for number, values in enumerate(reader, start=2):
-        if len(values) != len(header):
-            raise BarFileError(
-                f"row {number} has {len(values)} fields, the header has {len(header)}"
-            )
-        rows.append((number, dict(zip(header, values, strict=True))))
+    try:
+        for number, values in enumerate(reader, start=2):
+            if len(values) != len(header):
+                raise BarFileError(
+                    f"row {number} has {len(values)} fields, the header has {len(header)}"
+                )
+            rows.append((number, dict(zip(header, values, strict=True))))
+    except csv.Error as error:
+        raise BarFileError(
+            f"row {reader.line_num}: the csv structure is invalid: {error}"
+        ) from error
     if not rows:
         raise BarFileError("the file has a header and no rows")
     return rows
