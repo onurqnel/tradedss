@@ -287,6 +287,9 @@ COMPARED_COLUMNS = {
         "started_at",
         "finished_at",
     ),
+    # issue #5, owner decision 7: the approval and the validity lie outside the hashed
+    # definition and the owner approves a version in place, so only the hash is compared
+    "setup_version": ("definition_hash",),
 }
 KEY_COLUMNS = {
     "raw_object": ("content_hash",),
@@ -296,6 +299,7 @@ KEY_COLUMNS = {
     "source": ("source_id",),
     "content_revision": ("content_revision_id",),
     "extraction_run": ("extraction_run_id",),
+    "setup_version": ("setup_id", "setup_version"),
 }
 KNOWN_AT = datetime(2025, 1, 1, tzinfo=UTC)
 

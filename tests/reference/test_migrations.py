@@ -83,6 +83,14 @@ INGESTION_TEXT_TABLES = {
     "claim",
 }
 
+# migrations/0005_run_results.sql (issue #5): the stored run results beside the 0001 tables.
+RUN_RESULTS_TABLES = {
+    "calculation_result",
+    "funnel_evaluation",
+    "watchlist_row",
+    "reclaim_evaluation",
+}
+
 
 def _without_comments_and_literals(sql: str) -> str:
     return re.sub(
@@ -248,7 +256,9 @@ def test_upgrade_creates_the_core_tables(db_connection: Connection[tuple[Any, ..
     assert [(o.version, o.name, o.status) for o in outcomes] == [
         (version, name, "applied") for version, name, _ in REPOSITORY_MIGRATIONS
     ]
-    assert _tables(db_connection) == CORE_TABLES | INGESTION_TEXT_TABLES | {"schema_migration"}
+    assert _tables(db_connection) == (
+        CORE_TABLES | INGESTION_TEXT_TABLES | RUN_RESULTS_TABLES | {"schema_migration"}
+    )
     assert _applied(db_connection) == REPOSITORY_MIGRATIONS
 
 
