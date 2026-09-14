@@ -29,6 +29,7 @@ htmlcov/
 .cache/
 .tools/
 .local/
+.planning/
 artifacts/
 build/
 dist/

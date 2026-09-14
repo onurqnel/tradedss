@@ -45,6 +45,7 @@
     "vercel@claude-plugins-official": false,
     "stripe@claude-plugins-official": false,
     "sentry@claude-plugins-official": false,
-    "resend@claude-plugins-official": false
+    "resend@claude-plugins-official": false,
+    "superpowers@claude-plugins-official": false
   }
 }

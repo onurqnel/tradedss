@@ -139,6 +139,24 @@
   passed when it was not run. Do not commit, push or edit an issue unless the
   owner asks.
 
+## Plugin skills
+
+- This file, the issue and the ADR outrank every plugin skill.
+  mattpocock-skills runs the owner's decision rounds (`grilling`), test-first
+  work (`tdd`), a failure you cannot explain (`diagnosing-bugs`) and the review
+  against the issue (`mattpocock-skills:code-review`); ponytail sizes the
+  implementation; planning-with-files carries an issue across sessions.
+- ponytail trims the implementation only. The tests an issue asks for and the
+  Done / Not done report are explicitly requested, and a decision-class
+  question reaches the owner before the code it decides. Each `ponytail:`
+  comment a change adds reappears under Not done.
+- A decision `domain-modeling` would file under `docs/adr/` becomes a dated
+  section of the ADR, under the three triggers above.
+- A planning-with-files plan lives under `.planning/` (ignored by git); like a
+  session summary, it is never the record.
+- mattpocock's `/implement`, `/to-spec`, `/to-tickets`, `/triage` and
+  `/wayfinder` commit or write to GitHub, so they run only on the owner's ask.
+
 ## Instruction files
 
 - Add a directory `CLAUDE.md` only when its rules genuinely diverge from this

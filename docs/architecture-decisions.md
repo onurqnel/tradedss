@@ -103,13 +103,20 @@ module calls a provider or a model.
   Gmail, Google Drive and Google Calendar connectors by server name and sets
   `disableClaudeAiConnectors`, and disables the user-scope `github`,
   `supabase`, `vercel`, `stripe`, `sentry` and `resend` plugins for this
-  project. `.claude/settings.local.json` and `.claude/*.local.*` are ignored
-  by git. `scripts/check_scaffold.py` parses the file as JSON.
+  project, and since 2026-09-14 also `superpowers` (2026-09-14 below).
+  `.claude/settings.local.json` and `.claude/*.local.*` are ignored by git.
+  `scripts/check_scaffold.py` parses the file as JSON.
 - `.claude/skills/work-issue/SKILL.md` is the only project skill. It fixes
   the reading order, the measure-first and hand-computed-expected-value
   steps, the verification command set with exit codes, the worklog entry
   shape and the Done / Not done report for one GitHub issue. Only the user
-  triggers it (`disable-model-invocation: true`). No hooks, no subagents.
+  triggers it (`disable-model-invocation: true`). Since 2026-09-14 it calls
+  plugin skills at its steps, and its review step starts two read-only
+  subagents; it defines no hooks.
+- The user-scope plugins `planning-with-files`, `ponytail` and
+  `mattpocock-skills` serve this repository with one skill per job under the
+  "Plugin skills" section of the root `CLAUDE.md`; the first two run hooks
+  that only add context (2026-09-14 below).
 - No database or market-data MCP server. Any API token stays in the process
   environment, never in a file the agent reads.
 
@@ -117,7 +124,9 @@ module calls a provider or a model.
 
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
-  jobs. Claude Code hooks and subagents (2026-09-09 below).
+  jobs. Claude Code hooks defined in the project settings (2026-09-09 below);
+  plugin hooks that only add context and read-only subagents started by
+  skills left this list on 2026-09-14 (below).
 - Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
   deployment, queue workers, notifications, multi-user access and provider
   SDKs. The local demo is the issue backlog (#6–#8; the work order is in
@@ -1305,3 +1314,68 @@ adapters of decision 8.
 
 Status: implemented and verified on 2026-09-13 (worklog entry of that date); the canonical
 output contract, the #4 fixture literals and the demo manifest hash are unchanged.
+
+## Plugin skills: planning-with-files, ponytail and mattpocock-skills (2026-09-14)
+
+**Decision:** three user-scope plugins serve this repository with one skill
+per job, and `superpowers`, whose skills and SessionStart instructions claim
+the same jobs, is disabled for the project. The owner asked how to use the
+three together; a read of their skills and hook scripts showed each default
+contradicting a rule here. The owner took four decisions on 2026-09-14, each
+the recommended option: `superpowers` off in this repository; the rules in
+`CLAUDE.md` and `/work-issue`; planning-with-files only for an issue that
+spans sessions; the deferral of hooks and subagents narrowed. The optional
+extras (a `CONTEXT.md` glossary, ponytail's statusline badge, a
+`/ponytail-audit` pass) were left open, so none was added. Triggers: a fixed
+parameter changes (the disabled-plugin list and the `/work-issue` bullet under
+"Local infrastructure and agent tooling"), and scope leaves the Deferred list.
+
+- **Jobs.** mattpocock-skills: `grilling` for the owner's decisions, asked
+  through AskUserQuestion; `tdd` for the reference tests at the seams the
+  owner agreed; `diagnosing-bugs` for a failure without an explanation;
+  `code-review` for the Spec and Standards review of the diff against the
+  issue. ponytail at its default level `full` sizes the implementation.
+  planning-with-files keeps one named plan per multi-session issue under
+  `.planning/`, ignored by git. The built-in `/code-review` stays the owner's
+  correctness review.
+- **Precedence** (the "Plugin skills" section of the root `CLAUDE.md`). The
+  root rules, the issue and this file outrank a plugin skill. The tests an
+  issue asks for and the Done / Not done report fall under ponytail's
+  "explicitly requested" exemption, a decision-class question reaches the
+  owner before code, and a `ponytail:` comment reappears under Not done. A
+  decision `domain-modeling` would file under `docs/adr/` becomes a dated
+  section here. `/implement`, `/to-spec`, `/to-tickets`, `/triage` and
+  `/wayfinder` commit or write to GitHub and run only on the owner's ask.
+- **`/work-issue`.** It starts or resumes a plan for an issue that spans
+  sessions, asks the open decisions and the test seams as one `grilling`
+  round, and calls `tdd` in step 3. A new step 5 runs
+  `mattpocock-skills:code-review` on `git diff HEAD` plus the untracked
+  files, because nothing is committed at that point and the skill's
+  `<fixed-point>...HEAD` diff would be empty. Recording lists the change's
+  `ponytail:` markers under Not done and, with a plan, carries the plan's
+  content into the worklog and this file before deleting it. Step 1 also
+  names the `src/swing/reporting/` instruction file that #5 added.
+- **Scope leaving Deferred.** Hooks of user-scope plugins that only add
+  context: ponytail's SessionStart, SubagentStart and UserPromptSubmit hooks,
+  and planning-with-files' lifecycle hooks, which stay silent without a plan
+  and only advise at Stop unless a plan opts into gated mode. Read-only
+  subagents started by skills: the two review subagents of `code-review` and
+  the fact look-ups of `grilling`. The 2026-09-09 reason stands: a hook is a
+  convenience, not a security boundary, and none of these enforces a rule of
+  this file.
+- **Measured** (scratchpad probe, 2026-09-14). The init script run with the
+  name `issue-6` creates `.planning/2026-09-14-issue-6/` with the three
+  planning files and points `.planning/.active_plan` at it. With one plan the
+  UserPromptSubmit hook injects it; with a second plan directory the resolver
+  returns nothing and the hook injects only a notice asking for `PLAN_ID`,
+  hence the deletion at close. ponytail keeps its level in one machine-wide
+  file, `~/.claude/.ponytail-active` (`full`), which the SubagentStart hook of
+  every session reads.
+
+What stays deferred: hooks defined in `.claude/settings.json`, hosted or
+scheduled agent automation, planning-with-files' autonomous and gated modes
+with `/plan-goal` and `/plan-loop`, and the mattpocock skills that commit or
+write to GitHub unless the owner asks.
+
+Status: configured on 2026-09-14; the verification is in the worklog entry of
+that date.
