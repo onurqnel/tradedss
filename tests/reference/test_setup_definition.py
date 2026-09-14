@@ -141,3 +141,15 @@ def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:
     broken.write_text('{"setup_id": "x"}', encoding="utf-8")
     with pytest.raises(SetupFileError, match="setup_version"):
         load_setup_file(broken, schema_dir=SCHEMA_DIR)
+
+
+def test_loader_names_a_deeply_nested_file_instead_of_a_recursion_error(tmp_path: Path) -> None:
+    # Review of #5 (A2-2): 100 000 nested arrays overflow the JSON decoder with a
+    # RecursionError, which is not a ValueError (measured 2026-09-14); the loader names the file
+    deep = tmp_path / "deep.json"
+    deep.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
+    with pytest.raises(SetupFileError) as raised:
+        load_setup_file(deep, schema_dir=SCHEMA_DIR)
+    assert str(raised.value) == (
+        f"{deep}: the setup file is nested too deeply to be a setup definition"
+    )

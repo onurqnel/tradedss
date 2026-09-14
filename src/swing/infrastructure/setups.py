@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 from typing import Final
 
+from jsonschema import SchemaError
+
 from swing.calculation.contracts import ContractError
 from swing.calculation.setup import SetupDefinition, setup_definition_from_document
 from swing.infrastructure.schemas import first_error_text, load_schema_validator
@@ -21,11 +23,20 @@ class SetupFileError(ValueError):
 
 
 def load_setup_file(path: Path, *, schema_dir: Path) -> SetupDefinition:
-    validator = load_schema_validator(schema_dir / SETUP_SCHEMA_FILE_NAME)
+    schema_path = schema_dir / SETUP_SCHEMA_FILE_NAME
+    try:
+        validator = load_schema_validator(schema_path)
+    except (OSError, ValueError, SchemaError) as error:
+        # one error boundary per command (#11): a missing or broken schema names the file
+        raise SetupFileError(f"{schema_path}: cannot load the setup schema: {error}") from None
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise SetupFileError(f"{path}: cannot read the setup file: {error}") from error
+    except RecursionError as error:
+        raise SetupFileError(
+            f"{path}: the setup file is nested too deeply to be a setup definition"
+        ) from error
     error_text = first_error_text(validator, document, SETUP_SCHEMA_FILE_NAME)
     if error_text is not None:
         raise SetupFileError(f"{path}: {error_text}")

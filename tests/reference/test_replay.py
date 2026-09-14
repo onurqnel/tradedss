@@ -697,3 +697,20 @@ def test_a_record_file_that_is_not_utf_8_is_named_as_such(tmp_path: Path) -> Non
     path.write_bytes(b'{"record_version": "\xe9"}')
     with pytest.raises(RecordError, match="UTF-8"):
         load_run_record(path)
+
+
+def test_a_record_file_with_a_text_that_is_not_valid_unicode_is_a_record_error(
+    dataset: DatasetManifest, tmp_path: Path
+) -> None:
+    # A lone surrogate escape (\ud800) is valid JSON and is written back byte-identical in the
+    # canonical form, but encoding it as UTF-8 raises UnicodeEncodeError (measured 2026-09-14);
+    # the execution block lies outside every hash, so only the text check can refuse it.
+    document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    document["execution"]["calculation_run_id"] = "run-\ud800"
+    path = tmp_path / "run.json"
+    path.write_bytes(canonical_json_bytes(document))
+    assert b'"calculation_run_id":"run-\\ud800"' in path.read_bytes()
+    with pytest.raises(RecordError, match="not valid Unicode") as caught:
+        load_run_record(path)
+    assert str(path) in str(caught.value)
+    str(caught.value).encode("utf-8")

@@ -265,7 +265,32 @@ def load_run_record(path: Path) -> RunRecord:
         raise RecordError(f"the run record {path} is nested too deeply to be a record") from error
     if not isinstance(document, dict):
         raise RecordError(f"the run record {path} must hold a JSON object")
+    if not _encodes_as_utf_8(document):
+        raise RecordError(
+            f"the run record {path} holds a text that is not valid Unicode "
+            "(a lone surrogate escape)"
+        )
     return run_record_from_document(document)
+
+
+def _encodes_as_utf_8(document: object) -> bool:
+    # A lone surrogate escape such as \ud800 decodes as JSON, but a key or string holding one can
+    # never be printed or written as UTF-8 later (measured 2026-09-14). The walk keeps its own
+    # stack, so no nesting the decoder accepted can overflow it.
+    pending: list[object] = [document]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, str):
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, dict):
+            pending.extend(value)
+            pending.extend(value.values())
+    return True
 
 
 def _from_document(document: Mapping[str, object]) -> RunRecord:

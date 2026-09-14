@@ -229,6 +229,8 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
         raise IngestionError(f"manifest {path} is not UTF-8: {error}") from error
     except ValueError as error:
         raise IngestionError(f"manifest {path} is not valid JSON: {error}") from error
+    except RecursionError as error:
+        raise IngestionError(f"manifest {path} is nested too deeply to be a manifest") from error
     validator = _load_validator(schema_dir / MANIFEST_SCHEMA_FILE_NAME, "schema")
     errors = sorted(validator.iter_errors(document), key=lambda e: e.json_path)
     if errors:

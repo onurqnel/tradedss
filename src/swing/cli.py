@@ -1,26 +1,42 @@
 """The `swing` console entry point.
 
-`db upgrade` applies migrations and `ingest` loads a dataset manifest (#2); #5 adds the demo,
-replay and verify commands to this same parser. Importing this module and printing help open
-no database connection; settings are read from the process environment only when a command
-runs.
+`db upgrade` applies migrations and `ingest` loads a dataset manifest (#2). Since #5, `demo`
+runs the offline demo end to end (ingest, evaluate through the recorded-input path, store the
+run, write its artifact set), `replay` re-runs a recorded run from the raw archive without a
+database, and `verify` compares two artifact sets. Importing this module and printing help open
+no database connection and read no clock or git; settings, the code identity and the clock are
+read only when a command runs. One error boundary: exit 2 for a usage error (argparse) or a
+missing or malformed setting, 1 for everything else, never a traceback. An untrusted text the
+commands print, an error message included, passes `printable_text`; `UnicodeError` is caught as
+well, the backstop for a text that still cannot be encoded.
 """
 
 import argparse
 import os
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
 
-from swing.infrastructure.archive import RawArchive
-from swing.infrastructure.database import DatabaseSessionError, connect
+from swing.calculation.contracts import ContractError
+from swing.calculation.numeric import NumericPolicyError
+from swing.calculation.timebase import TimePolicyError, parse_instant_text
+from swing.infrastructure.archive import RawArchive, RawArchiveError
+from swing.infrastructure.database import DatabaseSessionError, StoredRecordConflict, connect
 from swing.infrastructure.migrations import (
     MigrationError,
     MigrationOutcome,
     apply_migrations,
     discover_migrations,
+)
+from swing.infrastructure.provenance import (
+    ProvenanceError,
+    current_code_identity,
+    default_repository,
+    dependency_lock_hash,
+    mint_run_id,
 )
 from swing.infrastructure.settings import (
     DEFAULT_HOST,
@@ -29,18 +45,37 @@ from swing.infrastructure.settings import (
     ConfigurationError,
     DatabaseSettings,
 )
+from swing.infrastructure.setups import SetupFileError
 from swing.ingestion.dataset import IngestionError, ingest_dataset
+from swing.replay.original import ReplayStatus
+from swing.replay.record import RecordError
+from swing.reporting.artifacts import ArtifactError
+from swing.runs import (
+    CommandError,
+    RunContext,
+    printable_text,
+    run_demo,
+    run_replay,
+    run_verify,
+)
 
 DEFAULT_MIGRATIONS_DIR = Path("migrations")
 DEFAULT_SCHEMA_DIR = Path("schemas")
 DEFAULT_RAW_DIR = Path(".local/raw")
+DEFAULT_ARTIFACT_DIR = Path("artifacts")
+DEFAULT_SETUP = Path("setups/base_reclaim_v1.json")
 RAW_DIR_VARIABLE = "SWING_RAW_DIR"
+ARTIFACT_DIR_VARIABLE = "SWING_ARTIFACT_DIR"
+LOCK_FILE_NAME = "uv.lock"
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="swing",
-        description="Swing-trade decision support: database and, later, demo commands.",
+        description=(
+            "Swing-trade decision support: the database, ingestion and the offline demo "
+            "(demo, replay, verify)."
+        ),
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     db = commands.add_parser("db", help="database schema commands")
@@ -78,12 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="dataset manifest JSON (fixtures/demo/manifest.json)",
     )
-    ingest.add_argument(
-        "--raw-dir",
-        type=Path,
-        default=None,
-        help=f"raw archive root (default: ${RAW_DIR_VARIABLE} or {DEFAULT_RAW_DIR})",
-    )
+    _raw_dir_argument(ingest)
     ingest.add_argument(
         "--schema-dir",
         type=Path,
@@ -91,7 +121,146 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory of the manifest and claim schemas (default: ./schemas)",
     )
     ingest.set_defaults(handler=_ingest)
+    _demo_parser(commands)
+    _replay_parser(commands)
+    verify = commands.add_parser(
+        "verify",
+        help="compare the canonical results of two artifact sets",
+        description=(
+            "Read each set's result.json, check that it is canonical and hashes to the hash its "
+            "run.json or replay.json records, and compare the two documents. Exit 0 when they "
+            "are equal; exit 1 listing every differing path with both values, or naming the "
+            "status of a side that has no result."
+        ),
+    )
+    verify.add_argument("--left", type=Path, required=True, help="an artifact set (demo or replay)")
+    verify.add_argument(
+        "--right", type=Path, required=True, help="an artifact set (demo or replay)"
+    )
+    verify.set_defaults(handler=_verify)
     return parser
+
+
+def _raw_dir_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--raw-dir",
+        type=Path,
+        default=None,
+        help=f"raw archive root (default: ${RAW_DIR_VARIABLE} or {DEFAULT_RAW_DIR})",
+    )
+
+
+def _demo_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    demo = commands.add_parser(
+        "demo",
+        help="run the offline demo: ingest, evaluate, store the run and write its artifacts",
+        description=(
+            "Check the output directory, ingest the manifest's files, archive the session list "
+            "and the corporate actions, evaluate stages 1-6 through the recorded-input path the "
+            "replay uses, store the run in one transaction and write run.json, result.json, "
+            "report.json, report.html and setup.json. The cutoffs default to the manifest's "
+            "fixture block; the database settings come from POSTGRES_*."
+        ),
+    )
+    demo.add_argument("--manifest", type=Path, required=True, help="dataset manifest JSON")
+    demo.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help=f"artifact directory (default: ${ARTIFACT_DIR_VARIABLE}/demo or artifacts/demo)",
+    )
+    _raw_dir_argument(demo)
+    demo.add_argument(
+        "--schema-dir",
+        type=Path,
+        default=DEFAULT_SCHEMA_DIR,
+        help="directory of the manifest, claim and setup schemas (default: ./schemas)",
+    )
+    demo.add_argument(
+        "--setup",
+        type=Path,
+        default=DEFAULT_SETUP,
+        help=f"versioned setup file (default: {DEFAULT_SETUP})",
+    )
+    demo.add_argument(
+        "--snapshot-as-of",
+        type=_instant,
+        default=None,
+        help="daily cutoff (default: the manifest's fixture.cutoff.suggested_as_of)",
+    )
+    demo.add_argument(
+        "--as-of",
+        type=_instant,
+        default=None,
+        help=(
+            "stage-6 cutoff, the run's information boundary (default: the manifest's "
+            "fixture.cutoff.suggested_reclaim_as_of)"
+        ),
+    )
+    demo.set_defaults(handler=_demo)
+
+
+def _replay_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    replay = commands.add_parser(
+        "replay",
+        help="replay a recorded run from the raw archive, without a database",
+        description=(
+            "Load run.json, resolve every recorded input by content hash from the raw archive, "
+            "run the same engine and write replay.json, report.json, report.html, setup.json "
+            "and, when a result exists, result.json. Exit 0 only when the replay reproduces the "
+            "recorded result hash; the report labels it an observation, not a live signal."
+        ),
+    )
+    replay.add_argument(
+        "--run-manifest", type=Path, required=True, help="the run.json of a demo artifact set"
+    )
+    replay.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help=f"artifact directory (default: ${ARTIFACT_DIR_VARIABLE}/replay or artifacts/replay)",
+    )
+    _raw_dir_argument(replay)
+    replay.add_argument(
+        "--schema-dir",
+        type=Path,
+        default=DEFAULT_SCHEMA_DIR,
+        help="directory of the setup schema (default: ./schemas)",
+    )
+    replay.add_argument(
+        "--setup",
+        type=Path,
+        default=None,
+        help="setup file (default: the setup.json beside --run-manifest, the setup the run froze)",
+    )
+    replay.set_defaults(handler=_replay)
+
+
+def _instant(text: str) -> datetime:
+    try:
+        return parse_instant_text(text)
+    except TimePolicyError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _raw_dir(value: Path | None) -> Path:
+    return value if value is not None else Path(os.environ.get(RAW_DIR_VARIABLE) or DEFAULT_RAW_DIR)
+
+
+def _output(value: Path | None, name: str) -> Path:
+    if value is not None:
+        return value
+    return Path(os.environ.get(ARTIFACT_DIR_VARIABLE) or DEFAULT_ARTIFACT_DIR) / name
+
+
+def _context() -> RunContext:
+    repository = default_repository()
+    return RunContext(
+        clock=lambda: datetime.now(UTC),
+        mint_run_id=mint_run_id,
+        code_identity=current_code_identity(repository),
+        dependency_lock_hash=dependency_lock_hash(repository / LOCK_FILE_NAME),
+    )
 
 
 def _db_upgrade(arguments: argparse.Namespace) -> int:
@@ -108,10 +277,7 @@ def _print_outcome(outcome: MigrationOutcome) -> None:
 
 def _ingest(arguments: argparse.Namespace) -> int:
     settings = DatabaseSettings.from_environment(os.environ)
-    raw_dir = arguments.raw_dir
-    if raw_dir is None:
-        raw_dir = Path(os.environ.get(RAW_DIR_VARIABLE) or DEFAULT_RAW_DIR)
-    archive = RawArchive(raw_dir)
+    archive = RawArchive(_raw_dir(arguments.raw_dir))
     with connect(settings) as connection:
         report = ingest_dataset(
             connection, archive, arguments.manifest, schema_dir=arguments.schema_dir
@@ -129,19 +295,84 @@ def _ingest(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _demo(arguments: argparse.Namespace) -> int:
+    settings = DatabaseSettings.from_environment(os.environ)
+    result = run_demo(
+        manifest=arguments.manifest,
+        output=_output(arguments.output, "demo"),
+        raw_dir=_raw_dir(arguments.raw_dir),
+        schema_dir=arguments.schema_dir,
+        setup_path=arguments.setup,
+        settings=settings,
+        context=_context(),
+        snapshot_as_of=arguments.snapshot_as_of,
+        as_of=arguments.as_of,
+    )
+    print(f"demo run {result.calculation_run_id} stored, result_hash={result.result_hash}")
+    print(
+        f"candidates={result.candidates} events recorded by this run={result.events_recorded_here} "
+        f"already recorded={result.events_recorded_before}"
+    )
+    print(f"raw archive {printable_text(str(result.raw_dir))}")
+    print(f"artifacts {printable_text(str(result.output))}")
+    return 0
+
+
+def _replay(arguments: argparse.Namespace) -> int:
+    result = run_replay(
+        run_manifest=arguments.run_manifest,
+        output=_output(arguments.output, "replay"),
+        raw_dir=_raw_dir(arguments.raw_dir),
+        schema_dir=arguments.schema_dir,
+        setup_path=arguments.setup,
+        context=_context(),
+    )
+    print(f"replay {result.replay_run_id}: {result.status.value}")
+    for problem in result.problems:
+        print(f"  {printable_text(problem)}")
+    print(f"artifacts {printable_text(str(result.output))}")
+    return 0 if result.status is ReplayStatus.REPRODUCED else 1
+
+
+def _verify(arguments: argparse.Namespace) -> int:
+    outcome = run_verify(arguments.left, arguments.right)
+    for line in outcome.lines:
+        print(line)
+    return 0 if outcome.equal else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
     try:
         result: int = arguments.handler(arguments)
     except ConfigurationError as error:
-        print(f"swing: {error}", file=sys.stderr)
+        print(f"swing: {printable_text(str(error))}", file=sys.stderr)
         return 2
-    except (MigrationError, IngestionError, DatabaseSessionError) as error:
-        print(f"swing: {error}", file=sys.stderr)
+    except (
+        MigrationError,
+        IngestionError,
+        DatabaseSessionError,
+        RecordError,
+        SetupFileError,
+        RawArchiveError,
+        StoredRecordConflict,
+        ContractError,
+        NumericPolicyError,
+        TimePolicyError,
+        ProvenanceError,
+        ArtifactError,
+        CommandError,
+        OSError,
+        UnicodeError,
+    ) as error:
+        print(f"swing: {printable_text(str(error))}", file=sys.stderr)
         return 1
     except psycopg.Error as error:
-        print(f"swing: database error: {type(error).__name__}: {error}", file=sys.stderr)
+        print(
+            f"swing: database error: {type(error).__name__}: {printable_text(str(error))}",
+            file=sys.stderr,
+        )
         return 1
     return result
 

@@ -26,9 +26,10 @@ from swing.calculation.contracts import (
     sha256_hex,
 )
 from swing.calculation.types import CalculationRunManifest, DatasetManifest, RunMode
-from swing.ingestion.dataset import INPUT_KINDS
+from swing.ingestion.dataset import INPUT_KINDS, IngestionError, load_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
+SCHEMA_DIR = ROOT / "schemas"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
@@ -346,3 +347,13 @@ def test_the_feed_is_part_of_the_dataset_identity() -> None:
     assert dataset_manifest_document(_dataset())["feed"] == "fixture"
     with pytest.raises(ContractError, match="feed"):
         _dataset(feed="")
+
+
+def test_a_deeply_nested_manifest_file_is_an_ingestion_error(tmp_path: Path) -> None:
+    # Review of #5 (A2-2): 100 000 nested arrays overflow the JSON decoder with a
+    # RecursionError, which is not a ValueError (measured 2026-09-14); the loader names the file
+    deep = tmp_path / "deep.json"
+    deep.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
+    with pytest.raises(IngestionError) as raised:
+        load_manifest(deep, schema_dir=SCHEMA_DIR)
+    assert str(raised.value) == f"manifest {deep} is nested too deeply to be a manifest"
