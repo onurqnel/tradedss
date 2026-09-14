@@ -26,6 +26,7 @@ from swing.calculation.contracts import (
     make_calculation_run_manifest,
     make_dataset_manifest,
     make_dataset_manifest_input,
+    require_run_id,
     require_sha256,
     require_text,
     sha256_hex,
@@ -149,7 +150,7 @@ def make_run_record(
         for sector, proxy in configuration.sector_proxies.items():
             require_text("sector", sector)
             require_text("sector proxy", proxy)
-        require_text("calculation_run_id", execution.calculation_run_id)
+        require_run_id("calculation_run_id", execution.calculation_run_id)
         require_sha256("session_list_hash", configuration.session_list_hash)
         if configuration.corporate_actions_hash is not None:
             require_sha256("corporate_actions_hash", configuration.corporate_actions_hash)

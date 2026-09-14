@@ -28,6 +28,7 @@ from swing.calculation.contracts import (
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
+    require_run_id,
     sha256_hex,
 )
 from swing.calculation.features import (
@@ -105,6 +106,10 @@ class RunIdentity:
     calculation_run_id: str
     dataset_manifest_hash: str
     created_at: datetime
+
+    def __post_init__(self) -> None:
+        # the setup-instance join `<run id>:<instrument id>` stays injective (issue #5)
+        require_run_id("calculation_run_id", self.calculation_run_id)
 
 
 @final

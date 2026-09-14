@@ -30,6 +30,7 @@ from swing.calculation.contracts import (
     make_setup_version,
     make_source_record,
 )
+from swing.calculation.funnel import RunIdentity
 from swing.calculation.numeric import (
     MarketDecimalText,
     NumericPolicyError,
@@ -339,6 +340,53 @@ def test_setup_instance_values_are_fixed_at_the_contract_boundary() -> None:
             created_at=datetime(2026, 9, 8, 20, 0, 7, tzinfo=UTC),
             expires_at=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
         )
+
+
+def test_a_run_id_with_a_colon_is_refused_so_the_setup_instance_join_is_injective() -> None:
+    """Issue #5, folded from the #12 review: `setup_instance_id` joins the run id and the
+    instrument id with ':', and the pairs ("run-a:b", "c") and ("run-a", "b:c") both gave
+    "run-a:b:c". A run id never holds ':', so the first ':' of an instance id splits it back."""
+    created = datetime(2026, 9, 8, 20, 0, 7, tzinfo=UTC)
+    with pytest.raises(ContractError, match="':'"):
+        RunIdentity(
+            calculation_run_id="run-a:b", dataset_manifest_hash=HEX64_ZERO, created_at=created
+        )
+    with pytest.raises(ContractError):
+        RunIdentity(calculation_run_id="", dataset_manifest_hash=HEX64_ZERO, created_at=created)
+    assert RunIdentity("run-a", HEX64_ZERO, created).calculation_run_id == "run-a"
+
+    def instance(run_id: str, instrument_id: str) -> object:
+        return make_setup_instance(
+            setup_instance_id="run-a:b:c",
+            setup_id="base_reclaim",
+            setup_version="v1",
+            instrument_id=instrument_id,
+            calculation_run_id=run_id,
+            pivot_text=MarketDecimalText("12"),
+            invalidation_boundary_text=MarketDecimalText("11.5"),
+            epsilon_text=MarketDecimalText("0.01"),
+            as_of=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
+            created_at=created,
+            expires_at=datetime(2026, 9, 9, 20, 0, tzinfo=UTC),
+        )
+
+    with pytest.raises(ContractError, match="':'"):
+        instance("run-a:b", "c")
+    accepted = make_setup_instance(
+        setup_instance_id="run-a:b:c",
+        setup_id="base_reclaim",
+        setup_version="v1",
+        instrument_id="b:c",
+        calculation_run_id="run-a",
+        pivot_text=MarketDecimalText("12"),
+        invalidation_boundary_text=MarketDecimalText("11.5"),
+        epsilon_text=MarketDecimalText("0.01"),
+        as_of=datetime(2026, 9, 8, 20, 0, tzinfo=UTC),
+        created_at=created,
+        expires_at=datetime(2026, 9, 9, 20, 0, tzinfo=UTC),
+    )
+    assert accepted.setup_instance_id.split(":", 1) == ["run-a", "b:c"]
+    assert instance("run-a", "b:c") == accepted
 
 
 def test_a_closed_bar_is_never_ready_before_its_interval_ends() -> None:

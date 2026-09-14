@@ -591,6 +591,21 @@ def test_the_record_pins_the_raw_minute_basis(dataset: DatasetManifest) -> None:
 # --- comparison ----------------------------------------------------------------------------
 
 
+def test_a_record_refuses_a_run_id_with_the_setup_instance_separator(
+    dataset: DatasetManifest,
+) -> None:
+    """Issue #5: the recorded run id names the setup instances `<run id>:<instrument id>`."""
+    record = _record(dataset)
+    with pytest.raises(RecordError, match="':'"):
+        make_run_record(
+            manifest=record.manifest,
+            execution=replace(record.execution, calculation_run_id="run-a:b"),
+            configuration=record.configuration,
+            dataset_manifest=record.dataset_manifest,
+            result_hash=None,
+        )
+
+
 def test_compare_documents_reports_every_difference_by_path(original: EvaluationResult) -> None:
     left = canonical_result_document(original)
     assert compare_documents(left, copy.deepcopy(left)) == ()

@@ -374,7 +374,7 @@ def make_setup_instance(
         setup_id=require_text("setup_id", setup_id),
         setup_version=require_text("setup_version", setup_version),
         instrument_id=_require_key_text("instrument_id", instrument_id),
-        calculation_run_id=require_text("calculation_run_id", calculation_run_id),
+        calculation_run_id=require_run_id("calculation_run_id", calculation_run_id),
         pivot=quantize_contract_value(to_policy_decimal(pivot_text)),
         invalidation_boundary=quantize_contract_value(
             to_policy_decimal(invalidation_boundary_text)
@@ -639,6 +639,16 @@ def require_text(name: str, value: str) -> str:
 
 def optional_text(name: str, value: str | None) -> str | None:
     return None if value is None else require_text(name, value)
+
+
+def require_run_id(name: str, value: str) -> str:
+    """A calculation run id: non-empty and free of the ':' that joins `setup_instance_id` as
+    `<calculation_run_id>:<instrument_id>`, so the first ':' of a stored instance id splits it
+    back and the join is injective (issue #5, folded from the #12 review)."""
+    text = require_text(name, value)
+    if ":" in text:
+        raise ContractError(f"{name} must not contain ':', the separator of setup_instance_id")
+    return text
 
 
 def _require_calendar_date(name: str, value: date) -> date:
