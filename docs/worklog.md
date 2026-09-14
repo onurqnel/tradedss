@@ -48,3 +48,4 @@ run they belong to. The current setup guide is in
 | 2026-09-13 | [Issue #5: the offline demo CLI, run persistence and provenance-linked reports](worklog/2026-09-13-issue-5-demo-cli-reports.md) |
 | 2026-09-14 | [Issue #5: review of the uncommitted tree, the accepted fixes and the walkthrough](worklog/2026-09-14-issue-5-review-and-fixes.md) |
 | 2026-09-14 | [Plugin skills: planning-with-files, ponytail and mattpocock-skills in one workflow](worklog/2026-09-14-plugin-skill-roles.md) |
+| 2026-09-14 | [Context audit: always-on context pruned, `/work-issue` deduplicated, six plugins disabled](worklog/2026-09-14-context-audit.md) |

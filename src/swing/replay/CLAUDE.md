@@ -1,7 +1,5 @@
 # Replay constraints
 
-- Reuse the `swing.calculation` package; do not implement a second numeric
-  engine here.
 - A replay of the original run uses the recorded data revisions, setup,
   dependency lock, code revision, and the stored verified extraction output. Do
   not call the LLM again.

@@ -10,4 +10,3 @@
 - Use relative `/api` URLs. Never put database or provider credentials in browser
   code, `VITE_*` variables, bundles, or fixtures.
 - Keep local assets bundled and development servers bound to loopback.
-- Run `make check`, `make web-build`, and `make web-test` from the repository root.

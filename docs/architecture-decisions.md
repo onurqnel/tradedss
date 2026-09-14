@@ -103,7 +103,9 @@ module calls a provider or a model.
   Gmail, Google Drive and Google Calendar connectors by server name and sets
   `disableClaudeAiConnectors`, and disables the user-scope `github`,
   `supabase`, `vercel`, `stripe`, `sentry` and `resend` plugins for this
-  project, and since 2026-09-14 also `superpowers` (2026-09-14 below).
+  project, since 2026-09-14 also `superpowers`, and later that day
+  `obsidian`, `frontend-design`, `skill-creator`, `claude-md-management`,
+  `code-simplifier` and `playwright` (the two 2026-09-14 sections below).
   `.claude/settings.local.json` and `.claude/*.local.*` are ignored by git.
   `scripts/check_scaffold.py` parses the file as JSON.
 - `.claude/skills/work-issue/SKILL.md` is the only project skill. It fixes
@@ -1379,3 +1381,41 @@ write to GitHub unless the owner asks.
 
 Status: configured on 2026-09-14; the verification is in the worklog entry of
 that date.
+
+## Context audit: plugin guard, hosted-runner scope and six plugins disabled (2026-09-14)
+
+**Decision:** an audit of the always-on agent context (root `CLAUDE.md`, the
+auto-memory index, the skill listing and the plugin hooks) moved each fact to
+its owning file and put three rule questions to the owner, who took the
+recommended option each time on 2026-09-14. Trigger: parameters of fixed
+decisions change (the disabled-plugin list, the skill steps that need the
+owner's ask, and the scope of the 2026-09-09 agent-runner secret rule).
+
+- **Plugin guard.** The root "Plugin skills" bullet naming `/implement`,
+  `/to-spec`, `/to-tickets`, `/triage` and `/wayfinder` restated what their
+  `disable-model-invocation: true` already enforces, while model-invocable
+  skills that commit or write (`resolving-merge-conflicts`, `prototype`,
+  `research`, `wizard`) were not covered. One rule by effect replaces it: any
+  skill step that commits, pushes, writes to GitHub or installs a skill or
+  plugin runs only on the owner's ask, and no skill reads `.env*` other than
+  `.env.example`. A subagent that writes, started by a skill (`research`'s
+  background agent), stays Deferred: only read-only skill subagents left that
+  list on 2026-09-14.
+- **Hosted-runner scope.** The 2026-09-09 rule "never give an agent runner a
+  production `.env`, a broker key, a broadly scoped cloud identity or the
+  Docker socket" applies to hosted agent runners. The local Claude Code
+  session keeps driving the Compose database, and "any API token stays in the
+  process environment" governs local work.
+- **Six plugins disabled.** `obsidian`, `frontend-design`, `skill-creator`,
+  `claude-md-management` (whose skills write `CLAUDE.md` files),
+  `code-simplifier` and `playwright` join the project's `enabledPlugins: false`
+  list, 13 plugins in all. `claude-security`, `context7` and `code-review` stay
+  enabled. Expected saving, computed from the measured per-plugin listing
+  sizes: 4,254 bytes of skill, agent and tool listing per turn; a fresh
+  session measures it.
+
+The rest of the audit changed no decision: duplicates became pointers and
+no-op sentences went. The per-turn measurements, the migration table and the
+checks are in [the context-audit worklog entry](worklog/2026-09-14-context-audit.md).
+
+Status: configured on 2026-09-14.

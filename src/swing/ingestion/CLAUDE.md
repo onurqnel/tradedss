@@ -15,4 +15,3 @@
 - Schema-conformant LLM claims still require evidence and dated symbol
   verification. Raw numeric claims stay as text; only the calculation module
   produces results.
-- Do not add automatic LLM, market data, X, or YouTube calls to this skeleton.

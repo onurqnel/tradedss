@@ -75,5 +75,7 @@ done; the ADR is the source for fixed decisions and their parameters.
 | [#15](https://github.com/onurqnel/swing-trade/issues/15) threshold and amount precision | 02, 03 | ADR decimal-v1 and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", `setups/README.md` |
 
 The working protocol for an issue (read order, measuring first, test first,
-verification commands, worklog entry, report) is in the root
-[CLAUDE.md](../../CLAUDE.md) and runs as `/work-issue N`.
+verification commands, worklog entry, report) is
+[`.claude/skills/work-issue/SKILL.md`](../../.claude/skills/work-issue/SKILL.md),
+run as `/work-issue N`; the standing rules are in the root
+[CLAUDE.md](../../CLAUDE.md).
