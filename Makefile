@@ -7,15 +7,15 @@ export UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 
 # Local database settings: the ignored .env, when it exists, is sourced by the shell of the
-# `test` and `db-upgrade` recipes only (`LOAD_ENV` below), never by make itself, so no other
+# `test`, `db-upgrade` and `demo` recipes only (`LOAD_ENV` below), never by make itself, so no other
 # target sees POSTGRES_* and `compose-check` validates the checked-in example. The file is a
 # POSIX shell fragment (quote a value with spaces or `$`; a line the shell cannot run stops
 # the recipe, so a malformed file is loud, never a silent skip); every name in it is exported
-# into those two recipes, and a value in .env wins over one exported in the calling shell.
+# into those three recipes, and a value in .env wins over one exported in the calling shell.
 # Python reads the process environment and never a file.
 LOAD_ENV = if [ -f .env ]; then set -ae; . ./.env; set +ae; fi
 
-.PHONY: install python-install web-install check test db-upgrade lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
+.PHONY: install python-install web-install check test db-upgrade demo report-preview lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
 
 install: python-install web-install
 
@@ -36,6 +36,20 @@ test:
 # Nothing else runs migrations: not an import, not Compose, not the API.
 db-upgrade:
 	$(LOAD_ENV); $(UV) run --frozen --offline swing db upgrade
+
+# The demo of issue #5 with the literal command of its first acceptance criterion: .env is
+# sourced in this recipe's shell like test and db-upgrade, and the raw archive root is passed
+# explicitly so `swing replay --raw-dir` can name the same one. Replay and verify need no
+# database and run as plain `uv run --frozen --offline swing ...` commands.
+demo:
+	$(LOAD_ENV); $(UV) run --frozen --offline swing demo --manifest fixtures/demo/manifest.json --output artifacts/demo --raw-dir "$${SWING_RAW_DIR:-.local/raw}"
+
+# Serves one complete generated artifact set on 127.0.0.1 only, else the placeholder, which
+# proves nothing. Never the repository root or .env: see src/swing/reporting/preview.py.
+REPORT_DIR ?= artifacts/demo
+REPORT_PORT ?= 8000
+report-preview:
+	$(UV) run --frozen --offline python -m swing.reporting.preview --directory $(REPORT_DIR) --port $(REPORT_PORT)
 
 lint:
 	$(UV) run --frozen --offline ruff check .
