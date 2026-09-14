@@ -591,6 +591,23 @@ def test_the_record_pins_the_raw_minute_basis(dataset: DatasetManifest) -> None:
 # --- comparison ----------------------------------------------------------------------------
 
 
+def test_the_outcome_hands_back_the_resolved_inputs_for_the_report(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #5, owner decision 9: the replay report maps each instrument to its raw inputs, so
+    the outcome carries the inputs whenever resolution succeeded (58 inputs, 2 data-only)."""
+    record = _record(dataset)
+    resolved = _replay(record, archive, setup)
+    assert resolved.inputs is not None
+    assert resolved.inputs.resolved_inputs == resolved.resolved_inputs == 60
+    assert {bar.raw_object_hash for bar in resolved.inputs.daily.bars} <= {
+        item.content_hash for item in dataset.inputs
+    }
+    incompatible = _replay(record, archive, replace(setup, definition_hash="0" * 64))
+    assert incompatible.status is ReplayStatus.INCOMPATIBLE
+    assert incompatible.inputs is None
+
+
 def test_a_record_refuses_a_run_id_with_the_setup_instance_separator(
     dataset: DatasetManifest,
 ) -> None:

@@ -88,6 +88,9 @@ class ReplayOutcome:
     resolved_inputs: int
     code_revision_matches: bool | None
     dependency_lock_matches: bool | None
+    # the resolved inputs whenever resolution succeeded, for the report's per-instrument raw
+    # inputs (issue #5, owner decision 9); never part of the compared result
+    inputs: RecordedInputs | None
 
 
 def _dataset_identity_problem(record: RunRecord, run: RunIdentity) -> str | None:
@@ -273,7 +276,7 @@ def replay_original_run(
         result: EvaluationResult | None = None,
         result_hash: str | None = None,
         problems: Sequence[str] = (),
-        resolved_inputs: int = 0,
+        inputs: RecordedInputs | None = None,
     ) -> ReplayOutcome:
         return ReplayOutcome(
             status=status,
@@ -281,9 +284,10 @@ def replay_original_run(
             result=result,
             result_hash=result_hash,
             problems=tuple(problems),
-            resolved_inputs=resolved_inputs,
+            resolved_inputs=0 if inputs is None else inputs.resolved_inputs,
             code_revision_matches=code_matches,
             dependency_lock_matches=lock_matches,
+            inputs=inputs,
         )
 
     problems = compatibility_problems(record, setup, run=run)
@@ -301,7 +305,7 @@ def replay_original_run(
         return outcome(
             ReplayStatus.NON_REPRODUCIBLE,
             problems=(f"the evaluation failed: {error}",),
-            resolved_inputs=inputs.resolved_inputs,
+            inputs=inputs,
         )
     if record.result_hash is None:
         status = ReplayStatus.UNVERIFIED
@@ -309,6 +313,4 @@ def replay_original_run(
         status = ReplayStatus.REPRODUCED
     else:
         status = ReplayStatus.DIVERGED
-    return outcome(
-        status, result=result, result_hash=result_hash, resolved_inputs=inputs.resolved_inputs
-    )
+    return outcome(status, result=result, result_hash=result_hash, inputs=inputs)

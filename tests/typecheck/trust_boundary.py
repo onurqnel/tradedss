@@ -19,6 +19,7 @@ from swing.calculation.types import (
     QualityStatus,
 )
 from swing.ingestion.text import validate_claim_payload
+from swing.reporting.model import ComputedText, computed_text
 
 if TYPE_CHECKING:
 
@@ -78,3 +79,9 @@ if TYPE_CHECKING:
     ) -> None:
         # Stage 6 reads the daily snapshot and minute revisions; a claim is neither.
         evaluate_reclaim(raw, as_of=instant, run=run)  # type: ignore[arg-type]
+
+    def _check_report_boundary(raw: LLMExtractedRawData) -> None:
+        # A report's computed cell is minted from a computed value only (issue #5): a claim's
+        # text is not computed text, and a claim is not a value the renderer can mint from.
+        _cell: ComputedText = raw.raw_value_text  # type: ignore[assignment]
+        computed_text(raw)  # type: ignore[arg-type]
