@@ -353,7 +353,6 @@ under `ulimit -u` and `timeout`, and was piped through `grep -iv password`.
   follow-up changed only tests and documentation.
 - **Kept after the review**, with the reasons given under Work: the repeated outcome block and
   the comparison without `to_utc_instant`.
-- **The work-order table** still lists #6 as open. The owner closes the issue.
-- **No commit, push or issue edit.** Each waits for the owner's ask. The owner's review ran in
-  a separate session the same day; its findings, the fixes and their checks are in
-  [that day's review entry](2026-09-14-issue-6-review-and-fixes.md).
+- **No commit, push or issue edit in this session.** The owner's review ran in a separate
+  session the same day; its findings, the fixes, their checks, the push, the CI run and the
+  close are in [that day's review entry](2026-09-14-issue-6-review-and-fixes.md).

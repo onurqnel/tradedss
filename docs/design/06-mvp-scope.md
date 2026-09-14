@@ -54,7 +54,7 @@ The files to read per issue are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M1-01 | [#6](https://github.com/onurqnel/swing-trade/issues/6) point-in-time replay and the offline acceptance suite | open | – |
+| M1-01 | [#6](https://github.com/onurqnel/swing-trade/issues/6) point-in-time replay and the offline acceptance suite | closed | – |
 | M1-02 | [#7](https://github.com/onurqnel/swing-trade/issues/7) session calendar and time-zone data | open | – |
 | M1-03 | [#13](https://github.com/onurqnel/swing-trade/issues/13) stage-6 completeness from the calendar close | open | #7 |
 | M1-04 | [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | open | – |

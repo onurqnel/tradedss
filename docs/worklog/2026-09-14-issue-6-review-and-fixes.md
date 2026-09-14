@@ -132,6 +132,11 @@ and the direct lock check with `UV_CACHE_DIR=<repo>/.cache/uv`. Database runs ra
 | fixes: the `test_mvp_acceptance.py` run again, after the docstring edit | 0 | `4 passed in 16.99s` |
 | fixes: `make check`, after the last edits | 0 | Ruff `All checks passed!`, `148 files already formatted`, mypy `Success: no issues found in 81 source files`, the configuration check, Prettier |
 | `docker compose -f compose.yaml -f compose.local.yaml stop db` | 0 | `Exited (0)`, the state the owner left it in |
+| `git commit` three times, on the owner's ask | 0 | a `&& \` after two heredoc markers made zsh swallow their subject lines; the three unpushed commits were redone with `git reset --mixed 31174f1` and `-F` message files, the tree `fd25eb39…` identical before and after: `eeb8b5c`, `c470d3f`, `96d008b` |
+| `eeb8b5c` and `c470d3f` each in a scratch worktree (`PYTHONPATH` on its `src`): Ruff, format, mypy, the tests that need no database | 0 | `639 passed, 95 skipped`; `640 passed, 99 skipped`; mypy 80 and 81 source files |
+| `git push origin main` | 0 | `31174f1..96d008b  main -> main` |
+| `gh run watch 34906088295 --exit-status` | 0 | `success`; log: `All checks passed!`, `148 files already formatted`, mypy `Success: no issues found in 81 source files`, `640 passed, 99 skipped` (the `postgres` tests; no database service in CI) |
+| `gh issue comment 6` then `gh issue close 6 --reason completed` | 0, 0 | summary comment `issuecomment-5671896800`; state `CLOSED`, reason `COMPLETED`, 2026-09-14T22:52:47Z; the work-order row M1-01 now reads `closed` |
 
 ## Not done
 
@@ -152,5 +157,3 @@ and the direct lock check with `UV_CACHE_DIR=<repo>/.cache/uv`. Database runs ra
 - **`make web-build`, `make web-test`, `make compose-check`**: not run. Nothing under `web/`,
   `src/swing/api/` or a Compose file changed; the database started from the existing files.
 - **The demo timing** was not measured again; no `src/` file changed.
-- **No commit, push or issue edit.** Each waits for the owner's ask; the work-order table still
-  lists #6 as open.
