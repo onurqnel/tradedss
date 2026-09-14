@@ -83,6 +83,28 @@ def session_closing_at(
     return matches[0] if matches else None
 
 
+def starts_between_sessions(
+    sessions: Sequence[SessionWindow], session: SessionWindow, starts: Sequence[datetime]
+) -> bool:
+    """Whether a bar starts between the session and its listed neighbours (issue #6).
+
+    Such a bar means the listed bounds and the bars disagree: a shifted session row or bars
+    stamped in the wrong zone. A missing neighbour leaves that side unbounded; `session` is a
+    window of the validated `sessions`.
+    """
+    # ponytail: a feed's pre/post-market minutes land here too, making every row unknown until
+    # its adapter filters them; a list and bars shifted together stay invisible until #7
+    index = sessions.index(session)
+    after_previous = sessions[index - 1].close_at if index > 0 else None
+    before_next = sessions[index + 1].open_at if index + 1 < len(sessions) else None
+    for start in starts:
+        if start < session.open_at and (after_previous is None or start >= after_previous):
+            return True
+        if start >= session.close_at and (before_next is None or start < before_next):
+            return True
+    return False
+
+
 def _bounds(session: SessionWindow | MarketSession) -> tuple[datetime, datetime] | None:
     if isinstance(session, MarketSession):
         if session.session_kind is SessionKind.HOLIDAY:

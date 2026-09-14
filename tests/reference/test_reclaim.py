@@ -507,9 +507,11 @@ def test_no_corporate_action_source_cannot_trigger(
     assert a1.bars == () and a1.events == () and blind.events == ()
 
 
-def _split(effective: date, known_at: datetime) -> CorporateActionRevision:
+def _split(
+    effective: date, known_at: datetime, instrument_id: str = "SYN-A1"
+) -> CorporateActionRevision:
     return make_corporate_action_revision(
-        instrument_id="SYN-A1",
+        instrument_id=instrument_id,
         action_type=CorporateActionType.SPLIT,
         announced_date=effective - timedelta(days=7),
         effective_date=effective,
@@ -714,7 +716,7 @@ HAND_SESSIONS = (
 HAND_EXPIRY = datetime(2026, 8, 28, 16, 0, tzinfo=UTC)
 
 
-def _hand_snapshot() -> CandidateSnapshot:
+def _hand_snapshot(expires_at: datetime) -> CandidateSnapshot:
     instance = SetupInstance(
         setup_instance_id="run-hand:HAND",
         setup_id="base_reclaim",
@@ -726,7 +728,7 @@ def _hand_snapshot() -> CandidateSnapshot:
         epsilon=Decimal("0.20000000"),
         as_of=DAILY_AS_OF,
         created_at=DAILY_AS_OF + timedelta(minutes=1),
-        expires_at=HAND_EXPIRY,
+        expires_at=expires_at,
     )
     row = WatchlistRow(
         rank=1,
@@ -759,13 +761,18 @@ def _hand_snapshot() -> CandidateSnapshot:
 
 
 def _hand_minutes(
-    closes: Sequence[str | None], *, ready_after: timedelta | None = None
+    closes: Sequence[str | None],
+    *,
+    ready_after: timedelta | None = None,
+    offset: timedelta = timedelta(0),
 ) -> tuple[BarRevision, ...]:
     """Thirty flat minutes per interval at the given close; None leaves the interval empty.
 
     `ready_after` moves every minute's `ready_at` to its start plus that delta past the
     constructor (`dataclasses.replace`): a "closed" minute usable before its own end, which
     `make_bar_revision` refuses since #11 and the engine must still not act on (#12).
+    `offset` moves every minute away from the 13:30Z open, as bars stamped in the wrong
+    zone would be (#6).
     """
     session = HAND_SESSIONS[1]
     bars: list[BarRevision] = []
@@ -773,7 +780,7 @@ def _hand_minutes(
         if close is None:
             continue
         for k in range(30):
-            start = session.open_at + timedelta(minutes=30 * number + k)
+            start = session.open_at + offset + timedelta(minutes=30 * number + k)
             key = make_bar_key(
                 instrument_id="HAND",
                 feed="hand",
@@ -807,12 +814,15 @@ def _hand(
     *,
     as_of: datetime = datetime(2026, 8, 28, 16, 5, tzinfo=UTC),
     ready_after: timedelta | None = None,
+    sessions: tuple[SessionWindow, ...] = HAND_SESSIONS,
+    offset: timedelta = timedelta(0),
+    corporate_actions: tuple[CorporateActionRevision, ...] | None = (),
 ) -> ReclaimEvaluation:
     inputs = ReclaimInputs(
-        snapshot=_hand_snapshot(),
-        sessions=HAND_SESSIONS,
-        bars=_hand_minutes(closes, ready_after=ready_after),
-        corporate_actions=(),
+        snapshot=_hand_snapshot(expires_at=sessions[-1].close_at),
+        sessions=sessions,
+        bars=_hand_minutes(closes, ready_after=ready_after, offset=offset),
+        corporate_actions=corporate_actions,
         feed="hand",
         price_basis=PriceBasis.RAW,
     )
@@ -941,6 +951,136 @@ def test_every_hole_is_a_gap_once_the_last_interval_is_available() -> None:
     assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 3)
     assert _observed(evaluation) == [("50.30", ReclaimState.ABOVE)]
     assert evaluation.events == ()
+
+
+# --- a wrong session or time zone (issue #6) ---------------------------------------------
+
+# Under the listed 13:30-16:00Z session the first close breaks the base (47.00); skipping that
+# interval would leave ABOVE, LOST, RECLAIMED.
+BROKEN_FIRST = ["46.90", "50.30", "49.70", "50.30", "50.40"]
+
+
+def _hand_sessions_with_the_28th(
+    open_at: tuple[int, int], close_at: tuple[int, int]
+) -> tuple[SessionWindow, ...]:
+    return (
+        HAND_SESSIONS[0],
+        SessionWindow(
+            session_date=date(2026, 8, 28),
+            open_at=datetime(2026, 8, 28, *open_at, tzinfo=UTC),
+            close_at=datetime(2026, 8, 28, *close_at, tzinfo=UTC),
+        ),
+    )
+
+
+def test_the_listed_session_breaks_the_base_in_its_first_interval() -> None:
+    evaluation = _hand(BROKEN_FIRST)
+    assert (evaluation.state, evaluation.reason_code) == (
+        ReclaimState.INVALID,
+        ReasonCode.BASE_BROKEN,
+    )
+    assert _observed(evaluation) == [("46.90", ReclaimState.INVALID)]
+    assert evaluation.events == ()
+
+
+# The minutes cover 13:30-15:59Z unless moved. Hand counts at the 16:05Z cutoff: the row 30
+# minutes late has the intervals 14:00-16:30Z, of which 14:00-15:30 are complete (4; 16:00 has
+# not ended); the row an hour late 14:30-17:00Z with 14:30-15:30 complete (3); the row an hour
+# early 12:30-15:00Z with 13:30-14:30 complete (3); minutes written in New York time as UTC
+# (09:30-11:59Z) complete none of 13:30-15:30Z (0).
+@pytest.mark.parametrize(
+    ("sessions", "offset", "available"),
+    [
+        pytest.param(
+            _hand_sessions_with_the_28th((14, 0), (16, 30)), timedelta(0), 4, id="row-30-min-late"
+        ),
+        pytest.param(
+            _hand_sessions_with_the_28th((14, 30), (17, 0)), timedelta(0), 3, id="row-1h-late"
+        ),
+        pytest.param(
+            _hand_sessions_with_the_28th((12, 30), (15, 0)), timedelta(0), 3, id="row-1h-early"
+        ),
+        pytest.param(HAND_SESSIONS, timedelta(hours=-4), 0, id="minutes-local-time-as-utc"),
+    ],
+)
+def test_minutes_outside_the_listed_session_cannot_trigger(
+    sessions: tuple[SessionWindow, ...], offset: timedelta, available: int
+) -> None:
+    # before #6 the row 30 minutes late skipped the breaking bar and reclaimed at 15:30Z
+    evaluation = _hand(BROKEN_FIRST, sessions=sessions, offset=offset)
+    assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
+        ReclaimState.WAIT_ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.SESSION_UNKNOWN,
+    )
+    assert evaluation.missing == ("session",)
+    assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, available)
+    assert _observed(evaluation) == []
+    assert evaluation.events == ()
+
+
+def test_a_holiday_on_the_expiry_date_cannot_trigger(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    # the fixture list names no holiday; a holiday row carries no bounds and yields no window
+    text = (FIXTURE_DIR / "sessions.csv").read_text(encoding="utf-8")
+    regular = "2026-08-28,regular,2026-08-28T13:30:00Z,2026-08-28T20:00:00Z,-04:00\n"
+    assert text.endswith(regular)
+    holiday = parse_session_file(
+        text.replace(regular, "2026-08-28,holiday,,,-04:00\n").encode("utf-8")
+    )
+    evaluated = evaluate_reclaim(
+        _inputs(snapshot, minutes, sessions=holiday), as_of=RECLAIM_AS_OF, run=RUN
+    )
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        evaluation = _evaluation(evaluated, instrument_id)
+        assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
+            ReclaimState.WAIT_ABOVE,
+            StageStatus.UNKNOWN,
+            ReasonCode.SESSION_UNKNOWN,
+        )
+        assert (evaluation.intervals_expected, evaluation.intervals_available) == (0, 0)
+    assert evaluated.events == ()
+
+
+@pytest.mark.parametrize(
+    ("corporate_actions", "listed_outcome"),
+    [
+        pytest.param(
+            None,
+            (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN),
+            id="no-source",
+        ),
+        pytest.param(
+            (_split(date(2026, 8, 28), datetime(2026, 8, 28, 12, 0, tzinfo=UTC), "HAND"),),
+            (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.SPLIT_PENDING),
+            id="split-pending",
+        ),
+    ],
+)
+def test_the_session_guard_runs_before_the_corporate_action_and_split_checks(
+    corporate_actions: tuple[CorporateActionRevision, ...] | None,
+    listed_outcome: tuple[ReclaimState, StageStatus, ReasonCode],
+) -> None:
+    # Under the listed session a missing source is unknown, and a split effective on the
+    # reclaim session (after the 2026-08-27 setup session) and learned at 12:00Z is pending:
+    # INVALID and final. With the row 30 minutes late the guard answers first, so neither can
+    # name another cause or make the untrusted row final (issue #6).
+    listed = _hand(BROKEN_FIRST, corporate_actions=corporate_actions)
+    assert (listed.state, listed.status, listed.reason_code) == listed_outcome
+    shifted = _hand(
+        BROKEN_FIRST,
+        sessions=_hand_sessions_with_the_28th((14, 0), (16, 30)),
+        corporate_actions=corporate_actions,
+    )
+    assert (shifted.state, shifted.status, shifted.reason_code) == (
+        ReclaimState.WAIT_ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.SESSION_UNKNOWN,
+    )
+    assert shifted.missing == ("session",)
+    assert (shifted.intervals_expected, shifted.intervals_available) == (5, 4)
+    assert shifted.events == ()
 
 
 def test_the_event_kind_is_a_vocabulary_and_the_key_is_recomputable(

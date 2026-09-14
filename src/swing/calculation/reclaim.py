@@ -15,8 +15,10 @@ complete, that is once its last interval is available (issue #12); before that i
 because it may still be delayed data. A minute that arrives after the session's last bar
 therefore turns INVALID `interval_missing` into a later outcome, so #5 never persists that
 reason as final; a session whose last interval never becomes available keeps its rows pending,
-because nothing but the bars says the session's data is complete. Nothing is fabricated for a
-missing input.
+because nothing but the bars says the session's data is complete. A minute that starts between
+the session and its listed neighbours means the listed bounds and the bars disagree (a shifted
+row, a wrong zone), so the row stays UNKNOWN `session_unknown` rather than walk another stretch
+of the day (issue #6). Nothing is fabricated for a missing input.
 """
 
 from collections.abc import Mapping, Sequence
@@ -36,7 +38,12 @@ from swing.calculation.funnel import RunIdentity
 from swing.calculation.numeric import canonical_numeric_text, numeric_localcontext
 from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, StageStatus
 from swing.calculation.series import SelectedBars, select_bars, validate_sessions
-from swing.calculation.sessions import Interval, closed_intervals, session_closing_at
+from swing.calculation.sessions import (
+    Interval,
+    closed_intervals,
+    session_closing_at,
+    starts_between_sessions,
+)
 from swing.calculation.timebase import canonical_instant_text, to_utc_instant
 from swing.calculation.types import (
     BarObservation,
@@ -167,6 +174,18 @@ def _evaluate_row(
     own: Mapping[datetime, BarRevision] = minutes.get((row.instrument_id, inputs.price_basis), {})
     bars = interval_bars_from_minutes(own, intervals, as_of=cutoff)
     available = sum(1 for bar in bars if bar is not None)
+    # bars beside the listed bounds mean a shifted row or a wrong zone: the walk would read
+    # another stretch of the day and could skip a bar that breaks the base (issue #6)
+    if starts_between_sessions(sessions, session, tuple(own)):
+        return _outcome(
+            row,
+            ReclaimState.WAIT_ABOVE,
+            StageStatus.UNKNOWN,
+            ReasonCode.SESSION_UNKNOWN,
+            missing=(MISSING_SESSION,),
+            expected=len(intervals),
+            available=available,
+        )
     if inputs.corporate_actions is None:
         return _outcome(
             row,

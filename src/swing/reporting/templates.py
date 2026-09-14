@@ -93,7 +93,10 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
         "A 30-minute interval is not available yet, so the outcome is undecided."
     ),
     ReasonCode.SESSION_ENDED: "The session ended without a reclaim.",
-    ReasonCode.SESSION_UNKNOWN: "No session in the list closes at the setup's expiry.",
+    ReasonCode.SESSION_UNKNOWN: (
+        "No session in the list closes at the setup's expiry, or the instrument's minute bars "
+        "fall outside that session."
+    ),
 }
 
 

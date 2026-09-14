@@ -18,6 +18,7 @@ from swing.calculation.sessions import (
     closed_intervals,
     session_closing_at,
     session_on,
+    starts_between_sessions,
 )
 from swing.calculation.types import SessionKind, SessionWindow
 from swing.ingestion.market_data import parse_session_file
@@ -153,3 +154,41 @@ def test_the_reclaim_session_is_found_by_its_close() -> None:
     same_instant = datetime(2026, 8, 28, 16, 0, tzinfo=timezone(timedelta(hours=-4)))
     found = session_closing_at(SESSIONS, same_instant)
     assert found is not None and found.session_date == date(2026, 8, 28)
+
+
+def test_a_start_between_the_session_and_its_listed_neighbours_is_flagged() -> None:
+    # Issue #6: a one-minute bar of the session starts from the open to one minute before the
+    # close. A start in [previous listed close, open) or [close, next listed open) is flagged, a
+    # start inside a neighbouring session is not, and a missing neighbour leaves its side open.
+    friday = _session(date(2026, 8, 28))
+    monday = SessionWindow(
+        session_date=date(2026, 8, 31),
+        open_at=datetime(2026, 8, 31, 13, 30, tzinfo=UTC),
+        close_at=datetime(2026, 8, 31, 20, 0, tzinfo=UTC),
+    )
+    listed = (_session(date(2026, 8, 27)), friday, monday)
+    starts = [
+        datetime(2026, 8, 27, 19, 59, tzinfo=UTC),  # Thursday's last minute
+        datetime(2026, 8, 27, 20, 0, tzinfo=UTC),  # Thursday's close
+        datetime(2026, 8, 28, 13, 29, tzinfo=UTC),
+        datetime(2026, 8, 28, 13, 30, tzinfo=UTC),  # Friday's open
+        datetime(2026, 8, 28, 19, 59, tzinfo=UTC),  # Friday's last minute
+        datetime(2026, 8, 28, 20, 0, tzinfo=UTC),  # Friday's close
+        datetime(2026, 8, 31, 13, 29, tzinfo=UTC),
+        datetime(2026, 8, 31, 13, 30, tzinfo=UTC),  # Monday's open
+    ]
+    assert [starts_between_sessions(listed, friday, (start,)) for start in starts] == [
+        False,
+        True,
+        True,
+        False,
+        False,
+        True,
+        True,
+        False,
+    ]
+    assert starts_between_sessions(listed, friday, ()) is False
+    # listed alone, Thursday's last minute and Monday's open both lie beside it
+    alone = (friday,)
+    assert starts_between_sessions(alone, friday, (starts[0],)) is True
+    assert starts_between_sessions(alone, friday, (starts[-1],)) is True
