@@ -1451,3 +1451,72 @@ recorded).
 
 Status: configured on 2026-09-14; the commands, their exit codes and the pointer
 edits are in the [work-order worklog entry](worklog/2026-09-14-work-order-and-sub-issues.md).
+
+## Offline acceptance suite, the stage-6 session guard and the demo timing (2026-09-14, issue #6)
+
+**Decision:** issue #6 closes the acceptance of the local MVP on the #1–#5 code. The owner's
+current-scope comment of 2026-09-14 left four items. Five choices were put to the owner on
+2026-09-14 and taken as recorded here, each the recommended option. After the review of the
+same day the owner took a sixth, again the recommended option: the guard's rule stays and its
+limits are recorded below, with no code change. Triggers: decisions the design leaves open are
+taken (the guard, the timing method, the data-quality list), and the reading of two sentences
+of that comment changes. No scope enters or leaves Deferred.
+
+- **A wrong session or zone that the ready bars show cannot trigger (decision 1).** Measured
+  before any code: a hand setup whose first 30-minute close under the listed 13:30–16:00Z
+  session breaks the base reclaimed at 15:30Z once the session row was shifted 30 minutes
+  later, because the walk began after the breaking bar. Criterion 4 of the issue did not hold.
+  `sessions.starts_between_sessions` now reports whether a selected minute of the row's
+  instrument starts in `[previous listed close, open)` or `[close, next listed open)`; an
+  absent neighbour leaves that side unbounded. `reclaim._evaluate_row` then returns
+  WAIT_ABOVE / UNKNOWN / `session_unknown` with `missing=("session",)`, before the
+  corporate-action and split checks, with the derived interval counts (the #12 rule). The
+  triple is the existing open one: the reason vocabulary, `finality.py`, the 0005 CHECKs and
+  `canonical-output-v1` are unchanged, and the fixture result still hashes to
+  `aafd5feb…eaca5`. The report sentence for `session_unknown` names both causes. Limits (the
+  second and third recorded after the review, where the owner kept the rule):
+  - A session list and bars wrong in the same way stay invisible until #7's calendar.
+  - The guard reads only the minutes ready at the cutoff. A row listed late whose pre-open
+    minutes are delayed, or never arrive, walks the shifted stretch and can trigger, as it
+    did before the guard.
+  - A minute outside the session that becomes ready at a later cutoff turns a final outcome
+    (RECLAIMED with its stored event, INVALID `base_broken` or `split_*`, EXPIRED) into the
+    open `session_unknown`: an after-hours minute, a print stamped at the close, or the next
+    session's regular minutes while the list ends at the reclaim session. Without the guard a
+    later correction of an in-session minute already reopened a final row. Both feed the
+    decision of #13 on a minute arriving after the completeness instant.
+  - A feed's pre- or post-market minutes would make every row unknown until its adapter
+    filters them (the `ponytail:` marker in `sessions.py`).
+- **The 5.01 flip (decision 2).** At a daily cutoff after the 2026-08-28 close, SYN-B1 passes
+  the universe at 5.01 and the universe counts become (10, 4, 1), but the watchlist is empty:
+  `sessions.csv` ends on 2026-08-28, so no setup can freeze an expiry
+  (`next_session_unknown`). The comment's "the watchlist stays SYN-A1, SYN-A2" holds for the
+  correction flip at 2026-08-28T06:05Z only. The flip is asserted in the engine test and by
+  `swing demo --snapshot-as-of 2026-08-28T20:05:00Z --as-of 2026-08-28T20:05:00Z`. That is a
+  real later cutoff, not a leaked manifest, and the end-to-end empty-list path
+  (`insufficient_data`, no stage-6 row).
+- **Evidence removal (decision 5).** A run record lists the manifest's `inputs`, and
+  `fixture.later_revisions` stays outside it, so removing the appended correction cannot give
+  `non_reproducible` as the comment said. The suite asserts both halves: without the
+  correction the replay stays `reproduced`; removing the original `bars/daily/SYN-B1.raw.csv`
+  object while the correction is in the archive and the database is `non_reproducible`,
+  naming the ref and the hash, never a switch to the later revision.
+- **Data-quality failures (decision 4).** The issue's "all required data-quality failures"
+  are the trigger list of design 03 ("an open or missing bar, a missing required interval,
+  delayed data, an unresolved split, expiry or an unavailable revision cannot trigger"),
+  criterion 4 of design 06, and the issue's holiday and wrong session or time zone. Each maps
+  to its test in the worklog entry. Ingestion rejections stay with #2 and #11.
+- **Demo timing (decision 3).** The ≤ 10 s target of criterion 9 is measured under an
+  emulated limit. The CLI and a throwaway PostgreSQL 17 container share one physical core's
+  two hyperthreads (`taskset -c 0,8`, `--cpuset-cpus 0,8`), with 2 GB of memory each and no
+  swap (`systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=0`,
+  `--memory 2g --memory-swap 2g`). The timed command is `swing demo` on an empty migrated
+  database, excluding the install and `db upgrade`. The verdict reads "met/missed under
+  emulation on a 16-core host" and makes no claim about a 2 vCPU / 4 GB VM.
+
+Status: implemented and verified on 2026-09-14
+([worklog entry](worklog/2026-09-14-issue-6-acceptance-suite.md)); reviewed the same day, with
+the limits above, three tests and documentation fixes
+([review entry](worklog/2026-09-14-issue-6-review-and-fixes.md)). The calendar clause of
+criterion 5 and the `calendar_version`/`tzdata_version` part of criterion 6 stay with #7, and
+stage-6 outcomes are asserted at the recorded cutoff only until #13.

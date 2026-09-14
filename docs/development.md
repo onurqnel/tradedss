@@ -24,6 +24,14 @@ make web-build
 `web/package-lock.json` for the web app; it may download packages.
 `make python-install` and `make web-install` install one side only.
 
+`make install` includes the dev group, and the runtime needs none of it. In a
+separate clone, after `uv sync --frozen --offline --no-dev`,
+`uv run --no-dev --frozen --offline swing …` runs `db upgrade`, `demo`, `replay`
+and `verify` without pytest, mypy or Ruff (issue #6's walkthrough in the
+worklog). Run that sync in a clone: in the working checkout it removes the dev
+tools from `.venv` until the next `make install` or plain `uv run`, which syncs
+the default groups, dev included.
+
 `make check` runs Ruff, strict mypy, the configuration check, strict TypeScript,
 Oxlint and Prettier. It is static only: no browser test, no database.
 
@@ -184,7 +192,8 @@ nothing about the demo.
 
 ### Artifact contract
 
-These are the files #6's acceptance suite reads.
+These are the files the acceptance tests read (`test_cli_demo.py`,
+`test_mvp_acceptance.py`).
 
 | File | Set | Contract |
 |---|---|---|

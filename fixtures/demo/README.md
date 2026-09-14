@@ -196,6 +196,16 @@ lineage of the 30 minute revisions of the 15:30–16:00Z bar, and
 Both flips change the candidate list and the canonical hash; #6 asserts the
 documented difference under leakage, not only equality under the honest path.
 
+Correction of 2026-09-14 (#6): the paragraph above is the #2 statement and is
+kept as written. Under the engine both flips change the canonical hash,
+`SYN-B1`'s universe status and the universe counts, and neither adds `SYN-B1`
+to the candidate list. The correction, ready at 2026-08-28 06:00Z, leaves the
+watchlist `SYN-A1`, `SYN-A2` at a 06:05Z cutoff. The first cutoff that sees
+the 5.01 bar comes after the 2026-08-28 close, and `sessions.csv` has no next
+session to freeze a setup for, so that watchlist is empty. The ADR
+section of issue #6 records both; `test_daily_funnel.py` and
+`test_mvp_acceptance.py` assert them.
+
 ## Grammar of the bar files
 
 `fixture-csv-v1`: UTF-8 CSV with a header naming exactly the columns
