@@ -178,8 +178,9 @@ any rule.
 The six priority checks of the design (formerly section 8.7 of the Turkish
 design document, lines 427–432; the acceptance criteria they feed are in
 [`docs/design/06-mvp-scope.md`](../../docs/design/06-mvp-scope.md)) are the
-first business-behaviour tests this directory must gain. Only the #2 halves
-named below exist. The owning issue writes the expected values by hand and never
+first business-behaviour tests this directory must gain. The table names the
+tests that exist; the halves still missing belong to the open issues it names.
+The owning issue writes the expected values by hand and never
 changes an existing expected value in the same change as the code it checks.
 
 | Check | Owning issue |

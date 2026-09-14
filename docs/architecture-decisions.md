@@ -5,11 +5,10 @@ translated and condensed on 2026-09-09 from the Turkish design document kept
 in git history (`git show 7f767f1:swingtrade-system-design.md`). This file
 records what the design fixes, which tools the skeleton chose, and what is
 deliberately deferred. The runnable demo of
-[`design/06-mvp-scope.md`](design/06-mvp-scope.md) is the next
-implementation target, not a finished delivery. The work order is GitHub
-issue #9 first, then #1–#3, #10 (the #3 review follow-up), then #4–#8, with the
-work-order table in `design/06-mvp-scope.md`;
-real verification runs are in the [worklog](worklog.md).
+[`design/06-mvp-scope.md`](design/06-mvp-scope.md) is not a finished
+delivery; the work order is the
+[work-order table](design/06-mvp-scope.md#work-order) there, and real
+verification runs are in the [worklog](worklog.md).
 
 ## Fixed by the design
 
@@ -131,8 +130,8 @@ module calls a provider or a model.
   skills left this list on 2026-09-14 (below).
 - Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
   deployment, queue workers, notifications, multi-user access and provider
-  SDKs. The local demo is the issue backlog (#6–#8; the work order is in
-  [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
+  SDKs. The rest of the local demo is the open rows of the
+  [work order](design/06-mvp-scope.md#work-order); the core schema,
   migration runner and `swing db upgrade` left this list on 2026-09-10,
   fixture generation with file-only ingestion (`swing ingest`) later that day
   (#2 below), the daily numeric rules of stages 1–5 with the versioned setup
@@ -162,8 +161,8 @@ module calls a provider or a model.
   They start with the first real data integration; no issue owns them.
 - Off-host backup and monthly restore drills against the production targets
   RPO ≤ 15 min / RTO ≤ 4 h; leased job locks and queue workers for the future
-  job table; the human-review queue of the ingestion pipeline. None of these
-  is in #1–#8.
+  job table; the human-review queue of the ingestion pipeline. No issue owns
+  them.
 - The earnings- and news-driven gap risk as an open field requiring user
   review (never an emitted "no risk"), and the measurement of symbol
   precision and extraction quality on human-labelled held-out samples. Both
@@ -1419,3 +1418,36 @@ no-op sentences went. The per-turn measurements, the migration table and the
 checks are in [the context-audit worklog entry](worklog/2026-09-14-context-audit.md).
 
 Status: configured on 2026-09-14.
+
+## Work order: plan IDs, milestones and blocked-by links (2026-09-14)
+
+**Decision:** the work order is held in one place, the table under "Work order"
+in [`design/06-mvp-scope.md`](design/06-mvp-scope.md#work-order): plan ID →
+issue → status → blocked by. A plan ID is `M<milestone>-<seq>`, never reused or
+renumbered; the row order is the order, and the issues closed before the scheme
+keep one line. GitHub milestones hold the phases, `M1 Core MVP`
+(issues #6, #7, #13, #8) and `M2 Post-MVP cleanup` (#14, #15), as the owner
+placed them on 2026-09-13. A real dependency is a native blocked-by link (#13
+on #7); a sequence alone is only the row order. An issue that must be split stays open as
+the parent with its body preserved and a sub-issue table appended, and its
+native sub-issues take the rows. Every other copy of the order is a one-line
+pointer. Triggers: a parameter of a fixed decision changes (English design set,
+2026-09-09: "the 06 table and GitHub issues #1–#8 are the single work order"),
+and a decision the design leaves open is taken (how phases and edges are
+recorded).
+
+- **Inventory.** A read-only audit on 2026-09-14 measured each open issue as one
+  outcome that fits one fresh context window, so none was split. #6, #7, #8, #13
+  and #14 carried stale references or missing acceptance criteria; on the
+  owner's decision each got a dated current-scope comment, which `/work-issue`
+  reads with the body, and no body was edited. #15 is current.
+- **No label.** The table is the frontier; a `ready-for-agent` label would be a
+  second copy of it.
+- **One reading list.** The files to read per issue stay in the per-issue table
+  of [`design/README.md`](design/README.md), which `/work-issue` reads; the 06
+  table dropped its "Read first" column and its closed rows, and with them the
+  stale #7 prerequisite of #4 (#4 closed on sessions as an explicit input,
+  above).
+
+Status: configured on 2026-09-14; the commands, their exit codes and the pointer
+edits are in the [work-order worklog entry](worklog/2026-09-14-work-order-and-sub-issues.md).

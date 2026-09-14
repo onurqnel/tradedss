@@ -7,8 +7,7 @@ see [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for: the deliverable, the fixed scope, the work order and the nine
-acceptance criteria that issues #1–#6 implement; #7, #8 and #9 read it for
-their place in the work order. Agent rules are in [CLAUDE.md](../../CLAUDE.md).
+acceptance criteria. Agent rules are in [CLAUDE.md](../../CLAUDE.md).
 
 ## Deliverable
 
@@ -43,28 +42,28 @@ Fixed scope:
 
 The issues are the source for procedure and definition of done; the design
 files are the source for numbers and rules. Where an issue is more precise than
-the design, the English files adopt the issue's precision and say so. File
-numbers below are [01](01-architecture.md), [02](02-data-model.md),
-[03](03-funnel-and-reclaim.md), [04](04-source-ingestion.md),
-[05](05-technology-and-risks.md) and this file, 06.
+the design, the English files adopt the issue's precision and say so.
 
-| Issue | Title | Prerequisite | Read first |
+This table is the only copy of the order. A plan ID `M<milestone>-<seq>` is
+never reused or renumbered; the row order is the order, and the next issue is
+the first open row. GitHub milestones hold the phases and GitHub's blocked-by
+links the edges
+([ADR](../architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14)).
+The files to read per issue are in the
+[per-issue table](README.md#which-files-to-read-per-issue).
+
+| ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| [#9](https://github.com/onurqnel/swing-trade/issues/9) | [MVP P0] Claude Code setup readiness before development (audit 2026-09-09) | none; closed before #1 starts, changes no source file | root `CLAUDE.md`, `.claude/settings.json`, `.claude/skills/work-issue/SKILL.md`; ADR "Local infrastructure and agent tooling" and "Claude Code replaces Codex" |
-| [#1](https://github.com/onurqnel/swing-trade/issues/1) | [MVP P0] Define data/time contracts and the core PostgreSQL schema | the scaffold on `main` | 02, 05, 06; ADR decimal-v1 and utc-v1 |
-| [#2](https://github.com/onurqnel/swing-trade/issues/2) | [MVP P0] Add synthetic fixtures and idempotent local ingestion | #1 | 02, 04, 06; 03 for the initial-universe thresholds |
-| [#3](https://github.com/onurqnel/swing-trade/issues/3) | [MVP P0] Implement the daily Python funnel (stages 1–5 of the six-stage funnel) and versioned setup | #1–#2 | 01, 02, 03, 06 |
-| [#10](https://github.com/onurqnel/swing-trade/issues/10) | [MVP P0] Fix the daily funnel review findings before #4 (follow-up to #3) | #3 | ADR "Daily funnel and `base_reclaim_v1`", README "Daily funnel engine (#3)" |
-| [#4](https://github.com/onurqnel/swing-trade/issues/4) | [MVP P0] Implement closed-bar aggregation and reclaim replay | #1–#3, #10 and #7 (the #7 edge is stated in #7's Dependencies) | 02, 03, 06 |
-| [#11](https://github.com/onurqnel/swing-trade/issues/11) | [MVP P0] Fix the #1/#2 review findings: migration runner, contracts, schema, ingestion identity and the secret path (follow-up to #1 and #2) | #1, #2, #10 | 02, 04; ADR "Review follow-up of #1 and #2 (2026-09-13, issue #11)", `migrations/README.md`, `fixtures/demo/README.md` |
-| [#12](https://github.com/onurqnel/swing-trade/issues/12) | [MVP P0] Fix the stage-6 and replay review findings before #5 (follow-up to #4) | #4 | ADR "Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)" and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", README "Stage 6, events and replay (#4)" |
-| [#5](https://github.com/onurqnel/swing-trade/issues/5) | [MVP P1] Wire the offline demo CLI and provenance-linked reports | #1–#4, #11 and #12 | 01, 02, 06 |
-| [#6](https://github.com/onurqnel/swing-trade/issues/6) | [MVP P1] Verify point-in-time replay and the offline acceptance suite | #1–#5 | 06, 03, 02, [tests/reference/README.md](../../tests/reference/README.md) |
-| [#7](https://github.com/onurqnel/swing-trade/issues/7) | [MVP P0] Version the session calendar and time-zone data for America/New_York sessions | #1, or coordinated field names | 03 sessions paragraph; ADR utc-v1 |
-| [#13](https://github.com/onurqnel/swing-trade/issues/13) | [MVP P1] Declare a session's stage-6 data complete from the calendar close and the completion wait (follow-up to #12) | #7 and #12; the three owner decisions stated in the issue come before code | 03 "Sessions and bars"; ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", README "Stage 6, events and replay (#4)" |
-| [#8](https://github.com/onurqnel/swing-trade/issues/8) | [MVP P1] Restore Playwright browser scenarios under web/tests/ | none of #1–#6; the presentation skeleton | ADR presentation skeleton, `web/CLAUDE.md`, `web/playwright.config.ts` |
-| [#14](https://github.com/onurqnel/swing-trade/issues/14) | [MVP P2] One InputKind vocabulary across the manifest schema, ingestion and the contracts (follow-up to #12) | #12 | 02, 04; `schemas/dataset-manifest.schema.json`, ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)" |
-| [#15](https://github.com/onurqnel/swing-trade/issues/15) | [MVP P2] Apply the eight-decimal contract bound to setup thresholds and dividend amounts (follow-up to #12) | #12 | 02, 03; ADR decimal-v1 and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)" |
+| M1-01 | [#6](https://github.com/onurqnel/swing-trade/issues/6) point-in-time replay and the offline acceptance suite | open | – |
+| M1-02 | [#7](https://github.com/onurqnel/swing-trade/issues/7) session calendar and time-zone data | open | – |
+| M1-03 | [#13](https://github.com/onurqnel/swing-trade/issues/13) stage-6 completeness from the calendar close | open | #7 |
+| M1-04 | [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | open | – |
+| M2-01 | [#14](https://github.com/onurqnel/swing-trade/issues/14) one InputKind vocabulary | open | – |
+| M2-02 | [#15](https://github.com/onurqnel/swing-trade/issues/15) eight-decimal bound for thresholds and amounts | open | – |
+
+`M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup". Before plan
+IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
+[worklog](../worklog.md) is their history.
 
 ## Target layout
 
@@ -85,27 +84,11 @@ small CLI module (#1); `fixtures/demo/manifest.json` and the dataset (#2);
 #7's proposed calendar contract; `web/tests/` (#8); behaviour tests under
 `tests/reference/` (#1–#6); run artifacts under the ignored `artifacts/`.
 
-As of 2026-09-09 none of the to-be-created paths existed (on 2026-09-10 #1
-added `migrations/0001_core.sql`, the runner, `src/swing/cli.py` and the
-`[project.scripts]` entry; later that day #2 added `fixtures/demo/manifest.json`
-with the dataset, `migrations/0002_ingestion_text.sql`, `swing ingest` and the
-first hand-documented expected examples; on 2026-09-11 #3 added
-`setups/base_reclaim_v1.json` with `schemas/setup.schema.json` and the daily
-funnel modules under `src/swing/calculation/`; on 2026-09-13 #4 added the
-stage-6 modules `sessions.py`, `aggregation.py`, `reclaim.py` and `result.py`
-and the `src/swing/replay/` modules `record.py`, `original.py` and
-`comparison.py`; later that day #11 added `migrations/0003_constraint_shapes.sql`
-and `0004_closed_bar_readiness.sql`, and #12 corrected the stage-6 gap rule,
-the cutoff guard and the replay resolver, and #5 added `0005_run_results.sql`,
-`src/swing/runs.py`, the `src/swing/reporting/` modules and the `demo`, `replay`
-and `verify` commands): `tests/reference/` holds the policy,
-contract, settings, migration, storage, archive, fixture, ingestion,
-setup-definition, daily-funnel, session, aggregation, reclaim,
-revision-selection, replay, run-default, provenance, persistence, report,
-artifact, preview and CLI tests;
-`web/tests/` is configured in `web/playwright.config.ts` but absent — on
-2026-09-08 `make web-test` started the API server, then reported
-`Error: No tests found` and exited nonzero (#8).
+Of the paths to be created, only `calendars/nyse-<version>.json` and
+`web/tests/` are still absent on 2026-09-14; `web/tests/` is configured in
+`web/playwright.config.ts`, and `make web-test` reports `Error: No tests found`
+(#8). Implementation state is recorded in the
+[ADR](../architecture-decisions.md) and the [worklog](../worklog.md).
 
 ## Acceptance criteria
 
@@ -214,7 +197,7 @@ processing. Nothing in this file authorises automation beyond the
   from now on and label older data as scoped historical research; a full
   historical replay needs its own data contract and budget.
 
-None of these decisions blocks #1–#8: the MVP runs with no paid service.
+None of these decisions blocks the work order: the MVP runs with no paid service.
 
 ## Clarifications added in the English edition
 
@@ -243,7 +226,6 @@ None of these decisions blocks #1–#8: the MVP runs with no paid service.
   five-stage funnel" yet its In-scope list enumerates six daily rules. This
   file numbers 1–5 daily / 6 intraday, settled on 2026-09-09 (ADR, "Stage
   count"): #3's title is corrected to stages 1–5 of the six-stage funnel.
-- The #4 -> #7 prerequisite is taken from #7's Dependencies; #4 lists #1–#3.
 - `calendars/nyse-<version>.json` and `[project.scripts]` in the layout come
   from #7 and #1; the measured `No tests found` evidence from #8.
 - Schedule estimates dropped; only the ordering of the work is kept.

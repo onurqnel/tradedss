@@ -4,9 +4,8 @@ Chronological verification record, one file per session under
 [`docs/worklog/`](worklog/). Commands, tool versions, and counts describe the
 run they belong to. The current setup guide is in
 [`development.md`](development.md), the current scope in the
-[architecture decisions](architecture-decisions.md), and the work order in
-[`design/06-mvp-scope.md`](design/06-mvp-scope.md) together with GitHub issue
-#9 first, then #1–#3, #10, #4, #11, #12, #5, #6, #7, #13, #8, #14, #15.
+[architecture decisions](architecture-decisions.md), and the work order in the
+[work-order table](design/06-mvp-scope.md#work-order).
 
 | Date | Entry |
 |---|---|
@@ -49,3 +48,4 @@ run they belong to. The current setup guide is in
 | 2026-09-14 | [Issue #5: review of the uncommitted tree, the accepted fixes and the walkthrough](worklog/2026-09-14-issue-5-review-and-fixes.md) |
 | 2026-09-14 | [Plugin skills: planning-with-files, ponytail and mattpocock-skills in one workflow](worklog/2026-09-14-plugin-skill-roles.md) |
 | 2026-09-14 | [Context audit: always-on context pruned, `/work-issue` deduplicated, six plugins disabled](worklog/2026-09-14-context-audit.md) |
+| 2026-09-14 | [Work order: plan IDs, milestones and current-scope comments on the open issues](worklog/2026-09-14-work-order-and-sub-issues.md) |
