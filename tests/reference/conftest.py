@@ -13,7 +13,8 @@ import io
 import itertools
 import json
 import os
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
@@ -95,6 +96,33 @@ def fixture_rows(relative: str) -> list[dict[str, str]]:
             io.StringIO((FIXTURE_DIR / relative).read_text(encoding="utf-8"), newline="")
         )
     )
+
+
+def in_a_small_stack(call: Callable[[], object]) -> BaseException | None:
+    """Run `call` on a thread with a fixed 1 MiB stack; return what it raised, else None.
+
+    The C JSON decoder raises RecursionError when it runs out of C stack, so the nesting that
+    overflows depends on the process stack limit: 100 000 levels overflow under
+    `ulimit -s 8192` but parse under `ulimit -s unlimited`, as on the CI runner (measured
+    2026-09-14). A thread's stack size is fixed when it starts, so the overflow is the same on
+    every machine.
+    """
+    raised: list[BaseException | None] = [None]
+
+    def run() -> None:
+        try:
+            call()
+        except BaseException as error:
+            raised[0] = error
+
+    previous = threading.stack_size(1024 * 1024)
+    try:
+        thread = threading.Thread(target=run)
+        thread.start()
+    finally:
+        threading.stack_size(previous)
+    thread.join()
+    return raised[0]
 
 
 def hand_bar_key(interval_start: datetime = BAR_START) -> BarKey:

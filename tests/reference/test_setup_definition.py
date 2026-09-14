@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import in_a_small_stack
 from jsonschema import Draft202012Validator
 
 from swing.calculation.contracts import ContractError
@@ -145,11 +146,10 @@ def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:
 
 def test_loader_names_a_deeply_nested_file_instead_of_a_recursion_error(tmp_path: Path) -> None:
     # Review of #5 (A2-2): 100 000 nested arrays overflow the JSON decoder with a
-    # RecursionError, which is not a ValueError (measured 2026-09-14); the loader names the file
+    # RecursionError, which is not a ValueError; the loader names the file. On a fixed 1 MiB
+    # thread stack they overflow under every process stack limit (conftest.in_a_small_stack).
     deep = tmp_path / "deep.json"
     deep.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
-    with pytest.raises(SetupFileError) as raised:
-        load_setup_file(deep, schema_dir=SCHEMA_DIR)
-    assert str(raised.value) == (
-        f"{deep}: the setup file is nested too deeply to be a setup definition"
-    )
+    raised = in_a_small_stack(lambda: load_setup_file(deep, schema_dir=SCHEMA_DIR))
+    assert isinstance(raised, SetupFileError)
+    assert str(raised) == f"{deep}: the setup file is nested too deeply to be a setup definition"

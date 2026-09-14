@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import in_a_small_stack
 
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
@@ -351,9 +352,10 @@ def test_the_feed_is_part_of_the_dataset_identity() -> None:
 
 def test_a_deeply_nested_manifest_file_is_an_ingestion_error(tmp_path: Path) -> None:
     # Review of #5 (A2-2): 100 000 nested arrays overflow the JSON decoder with a
-    # RecursionError, which is not a ValueError (measured 2026-09-14); the loader names the file
+    # RecursionError, which is not a ValueError; the loader names the file. On a fixed 1 MiB
+    # thread stack they overflow under every process stack limit (conftest.in_a_small_stack).
     deep = tmp_path / "deep.json"
     deep.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
-    with pytest.raises(IngestionError) as raised:
-        load_manifest(deep, schema_dir=SCHEMA_DIR)
-    assert str(raised.value) == f"manifest {deep} is nested too deeply to be a manifest"
+    raised = in_a_small_stack(lambda: load_manifest(deep, schema_dir=SCHEMA_DIR))
+    assert isinstance(raised, IngestionError)
+    assert str(raised) == f"manifest {deep} is nested too deeply to be a manifest"

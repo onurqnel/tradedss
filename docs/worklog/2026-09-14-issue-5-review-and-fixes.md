@@ -127,6 +127,33 @@ the review settled 0005.
   - The replay report's rows keep the recorded run id and name the replay run in
     `computed_by`, stage-6 rows included.
 
+Commits and CI:
+
+- **Commits.** The tree was committed as the ten planned commits `e3b3fe1..5cccf7e`. The
+  files that span commits were staged as intermediate blobs, cut from the final files by exact
+  blocks.
+- **Per-commit check.** A scratch worktree ran Ruff, the format check, strict mypy and the
+  tests that need no database on each commit. All were green except `3dff99d`, the
+  expected-value commit: its one failure is the planned `test_core_storage.py` ENSURED spec,
+  which stays red until `224eeb3`.
+- **First CI run.** The commits were pushed as `c8d0ed8..5cccf7e`. CI run 34853149887 failed.
+  The two A2-2 loader tests got the schema's "not of type 'object'" error instead of the
+  nesting error.
+- **Measured cause** (CPython 3.14.7). The C JSON decoder raises `RecursionError` when it runs
+  out of C stack, so the depth that overflows depends on the process stack limit:
+  - under `ulimit -s 8192`, 100 000 nested arrays overflow ("used 8148 kB");
+  - under `ulimit -s unlimited`, as on the runner, they parse;
+  - on a thread with a fixed 256 KiB, 1 MiB or 4 MiB stack, they overflow under both limits.
+- **Why the older tests pass on the runner.** The deep tests of `test_replay.py` (#12) and
+  `test_artifacts.py` pass there because their loaders then walk the document in Python and
+  hit the interpreter's recursion limit.
+- **Fix.** `conftest.in_a_small_stack` runs the two loaders on a thread with a fixed 1 MiB
+  stack. Before the fix, under `ulimit -s unlimited`, the two tests failed (2 failed, 41
+  passed), which reproduces CI. After it they pass under both limits.
+- **Tree state.** The checkout then also held another session's uncommitted edits to
+  `.claude/settings.json`, `.gitignore`, `CLAUDE.md` and `docs/worklog.md`. The fix commit
+  leaves them out.
+
 ## Verification (with exit codes)
 
 Tree state: HEAD `c8d0ed8` plus the #5 changes and the fixes above. `git status --short` lists
@@ -161,9 +188,22 @@ Walkthrough on the persistent database, the same tree:
 | read-only SQL, `docker exec swing-trade-db-1 psql -U swing -d swing_trade` | 0 | one `signal_event`: SYN-A1 `reclaim_observed` at 2026-08-28T16:00Z, triggering `bar_revision` 11938, `created_at` = the run's `started_at`. `reclaim_evaluation`: SYN-A1 `reclaimed`/`pass`/null, 13 of 13, `is_final` true, and SYN-A2 `expired`/`fail`/`session_ended`, 13 of 13, `is_final` true, both as `finality.py` says. 60 `funnel_evaluation`, 2 `watchlist_row`, 2 `setup_instance`, 1 `calculation_result`. `calculation_run.canonical_result_hash` = `aafd5feb…`. The four 0005 constraints are present, and `schema_migration` 5 has checksum `b896bd46…` |
 | `sha256sum artifacts/demo/result.json` | 0 | `aafd5feb74c0707528960c429d93c36fd620744f47873fb02d7ab0ad887eaca5`, the baseline |
 
+After the first CI run (fix of the deep-nesting tests; the tree also holds the other
+session's edits named above):
+
+| Command | Exit | Result |
+|---|---|---|
+| per-commit worktree check of `e3b3fe1..5cccf7e` (Ruff, format, mypy, non-database pytest) | 0 each | except `3dff99d`: pytest 1, "1 failed, 536 passed, 55 skipped", the planned ENSURED spec |
+| `gh run watch 34853149887 --exit-status` | 1 | two tests failed on the runner; Ruff, format and mypy passed |
+| `ulimit -s unlimited`, pytest `test_setup_definition.py` and `test_manifest_contract.py`, before the fix | 1 | "2 failed, 41 passed", the CI failure reproduced |
+| the same two files after the fix, under `ulimit -s 8192` and under `unlimited` | 0, 0 | "43 passed" each |
+| `ulimit -s unlimited`, the whole suite without a database | 0 | "630 passed, 95 skipped", the counts CI runs |
+| `make UV=.tools/bootstrap/bin/uv check` | 0 | "All checks passed!", "142 files already formatted", mypy "Success: no issues found in 80 source files", config and Prettier clean |
+| `SWING_REQUIRE_DATABASE=1 make UV=.tools/bootstrap/bin/uv test` | 0 | "725 passed in 96.59s", none skipped |
+
 ## Not done
 
-- Commit, push and closing the issue: each waits for the owner.
+- Closing the issue, after the CI run of the fix commit.
 - #6's ≤ 10 s timing on its 2 vCPU / 4 GB target environment.
 - The non-ASCII `rev-parse` branch of `provenance._git` has no test, because a real git never
   prints HEAD that way and faking git was not wanted.
