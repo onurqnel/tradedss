@@ -60,27 +60,27 @@ verified trading rules, and nothing here is investment advice.
 
 ## Where it stands
 
-The engine computes; nothing is stored or reported yet.
-
 Working today:
 
-- the nightly scan end to end in memory — universe, stages 1–5, ranking, and a
-  frozen setup per surviving row;
+- the nightly scan — universe, stages 1–5, ranking, and a frozen setup per
+  surviving row;
 - the next session's reclaim on closed 30-minute bars, with one event per setup
   under a stable idempotency key;
-- replay of a recorded run from the content-addressed archive, reporting
-  `reproduced`, `diverged`, `incompatible` or `non_reproducible` rather than a
-  claimed success;
-- loading a dataset into PostgreSQL (`swing ingest`) with the raw bytes kept
-  under their own hash, plus the schema and its migration runner;
+- `swing demo`: load the synthetic dataset into PostgreSQL with the raw bytes
+  kept under their own hash, run the scan and the reclaim, store the run with
+  its evaluations and events, and write a static HTML and JSON report in which
+  every row names its data, rule, code and run;
+- `swing replay` and `swing verify`: re-run a recorded run from the archive,
+  without the database, and compare the two results path by path — reporting
+  `reproduced`, `diverged`, `unverified`, `incompatible` or `non_reproducible`
+  rather than a claimed success;
 - a reference test suite whose expected values are computed by hand rather than
   by the code under test, run in CI on every push.
 
 Not built yet:
 
-- storing evaluations and events, the `swing demo`, `swing replay` and
-  `swing verify` commands, and the HTML/JSON report
-  ([#5](https://github.com/onurqnel/swing-trade/issues/5));
+- the acceptance suite over the demo's artifacts
+  ([#6](https://github.com/onurqnel/swing-trade/issues/6));
 - a versioned market calendar — sessions still come from a fixture list
   ([#7](https://github.com/onurqnel/swing-trade/issues/7));
 - browser tests ([#8](https://github.com/onurqnel/swing-trade/issues/8)).
@@ -97,8 +97,9 @@ make check
 make test
 ```
 
-PostgreSQL in Compose, loading the demo dataset, and running the API and web app
-are in [docs/development.md](docs/development.md).
+PostgreSQL in Compose, the demo walkthrough (`make demo`, `swing replay`,
+`swing verify`, `make report-preview`) and the API and web app are in
+[docs/development.md](docs/development.md).
 
 ## Layout
 
@@ -108,6 +109,8 @@ Python computes → PostgreSQL stores → FastAPI serves → React displays.
 src/swing/calculation/      the engine: contracts, features, funnel, reclaim, results
 src/swing/ingestion/        file-only input adapters; outside text is data, never instructions
 src/swing/replay/           re-run a recorded run and compare the two documents
+src/swing/reporting/        JSON and HTML reports, artifact sets, the loopback preview
+src/swing/runs.py           the demo, replay and verify commands: orchestration only
 src/swing/infrastructure/   PostgreSQL, migrations, the raw archive, setup loading
 src/swing/api/, web/        a FastAPI and React shell that only displays stored results
 setups/, schemas/           the versioned rule file and the JSON schemas

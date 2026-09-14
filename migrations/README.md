@@ -60,15 +60,30 @@ after its open) and `bar_revision_range` (open and close within
 NULL-ness, vocabularies, ordering and ranges; non-empty text, the decimal-v1
 quantum and the hash texts are the constructors'. `0004_closed_bar_readiness.sql`
 adds `bar_revision_closed_readiness` (a closed revision is ready no earlier
-than its interval ends, the rule `make_bar_revision` enforces since #11). The
-comment in `0002` that
+than its interval ends, the rule `make_bar_revision` enforces since #11).
+`0005_run_results.sql` (issue #5) adds the stored results of a run:
+`calculation_result` (the run's canonical-output-v1 and run-record-v1
+documents; the result hash stays in `calculation_run.canonical_result_hash`),
+`funnel_evaluation` (status, reason and missing names per instrument and
+stage), `watchlist_row` and `reclaim_evaluation` (stage 6 per watchlist row,
+with an `is_final` whose CHECK mirrors `swing.infrastructure.finality`), plus
+`calculation_run_id_plain` (no `:` in a run id) and `setup_instance_join` (an
+instance id is the run id, `:` and the instrument id). NOT NULL holds on every
+new column except `reason_code`. Both evaluation tables hold the status rules
+as CHECKs: a pass and only a pass carries no reason (`funnel_evaluation_reason`,
+`reclaim_evaluation_reason`), a pass misses nothing (`funnel_evaluation_pass`,
+`reclaim_evaluation_complete`), an unknown names what is missing
+(`funnel_evaluation_unknown`, `reclaim_evaluation_unknown`), and in stage 6
+reclaimed is exactly a pass (`reclaim_evaluation_pass`). `feature_value` stays
+unwritten: values and thresholds live in the stored canonical document (ADR,
+issue #5). The comment in `0002` that
 calls the four rights "never runtime checks" predates the 2026-09-13 decision:
 collection and storage are checked at ingestion, display gates the reports,
 model transmission stays a recorded decision (ADR "Review follow-up of #1 and
 #2"). Add the other tables only when the related MVP work requires them, as a
 new numbered file.
 
-Local setup commands are in the [main README](../README.md); the
-`tests/reference/test_migrations.py`, `test_core_storage.py` and
-`test_fixture_ingestion.py` suites exercise the runner and the schema against
-an isolated database.
+Local setup commands are in [docs/development.md](../docs/development.md); the
+`tests/reference/test_migrations.py`, `test_core_storage.py`,
+`test_fixture_ingestion.py` and `test_results_persistence.py` suites exercise
+the runner and the schema against an isolated database.

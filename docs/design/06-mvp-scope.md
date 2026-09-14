@@ -96,9 +96,13 @@ stage-6 modules `sessions.py`, `aggregation.py`, `reclaim.py` and `result.py`
 and the `src/swing/replay/` modules `record.py`, `original.py` and
 `comparison.py`; later that day #11 added `migrations/0003_constraint_shapes.sql`
 and `0004_closed_bar_readiness.sql`, and #12 corrected the stage-6 gap rule,
-the cutoff guard and the replay resolver): `tests/reference/` holds the policy,
-contract, migration, storage, fixture, ingestion, setup-definition,
-daily-funnel, session, aggregation, reclaim and replay tests;
+the cutoff guard and the replay resolver, and #5 added `0005_run_results.sql`,
+`src/swing/runs.py`, the `src/swing/reporting/` modules and the `demo`, `replay`
+and `verify` commands): `tests/reference/` holds the policy,
+contract, settings, migration, storage, archive, fixture, ingestion,
+setup-definition, daily-funnel, session, aggregation, reclaim,
+revision-selection, replay, run-default, provenance, persistence, report,
+artifact, preview and CLI tests;
 `web/tests/` is configured in `web/playwright.config.ts` but absent — on
 2026-09-08 `make web-test` started the API server, then reported
 `Error: No tests found` and exited nonzero (#8).
@@ -153,9 +157,12 @@ are listed in [tests/reference/README.md](../../tests/reference/README.md).
 
 The `swing` entry point exists since #1 (2026-09-10) with `db upgrade`, and
 since #2 (same day) with `ingest --manifest fixtures/demo/manifest.json`;
-`demo`, `replay` and `verify` are a contract, not working commands. `make test`
-runs the policy, contract, migration, storage, fixture, ingestion,
-setup-definition, daily-funnel, session, aggregation, reclaim and replay tests.
+since #5 (2026-09-13) `demo`, `replay` and `verify` work as below, with the
+artifact contract in [docs/development.md](../development.md) and `make demo`
+as the recorded form of the first line. `make test` runs the policy, contract,
+settings, migration, storage, archive, fixture, ingestion, setup-definition,
+daily-funnel, session, aggregation, reclaim, revision-selection, replay,
+run-default, provenance, persistence, report, artifact, preview and CLI tests.
 
 ```bash
 uv run --frozen --offline swing db upgrade

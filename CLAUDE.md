@@ -76,8 +76,8 @@
   model reads.
 - Application code reads `POSTGRES_*` from the process environment only
   (`swing.infrastructure.settings`); no module parses `.env`, and settings
-  never print the password. The `test` and `db-upgrade` recipes source `.env`
-  in their own shell; no other make target sees it, and pytest runs with
+  never print the password. The `test`, `db-upgrade` and `demo` recipes source
+  `.env` in their own shell; no other make target sees it, and pytest runs with
   `--tb=short` so a failed connection prints no parameter.
 - Do not add a database, market-data or GitHub MCP server; `gh` is used
   directly. A local sandbox does not narrow a remote MCP server's authority; a
@@ -142,10 +142,11 @@
 ## Instruction files
 
 - Add a directory `CLAUDE.md` only when its rules genuinely diverge from this
-  file. The five existing ones define the input (`src/swing/ingestion/`),
-  numeric (`src/swing/calculation/`), replay (`src/swing/replay/`), HTTP
-  (`src/swing/api/`) and browser (`web/`) boundaries.
-  `src/swing/reporting/` and `src/swing/infrastructure/` have none; #5 and #1
-  decide under the same test.
+  file. The six existing ones define the input (`src/swing/ingestion/`),
+  numeric (`src/swing/calculation/`), replay (`src/swing/replay/`), report
+  (`src/swing/reporting/`, since #5), HTTP (`src/swing/api/`) and browser
+  (`web/`) boundaries. `src/swing/infrastructure/` has none: its rules
+  (environment-only settings, UTC binding, one idempotency policy per table)
+  live in this file and the ADR, so they do not diverge.
 - Directory instructions apply only inside their directory and are merged
   with this file there. Record important decisions in the ADR.

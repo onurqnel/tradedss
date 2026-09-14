@@ -29,8 +29,10 @@ Oxlint and Prettier. It is static only: no browser test, no database.
 
 `make test` runs the `tests/reference/` suite with pytest — the `decimal-v1` and
 `utc-v1` contract tests, the contract and manifest tests, the archive,
-bar-grammar, claim, fixture and generator tests, and the `postgres`-marked
-migration, storage, ingestion and CLI tests. It is independent of `make check`
+bar-grammar, claim, fixture and generator tests, the engine and replay tests,
+the provenance, report, artifact and preview tests, and the `postgres`-marked
+migration, storage, ingestion, persistence and CLI tests (the demo, replay and
+verify walkthrough among them). It is independent of `make check`
 and fails when a test fails or when nothing is collected (pytest exit code 5).
 
 `make web-build` writes `web/dist/`. All of `install`, `check` and `test` run in
@@ -46,9 +48,10 @@ test` turns that skip into a failure and is the form recorded in the worklog.
 Every pytest run uses `--tb=short` (`addopts`): the long traceback printed the
 connection parameters, password included, when a connection failed.
 
-Passing tests pin the contracts, the schema, the runner and the ingestion path —
-not the numeric engine or replay. The `decimal-v1` and `utc-v1` grammars and the
-field sets behind every hash are specified in the
+Passing tests pin the contracts, the schema, the engine and replay against
+hand-computed values and, with a database, the demo, replay and verify
+walkthrough; they do not prove the economic value of any rule. The `decimal-v1`
+and `utc-v1` grammars and the field sets behind every hash are specified in the
 [architecture decisions](architecture-decisions.md), not here.
 
 ## Local database
@@ -64,11 +67,11 @@ uv run --frozen --offline swing --help
 SWING_REQUIRE_DATABASE=1 make test
 ```
 
-`make db-upgrade` and `make test` source `.env` as a POSIX shell fragment inside
-their own recipe: every name in it, a value there wins over the calling shell,
-and a value with spaces or `$` needs quoting. No other target sees it and Python
-never opens `.env`. To work outside those two targets, export the names yourself
-with `set -a; . ./.env; set +a`.
+`make db-upgrade`, `make test` and `make demo` source `.env` as a POSIX shell
+fragment inside their own recipe: every name in it, a value there wins over the
+calling shell, and a value with spaces or `$` needs quoting. No other target
+sees it and Python never opens `.env`. To work outside those three targets,
+export the names yourself with `set -a; . ./.env; set +a`.
 
 `swing db upgrade` holds one advisory lock for the run and checks the recorded
 history against the checkout before applying anything: a version the checkout
@@ -125,6 +128,85 @@ never in the payload, and a claim's text is never turned into a number.
 The dataset, its parameters, traps and expected examples are described in
 [`fixtures/demo/README.md`](../fixtures/demo/README.md); the generator is
 `scripts/generate_demo_fixtures.py`.
+
+## The demo, replay and verify
+
+With the database up and migrated (`make db-upgrade`), the walkthrough is:
+
+```sh
+make demo                                              # swing demo, .env sourced in the recipe
+uv run --frozen --offline swing replay --run-manifest artifacts/demo/run.json \
+  --output artifacts/replay --raw-dir .local/raw       # the raw root `make demo` printed
+uv run --frozen --offline swing verify --left artifacts/demo --right artifacts/replay
+make report-preview                                    # http://127.0.0.1:8000/report.html
+```
+
+`make demo` runs `swing demo --manifest fixtures/demo/manifest.json --output
+artifacts/demo --raw-dir "${SWING_RAW_DIR:-.local/raw}"` and prints the run id,
+the result hash, the raw archive and the artifact directory. `swing demo` checks
+the output directory before it touches the database, ingests the manifest
+(idempotent), checks the session list and the corporate actions against the
+hashes the manifest declares and stores them in the raw archive, evaluates
+stages 1–6 through the same recorded-input path a replay uses, stores the run in
+one transaction and then writes the artifact set. The daily and the stage-6
+cutoff default to the manifest's `fixture.cutoff` block; `--snapshot-as-of` and
+`--as-of` override them. A second run stores a second run but no second event:
+the report names the run that recorded the event first.
+
+`swing replay` needs no database and no `.env`: its evidence is `run.json`, the
+setup file and the raw archive, so pass the same `--raw-dir` as the demo. The
+setup file is the `setup.json` beside the given `run.json`, the bytes the run
+froze, unless `--setup` names another; without either the replay is refused,
+naming the missing `setup.json`, and never falls back to `setups/`. A setup file
+that is not the recorded one makes the replay `incompatible`. It writes its set
+in every status and exits 0 only for `reproduced`. `swing verify` exits 0 when
+the two `result.json` documents are equal and 1 otherwise, printing every
+differing path with both values (at most 50, then a count) or the status and
+problems of a side that has no result.
+
+An output directory holds one set of one kind: a symlink, a file or a directory
+holding anything else is refused before any database work, so `--output .` never
+writes into the repository and a replay never overwrites the demo set it
+replays. A set is written into a temporary directory beside the target and
+swapped in whole. A refused or failed run leaves no new output directory behind:
+it removes its temporary directory and every parent of `--output` it created.
+Two things can stay. The raw archive keeps the objects a demo stored before it
+failed; they are content addressed and are reused by the next run. And a
+previous set moved aside as `.<name>.*.old` stays there when a failed swap
+cannot move it back, in which case the error names where it lies, or when it
+cannot be removed after a successful swap, in which case nothing reports it.
+
+`make report-preview` (`REPORT_DIR`, default `artifacts/demo`; `REPORT_PORT`,
+default 8000) serves one complete set on 127.0.0.1 only: every other path is
+404, a symlinked member is never followed, and a directory that is not a
+complete set gets the placeholder, which says "No report generated" and proves
+nothing about the demo.
+
+### Artifact contract
+
+These are the files #6's acceptance suite reads.
+
+| File | Set | Contract |
+|---|---|---|
+| `run.json` | demo | `run-record-v1`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration`, `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR, issue #4) |
+| `result.json` | both | `canonical-output-v1` in canonical JSON bytes whose sha256 is the recorded result hash (ADR, issue #4); absent from a replay set without a result |
+| `replay.json` | replay | `replay-v1`: `replay_version`; `status` (`reproduced`, `diverged`, `unverified`, `non_reproducible`, `incompatible`); `problems` (texts); `recorded` (`calculation_run_id`, `run_manifest_hash`, `result_hash`); `replay` (`calculation_run_id`, `started_at`, `finished_at`, `code_revision`, `code_revision_dirty`, `dependency_lock_hash`); `result_hash` (null without a result); `resolved_inputs` (int); `code_revision_matches` and `dependency_lock_matches` (bool or null); a result (a `result_hash` and a `result.json`) exactly when `status` is `reproduced`, `diverged` or `unverified`, a `reproduced` `result_hash` equals `recorded.result_hash`, a `diverged` one differs from a non-null `recorded.result_hash`, and an `unverified` replay has a null `recorded.result_hash` |
+| `report.json` | both | `report-v1`: `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash` |
+| `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |
+| `setup.json` | both | demo: the exact bytes of the setup file the run froze; replay: the exact bytes of the setup file the replay evaluated under, by default the demo set's own `setup.json` beside `run.json` (the bytes the run froze), else the `--setup` file |
+
+`swing verify` reads each side through `read_side`, which refuses a status and
+result combination the `replay-v1` row does not allow, a `result.json` that is
+not canonical or does not hash to the recorded value, a `result.json` beside a
+record that names none, and a text in `run.json`, `replay.json` or
+`result.json` that is not valid Unicode (a lone surrogate escape), each as an
+error naming the file.
+
+Exit codes: `demo` 0 when the run is stored and its set written; `replay` 0 only
+for `reproduced`; `verify` 0 for equal results; 2 for a usage error (argparse
+prints the usage and the error) or a missing or malformed `POSTGRES_*` setting;
+1 for every other outcome or error, an error printed as one `swing: …` line.
+None of them prints a traceback.
 
 ## The API and the web app
 

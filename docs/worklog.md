@@ -45,3 +45,5 @@ run they belong to. The current setup guide is in
 | 2026-09-13 | [Issue #12 follow-ups filed (#13–#15) or folded into #5](worklog/2026-09-13-issue-12-follow-ups-filed.md) |
 | 2026-09-13 | [Work-order placement of #13–#15 and the document preparation for #5](worklog/2026-09-13-work-order-13-15-and-5-preparation.md) |
 | 2026-09-13 | [Root README rewritten as a product document, runbook moved to `docs/development.md`](worklog/2026-09-13-readme-product-rewrite.md) |
+| 2026-09-13 | [Issue #5: the offline demo CLI, run persistence and provenance-linked reports](worklog/2026-09-13-issue-5-demo-cli-reports.md) |
+| 2026-09-14 | [Issue #5: review of the uncommitted tree, the accepted fixes and the walkthrough](worklog/2026-09-14-issue-5-review-and-fixes.md) |

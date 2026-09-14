@@ -66,6 +66,7 @@ runtime validation of external values is the `contracts.py` module of the
 | The single pure numeric package | `src/swing/calculation/` |
 | Historical replay with the same engine | `src/swing/replay/` |
 | Explanations and HTML/JSON reports | `src/swing/reporting/` |
+| Command orchestration: demo, replay, verify (issue #5) | `src/swing/runs.py` |
 | PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
 | HTTP presentation layer | `src/swing/api/` |
 | React/TypeScript interface | `web/` |
@@ -77,8 +78,10 @@ design document uses the same name. There is no second engine. Apart from the
 two policy modules below, the #1 contracts, schema, runner and CLI of
 2026-09-10, the #2 archive, ingestion modules and dataset of the same day,
 the #3 daily funnel modules of 2026-09-11 and the #4 stage-6 and replay
-modules of 2026-09-13, the core source files are placeholders or types. Nothing pretends to be a runnable strategy or demo; the
-ingestion path loads local files only and no evaluation is stored yet.
+modules of 2026-09-13, and the #5 persistence, reporting and command modules of
+the same day, the core source files are placeholders or types. The demo runs on
+synthetic fixture data only; the ingestion path loads local files only, and no
+module calls a provider or a model.
 
 ## Local infrastructure and agent tooling
 
@@ -115,20 +118,26 @@ ingestion path loads local files only and no evaluation is stored yet.
 - GitHub Actions beyond the minimum CI below and every hosted or scheduled
   agent automation: scheduled reviews, review actions, Dependabot, production
   jobs. Claude Code hooks and subagents (2026-09-09 below).
-- The demo, replay and verify CLI commands, the persistence of evaluations,
-  snapshots, setup instances and signal events, report generation, live
-  feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
+- Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
   deployment, queue workers, notifications, multi-user access and provider
-  SDKs. The local demo is the issue backlog (#5–#8; the work order is in
+  SDKs. The local demo is the issue backlog (#6–#8; the work order is in
   [`design/06-mvp-scope.md`](design/06-mvp-scope.md)); the core schema,
   migration runner and `swing db upgrade` left this list on 2026-09-10,
   fixture generation with file-only ingestion (`swing ingest`) later that day
   (#2 below), the daily numeric rules of stages 1–5 with the versioned setup
-  on 2026-09-11 (#3 below), and the stage-6 numeric rules (the 30-minute
+  on 2026-09-11 (#3 below), the stage-6 numeric rules (the 30-minute
   aggregation, the epsilon band, invalidation and expiry, the interval counts
   derived from the session bounds), the reclaim state machine and the
-  original-run replay with the canonical comparison on 2026-09-13 (#4 below).
-  Broker orders are outside the product scope.
+  original-run replay with the canonical comparison on 2026-09-13 (#4 below),
+  and the demo, replay and verify commands, the persistence of evaluations,
+  setup instances and signal events and the report generation the same day
+  (#5 below). Broker orders are outside the product scope.
+- The `universe_snapshot` and `corporate_action_revision` tables and the
+  as-of read adapters for bars and memberships that the #3 section assigned to
+  #5 (owner decision 8 of the #5 section): the stored canonical document holds
+  the universe evaluations, the raw archive pinned by the run configuration
+  holds the corporate actions, and the original run reads the archive, not the
+  database. No issue owns them.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run. The `/work-issue`
   skill added on 2026-09-09 is a working protocol for one issue, not a
@@ -1152,3 +1161,147 @@ except where a bullet below changes one of their parameters.
 Status: implemented and verified on 2026-09-13 (worklog entry of that date); the fixture
 literals of #4 (event key, lineage and configuration hashes, the demo dataset hash) are
 unchanged.
+
+## Demo CLI, run persistence and reports (2026-09-13, issue #5)
+
+**Decision:** issue #5 wires the local flow on the contracts of #1–#4, #11 and #12. Ten
+choices the issue and two review rounds (an independent plan review and a refute workflow
+whose findings were each checked by an adversarial verifier) left open were put to the owner
+on 2026-09-13 and taken as recorded here, every one the recommended option. Scope leaving
+Deferred: the demo, replay and verify commands, the persistence of evaluations, setup
+instances and signal events, and report generation. Scope entering it: the tables and read
+adapters of decision 8.
+
+- **Storage (decision 1).** `0005_run_results.sql` adds `calculation_result` (the run's
+  `canonical-output-v1` and `run-record-v1` documents as jsonb; the result hash stays in
+  `calculation_run.canonical_result_hash`), `funnel_evaluation` (status, reason and missing
+  names per instrument and stage), `watchlist_row` and `reclaim_evaluation` (stage 6 per
+  watchlist row with `is_final`). Every new column except `reason_code` is NOT NULL; the
+  vocabularies and the status rules (a pass carries no reason and misses nothing, an unknown
+  names what is missing, reclaimed is exactly a pass) are CHECKs, each measured on the engine
+  outputs of 104 existing tests before it was written. Values and thresholds live in the
+  stored document. `feature_value` is not written: at the fixture cutoff 18 (instrument,
+  feature) pairs recur across stages, so its identity collides, and the one UNKNOWN
+  evaluation carries computed values, which `feature_value_unknown` refuses. The question
+  the #11 section left to #5 is answered: no feature lacks a value, because
+  `ComputedNumericResult.value` is a `Decimal` and a missing input is a name in `missing`;
+  the table and its CHECK stay unchanged and unwritten until a per-feature producer exists.
+  `persist_run` writes one run in one transaction and re-hashes the stored document against
+  the recorded hash.
+- **Stage-6 finality in the persistence layer.** `swing.infrastructure.finality` holds an
+  exhaustive table of the eleven (state, status, reason) triples the engine produces:
+  RECLAIMED, INVALID `base_broken` / `split_pending` / `split_unresolved` and EXPIRED
+  `session_ended` are final; INVALID `interval_missing` and every UNKNOWN
+  (`interval_pending` in WAIT_ABOVE, ABOVE or LOST, `session_unknown`,
+  `corporate_actions_unknown`) are open; any other triple is a `ContractError`. The 0005
+  CHECK `reclaim_evaluation_finality` mirrors it, written so that a NULL reason cannot
+  satisfy a final branch. `canonical-output-v1` and every stored hash are unchanged: the
+  stored fixture run re-hashes to `aafd5feb…eaca5`, measured before any #5 code existed.
+  Issue #13 is the one that changes the table.
+- **Run ids (folded from the #12 review).** `contracts.require_run_id` refuses an empty run
+  id or one holding `:`; `RunIdentity`, `make_setup_instance` and `make_run_record` apply
+  it, so `setup_instance_id = <run id>:<instrument id>` is injective: `("run-a:b", "c")` is
+  refused and `("run-a", "b:c")` splits back at the first `:`. 0005 adds
+  `calculation_run_id_plain` and `setup_instance_join` (decision 6). A run id is `run-`
+  plus a uuid4 hex.
+- **Signal events.** `signal_event` is content addressed by its idempotency key, as `claim`
+  is under the #11 policy: `ON CONFLICT (idempotency_key) DO NOTHING` with nothing compared,
+  because a corrected revision may move the trigger under the same key (the #4 section). A
+  later run keeps the first run's row; its report names the recording run and shows the
+  stored triggering revision beside its own observation when they differ. The triggering
+  revision is the stored `bar_revision` of the closing minute's logical key and content
+  hash; anything but one row is a `StoredRecordConflict`. `created_at` is the run's clock
+  value, never the database's `now()`.
+- **Setup version (decision 7).** `setup_version` compares only `definition_hash` on
+  conflict; `approved_by` and `effective_from` are first-observation metadata (`ENSURED`
+  extras), because both lie outside the hashed definition and the owner approves a version
+  in place. The report reads the approval from the setup file the run evaluated, whose bytes
+  the set freezes as `setup.json`; a replay reads that copy by default, and a setup file that
+  is not the recorded one leaves the approval unknown.
+- **Code identity (decision 3).** `swing.infrastructure.provenance` reads HEAD and the dirty
+  state with `git -C <package checkout> --no-optional-locks` (`rev-parse --verify HEAD`;
+  `status --porcelain --untracked-files=normal --ignore-submodules=none`), with every
+  inherited `GIT_*` variable removed and a timeout. No git, no repository, no commit or a
+  non-40-hex output is a `ProvenanceError` (exit 1), never a made-up revision. The lock hash
+  is the sha256 of `uv.lock`. These are the producers the #1 section left to #5
+  (`configuration_hash` is the #4 run configuration's); provenance is the only module that
+  spawns a process.
+- **Cutoffs (decision 2).** The manifest's fixture block gains
+  `cutoff.suggested_reclaim_as_of` (2026-08-28T20:05:00Z, five minutes after the following
+  close) and `corporate_actions_file`, written by the generator and required by the schema;
+  the block is outside the hash, so `de0b542f…` is unchanged. `load_manifest` returns them
+  as typed `FixtureRunDefaults`, refusing before any write a stage-6 cutoff before the daily
+  one or an undeclared data-only file; `--snapshot-as-of` and `--as-of` override them.
+- **Orchestration.** `src/swing/runs.py` (a Directory-mapping row) produces the original run
+  through `resolve_recorded_inputs` and `evaluate_recorded_inputs`, so a replay repeats the
+  same calls. It checks the output before any database work, verifies the session list and
+  the corporate actions against their declared hashes before archiving them, stores the run
+  and only then swaps the artifact set into place; a write failure after the commit names
+  the stored run. `swing replay` reads no database (its evidence is `run.json`, the setup
+  file and the archive), keeps its own run id and clock apart from the recorded run's, and
+  exits 0 only for `reproduced`; `ReplayOutcome` gains `inputs` (decision 9) so the replay
+  report maps instruments to their raw inputs, an additive change to the #4 contract.
+  `swing verify` compares the two canonical results through `compare_documents`, listing up
+  to 50 paths with both values and a count of the rest, or the status and problems of a
+  side without a result. One error boundary: 2 for a usage error or a missing or malformed
+  `POSTGRES_*` setting, 1 for every other outcome or error, never a traceback.
+- **Artifacts (decision 4).** No JSON Schema files: `run-record-v1` and
+  `canonical-output-v1` (the #4 section), `replay-v1` and `report-v1` are code contracts,
+  their files and top-level keys listed in `docs/development.md` and pinned by tests; this
+  answers the #4 worklog note that a schema for `run.json` was #5's decision. An output
+  directory holds one set of one kind; anything else (a symlink, a file, a foreign name,
+  `--output .`) is refused before any work. A set is written beside its target and swapped
+  in, so no stale `result.json` survives, and `verify` reads a result only when its bytes
+  are canonical and hash to the recorded value.
+- **Reports.** `src/swing/reporting/` (`templates`, `model`, `render`, `artifacts`,
+  `preview`) renders what the engine computed and the storage layer returned and imports no
+  evaluation module and no storage adapter. A computed cell is `ComputedText`, minted from
+  computed values only (a typecheck case refuses a claim's text). Every candidate,
+  instrument, sector and stage-6 row carries the recorded run, manifest, setup, dataset,
+  code, lock and configuration identifiers, both cutoffs and its instrument's raw inputs,
+  which is criterion 7 of design 06; a replay row adds `computed_by`, the replay run id,
+  code revision, dirty flag and lock hash that recomputed it. The HTML passes one escaping
+  element builder and holds no script, link, image or external asset. The outcome separates
+  candidates, a valid empty result, insufficient data and a data failure; a replay is
+  labelled "Replay observation of run R — not a live entry signal". Source notes are a
+  separate zero-weight section, shown only with the recorded display right and once the
+  note, and for the claim the claim and its extraction, was ready at the run's `as_of`; a
+  replay shows none. Each reason code has one fixed sentence (the "why here" template of
+  design 01), none saying "money flow" or naming institutions. The directory gains a
+  `CLAUDE.md`; `src/swing/infrastructure/` gets none, since its rules are in the root file
+  and this ADR.
+- **`make demo` and the preview (decision 5).** `make demo` sources `.env` in its recipe
+  shell like `test` and `db-upgrade` and runs the literal demo command with an explicit raw
+  root; this replaces the #11 bullet's "no other target sees it", and the root `CLAUDE.md`,
+  the Makefile, `.env.example` and `docs/development.md` now name three recipes.
+  `make report-preview` runs `swing.reporting.preview`: 127.0.0.1 only, one complete set
+  read once with `O_NOFOLLOW`, 404 for every other path, no listing, else the placeholder,
+  which says that it proves nothing.
+- **Measured, no filter.** Stage 6's all-minute selection takes 0.9 ms of a 3.4 s demo on
+  this host (worklog), so the optional `instrument_ids` filter of `series.select_bars` the
+  #12 review raised was not added.
+- **Replaced sentence.** The #3 sentence that the `universe_snapshot`,
+  `funnel_evaluation`, `watchlist_row` and `corporate_action_revision` tables and the as-of
+  read adapters "arrive with #5" is replaced by this section: `funnel_evaluation` and
+  `watchlist_row` exist; the other two tables and the read adapters are not built and are
+  on the Deferred list (decision 8).
+- **Walkthrough (decision 10).** Migration 0005 reaches the persistent Compose database only
+  after the owner's `/code-review` has settled it; until then the evidence is the
+  `postgres` suite on throwaway databases.
+- **Review follow-up (2026-09-14).** The owner took four decisions on the review of the
+  uncommitted #5 tree. `0005_run_results.sql` gains `reclaim_evaluation_complete` (a stage-6
+  pass misses nothing), so the status rules of decision 1 hold on both evaluation tables;
+  the file's checksum becomes `b896bd46…` (was `2905e676…`). `swing replay` without
+  `--setup` reads the `setup.json` beside the given `run.json`, the bytes the run froze, and
+  refuses a run manifest without one, naming it; `setups/<setup_id>_<setup_version>.json` is
+  no longer the default. Every candidate, instrument, sector and stage-6 row carries
+  provenance; a replay row keeps the recorded identifiers and adds `computed_by` (the replay
+  run id, code revision, dirty flag and lock hash), which is null in an original report.
+  `read_side` refuses a replay set whose status contradicts its hashes: a result exactly for
+  `reproduced`, `diverged` and `unverified`; a `reproduced` result equal to the recorded
+  hash, a `diverged` one different from a recorded hash, and `unverified` only when the record
+  names none. The argparse usage error is documented as exit 2, beside a missing or malformed
+  `POSTGRES_*` setting.
+
+Status: implemented and verified on 2026-09-13 (worklog entry of that date); the canonical
+output contract, the #4 fixture literals and the demo manifest hash are unchanged.

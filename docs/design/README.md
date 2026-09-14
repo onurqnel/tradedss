@@ -15,8 +15,9 @@ with its file-only ingestion (`swing ingest`), the #3 pure daily funnel
 2026-09-13, the #4 stage-6 reclaim (closed 30-minute intervals from the session
 bounds, minute aggregation, the state machine with its events) and the
 original-run replay with the canonical comparison contract exist, with the
-#11 and #12 review fixes of the same day; persistence of evaluations and
-events, the demo CLI commands and reports are targets, not features.
+#11 and #12 review fixes of the same day; since #5 (also 2026-09-13) runs are stored with
+their evaluations and events, and `swing demo`, `swing replay` and
+`swing verify` write provenance-linked static HTML/JSON reports.
 Implementation state is recorded in the
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md), never in these files.

@@ -32,7 +32,8 @@ This directory pins the contract policies and the #1 contracts:
   again for #12 (the input kind became the vocabulary value `bar_file`), and
   since #12 `make_bar_revision` refuses more than eight decimals or a value
   too wide to render, and a `|` in an instrument id or feed is refused as the
-  logical-key separator by every constructor that names one.
+  logical-key separator by every constructor that names one; since #5 a
+  manifest nested too deeply to decode is an `IngestionError` naming the file.
 - `test_database_settings.py`, `test_migrations.py`, `test_core_storage.py`
   and `test_cli.py` verify the environment-only settings, the migration
   runner, the schema's round trips and constraints, and the `swing` entry
@@ -68,7 +69,8 @@ This directory pins the contract policies and the #1 contracts:
   accumulation proxy with a flat day and a zero denominator),
   `test_setup_definition.py` (`setups/base_reclaim_v1.json` against its schema,
   the `sha256sum` definition hash, every threshold as a Decimal, rejections of
-  a float, a malformed decimal, a zero window, an unknown key and a wrong hash)
+  a float, a malformed decimal, a zero window, an unknown key, a wrong hash and,
+  since #5, a file nested too deeply to decode)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -120,7 +122,9 @@ This directory pins the contract policies and the #1 contracts:
   `incompatible`, a dirty record matching no revision, an unparsable retained
   object, an unknown input kind refused on load, the daily-only and `raw`
   basis record rules, a deeply nested and a non-UTF-8 record file, a dirty
-  current checkout matching nothing). Expected values are the fixture's
+  current checkout matching nothing; since #5 the resolved inputs handed back
+  for the report, a run id holding the setup-instance separator and a record
+  holding a text that is not valid Unicode). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
   2026-09-13 worklog.
 
@@ -132,6 +136,38 @@ This directory pins the contract policies and the #1 contracts:
   half hour with its closing revision hash, and stage 6 pending and then
   expired. Expected values are the fixture's CSV texts, the generator's last
   half hour and shell `sha256sum` results recorded in the 2026-09-13 worklog.
+
+- Issue #5: `test_run_defaults.py` (the typed run defaults of the manifest's
+  fixture block and their refusals), `test_provenance.py` (the code revision and
+  dirty flag from git in a throwaway repository with an isolated environment, a
+  file name git prints raw and not as UTF-8, the lock hash against the FIPS
+  sha256 vectors, the run-id pattern), `test_results_persistence.py`
+  (`postgres`: the eleven stage-6 finality triples in code and in the 0005
+  CHECK, the reason vocabularies, the status rules of both evaluation tables,
+  the fixture run stored whole and re-hashing to the baseline hash measured
+  before #5, one event per key with both triggers reported, a failure leaving
+  no row, the approval rule, and a result of another run, setup, daily cutoff
+  or stage-6 cutoff refused before any write), `test_reporting.py` (hand-built
+  snapshots: byte-identical renders, escaping, a claim that never reaches a
+  computed cell, the four outcome headlines and the undecided instruments
+  behind them, the instruments beyond the row limit, provenance on every
+  candidate, instrument, sector and stage-6 row with `computed_by` naming the
+  replay beside the recorded ids, event lineage, the replay label, a setup
+  file that is not the recorded one, the display and claim-time gates, reason
+  templates, import scans), `test_artifacts.py` (one set of one kind per
+  directory, the atomic swap and its failure paths, no parent left by a
+  discarded output, the verify reader's guards, the `replay-v1` status and
+  result rule, a text that is not valid Unicode, and its difference listing),
+  `test_preview.py` (the loopback server serves complete sets only, never a
+  symlink or a FIFO, a result only when the checked record names it, 404
+  elsewhere, a port in use as one line on stderr) and `test_cli_demo.py`
+  (`postgres`: demo, replay and verify end to end against the baseline hash,
+  the replay reading the `setup.json` the run froze and refusing a record
+  without one, refusals before any database work, missing evidence, a
+  mid-session stage-6 cutoff, untrusted text printed escaped, no traceback, the
+  runtime-import allowlist). Expected values are hand literals,
+  `hashlib`/`sha256sum` values and the baseline hash recorded in the 2026-09-13
+  worklog; the 2026-09-14 review additions are derived in that day's entry.
 
 The daily stages and stage 6 are covered; the database-backed end-to-end
 acceptance is #6's, and the tests above do not prove the economic value of
