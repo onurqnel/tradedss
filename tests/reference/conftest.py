@@ -2,9 +2,10 @@
 
 Database: a missing configuration skips the `postgres`-marked tests with a reason that names
 the variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded
-verification run cannot pass by skipping. `module_database` serves the read-only tests of one
-module from a single throwaway database. The helpers below are shared inputs, never expected
-values: `NoOffset`, the fixture CSV reader and the hand-written bar revision of the #1 tests.
+verification run cannot pass by skipping. `module_database` serves the tests of one module
+that share one setup from a single throwaway database. The helpers below are shared inputs,
+never expected values: `NoOffset`, the fixture CSV reader and the hand-written bar revision of
+the #1 tests.
 """
 
 import csv
@@ -194,7 +195,8 @@ def isolated_database(database_settings: DatabaseSettings) -> Iterator[DatabaseS
 
 @pytest.fixture(scope="module")
 def module_database(database_settings: DatabaseSettings) -> Iterator[DatabaseSettings]:
-    """One fresh database for the read-only tests of a module; dropped after the module."""
+    """One fresh database for the tests of a module that share one setup; dropped after the
+    module. A test that writes to it must leave nothing the module's other tests read."""
     yield from _throwaway_database(database_settings)
 
 

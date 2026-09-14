@@ -531,6 +531,37 @@ def test_a_later_cutoff_sees_the_correction_and_changes_the_hash(
     assert candidate_snapshot_hash(later) != candidate_snapshot_hash(snapshot)
 
 
+def test_the_next_session_bar_flips_syn_b1_at_a_later_cutoff(
+    snapshot: CandidateSnapshot, setup: SetupDefinition
+) -> None:
+    # Issue #6: without the correction only a cutoff after the 2026-08-28 close (its bars are
+    # ready at 20:01:00Z) sees SYN-B1's 5.01. The window of sessions 241-260 then holds the
+    # closes 4.81 ... 4.99 and 5.01 at 10,000,000 shares; the sorted 10th and 11th dollar
+    # volumes are 49,000,000 and 49,100,000, and the history counts 260 + 1 sessions. The
+    # session list ends on 2026-08-28, so no setup can be frozen: the watchlist is empty.
+    later = evaluate_daily(
+        _inputs(_next_session_bars()),
+        setup,
+        as_of=datetime(2026, 8, 28, 20, 5, tzinfo=UTC),
+        run=RUN,
+    )
+    assert (later.session_date, later.next_session_date) == (date(2026, 8, 28), None)
+    b1 = _evaluation(later, Stage.UNIVERSE, "SYN-B1")
+    assert b1.status is StageStatus.PASS
+    assert _value(b1, "raw_close") == "5.01000000"
+    assert _value(b1, "median_dollar_volume_20") == "49050000.00000000"
+    assert _value(b1, "history_sessions") == "261.00000000"
+    assert _counts(later, Stage.UNIVERSE) == (10, 4, 1)
+    assert later.watchlist == ()
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        setup_stage = _evaluation(later, Stage.SETUP, instrument_id)
+        assert (setup_stage.status, setup_stage.reason_code) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.NEXT_SESSION_UNKNOWN,
+        )
+    assert candidate_snapshot_hash(later) != candidate_snapshot_hash(snapshot)
+
+
 def test_a_cutoff_before_readiness_is_a_valid_empty_result(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
