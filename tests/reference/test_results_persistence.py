@@ -1,0 +1,696 @@
+"""Independent references for the run persistence of issue #5 (migration 0005, `results.py`).
+
+The finality table is the owner's decision (ADR, issue #5; the #12 follow-up names the open
+states), written here by hand as eleven (state, status, reason) triples. The schema rules are
+the 0005 DDL read as a specification and exercised with hand-written rows. The end-to-end run
+is the fixture at the documented cutoffs: its event key is the `sha256sum` literal of
+`test_reclaim.py`, the triggering revision is found by an independent SQL lookup of the
+`SYN-A1` 15:59Z raw minute, the stored document is re-hashed with the plain `json` module, and
+the canonical result hash equals the value measured on the unchanged tree `c8d0ed8` before any
+#5 code existed (worklog 2026-09-13), which pins that #5 changes no canonical byte.
+"""
+
+import hashlib
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import MIGRATIONS_DIR
+from psycopg import Connection, errors
+
+from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_CONTRACT_VERSION,
+    ContractError,
+    make_calculation_run_manifest,
+    make_setup_version,
+)
+from swing.calculation.funnel import RunIdentity
+from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
+from swing.calculation.result import canonical_result_hash
+from swing.calculation.setup import SetupDefinition
+from swing.calculation.types import EvaluationResult, PriceBasis, RunMode, Timeframe
+from swing.infrastructure.archive import RawArchive
+from swing.infrastructure.database import StoredRecordConflict, connect, ensure_setup_version
+from swing.infrastructure.finality import stage6_finality
+from swing.infrastructure.migrations import apply_migrations, discover_migrations
+from swing.infrastructure.results import persist_run
+from swing.infrastructure.settings import DatabaseSettings
+from swing.infrastructure.setups import load_setup_file
+from swing.ingestion.dataset import ingest_dataset, load_manifest
+from swing.replay.original import evaluate_recorded_inputs, resolve_recorded_inputs
+from swing.replay.record import (
+    ReclaimConfiguration,
+    RunConfiguration,
+    RunExecution,
+    RunRecord,
+    make_run_record,
+    run_configuration_hash,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_DIR = ROOT / "fixtures" / "demo"
+MANIFEST = FIXTURE_DIR / "manifest.json"
+SCHEMA_DIR = ROOT / "schemas"
+DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
+RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
+# measured on the unchanged tree c8d0ed8 (37,439 canonical bytes), worklog 2026-09-13
+BASELINE_RESULT_HASH = "aafd5feb74c0707528960c429d93c36fd620744f47873fb02d7ab0ad887eaca5"
+# the fixture event of SYN-A1, `sha256sum` over its 329 canonical bytes (test_reclaim.py)
+EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
+# the definition hash of setups/base_reclaim_v1.json, pinned in test_setup_definition.py
+SETUP_DEFINITION_HASH = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
+CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
+LOCK_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+HEX = "ab" * 32
+
+FINAL = {
+    ("reclaimed", "pass", None),
+    ("invalid", "fail", "base_broken"),
+    ("invalid", "fail", "split_pending"),
+    ("invalid", "fail", "split_unresolved"),
+    ("expired", "fail", "session_ended"),
+}
+OPEN = {
+    ("invalid", "fail", "interval_missing"),
+    ("wait_above", "unknown", "interval_pending"),
+    ("above", "unknown", "interval_pending"),
+    ("lost", "unknown", "interval_pending"),
+    ("wait_above", "unknown", "session_unknown"),
+    ("wait_above", "unknown", "corporate_actions_unknown"),
+}
+TRIPLES = sorted(FINAL | OPEN, key=str)
+
+
+class _Rollback(Exception):
+    """Raised inside a savepoint to undo an accepted row."""
+
+
+# --- the finality table (pure) -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("triple", TRIPLES)
+def test_the_finality_of_every_stage_6_triple_is_the_owner_decision(
+    triple: tuple[str, str, str | None],
+) -> None:
+    state, status, reason = triple
+    finality = stage6_finality(
+        ReclaimState(state), StageStatus(status), None if reason is None else ReasonCode(reason)
+    )
+    assert finality is (triple in FINAL)
+
+
+def test_a_triple_the_engine_never_produces_is_refused_not_guessed() -> None:
+    with pytest.raises(ContractError):
+        stage6_finality(ReclaimState.RECLAIMED, StageStatus.FAIL, None)
+    with pytest.raises(ContractError):
+        stage6_finality(ReclaimState.EXPIRED, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING)
+    with pytest.raises(ContractError):
+        stage6_finality(ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.BARS_MISSING)
+
+
+# --- the 0005 schema rules, on hand-written rows ---------------------------------------------
+
+
+def _migrated(connection: Connection[tuple[Any, ...]]) -> None:
+    apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
+
+
+def _hand_run(connection: Connection[tuple[Any, ...]], run_id: str = "run-hand") -> None:
+    """A minimal run with one setup instance, written by SQL as test_core_storage does."""
+    with connection.transaction():
+        connection.execute(
+            "INSERT INTO instrument (instrument_id, instrument_type, currency) "
+            "VALUES ('AAPL-SYN', 'common_stock', 'USD') ON CONFLICT DO NOTHING"
+        )
+        connection.execute(
+            "INSERT INTO dataset_manifest (manifest_hash, dataset_id, dataset_version, "
+            "coverage_start, coverage_end, numeric_policy_version, time_policy_version, "
+            "canonical_document) VALUES (%s, 'hand', '1', '2026-09-08', '2026-09-08', "
+            "'decimal-v1', 'utc-v1', '{}') ON CONFLICT DO NOTHING",
+            (HEX,),
+        )
+        connection.execute(
+            "INSERT INTO setup_version (setup_id, setup_version, definition_hash, approved_by, "
+            "effective_from) VALUES ('base_reclaim', 'v1', %s, NULL, '2025-08-15T00:00:00Z') "
+            "ON CONFLICT DO NOTHING",
+            (HEX,),
+        )
+        connection.execute(
+            "INSERT INTO calculation_run (calculation_run_id, manifest_hash, run_mode, as_of, "
+            "dataset_manifest_hash, setup_id, setup_version, setup_definition_hash, "
+            "code_revision, code_revision_dirty, dependency_lock_hash, configuration_hash, "
+            "numeric_policy_version, time_policy_version, calendar_version, tzdata_version, "
+            "canonical_output_contract_version, started_at, canonical_document) "
+            "VALUES (%s, %s, 1, '2026-09-08T20:05:00Z', %s, 'base_reclaim', 'v1', %s, %s, "
+            "false, %s, %s, 'decimal-v1', 'utc-v1', NULL, NULL, 'canonical-output-v1', "
+            "'2026-09-08T20:06:00Z', '{}')",
+            (run_id, HEX, HEX, HEX, CODE_REVISION, HEX, HEX),
+        )
+        connection.execute(
+            "INSERT INTO setup_instance (setup_instance_id, setup_id, setup_version, "
+            "instrument_id, calculation_run_id, pivot, invalidation_boundary, epsilon, as_of, "
+            "created_at, expires_at) VALUES (%s, 'base_reclaim', 'v1', 'AAPL-SYN', %s, 100, 97, "
+            "0.17, '2026-09-08T20:05:00Z', '2026-09-08T20:06:00Z', '2026-09-09T20:00:00Z')",
+            (f"{run_id}:AAPL-SYN", run_id),
+        )
+
+
+_RECLAIM_INSERT = (
+    "INSERT INTO reclaim_evaluation (calculation_run_id, instrument_id, setup_instance_id, rank, "
+    "as_of, state, status, reason_code, missing, intervals_expected, intervals_available, "
+    "is_final) VALUES ('run-hand', 'AAPL-SYN', 'run-hand:AAPL-SYN', 1, '2026-09-09T20:05:00Z', "
+    "%s, %s, %s, %s, 13, 13, %s)"
+)
+
+
+def _missing(status: str, reason: str | None) -> list[str]:
+    return (
+        ["2026-09-09T19:30:00.000000Z"]
+        if status == "unknown" or reason == "interval_missing"
+        else []
+    )
+
+
+@pytest.mark.postgres
+def test_every_stage_6_triple_is_stored_with_its_own_finality_and_refused_with_the_other(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    _migrated(db_connection)
+    _hand_run(db_connection)
+    for triple in TRIPLES:
+        state, status, reason = triple
+        final = triple in FINAL
+        with pytest.raises(_Rollback), db_connection.transaction():
+            db_connection.execute(
+                _RECLAIM_INSERT, (state, status, reason, _missing(status, reason), final)
+            )
+            raise _Rollback
+        with pytest.raises(errors.CheckViolation), db_connection.transaction():
+            db_connection.execute(
+                _RECLAIM_INSERT, (state, status, reason, _missing(status, reason), not final)
+            )
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("row", "violation"),
+    [
+        (("invalid", "fail", None, [], False), errors.CheckViolation),
+        (("invalid", "fail", "made_up", [], False), errors.CheckViolation),
+        (("reclaimed", "fail", "base_broken", [], True), errors.CheckViolation),
+        (("wait_above", "unknown", "interval_pending", [], False), errors.CheckViolation),
+        (("expired", "fail", "session_ended", [], None), errors.NotNullViolation),
+        ((None, "fail", "session_ended", [], True), errors.NotNullViolation),
+        (("expired", "fail", "session_ended", None, True), errors.NotNullViolation),
+    ],
+)
+def test_the_schema_refuses_a_stage_6_row_the_engine_cannot_produce(
+    db_connection: Connection[tuple[Any, ...]],
+    row: tuple[Any, ...],
+    violation: type[Exception],
+) -> None:
+    _migrated(db_connection)
+    _hand_run(db_connection)
+    with pytest.raises(violation), db_connection.transaction():
+        db_connection.execute(_RECLAIM_INSERT, row)
+
+
+@pytest.mark.postgres
+def test_the_schema_refuses_a_stage_6_pass_that_names_a_missing_interval(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    """A pass misses nothing, on stage 6 as on the funnel (review finding A1-2)."""
+    _migrated(db_connection)
+    _hand_run(db_connection)
+    row = ("reclaimed", "pass", None, ["2026-09-09T19:30:00.000000Z"], True)
+    with pytest.raises(errors.CheckViolation, match="reclaim_evaluation_complete"):
+        with db_connection.transaction():
+            db_connection.execute(_RECLAIM_INSERT, row)
+
+
+_FUNNEL_INSERT = (
+    "INSERT INTO funnel_evaluation (calculation_run_id, instrument_id, stage, status, "
+    "reason_code, missing) VALUES ('run-hand', 'AAPL-SYN', %s, %s, %s, %s)"
+)
+
+
+@pytest.mark.postgres
+def test_the_schema_holds_the_funnel_status_rules(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    _migrated(db_connection)
+    _hand_run(db_connection)
+    accepted = [
+        ("universe", "pass", None, []),
+        ("sector", "fail", "sector_not_selected", []),
+        ("leader", "fail", "leader_below_cut", ["relative_return_60"]),
+        ("consolidation", "unknown", "bars_missing", ["atr_20"]),
+    ]
+    for row in accepted:
+        with db_connection.transaction():
+            db_connection.execute(_FUNNEL_INSERT, row)
+    refused = [
+        ("accumulation", "pass", "accumulation_below_min", []),  # a pass carries no reason
+        ("accumulation", "pass", None, ["up_volume"]),  # a pass misses nothing
+        ("accumulation", "unknown", "bars_missing", []),  # an unknown names what is missing
+        ("accumulation", "fail", None, []),  # a fail names its reason
+        ("accumulation", "fail", "interval_pending", []),  # a stage-6 code is not a stage code
+        ("reclaim", "fail", "bars_missing", []),  # not a funnel stage
+    ]
+    for row in refused:
+        with pytest.raises(errors.CheckViolation), db_connection.transaction():
+            db_connection.execute(_FUNNEL_INSERT, row)
+
+
+STAGE_6_ONLY = {
+    "base_broken",
+    "interval_missing",
+    "interval_pending",
+    "session_ended",
+    "session_unknown",
+}
+STAGE_6_CODES = {reason for _, _, reason in FINAL | OPEN if reason is not None}
+FINAL_INVALID = {"base_broken", "split_pending", "split_unresolved"}
+
+
+@pytest.mark.postgres
+def test_the_stored_reason_vocabularies_follow_the_engine_reason_codes(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    """A stage-6-only code is refused on a funnel row; only the eight stage-6 codes of the
+    finality table are accepted on a stage-6 row (tried as an INVALID failure)."""
+    _migrated(db_connection)
+    _hand_run(db_connection)
+    assert len(STAGE_6_CODES) == 8
+    for code in ReasonCode:
+        funnel_row: tuple[object, ...] = ("setup", "fail", code.value, [])
+        stage_6_row: tuple[object, ...] = (
+            "invalid",
+            "fail",
+            code.value,
+            [],
+            code.value in FINAL_INVALID,
+        )
+        for insert, row, accepted in (
+            (_FUNNEL_INSERT, funnel_row, code.value not in STAGE_6_ONLY),
+            (_RECLAIM_INSERT, stage_6_row, code.value in STAGE_6_CODES),
+        ):
+            if accepted:
+                with pytest.raises(_Rollback), db_connection.transaction():
+                    db_connection.execute(insert, row)
+                    raise _Rollback
+            else:
+                with pytest.raises(errors.CheckViolation), db_connection.transaction():
+                    db_connection.execute(insert, row)
+
+
+@pytest.mark.postgres
+def test_a_run_id_with_a_colon_and_a_broken_instance_join_are_refused(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    _migrated(db_connection)
+    _hand_run(db_connection)
+    with pytest.raises(errors.CheckViolation, match="calculation_run_id_plain"):
+        _hand_run(db_connection, run_id="run-a:b")
+    with pytest.raises(errors.CheckViolation, match="setup_instance_join"):
+        db_connection.execute(
+            "INSERT INTO setup_instance (setup_instance_id, setup_id, setup_version, "
+            "instrument_id, calculation_run_id, pivot, invalidation_boundary, epsilon, as_of, "
+            "created_at, expires_at) VALUES ('run-hand:OTHER', 'base_reclaim', 'v1', "
+            "'AAPL-SYN', 'run-hand', 100, 97, 0.17, '2026-09-08T20:05:00Z', "
+            "'2026-09-08T20:06:00Z', '2026-09-09T20:00:00Z')"
+        )
+
+
+# --- the fixture run, persisted end to end ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Fixture:
+    settings: DatabaseSettings
+    archive: RawArchive
+    setup: SetupDefinition
+
+
+@pytest.fixture(scope="module")
+def fixture_database(
+    module_database: DatabaseSettings, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[_Fixture]:
+    archive = RawArchive(tmp_path_factory.mktemp("raw"))
+    with connect(module_database) as connection:
+        _migrated(connection)
+        ingest_dataset(connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    for name in ("sessions.csv", "corporate_actions.csv"):
+        archive.store((FIXTURE_DIR / name).read_bytes())
+    setup = load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=SCHEMA_DIR)
+    yield _Fixture(settings=module_database, archive=archive, setup=setup)
+
+
+def _record(run_id: str, *, result_hash: str | None) -> RunRecord:
+    dataset = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR).manifest
+    configuration = RunConfiguration(
+        snapshot_as_of=DAILY_AS_OF,
+        feed=dataset.feed,
+        benchmark_instrument_id="BENCH",
+        sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},
+        session_list_hash=hashlib.sha256((FIXTURE_DIR / "sessions.csv").read_bytes()).hexdigest(),
+        corporate_actions_hash=hashlib.sha256(
+            (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
+        ).hexdigest(),
+        reclaim=ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW),
+    )
+    manifest = make_calculation_run_manifest(
+        run_mode=RunMode.ORIGINAL,
+        as_of=RECLAIM_AS_OF,
+        dataset_manifest_hash=dataset.manifest_hash,
+        setup_id="base_reclaim",
+        setup_version="v1",
+        setup_definition_hash=SETUP_DEFINITION_HASH,
+        code_revision=CODE_REVISION,
+        code_revision_dirty=False,
+        dependency_lock_hash=LOCK_HASH,
+        configuration_hash=run_configuration_hash(configuration),
+        numeric_policy_version="decimal-v1",
+        time_policy_version="utc-v1",
+        calendar_version=None,
+        tzdata_version=None,
+        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+    )
+    return make_run_record(
+        manifest=manifest,
+        execution=RunExecution(
+            calculation_run_id=run_id,
+            started_at=datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
+            finished_at=datetime(2026, 9, 13, 12, 0, 2, tzinfo=UTC),
+        ),
+        configuration=configuration,
+        dataset_manifest=dataset,
+        result_hash=result_hash,
+    )
+
+
+def _evaluate(fixture: _Fixture, run_id: str) -> tuple[RunRecord, EvaluationResult]:
+    draft = _record(run_id, result_hash=None)
+    inputs = resolve_recorded_inputs(draft, read_object=fixture.archive.read)
+    result = evaluate_recorded_inputs(
+        inputs,
+        draft,
+        setup=fixture.setup,
+        run=RunIdentity(
+            calculation_run_id=run_id,
+            dataset_manifest_hash=draft.dataset_manifest.manifest_hash,
+            created_at=draft.execution.started_at,
+        ),
+    )
+    return _record(run_id, result_hash=canonical_result_hash(result)), result
+
+
+def _count(connection: Connection[tuple[Any, ...]], sql: str, *params: object) -> int:
+    row = connection.execute(sql, params).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _plain_hash(document: object) -> str:
+    body = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+@pytest.fixture(scope="module")
+def first_run(fixture_database: _Fixture) -> str:
+    record, result = _evaluate(fixture_database, "run-first")
+    with connect(fixture_database.settings) as connection:
+        persist_run(connection, record=record, result=result, setup=fixture_database.setup)
+    return "run-first"
+
+
+@pytest.mark.postgres
+def test_the_fixture_run_is_stored_whole_and_its_document_re_hashes(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    with connect(fixture_database.settings) as connection:
+        stored_hash = connection.execute(
+            "SELECT canonical_result_hash FROM calculation_run WHERE calculation_run_id = %s",
+            (first_run,),
+        ).fetchone()
+        assert stored_hash == (BASELINE_RESULT_HASH,)
+        document = connection.execute(
+            "SELECT result_document FROM calculation_result WHERE calculation_run_id = %s",
+            (first_run,),
+        ).fetchone()
+        assert document is not None and _plain_hash(document[0]) == BASELINE_RESULT_HASH
+        # the execution clocks are the hand instants of _record(), never the database's now()
+        assert connection.execute(
+            "SELECT started_at, finished_at FROM calculation_run WHERE calculation_run_id = %s",
+            (first_run,),
+        ).fetchone() == (
+            datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
+            datetime(2026, 9, 13, 12, 0, 2, tzinfo=UTC),
+        )
+        by_run = "WHERE calculation_run_id = %s"
+        assert (
+            _count(connection, f"SELECT count(*) FROM funnel_evaluation {by_run}", first_run) == 60
+        )
+        assert connection.execute(
+            f"SELECT rank, instrument_id, setup_instance_id FROM watchlist_row {by_run} "
+            "ORDER BY rank",
+            (first_run,),
+        ).fetchall() == [(1, "SYN-A1", "run-first:SYN-A1"), (2, "SYN-A2", "run-first:SYN-A2")]
+        assert connection.execute(
+            "SELECT instrument_id, state, status, reason_code, is_final FROM reclaim_evaluation "
+            f"{by_run} ORDER BY rank",
+            (first_run,),
+        ).fetchall() == [
+            ("SYN-A1", "reclaimed", "pass", None, True),
+            ("SYN-A2", "expired", "fail", "session_ended", True),
+        ]
+        closing_minute = connection.execute(
+            "SELECT bar_revision_id FROM bar_revision WHERE instrument_id = 'SYN-A1' "
+            "AND feed = 'fixture' AND timeframe = '1m' AND price_basis = 'raw' "
+            "AND interval_start = '2026-08-28T15:59:00Z'"
+        ).fetchall()
+        assert len(closing_minute) == 1
+        assert connection.execute(
+            "SELECT idempotency_key, calculation_run_id, setup_instance_id, "
+            "triggering_bar_revision_id, event_kind, event_time, created_at FROM signal_event"
+        ).fetchall() == [
+            (
+                EVENT_KEY,
+                first_run,
+                "run-first:SYN-A1",
+                closing_minute[0][0],
+                "reclaim_observed",
+                datetime(2026, 8, 28, 16, 0, tzinfo=UTC),
+                # the run's started_at, handed to the engine as RunIdentity.created_at
+                datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
+            )
+        ]
+
+
+@pytest.mark.postgres
+def test_a_second_run_under_another_id_keeps_the_one_event_its_first_run_recorded(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    record, result = _evaluate(fixture_database, "run-second")
+    with connect(fixture_database.settings) as connection:
+        stored = persist_run(connection, record=record, result=result, setup=fixture_database.setup)
+        assert _count(connection, "SELECT count(*) FROM signal_event") == 1
+    assert stored.calculation_run_id == "run-second"
+    [event] = stored.events
+    assert event.idempotency_key == EVENT_KEY
+    assert event.recorded_here is False
+    assert event.recorded_by_run == first_run
+    assert event.triggering_bar_revision_id == event.observed_bar_revision_id
+    assert dict(stored.finality) == {"SYN-A1": True, "SYN-A2": True}
+
+
+@pytest.mark.postgres
+def test_a_later_observation_with_another_trigger_reports_both_revisions(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    record, result = _evaluate(fixture_database, "run-moved")
+    assert result.reclaim is not None
+    [event] = result.reclaim.events
+    with connect(fixture_database.settings) as connection:
+        earlier = connection.execute(
+            "SELECT bar_revision_id, content_hash FROM bar_revision WHERE instrument_id = "
+            "'SYN-A1' AND feed = 'fixture' AND timeframe = '1m' AND price_basis = 'raw' "
+            "AND interval_start = '2026-08-28T15:58:00Z'"
+        ).fetchone()
+        assert earlier is not None
+        moved_key = replace(
+            event.closing_revision_key, interval_start=datetime(2026, 8, 28, 15, 58, tzinfo=UTC)
+        )
+        moved = replace(event, closing_revision_key=moved_key, closing_revision_hash=earlier[1])
+        reclaim = replace(
+            result.reclaim,
+            events=(moved,),
+            evaluations=tuple(
+                replace(e, events=(moved,)) if e.events else e for e in result.reclaim.evaluations
+            ),
+        )
+        moved_result = replace(result, reclaim=reclaim)
+        moved_record = replace(record, result_hash=canonical_result_hash(moved_result))
+        stored = persist_run(
+            connection, record=moved_record, result=moved_result, setup=fixture_database.setup
+        )
+    [stored_event] = stored.events
+    assert stored_event.recorded_by_run == first_run
+    assert stored_event.observed_bar_revision_id == earlier[0]
+    assert stored_event.triggering_bar_revision_id != earlier[0]
+
+
+@pytest.mark.postgres
+def test_a_failure_mid_way_leaves_no_row_of_the_run(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    record, result = _evaluate(fixture_database, "run-broken")
+    assert result.reclaim is not None
+    [event] = result.reclaim.events
+    unknown = replace(event, closing_revision_hash="f" * 64)
+    reclaim = replace(
+        result.reclaim,
+        events=(unknown,),
+        evaluations=tuple(
+            replace(e, events=(unknown,)) if e.events else e for e in result.reclaim.evaluations
+        ),
+    )
+    broken = replace(result, reclaim=reclaim)
+    broken_record = replace(record, result_hash=canonical_result_hash(broken))
+    with connect(fixture_database.settings) as connection:
+        with pytest.raises(StoredRecordConflict, match="SYN-A1"):
+            persist_run(
+                connection, record=broken_record, result=broken, setup=fixture_database.setup
+            )
+        for table in (
+            "calculation_run",
+            "setup_instance",
+            "funnel_evaluation",
+            "calculation_result",
+        ):
+            count = _count(
+                connection, f"SELECT count(*) FROM {table} WHERE calculation_run_id = 'run-broken'"
+            )
+            assert (table, count) == (table, 0)
+
+
+@pytest.mark.postgres
+def test_an_approval_set_in_place_is_accepted_and_a_changed_definition_is_a_conflict(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    record, result = _evaluate(fixture_database, "run-approved")
+    approved = replace(
+        fixture_database.setup,
+        approved_by="owner",
+        approved_at=datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
+    )
+    with connect(fixture_database.settings) as connection:
+        persist_run(connection, record=record, result=result, setup=approved)
+        stored = connection.execute(
+            "SELECT definition_hash, approved_by FROM setup_version WHERE setup_id = "
+            "'base_reclaim' AND setup_version = 'v1'"
+        ).fetchall()
+    # the first observation stays; the report reads the approval from the run's own setup
+    assert stored == [(fixture_database.setup.definition_hash, None)]
+    changed = make_setup_version(
+        setup_id="base_reclaim",
+        setup_version="v1",
+        definition_hash="0" * 64,
+        approved_by=None,
+        effective_from=fixture_database.setup.valid_from,
+    )
+    with connect(fixture_database.settings) as connection:
+        with pytest.raises(StoredRecordConflict, match="definition_hash"):
+            with connection.transaction():
+                ensure_setup_version(connection, changed)
+
+
+@pytest.mark.postgres
+def test_a_record_and_a_result_of_different_runs_are_refused_before_any_write(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    record, result = _evaluate(fixture_database, "run-mismatch")
+    other = replace(record, execution=replace(record.execution, calculation_run_id="run-other"))
+    with connect(fixture_database.settings) as connection:
+        with pytest.raises(ContractError, match="run-other"):
+            persist_run(connection, record=other, result=result, setup=fixture_database.setup)
+        rows = _count(
+            connection,
+            "SELECT count(*) FROM calculation_run WHERE calculation_run_id IN "
+            "('run-mismatch', 'run-other')",
+        )
+        assert rows == 0
+
+
+def _refused_before_any_write(
+    fixture: _Fixture, record: RunRecord, result: EvaluationResult, match: str
+) -> None:
+    """The record is rebuilt around the result's hash, so only the named mismatch is left."""
+    rebuilt = replace(record, result_hash=canonical_result_hash(result))
+    run_id = record.execution.calculation_run_id
+    with connect(fixture.settings) as connection:
+        with pytest.raises(ContractError, match=match):
+            persist_run(connection, record=rebuilt, result=result, setup=fixture.setup)
+        for table in ("calculation_run", "setup_instance", "funnel_evaluation"):
+            count = _count(
+                connection, f"SELECT count(*) FROM {table} WHERE calculation_run_id = %s", run_id
+            )
+            assert (table, count) == (table, 0)
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("setup_id", "setup_version", "definition_hash", "foreign"),
+    [
+        ("other_setup", "v1", SETUP_DEFINITION_HASH, "other_setup"),
+        ("base_reclaim", "v2", SETUP_DEFINITION_HASH, "v2"),
+        ("base_reclaim", "v1", "0" * 64, "0" * 64),
+    ],
+    ids=["setup_id", "setup_version", "setup_definition_hash"],
+)
+def test_a_result_evaluated_under_another_setup_is_refused_before_any_write(
+    fixture_database: _Fixture,
+    first_run: str,
+    setup_id: str,
+    setup_version: str,
+    definition_hash: str,
+    foreign: str,
+) -> None:
+    """The record and the setup name base_reclaim/v1/ffaaf7a9…; the result names another."""
+    record, result = _evaluate(fixture_database, "run-foreign-setup")
+    snapshot = replace(
+        result.snapshot,
+        setup_id=setup_id,
+        setup_version=setup_version,
+        setup_definition_hash=definition_hash,
+    )
+    _refused_before_any_write(fixture_database, record, replace(result, snapshot=snapshot), foreign)
+
+
+@pytest.mark.postgres
+def test_a_result_frozen_at_another_daily_cutoff_is_refused_before_any_write(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    """The record's snapshot_as_of is 2026-08-27T20:05Z; the result claims the day before."""
+    record, result = _evaluate(fixture_database, "run-daily-cutoff")
+    snapshot = replace(result.snapshot, as_of=datetime(2026, 8, 26, 20, 5, tzinfo=UTC))
+    _refused_before_any_write(
+        fixture_database, record, replace(result, snapshot=snapshot), "2026-08-26T20:05"
+    )
+
+
+@pytest.mark.postgres
+def test_a_result_reclaimed_at_another_cutoff_is_refused_before_any_write(
+    fixture_database: _Fixture, first_run: str
+) -> None:
+    """The record's as_of is 2026-08-28T20:05Z; the result's stage 6 claims an hour earlier."""
+    record, result = _evaluate(fixture_database, "run-reclaim-cutoff")
+    assert result.reclaim is not None
+    reclaim = replace(result.reclaim, as_of=datetime(2026, 8, 28, 19, 5, tzinfo=UTC))
+    _refused_before_any_write(
+        fixture_database, record, replace(result, reclaim=reclaim), "2026-08-28T19:05"
+    )

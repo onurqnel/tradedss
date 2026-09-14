@@ -40,11 +40,16 @@ INGESTION_TEXT_CHECKSUM = "a21f00c202e2cd5815529ccc2a4e607f1e223e407938b1bde05d6
 CONSTRAINT_SHAPES_CHECKSUM = "80b5f2fe7a6ccf5f0c04ae6b4e9c401c6d773497bebd0a7889035429f6aea7fe"
 # `sha256sum migrations/0004_closed_bar_readiness.sql`, worklog 2026-09-13 (issue #11 review).
 CLOSED_BAR_READINESS_CHECKSUM = "6374616b9f6a6184b82555d7f4e51c795d23bc9cebfe062b1b6e56811c4b3707"
+# `sha256sum migrations/0005_run_results.sql`, worklog 2026-09-13 (issue #5): a file pin taken
+# once the SQL was final, in the same change as the file, as 0003 was. Retaken 2026-09-14 after
+# review finding A1-2 added reclaim_evaluation_complete (was 2905e676…).
+RUN_RESULTS_CHECKSUM = "b896bd467e71cdfb65a2e2db9a0ef8ff0d46b75c87b45467ab5adc4a19d8e2e6"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
     (3, "constraint_shapes", CONSTRAINT_SHAPES_CHECKSUM),
     (4, "closed_bar_readiness", CLOSED_BAR_READINESS_CHECKSUM),
+    (5, "run_results", RUN_RESULTS_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`

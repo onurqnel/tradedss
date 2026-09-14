@@ -26,6 +26,7 @@ from swing.calculation.types import (
     LLMExtractedRawData,
     RawObjectRef,
     SectorMembership,
+    SetupVersion,
     SourceRecord,
 )
 from swing.infrastructure.settings import DatabaseSettings
@@ -154,6 +155,15 @@ _ENSURED_TABLES: Final = (
             "finished_at",
         ),
         "(extraction_run_id)",
+    ),
+    # issue #5, owner decision 7: a version is its definition hash; the approval and the
+    # validity lie outside the hashed definition and are set in place, so they are metadata
+    EnsuredTable(
+        "setup_version",
+        ("setup_id", "setup_version"),
+        ("definition_hash",),
+        "(setup_id, setup_version)",
+        extra=("approved_by", "effective_from"),
     ),
 )
 ENSURED: Final[Mapping[str, EnsuredTable]] = {spec.table: spec for spec in _ENSURED_TABLES}
@@ -533,6 +543,19 @@ def ensure_extraction_run(connection: Connection[tuple[Any, ...]], run: Extracti
             to_utc_instant(run.started_at),
             to_utc_instant(run.finished_at),
         ),
+    )
+
+
+def ensure_setup_version(connection: Connection[tuple[Any, ...]], version: SetupVersion) -> bool:
+    """A setup version is its definition hash; a different hash under the same id and version
+    is a conflict. The approval and `effective_from` are first-observation metadata, because
+    the owner approves a version in place (issue #5, owner decision 7)."""
+    return _ensure(
+        connection,
+        ENSURED["setup_version"],
+        key=(version.setup_id, version.setup_version),
+        content=(version.definition_hash,),
+        extra=(version.approved_by, to_utc_instant(version.effective_from)),
     )
 
 
