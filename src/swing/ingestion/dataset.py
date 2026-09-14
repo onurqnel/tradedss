@@ -177,12 +177,38 @@ class TextMetadata:
 
 @final
 @dataclass(frozen=True, slots=True)
+class DataOnlyFile:
+    """A file the fixture ships beside its inputs (the session list, the corporate actions):
+    loaded into no table, pinned by content hash in the run configuration (#4, #5)."""
+
+    input_ref: str
+    content_hash: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class FixtureRunDefaults:
+    """The run parameters of the fixture block `swing demo` uses (issue #5): the benchmark,
+    the sector proxies, the daily and stage-6 cutoffs and the two data-only files. Outside the
+    hash like the rest of the block, and validated when the manifest is loaded."""
+
+    benchmark_instrument_id: str
+    sector_proxies: Mapping[str, str]
+    snapshot_as_of: datetime
+    reclaim_as_of: datetime
+    session_list: DataOnlyFile
+    corporate_actions: DataOnlyFile
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class LoadedManifest:
     path: Path
     root: Path
     manifest: DatasetManifest
     receipts: Mapping[str, InputReceipt]
     text: TextMetadata
+    run_defaults: FixtureRunDefaults
 
 
 type Counts = tuple[int, int, int]
@@ -272,7 +298,46 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
             "that carries it"
         )
     return LoadedManifest(
-        path=path, root=path.parent, manifest=manifest, receipts=receipts, text=text
+        path=path,
+        root=path.parent,
+        manifest=manifest,
+        receipts=receipts,
+        text=text,
+        run_defaults=_run_defaults(fixture, path),
+    )
+
+
+def _run_defaults(fixture: Mapping[str, Any], path: Path) -> FixtureRunDefaults:
+    """The fixture block's run parameters; both data-only files are declared with a hash."""
+    cutoff = fixture["cutoff"]
+    snapshot_as_of = _instant(cutoff["suggested_as_of"], "fixture.cutoff.suggested_as_of")
+    reclaim_as_of = _instant(
+        cutoff["suggested_reclaim_as_of"], "fixture.cutoff.suggested_reclaim_as_of"
+    )
+    if reclaim_as_of < snapshot_as_of:
+        raise IngestionError(
+            f"manifest {path}: fixture.cutoff.suggested_reclaim_as_of precedes suggested_as_of; "
+            "the stage-6 cutoff is never before the daily cutoff"
+        )
+    declared = {item["input_ref"]: item["content_hash"] for item in fixture["data_only_files"]}
+
+    def data_only(field: str) -> DataOnlyFile:
+        ref = fixture[field]
+        if ref not in declared:
+            raise IngestionError(
+                f"manifest {path}: fixture.{field} names {ref}, which fixture.data_only_files "
+                "does not declare with a content hash"
+            )
+        return DataOnlyFile(input_ref=ref, content_hash=declared[ref])
+
+    proxies = {sector: spec["proxy"] for sector, spec in sorted(fixture["sectors"].items())}
+    return FixtureRunDefaults(
+        benchmark_instrument_id=fixture["benchmark"],
+        sector_proxies=proxies,
+        snapshot_as_of=snapshot_as_of,
+        reclaim_as_of=reclaim_as_of,
+        session_list=data_only("sessions_file"),
+        corporate_actions=data_only("corporate_actions_file"),
     )
 
 
@@ -724,6 +789,8 @@ def _optional_instant(text: object, input_ref: str) -> datetime | None:
 __all__ = [
     "INPUT_KINDS",
     "MEDIA_TYPES",
+    "DataOnlyFile",
+    "FixtureRunDefaults",
     "IngestionError",
     "IngestionReport",
     "InputReport",
