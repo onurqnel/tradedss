@@ -200,10 +200,12 @@ session's edits named above):
 | `ulimit -s unlimited`, the whole suite without a database | 0 | "630 passed, 95 skipped", the counts CI runs |
 | `make UV=.tools/bootstrap/bin/uv check` | 0 | "All checks passed!", "142 files already formatted", mypy "Success: no issues found in 80 source files", config and Prettier clean |
 | `SWING_REQUIRE_DATABASE=1 make UV=.tools/bootstrap/bin/uv test` | 0 | "725 passed in 96.59s", none skipped |
+| `git push origin main` (the fix commit `eec0c59`) | 0 | `5cccf7e..eec0c59  main -> main`; only `eec0c59` was unpushed, and the other session's edits stayed unstaged |
+| `gh run watch 34854133369 --exit-status` | 0 | `success`; log: "All checks passed!", "142 files already formatted", mypy "Success: no issues found in 80 source files", "630 passed, 95 skipped" (the `postgres` tests; no database service in CI) |
+| `gh issue comment 5` then `gh issue close 5 --reason completed` | 0, 0 | summary comment `issuecomment-5665395479`; state `CLOSED`, reason `COMPLETED`, 2026-09-14T14:15:19Z |
 
 ## Not done
 
-- Closing the issue, after the CI run of the fix commit.
 - #6's ≤ 10 s timing on its 2 vCPU / 4 GB target environment.
 - The non-ASCII `rev-parse` branch of `provenance._git` has no test, because a real git never
   prints HEAD that way and faking git was not wanted.
