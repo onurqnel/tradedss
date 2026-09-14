@@ -84,6 +84,7 @@
         "bar_file_grammar",
         "receipt_rule",
         "sessions_file",
+        "corporate_actions_file",
         "cutoff",
         "sectors",
         "benchmark",
@@ -116,14 +117,21 @@
           }
         },
         "sessions_file": {"$ref": "#/$defs/input_ref"},
+        "corporate_actions_file": {"$ref": "#/$defs/input_ref"},
         "cutoff": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["session_date", "suggested_as_of", "next_session_date"],
+          "required": [
+            "session_date",
+            "suggested_as_of",
+            "next_session_date",
+            "suggested_reclaim_as_of"
+          ],
           "properties": {
             "session_date": {"$ref": "#/$defs/date"},
             "suggested_as_of": {"$ref": "#/$defs/instant"},
-            "next_session_date": {"$ref": "#/$defs/date"}
+            "next_session_date": {"$ref": "#/$defs/date"},
+            "suggested_reclaim_as_of": {"$ref": "#/$defs/instant"}
           }
         },
         "sectors": {

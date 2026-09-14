@@ -7,10 +7,12 @@
   "fixture": {
     "bar_file_grammar": "fixture-csv-v1",
     "benchmark": "BENCH",
+    "corporate_actions_file": "corporate_actions.csv",
     "cutoff": {
       "next_session_date": "2026-08-28",
       "session_date": "2026-08-27",
-      "suggested_as_of": "2026-08-27T20:05:00.000000Z"
+      "suggested_as_of": "2026-08-27T20:05:00.000000Z",
+      "suggested_reclaim_as_of": "2026-08-28T20:05:00.000000Z"
     },
     "data_only_files": [
       {

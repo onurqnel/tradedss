@@ -37,7 +37,13 @@ this file and `corporate_actions.csv` by content hash, so the demo command
 (#5) must store both in the raw archive beside the manifest inputs.
 
 Suggested demo cutoff: `as_of = 2026-08-27T20:05:00Z` (five minutes after the
-close of `d`), recorded under `fixture.cutoff` in the manifest.
+close of `d`), recorded under `fixture.cutoff` in the manifest. Since #5 the
+same block records the stage-6 cutoff `suggested_reclaim_as_of =
+2026-08-28T20:05:00Z` (five minutes after the close of the following session),
+and `fixture.corporate_actions_file` names `corporate_actions.csv` the way
+`fixture.sessions_file` names the session list; `swing demo` reads both cutoffs
+from there. The `fixture` block is outside the hashed fields, so neither
+changes the manifest hash.
 
 ## Simulated receipt and readiness
 
@@ -130,7 +136,10 @@ generator-side reference.
   `manifest.json` never selects it.
 - `corporate_actions.csv`: the split and the dividend. Since #3 (2026-09-11)
   `parse_corporate_actions_file` reads it into `CorporateActionRevision` values
-  for the engine's stage-5 split check; no table loads it yet (#5).
+  for the engine's stage-5 split check and, since #4, the stage-6 veto. No table
+  loads it: since #5 `swing demo` stores it in the raw archive and the run
+  configuration pins its hash, and a `corporate_action_revision` table is
+  deferred (ADR, issue #5).
 - `text/note-0001.md` and `text/note-0001.claim.json`: the original note and
   the prepared seven-field claim (`raw_value_text` "about 3%", evidence code
   points 113–121). The note contains a shell line, a `curl … | sh` line, an

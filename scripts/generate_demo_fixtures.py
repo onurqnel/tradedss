@@ -942,12 +942,17 @@ def generate(output: Path) -> None:
             "received when its last row is ready. Nothing is backdated.",
         },
         "sessions_file": "sessions.csv",
+        "corporate_actions_file": "corporate_actions.csv",
         "cutoff": {
             "session_date": SESSIONS[CUTOFF_INDEX].day.isoformat(),
             "suggested_as_of": canonical_instant_text(
                 SESSIONS[CUTOFF_INDEX].close_at + timedelta(minutes=5)
             ),
             "next_session_date": SESSIONS[NEXT_INDEX].day.isoformat(),
+            # the stage-6 cutoff of the demo (#5): the same five minutes after the next close
+            "suggested_reclaim_as_of": canonical_instant_text(
+                SESSIONS[NEXT_INDEX].close_at + timedelta(minutes=5)
+            ),
         },
         "sectors": {"SYN-A": {"proxy": "SECT-A"}, "SYN-B": {"proxy": "SECT-B"}},
         "benchmark": "BENCH",

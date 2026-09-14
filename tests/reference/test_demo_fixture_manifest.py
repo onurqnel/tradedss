@@ -122,6 +122,11 @@ def test_the_fixture_block_records_what_the_hash_does_not(manifest: dict[str, An
     assert fixture["receipt_rule"]["ready_after_interval_end_seconds"] == 60
     assert fixture["cutoff"]["session_date"] == "2026-08-27"
     assert fixture["cutoff"]["suggested_as_of"] == "2026-08-27T20:05:00.000000Z"
+    # issue #5: the stage-6 cutoff, five minutes after the 2026-08-28 close (20:00Z, EDT), and
+    # the corporate-action file typed like the session list
+    assert fixture["cutoff"]["suggested_reclaim_as_of"] == "2026-08-28T20:05:00.000000Z"
+    assert fixture["sessions_file"] == "sessions.csv"
+    assert fixture["corporate_actions_file"] == "corporate_actions.csv"
     assert fixture["sectors"] == {"SYN-A": {"proxy": "SECT-A"}, "SYN-B": {"proxy": "SECT-B"}}
     assert fixture["benchmark"] == "BENCH"
     assert fixture["text"]["extraction_run"]["extractor_type"] == "fixture"
