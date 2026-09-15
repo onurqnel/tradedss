@@ -42,7 +42,7 @@ from swing.replay.original import ReplayOutcome, ReplayStatus
 from swing.replay.record import RunRecord
 from swing.reporting.templates import REASON_TEXT, reason_text
 
-REPORT_VERSION: Final = "report-v1"
+REPORT_VERSION: Final = "report-v2"
 FINALITY_STORED: Final = "stored"
 FINALITY_DERIVED: Final = "derived, not stored"
 REPLAY_NOTE_STATEMENT: Final = (

@@ -727,6 +727,8 @@ def test_every_row_links_to_the_run_setup_dataset_code_and_raw_inputs() -> None:
     ]
     [sector] = document["sectors"]
     assert sector["provenance"]["raw_inputs"][0]["content_hash"] == HASH_P
+    # issue #7 renamed the run block's session_list_hash to calendar_hash: a new report version
+    assert document["report_version"] == "report-v2"
     run = document["run"]
     assert run["calendar_hash"] == "11" * 32
     assert (run["calendar_version"], run["tzdata_version"]) == ("nyse-v1", "2026c")

@@ -1,6 +1,6 @@
 """Deterministic JSON and HTML renderings of a `Report` (issue #5).
 
-The JSON form is the `report-v1` document in the #1 canonical JSON (sorted keys, no whitespace,
+The JSON form is the `report-v2` document in the #1 canonical JSON (sorted keys, no whitespace,
 ASCII escapes): computed values are decimal-v1 text and a missing value is null beside its
 names. The HTML page is built by one escaping element builder: every text that enters it passes
 `html.escape` with quotes, tag names and class names are constants of this module, the style is
@@ -53,7 +53,8 @@ _STYLE: Final = (
 
 
 def report_document(report: Report) -> dict[str, CanonicalValue]:
-    """The `report-v1` document; the renderer adds no value the report does not hold."""
+    """The `report-v2` document (#7: the run block names `calendar_hash`, where `report-v1`
+    named `session_list_hash`); the renderer adds no value the report does not hold."""
     return {
         "report_version": REPORT_VERSION,
         "kind": report.kind.value,
