@@ -235,6 +235,15 @@ def test_demo_replay_and_verify_reproduce_the_fixture_end_to_end(
         TZDATA_RELEASE,
     )
     assert record["configuration"]["calendar_hash"] == _sha256(CALENDAR)
+    # and the stored run row carries both versions, in its columns and its manifest document
+    with connect(sets.settings) as connection:
+        stored = connection.execute(
+            "SELECT calendar_version, tzdata_version, canonical_document->>'calendar_version', "
+            "canonical_document->>'tzdata_version' FROM calculation_run "
+            "WHERE calculation_run_id = %s",
+            (record["execution"]["calculation_run_id"],),
+        ).fetchone()
+    assert stored == ("nyse-v1", TZDATA_RELEASE, "nyse-v1", TZDATA_RELEASE)
     assert _sha256(sets.demo / "result.json") == BASELINE_RESULT_HASH
     assert (sets.replay / "result.json").read_bytes() == (sets.demo / "result.json").read_bytes()
     assert (sets.demo / "setup.json").read_bytes() == SETUP.read_bytes()

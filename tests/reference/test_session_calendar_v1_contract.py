@@ -96,17 +96,30 @@ def test_tzdata_is_a_locked_direct_dependency_and_its_release_is_pinned() -> Non
 def test_the_zone_is_read_from_the_package_never_from_the_system_directory(
     tmp_path: Path, calendar: SessionCalendar
 ) -> None:
-    # A decoy TZPATH whose America/New_York is the package's own UTC zone: CPython 3.14's
-    # ZoneInfo(key) opens a TZPATH file before it falls back to the package (measured
-    # 2026-09-15), so the plain constructor reads the decoy; the packaged zone must not.
+    # A decoy TZPATH whose America/New_York and America/Chicago are the package's own UTC
+    # zone: CPython 3.14's ZoneInfo(key) opens a TZPATH file before it falls back to the
+    # package (measured 2026-09-15), so the plain constructor reads the decoy; the packaged
+    # zone must not.
     (tmp_path / "America").mkdir()
     utc_bytes = resources.files("tzdata.zoneinfo").joinpath("UTC").read_bytes()
-    (tmp_path / "America" / "New_York").write_bytes(utc_bytes)
+    for city in ("New_York", "Chicago"):
+        (tmp_path / "America" / city).write_bytes(utc_bytes)
     zoneinfo.reset_tzpath(to=[str(tmp_path)])
     zoneinfo.ZoneInfo.clear_cache()
     try:
         plain = zoneinfo.ZoneInfo(NEW_YORK)
         assert datetime(2026, 1, 15, 9, 30, tzinfo=plain).utcoffset() == timedelta(0)
+        # New York was loaded before the decoy (the module fixture), so a lookup cached then
+        # would pass the New York checks below. No test or module loads America/Chicago, so
+        # its first lookup happens here: CST -06:00 in January, 09:30 local is 15:30Z
+        # (measured 2026-09-15).
+        chicago = packaged_zone("America/Chicago")
+        assert datetime(2026, 1, 15, 9, 30, tzinfo=chicago).utcoffset() == timedelta(hours=-6)
+        document = _document()
+        document["definition"]["time_zone"] = "America/Chicago"
+        _rehash(document)
+        central = market_session(calendar_from_document(document), date(2026, 1, 15))
+        assert central is not None and central.open_at == _utc(date(2026, 1, 15), 15, 30)
         zone = packaged_zone(NEW_YORK)
         assert str(zone) == NEW_YORK
         assert datetime(2026, 1, 15, 9, 30, tzinfo=zone).utcoffset() == timedelta(hours=-5)
@@ -216,6 +229,7 @@ def test_a_holiday_has_no_bounds_and_no_interval(calendar: SessionCalendar) -> N
 def test_a_weekend_is_no_session(calendar: SessionCalendar) -> None:
     assert market_session(calendar, date(2026, 8, 29)) is None
     assert market_session(calendar, date(2028, 1, 1)) is None  # New Year's Day, not observed
+    assert market_session(calendar, date(2028, 12, 31)) is None  # the last covered day, a Sunday
 
 
 def test_a_date_outside_the_coverage_is_unknown_never_guessed(calendar: SessionCalendar) -> None:
@@ -224,6 +238,8 @@ def test_a_date_outside_the_coverage_is_unknown_never_guessed(calendar: SessionC
             market_session(calendar, day)
     with pytest.raises(ContractError, match="coverage"):
         session_windows(calendar, date(2025, 8, 1), date(2025, 8, 20))
+    # the coverage is inclusive: Christmas Monday 2028-12-25, then Tuesday to Friday trade
+    assert len(session_windows(calendar, date(2028, 12, 25), date(2028, 12, 31))) == 4
 
 
 def test_the_calendar_reproduces_the_fixture_session_list(calendar: SessionCalendar) -> None:
@@ -316,7 +332,10 @@ def _number_for_a_date(document: dict[str, Any]) -> None:
 
 
 def _coverage_reversed(document: dict[str, Any]) -> None:
-    document["definition"]["coverage"] = {"start": "2028-12-31", "end": "2025-08-15"}
+    # no listed date, so the coverage check of a listed date cannot refuse it first
+    document["definition"].update(
+        coverage={"start": "2028-12-31", "end": "2025-08-15"}, holidays=[], early_closes=[]
+    )
 
 
 def _unknown_definition_key(document: dict[str, Any]) -> None:
@@ -335,6 +354,48 @@ def _empty_version(document: dict[str, Any]) -> None:
     document["calendar_version"] = ""
 
 
+def _early_close_repeated(document: dict[str, Any]) -> None:
+    # 2025-11-28 listed twice: kept, the later entry would close the session at 12:00
+    early_closes = document["definition"]["early_closes"]
+    early_closes.insert(1, dict(early_closes[0], close="12:00"))
+
+
+def _early_closes_out_of_order(document: dict[str, Any]) -> None:
+    early_closes = document["definition"]["early_closes"]
+    early_closes[0], early_closes[1] = early_closes[1], early_closes[0]
+
+
+def _holiday_repeated(document: dict[str, Any]) -> None:
+    holidays = document["definition"]["holidays"]
+    holidays.insert(1, dict(holidays[0]))
+
+
+def _holiday_after_the_coverage(document: dict[str, Any]) -> None:
+    document["definition"]["holidays"].append({"date": "2029-01-02", "name": "Invented"})
+
+
+def _early_close_at_the_open(document: dict[str, Any]) -> None:
+    document["definition"]["early_closes"][0]["close"] = "09:30"
+
+
+def _regular_close_at_the_open(document: dict[str, Any]) -> None:
+    # no early close, so the rule that an early close ends before the regular close is not met
+    document["definition"]["regular_session"]["close"] = "09:30"
+    document["definition"]["early_closes"] = []
+
+
+def _no_source(document: dict[str, Any]) -> None:
+    document["sources"] = []
+
+
+def _unknown_top_level_key(document: dict[str, Any]) -> None:
+    document["notes"] = "invented"
+
+
+def _basic_format_date(document: dict[str, Any]) -> None:
+    document["definition"]["holidays"][0]["date"] = "20250901"
+
+
 @pytest.mark.parametrize(
     ("edit", "named"),
     [
@@ -346,11 +407,20 @@ def _empty_version(document: dict[str, Any]) -> None:
         (_early_close_before_the_open, "after the open"),
         (_loose_time_text, "HH:MM"),
         (_number_for_a_date, "YYYY-MM-DD"),
-        (_coverage_reversed, "coverage"),
+        (_coverage_reversed, "before its start"),
         (_unknown_definition_key, "unknown keys"),
         (_zone_the_package_lacks, "packaged tzdata"),
         (_empty_holiday_name, "name"),
         (_empty_version, "calendar_version"),
+        (_early_close_repeated, "without repeats"),
+        (_early_closes_out_of_order, "ascending"),
+        (_holiday_repeated, "without repeats"),
+        (_holiday_after_the_coverage, "outside the coverage"),
+        (_early_close_at_the_open, "after the open"),
+        (_regular_close_at_the_open, "regular close must be after the open"),
+        (_no_source, "sources"),
+        (_unknown_top_level_key, "unknown keys: notes"),
+        (_basic_format_date, "YYYY-MM-DD"),
     ],
 )
 def test_a_calendar_that_breaks_a_rule_is_refused_even_with_a_matching_hash(

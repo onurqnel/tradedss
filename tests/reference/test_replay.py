@@ -427,7 +427,8 @@ def test_damaged_evidence_is_non_reproducible(
 ) -> None:
     damaged = RawArchive(tmp_path / "damaged")
     _fill(damaged, dataset)
-    damaged.path_for(CALENDAR_HASH).write_bytes(b'{"calendar_version": "nyse-v1"}')
+    # the archive's own sha256 check refuses the object before any calendar parse
+    damaged.path_for(CALENDAR_HASH).write_bytes(b"x")
     outcome = _replay(_record(dataset), damaged, setup)
     assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
     assert any(CALENDAR_HASH in problem and "calendar" in problem for problem in outcome.problems)
@@ -483,6 +484,57 @@ def test_a_record_whose_versions_are_unavailable_is_non_reproducible(
     assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
     assert len(outcome.problems) == 1
     assert all(value in outcome.problems[0] for value in named)
+
+
+def test_a_record_whose_two_versions_are_unavailable_names_both(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    record = _record(
+        dataset, result_hash="a" * 64, calendar_version="nyse-v9", tzdata_version="2099z"
+    )
+    outcome = _replay(record, archive, setup)
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 2
+    assert any("nyse-v9" in problem and "nyse-v1" in problem for problem in outcome.problems)
+    assert any("2099z" in problem and TZDATA_RELEASE in problem for problem in outcome.problems)
+
+
+def test_a_retained_object_that_is_no_calendar_is_non_reproducible(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    # Stored under its own hash, so the archive's check passes and the calendar parse refuses
+    # it: the record pins the corporate-action file as its calendar.
+    configuration = replace(_configuration(), calendar_hash=CORPORATE_ACTIONS_HASH)
+    record = _record(dataset, result_hash="a" * 64, configuration=configuration)
+    outcome = _replay(record, archive, setup)
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert f"calendar ({CORPORATE_ACTIONS_HASH})" in outcome.problems[0]
+
+
+def test_a_recorded_calendar_that_does_not_cover_the_dataset_is_non_reproducible(
+    tmp_path: Path, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    # nyse-v1 cut at 2026-06-30, before the dataset's coverage end 2026-08-28: the first day
+    # after the cut, 2026-07-01, is unknown, and the replay derives no session list from it.
+    document = json.loads(CALENDAR_FILE.read_text(encoding="utf-8"))
+    definition = document["definition"]
+    definition["coverage"]["end"] = "2026-06-30"
+    for name in ("holidays", "early_closes"):
+        definition[name] = [item for item in definition[name] if item["date"] <= "2026-06-30"]
+    canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    document["definition_hash"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    short = RawArchive(tmp_path / "short")
+    _fill(short, dataset, calendar=False)
+    short_hash = short.store(json.dumps(document).encode("utf-8")).content_hash
+    configuration = replace(_configuration(), calendar_hash=short_hash)
+    outcome = _replay(
+        _record(dataset, result_hash="a" * 64, configuration=configuration), short, setup
+    )
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert short_hash in outcome.problems[0]
+    assert "2026-07-01 lies outside the coverage" in outcome.problems[0]
 
 
 def test_a_record_names_the_calendar_and_tzdata_versions(dataset: DatasetManifest) -> None:
