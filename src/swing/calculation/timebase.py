@@ -1,8 +1,18 @@
-"""The single utc-v1 implementation: tz-aware instants, UTC normalization, canonical text."""
+"""The single utc-v1 implementation: tz-aware instants, UTC normalization, canonical text.
+
+Since issue #7 also the time-zone data: a zone is read from the locked `tzdata` package, never
+from the system directory, and a local wall clock enters only through `local_instant`, which
+rejects an ambiguous or non-existent DST time. The package's IANA release is what a run
+manifest records as `tzdata_version`.
+"""
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
+from importlib import resources
 from typing import Final
+from zoneinfo import ZoneInfo
+
+import tzdata  # type: ignore[import-untyped]  # the package ships no stubs and no py.typed
 
 TIME_POLICY_VERSION: Final = "utc-v1"
 
@@ -101,3 +111,38 @@ def reject_ambiguous_local_time(value: datetime) -> datetime:
             "fold is never guessed"
         )
     return value
+
+
+def tzdata_version() -> str:
+    """The IANA release of the installed `tzdata` package, e.g. `2026c` (issue #7)."""
+    version: object = tzdata.IANA_VERSION
+    if not isinstance(version, str) or version == "":
+        raise TimePolicyError("the installed tzdata package names no IANA release")
+    return version
+
+
+def packaged_zone(key: str) -> ZoneInfo:
+    """The zone `key` read from the installed `tzdata` package.
+
+    CPython's `ZoneInfo(key)` opens a file under `zoneinfo.TZPATH` (the system directory)
+    before it falls back to the package, so the data actually used could be a release other
+    than the one `tzdata_version` records. This reads the package's file itself.
+    """
+    *parents, name = key.split("/")
+    package = ".".join(("tzdata", "zoneinfo", *parents))
+    try:
+        with resources.files(package).joinpath(name).open("rb") as file:
+            return ZoneInfo.from_file(file, key=key)
+    except (ImportError, OSError, ValueError) as error:
+        raise TimePolicyError(
+            f"utc-v1 finds no zone {key!r} in the packaged tzdata {tzdata_version()}"
+        ) from error
+
+
+def local_instant(day: date, wall: time, zone: ZoneInfo) -> datetime:
+    """The UTC instant of a local wall clock on a date: the one way a local time enters.
+
+    An ambiguous (fall-back) or non-existent (spring-forward) wall clock raises
+    `TimePolicyError`; `fold` is never guessed.
+    """
+    return to_utc_instant(reject_ambiguous_local_time(datetime.combine(day, wall, tzinfo=zone)))

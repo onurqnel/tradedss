@@ -67,7 +67,7 @@ REPLAY_KEYS = {
     "code_revision_matches",
     "dependency_lock_matches",
 }
-DECLARED_RUNTIME = {"fastapi", "jsonschema", "psycopg", "pydantic", "uvicorn"}
+DECLARED_RUNTIME = {"fastapi", "jsonschema", "psycopg", "pydantic", "tzdata", "uvicorn"}
 # The retained files that carry a row's bars, written by hand from the fixture README ("Files
 # and price bases"): the instrument's three daily files, the minute files of SYN-A1 and SYN-A2
 # only, and the three next-session files, which hold all 15 instruments; sorted by input_ref.
