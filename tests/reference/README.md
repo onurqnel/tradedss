@@ -194,6 +194,29 @@ This directory pins the contract policies and the #1 contracts:
   interval counts and bounds, the baseline hash and `hashlib` values, derived
   in the 2026-09-14 worklog entries.
 
+- Issue #7: `test_session_calendar_v1_contract.py` covers:
+  - tzdata as a locked direct dependency whose IANA release is the hand
+    literal `2026c`, and the zone read from the package even under a decoy
+    `TZPATH`
+  - the local-time guard: a non-existent (2026-03-08 02:30) and an ambiguous
+    (2025-11-02 01:30) New York time raise `TimePolicyError`, and a hand
+    `Africa/Cairo` calendar whose session times fall in its weekday transitions
+    is refused the same way
+  - hand UTC bounds for a summer, a winter, an early-close, a holiday and a
+    weekend date and both DST boundaries, with 13 / 7 / 0 intervals
+  - the calendar reproducing `fixtures/demo/sessions.csv` row for row, every
+    other weekday of the window a holiday, a date outside the coverage unknown
+  - the file's rules, its definition hash (a `sha256sum` literal) and its
+    schema and loader
+  - the two versions as inputs of the run-manifest hash
+
+  `test_replay.py` adds the sessions re-derived from the recorded calendar, a
+  missing calendar and unavailable versions as `non_reproducible`, and the
+  `run-record-v1` refusal; its configuration literal is a new hand document.
+  `test_cli_demo.py` checks the versions and the calendar hash in `run.json`
+  and a calendar file that does not load. Expected values are derived in the
+  2026-09-15 worklog entry.
+
 The daily stages and stage 6 are covered. The database-backed end-to-end
 acceptance runs in `test_mvp_acceptance.py` beside `test_cli_demo.py`. The
 tests above do not prove the economic value of any rule.
@@ -212,7 +235,7 @@ changes an existing expected value in the same change as the code it checks.
 |---|---|
 | Return, ATR and dollar volume against hand-computed OHLCV examples | [#3](https://github.com/onurqnel/swing-trade/issues/3) (`test_daily_features.py`, `test_daily_funnel.py`, since 2026-09-11); the independently documented examples come from [#2](https://github.com/onurqnel/swing-trade/issues/2) (`test_fixture_reference_examples.py`, since 2026-09-10) |
 | Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | #3 for the daily rules (`test_daily_funnel.py`: total-return R60 of SYN-A7, the resolved SYN-A6 split, unresolved and pending split cases), with fixtures from #2; [#4](https://github.com/onurqnel/swing-trade/issues/4) for the intraday veto (`test_reclaim.py`, since 2026-09-13: a split learned late invalidates the frozen setup, a dividend never gates) |
-| Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | [#7](https://github.com/onurqnel/swing-trade/issues/7) for the calendar and DST boundaries; #4 for the counts from the session bounds, the DST rows of the fixture list, the open snapshot and delayed data (`test_sessions.py`, `test_aggregation.py`, `test_reclaim.py`, since 2026-09-13); [#6](https://github.com/onurqnel/swing-trade/issues/6) for a holiday on the expiry date and minutes outside the listed session, none of which triggers (`test_reclaim.py`, since 2026-09-14) |
+| Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | [#7](https://github.com/onurqnel/swing-trade/issues/7) for the calendar, the DST boundaries and the rejected ambiguous and non-existent local times (`test_session_calendar_v1_contract.py`, since 2026-09-15); #4 for the counts from the session bounds, the DST rows of the fixture list, the open snapshot and delayed data (`test_sessions.py`, `test_aggregation.py`, `test_reclaim.py`, since 2026-09-13); [#6](https://github.com/onurqnel/swing-trade/issues/6) for a holiday on the expiry date and minutes outside the listed session, none of which triggers (`test_reclaim.py`, since 2026-09-14) |
 | Appending future data never changes a past result | #3 for the pinned daily evaluation (`test_daily_funnel.py`, next-session bars and the SYN-B1 correction leave the canonical document byte-identical); #6 end to end (`test_mvp_acceptance.py`: the correction appended after the record) and the counter-check that only a later cutoff sees the 5.01 bar (`test_daily_funnel.py`, `test_mvp_acceptance.py`) |
 | A later correction never changes a replay under the old manifest | #4 for the replay contract (`test_replay.py`, since 2026-09-13: the correction stored after the record is not in it); #6 end to end (`test_mvp_acceptance.py`: the correction in the database and the archive; original evidence removed is `non_reproducible`) |
 | Identical inputs give identical candidate order, events and canonical result hash | #2 for identical bytes creating no duplicate revision (`test_fixture_ingestion.py`, since 2026-09-10); #4 for the canonical comparison and idempotency key (`test_reclaim.py`, `test_replay.py`, since 2026-09-13); #5 and #6 end to end (`test_cli_demo.py`: a second demo run keeps the one event; `test_mvp_acceptance.py`: replay and verify after the correction) |

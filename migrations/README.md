@@ -62,8 +62,10 @@ quantum and the hash texts are the constructors'. `0004_closed_bar_readiness.sql
 adds `bar_revision_closed_readiness` (a closed revision is ready no earlier
 than its interval ends, the rule `make_bar_revision` enforces since #11).
 `0005_run_results.sql` (issue #5) adds the stored results of a run:
-`calculation_result` (the run's canonical-output-v1 and run-record-v1
-documents; the result hash stays in `calculation_run.canonical_result_hash`),
+`calculation_result` (the run's canonical-output-v1 document and its run record,
+`run-record-v1` under #5 and `run-record-v2` since #7, while the immutable file's
+comment keeps the #5 name; the result hash stays in
+`calculation_run.canonical_result_hash`),
 `funnel_evaluation` (status, reason and missing names per instrument and
 stage), `watchlist_row` and `reclaim_evaluation` (stage 6 per watchlist row,
 with an `is_final` whose CHECK mirrors `swing.infrastructure.finality`), plus

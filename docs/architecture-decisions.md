@@ -69,7 +69,7 @@ runtime validation of external values is the `contracts.py` module of the
 | PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
 | HTTP presentation layer | `src/swing/api/` |
 | React/TypeScript interface | `web/` |
-| Versioned database, extraction and setup contracts | `migrations/`, `schemas/`, `setups/` |
+| Versioned database, extraction, setup and calendar contracts | `migrations/`, `schemas/`, `setups/`, `calendars/` |
 | Synthetic demo and independent expected results | `fixtures/demo/`, `tests/reference/` |
 
 `calculation/` replaced the first draft's `engine/` at the user's request; the
@@ -1520,3 +1520,103 @@ the limits above, three tests and documentation fixes
 ([review entry](worklog/2026-09-14-issue-6-review-and-fixes.md)). The calendar clause of
 criterion 5 and the `calendar_version`/`tzdata_version` part of criterion 6 stay with #7, and
 stage-6 outcomes are asserted at the recorded cutoff only until #13.
+
+## Session calendar `nyse-v1` and packaged tzdata (2026-09-15, issue #7)
+
+**Decision:** issue #7 supplies the versioned session calendar and the time-zone data version
+that utc-v1 requires. The owner's current-scope comment of 2026-09-14 holds where the issue
+body differs. Four choices were put to the owner on 2026-09-15 and taken as recorded here, each
+the recommended option. Triggers: decisions the design leaves open are taken (the calendar
+file, how a run pins it, its range, the session type), and a parameter of a fixed decision
+changes (the run record becomes `run-record-v2`). No scope enters or leaves Deferred; the
+utc-v1 section is not rewritten, and this section supersedes its status sentence about the
+measured blocker.
+
+- **Packaged tzdata (measured).** CPython 3.14.7's `ZoneInfo(key)` opens a file under
+  `zoneinfo.TZPATH` (`/usr/share/zoneinfo` on this host) before it falls back to the `tzdata`
+  package, so the system's data would be used whatever the lock says; the package's New York
+  file is not byte-equal to the system's, although both are IANA `2026c`. `tzdata>=2026.3` is
+  a direct runtime dependency (locked at 2026.3; before, only a win32 transitive entry).
+  `timebase.tzdata_version()` returns the package's `IANA_VERSION` (`2026c`), and
+  `timebase.packaged_zone(key)` reads the zone file from the package with
+  `ZoneInfo.from_file`, never from `TZPATH`; a test with a decoy `TZPATH` shows the plain
+  constructor reading the decoy and the packaged zone not. The requirement has no upper
+  bound: a new release is a data update the lock and the hand literal `2026c` gate. The
+  package ships no stubs and no `py.typed`, so its one import carries
+  `# type: ignore[import-untyped]` and the value is narrowed through `object`.
+- **Calculation reads the packaged zone data.** `src/swing/calculation/CLAUDE.md` keeps the
+  package free of file-system I/O; the issue places the release function in
+  `src/swing/calculation/`, and `zoneinfo` itself reads zone files. The exception is read-only
+  data of the locked package, through `importlib.resources`, in `timebase.py` only; the
+  calendar still enters as data.
+- **Local wall clocks.** `timebase.local_instant(day, wall, zone)` is the one entry point of a
+  local time: `reject_ambiguous_local_time`, then `to_utc_instant`; the calendar calls it for
+  every open and close, and nothing else takes a wall clock. US transitions fall on Sundays,
+  where no NYSE session lies, so the calendar-level test uses a hand calendar in
+  `Africa/Cairo`, whose 2026 transitions fall on a Friday (00:30 does not exist on
+  2026-04-24) and a Thursday (23:30 occurs twice on 2026-10-29), measured with tzdata 2026c.
+- **Calendar file (decision 3).** `calendars/nyse-v1.json`, checked against
+  `schemas/calendar.schema.json` by `scripts/check_scaffold.py`: `calendar_version`, `title`,
+  `description`, `sources` (a URL and access date per range), the hashed `definition`
+  (`exchange` XNYS, `time_zone` America/New_York, coverage 2025-08-15 to 2028-12-31, regular
+  09:30–16:00, 32 holidays, 7 early closes at 13:00) and `definition_hash`, the sha256 of the
+  canonical JSON of `definition` (`3002384e…6496e4`, 2270 bytes, computed with the plain json
+  module and `sha256sum`). The 2026–2028 rows come from
+  [NYSE hours and calendars](https://www.nyse.com/trade/hours-calendars) and the 2025 rows
+  from NYSE's
+  [2025 trading calendar](https://www.nyse.com/publicdocs/ICE_NYSE_2025_Yearly_Trading_Calendar.pdf),
+  both accessed 2026-09-15; the page lists no 2028 New Year holiday (a Saturday) and the
+  early close of 2028-07-03 in a footnote. `session_calendar.calendar_from_document`
+  validates in code (weekdays, ascending dates inside the coverage, never a holiday and an
+  early close, an early close between the open and the regular close, the recomputed hash);
+  a date outside the coverage is a `ContractError`, unknown and never guessed.
+  `swing.infrastructure.calendars.load_calendar_file` is the file boundary. Over the fixture
+  window the calendar reproduces `fixtures/demo/sessions.csv` row for row (kinds, UTC bounds,
+  the hand offsets) and every other weekday is a holiday: the test the #2 section assigned.
+- **Session type (decision 1).** `SessionWindow` stays the engine's session type.
+  `market_session(calendar, day)` returns the #1 `MarketSession` with both versions (`None` on
+  a weekend, a `HOLIDAY` without bounds on a listed holiday) and `session_windows` projects
+  the trading days; no engine module changed. The body's "local open/close" is the calendar's
+  own wall clock; no function returns it separately.
+- **Run pinning (decision 2).** `RunConfiguration.calendar_hash` (the sha256 of the calendar
+  file's bytes, `1e36af51…0a5e`) replaces `session_list_hash`. `swing demo --calendar`
+  (default `calendars/nyse-v1.json`) archives the calendar instead of `sessions.csv`, and the
+  manifest records `calendar_version` and `tzdata_version`. The record becomes
+  `run-record-v2`; a `run-record-v1` document is refused naming both versions, so a stored
+  #5/#6 run no longer replays. `make_run_record` requires both versions; the #1 manifest
+  contract keeps them optional. The hand configuration document is 377 bytes,
+  `942c178a…7e6c` (was 381 bytes, `5e43f35e…10cb`). The report's run block names
+  `calendar_hash` instead of `session_list_hash`. `FixtureRunDefaults.session_list` is gone;
+  the manifest's `sessions_file` and its hash stay as fixture data, and the manifest hash
+  `de0b542f…` is unchanged.
+- **Range (decision 3).** A run derives its sessions over the dataset's
+  `coverage_start..coverage_end`, so the demo's sessions equal the fixture list, the canonical
+  result stays `aafd5feb…eaca5` and the #6 later-cutoff expectation (no session after
+  2026-08-28, `next_session_unknown`) stands. The later dates serve no run yet.
+- **Replay.** `resolve_recorded_inputs` reads the calendar by `calendar_hash` and re-derives
+  the sessions. When the retained calendar's version or the installed tzdata release is not
+  the recorded one, the replay is `non_reproducible` naming both values and is never
+  evaluated on other data (design 06 criterion 6 and the owner's comment). The demo's own
+  evaluation takes the same path, so a record never pairs a calendar hash with bytes other
+  than those evaluated, although the demo reads the file once to load it and once for its
+  bytes, as it does the setup file.
+- **Test seams (decision 4).** `tests/reference/test_session_calendar_v1_contract.py` (the
+  package release and the decoy, the local-time guard, the calendar's sessions, the fixture
+  reproduction, the rules and the file boundary); `test_replay.py` (the derived sessions, a
+  missing calendar, unavailable versions, the v1 refusal); the `postgres` demo test (the
+  recorded versions and calendar hash, a calendar file that does not load).
+- **Replaced sentences.** The utc-v1 status sentence naming the blocker (no `tzdata`
+  package, no `+VERSION`) is superseded here. The #1 sentence that the two versions "stay
+  `None` until #7 supplies values" now holds for the manifest contract only. The #6 limit
+  "a session list and bars wrong in the same way stay invisible until #7's calendar": a run's
+  list is now derived from the versioned calendar, and the `ponytail:` comment in
+  `sessions.py` lost that clause. The `0005_run_results.sql` comment naming `run-record-v1`
+  stays, because applied migrations are immutable. The #5 rule that `load_manifest` refuses
+  an undeclared data-only file now covers `fixture.corporate_actions_file` only: the demo no
+  longer reads `fixture.sessions_file`, so it is not checked against `data_only_files` (the
+  schema still requires the key). The Directory mapping row of the versioned contracts
+  gains `calendars/`.
+
+Status: implemented and verified on 2026-09-15
+([worklog entry](worklog/2026-09-15-issue-7-session-calendar.md)). The `market_session` table
+stays unwritten: its shape is #1's, and database tables are outside this issue.

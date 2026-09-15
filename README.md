@@ -66,6 +66,10 @@ Working today:
   surviving row;
 - the next session's reclaim on closed 30-minute bars, with one event per setup
   under a stable idempotency key;
+- sessions from a versioned NYSE calendar (`calendars/nyse-v1.json`, 2025-08-15
+  to 2028-12-31) with New York time read from the locked `tzdata` package; every
+  run records both versions, and a replay whose recorded calendar or tzdata
+  release is unavailable is `non_reproducible`;
 - `swing demo`: load the synthetic dataset into PostgreSQL with the raw bytes
   kept under their own hash, run the scan and the reclaim, store the run with
   its evaluations and events, and write a static HTML and JSON report in which
@@ -108,7 +112,8 @@ src/swing/reporting/        JSON and HTML reports, artifact sets, the loopback p
 src/swing/runs.py           the demo, replay and verify commands: orchestration only
 src/swing/infrastructure/   PostgreSQL, migrations, the raw archive, setup loading
 src/swing/api/, web/        a FastAPI and React shell that only displays stored results
-setups/, schemas/           the versioned rule file and the JSON schemas
+setups/, calendars/         the versioned rule file and session calendar
+schemas/                    the JSON schemas of the manifest, claim, setup and calendar
 fixtures/demo/              the synthetic dataset with its manifest
 migrations/, tests/         SQL migrations; reference tests with hand-computed values
 docs/                       design set, architecture decisions, worklog

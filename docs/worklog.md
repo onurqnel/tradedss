@@ -51,3 +51,4 @@ run they belong to. The current setup guide is in
 | 2026-09-14 | [Work order: plan IDs, milestones and current-scope comments on the open issues](worklog/2026-09-14-work-order-and-sub-issues.md) |
 | 2026-09-14 | [Issue #6: the offline acceptance suite, the stage-6 session guard and the demo timing](worklog/2026-09-14-issue-6-acceptance-suite.md) |
 | 2026-09-14 | [Issue #6: review of the uncommitted tree, the recorded guard limits, three tests and documentation fixes](worklog/2026-09-14-issue-6-review-and-fixes.md) |
+| 2026-09-15 | [Issue #7: the versioned session calendar `nyse-v1` and the packaged tzdata](worklog/2026-09-15-issue-7-session-calendar.md) |

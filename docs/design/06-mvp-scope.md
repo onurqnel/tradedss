@@ -84,8 +84,8 @@ small CLI module (#1); `fixtures/demo/manifest.json` and the dataset (#2);
 #7's proposed calendar contract; `web/tests/` (#8); behaviour tests under
 `tests/reference/` (#1–#6); run artifacts under the ignored `artifacts/`.
 
-Of the paths to be created, only `calendars/nyse-<version>.json` and
-`web/tests/` are still absent on 2026-09-14; `web/tests/` is configured in
+Of the paths to be created, only `web/tests/` is still absent on 2026-09-15
+(`calendars/nyse-v1.json` arrived with #7); `web/tests/` is configured in
 `web/playwright.config.ts`, and `make web-test` reports `Error: No tests found`
 (#8). Implementation state is recorded in the
 [ADR](../architecture-decisions.md) and the [worklog](../worklog.md).

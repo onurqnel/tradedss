@@ -34,7 +34,11 @@ it. Since #3 `parse_session_file` reads it into the engine's `SessionWindow`
 list, the engine's only session source until #7; since #4 (2026-09-13) the
 stage-6 intervals are derived from its UTC bounds, and the replay record pins
 this file and `corporate_actions.csv` by content hash, so the demo command
-(#5) must store both in the raw archive beside the manifest inputs.
+(#5) must store both in the raw archive beside the manifest inputs. Since #7
+(2026-09-15) a run takes its sessions from `calendars/nyse-v1.json` over the
+dataset's coverage instead; the calendar reproduces this list row for row
+(`test_session_calendar_v1_contract.py`), and the demo archives the calendar,
+not this file, which stays the engine tests' input and the calendar's reference.
 
 Suggested demo cutoff: `as_of = 2026-08-27T20:05:00Z` (five minutes after the
 close of `d`), recorded under `fixture.cutoff` in the manifest. Since #5 the
@@ -42,7 +46,7 @@ same block records the stage-6 cutoff `suggested_reclaim_as_of =
 2026-08-28T20:05:00Z` (five minutes after the close of the following session),
 and `fixture.corporate_actions_file` names `corporate_actions.csv` the way
 `fixture.sessions_file` names the session list; `swing demo` reads both cutoffs
-from there. The `fixture` block is outside the hashed fields, so neither
+from there (and, since #7, no longer the session list). The `fixture` block is outside the hashed fields, so neither
 changes the manifest hash.
 
 ## Simulated receipt and readiness

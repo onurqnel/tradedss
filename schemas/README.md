@@ -6,14 +6,15 @@ are rejected. This file is not yet a complete extraction service contract or a
 runnable setup.
 
 `dataset-manifest.schema.json` is the envelope of `fixtures/demo/manifest.json`
-(#2) and `setup.schema.json` the envelope of the versioned setup files under
-`setups/` (#3); both are checked in code again after the schema, and the
-manifest and definition hashes are recomputed by the contracts, never trusted
-from the file.
+(#2), `setup.schema.json` the envelope of the versioned setup files under
+`setups/` (#3) and `calendar.schema.json` the envelope of the versioned session
+calendars under `calendars/` (#7); each is checked in code again after the
+schema, and the manifest and definition hashes are recomputed by the contracts,
+never trusted from the file.
 
 `make config-check` validates the schema syntax with the locally installed JSON
-Schema implementation and the shipped manifest, claim and setup payloads
-against them; it does not download `$schema` URLs. JSON format alone does not
+Schema implementation and the shipped manifest, claim, setup and calendar
+payloads against them; it does not download `$schema` URLs. JSON format alone does not
 prove correctness: the ingestion code checks after the schema what it cannot
 express (instants through `parse_instant_text`, evidence offsets as real ints
 inside the note, the manifest hash, the receipt metadata and the recorded
