@@ -175,9 +175,10 @@ def parse_corporate_actions_file(data: bytes) -> tuple[CorporateActionRevision, 
 
 
 def parse_session_file(data: bytes) -> tuple[SessionWindow, ...]:
-    """Read the fixture's session list; a holiday row (no bounds) is not a session window.
+    """Read a hand-listed session list; a holiday row (no bounds) is not a session window.
 
-    This is the engine's session source until #7's versioned calendar replaces it.
+    Since #7 a run derives its sessions from the versioned calendar; the fixture's list stays
+    the reference that calendar reproduces and an input of the engine tests.
     """
     windows: list[SessionWindow] = []
     for number, row in _rows(data, SESSION_COLUMNS):

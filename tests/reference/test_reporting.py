@@ -364,7 +364,7 @@ def _record() -> RunRecord:
         feed="fixture",
         benchmark_instrument_id="HAND-P",
         sector_proxies={"HAND": "HAND-P"},
-        session_list_hash="11" * 32,
+        calendar_hash="11" * 32,
         corporate_actions_hash="22" * 32,
         reclaim=ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW),
     )
@@ -381,8 +381,8 @@ def _record() -> RunRecord:
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version="decimal-v1",
         time_policy_version="utc-v1",
-        calendar_version=None,
-        tzdata_version=None,
+        calendar_version="nyse-v1",
+        tzdata_version="2026c",
         canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
     )
     return make_run_record(
@@ -728,7 +728,8 @@ def test_every_row_links_to_the_run_setup_dataset_code_and_raw_inputs() -> None:
     [sector] = document["sectors"]
     assert sector["provenance"]["raw_inputs"][0]["content_hash"] == HASH_P
     run = document["run"]
-    assert run["session_list_hash"] == "11" * 32
+    assert run["calendar_hash"] == "11" * 32
+    assert (run["calendar_version"], run["tzdata_version"]) == ("nyse-v1", "2026c")
     assert run["corporate_actions_hash"] == "22" * 32
     assert run["result_hash"] == RESULT_HASH
 

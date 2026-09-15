@@ -6,13 +6,18 @@ so a later correction or a future input can never be substituted: it is simply n
 record. Missing or damaged evidence, an incompatible setup or contract version and a contract
 violation while evaluating are explicit outcomes, never a partial or "latest data" result. The
 note and claim inputs are resolved like every other input and never used; no model, provider,
-network or notification is involved. Every retained object is read and parsed once under its
-own content hash, keyed by (kind, ref, hash), so two revisions listed under one ref both count
-(issue #12). The caller's run identity must name the record's dataset manifest. The code and
-lock identity of the current checkout are compared when the caller supplies them and reported
-beside the result, never inside it; a record made from a dirty tree matches no revision.
+network or notification is involved. The sessions are re-derived from the calendar file the
+record pins by hash, over the dataset's coverage, and only when the retained calendar and the
+installed tzdata are the versions the manifest names (issue #7); otherwise the recorded time
+data is unavailable and the replay is `non_reproducible`, never run on other data. Every
+retained object is read and parsed once under its own content hash, keyed by (kind, ref, hash),
+so two revisions listed under one ref both count (issue #12). The caller's run identity must
+name the record's dataset manifest. The code and lock identity of the current checkout are
+compared when the caller supplies them and reported beside the result, never inside it; a
+record made from a dirty tree matches no revision.
 """
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -23,8 +28,13 @@ from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION, NumericPolicyError
 from swing.calculation.reclaim import evaluate_reclaim
 from swing.calculation.result import canonical_result_hash
+from swing.calculation.session_calendar import (
+    SessionCalendar,
+    calendar_from_document,
+    session_windows,
+)
 from swing.calculation.setup import SetupDefinition
-from swing.calculation.timebase import TIME_POLICY_VERSION, TimePolicyError
+from swing.calculation.timebase import TIME_POLICY_VERSION, TimePolicyError, tzdata_version
 from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
@@ -42,11 +52,10 @@ from swing.ingestion.market_data import (
     parse_corporate_actions_file,
     parse_instrument_file,
     parse_sector_membership_file,
-    parse_session_file,
 )
 from swing.replay.record import RunRecord
 
-SESSION_LIST: Final = "session list"
+CALENDAR: Final = "calendar"
 CORPORATE_ACTIONS: Final = "corporate actions"
 _PARSE_ERRORS: Final = (BarFileError, ContractError, NumericPolicyError, TimePolicyError)
 _READ_ERRORS: Final = (RawArchiveError, OSError, LookupError, ValueError)
@@ -147,12 +156,12 @@ def resolve_recorded_inputs(
 ) -> RecordedInputs:
     """Read every retained object by content hash and parse it; raises `EvidenceError`."""
     configuration = record.configuration
-    session_key = (SESSION_LIST, SESSION_LIST, configuration.session_list_hash)
+    calendar_key = (CALENDAR, CALENDAR, configuration.calendar_hash)
     wanted: list[tuple[str, str, str]] = [
         (item.input_kind, item.input_ref, item.content_hash)
         for item in record.dataset_manifest.inputs
     ]
-    wanted.append(session_key)
+    wanted.append(calendar_key)
     actions_key: tuple[str, str, str] | None = None
     if configuration.corporate_actions_hash is not None:
         actions_key = (CORPORATE_ACTIONS, CORPORATE_ACTIONS, configuration.corporate_actions_hash)
@@ -188,10 +197,20 @@ def resolve_recorded_inputs(
         except _PARSE_ERRORS as error:
             problems.append(f"{item.input_kind} {item.input_ref}: {error}")
     sessions: tuple[SessionWindow, ...] = ()
+    calendar_what = f"{CALENDAR} ({configuration.calendar_hash})"
     try:
-        sessions = parse_session_file(payloads[session_key])
-    except _PARSE_ERRORS as error:
-        problems.append(f"{SESSION_LIST}: {error}")
+        calendar = calendar_from_document(json.loads(payloads[calendar_key]))
+    except (*_PARSE_ERRORS, ValueError, RecursionError) as error:
+        problems.append(f"{calendar_what}: {error}")
+    else:
+        unavailable = _unavailable_time_data(calendar, record)
+        problems.extend(unavailable)
+        if not unavailable:
+            dataset = record.dataset_manifest
+            try:
+                sessions = session_windows(calendar, dataset.coverage_start, dataset.coverage_end)
+            except _PARSE_ERRORS as error:
+                problems.append(f"{calendar_what}: {error}")
     actions: tuple[CorporateActionRevision, ...] | None = None
     if actions_key is not None:
         try:
@@ -211,6 +230,24 @@ def resolve_recorded_inputs(
         feed=configuration.feed,
     )
     return RecordedInputs(daily=daily, resolved_inputs=len(payloads))
+
+
+def _unavailable_time_data(calendar: SessionCalendar, record: RunRecord) -> list[str]:
+    """The recorded calendar or tzdata version this replay cannot use, naming both values."""
+    manifest = record.manifest
+    problems: list[str] = []
+    if calendar.calendar_version != manifest.calendar_version:
+        problems.append(
+            f"{CALENDAR}: the retained calendar is {calendar.calendar_version!r}, the record "
+            f"names {manifest.calendar_version!r}"
+        )
+    installed = tzdata_version()
+    if installed != manifest.tzdata_version:
+        problems.append(
+            f"tzdata: the record names release {manifest.tzdata_version!r}, this checkout ships "
+            f"{installed!r}; the recorded time-zone data is unavailable"
+        )
+    return problems
 
 
 def evaluate_recorded_inputs(

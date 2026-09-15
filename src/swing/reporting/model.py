@@ -400,7 +400,7 @@ class RunSection:
     tzdata_version: str | None
     canonical_output_contract_version: str
     result_hash: str | None
-    session_list_hash: str
+    calendar_hash: str
     corporate_actions_hash: str | None
     benchmark_instrument_id: str
     sector_proxies: tuple[tuple[str, str], ...]
@@ -637,7 +637,7 @@ def _run_section(record: RunRecord, setup: SetupDefinition) -> RunSection:
         tzdata_version=manifest.tzdata_version,
         canonical_output_contract_version=manifest.canonical_output_contract_version,
         result_hash=record.result_hash,
-        session_list_hash=configuration.session_list_hash,
+        calendar_hash=configuration.calendar_hash,
         corporate_actions_hash=configuration.corporate_actions_hash,
         benchmark_instrument_id=configuration.benchmark_instrument_id,
         sector_proxies=tuple(sorted(configuration.sector_proxies.items())),

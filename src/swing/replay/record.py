@@ -4,10 +4,13 @@ A record is the #1 `CalculationRunManifest` (its `as_of` is the run's whole info
 boundary, so the stage-6 cutoff when stage 6 ran), the execution metadata kept apart (run id,
 clock times), the run configuration whose canonical sha256 is the manifest's
 `configuration_hash` (the daily cutoff `snapshot_as_of`, the feed, the benchmark, the sector
-proxies, the content hashes of the session list and the corporate-action file, the stage-6
-timeframe and price basis), the dataset manifest's hashed fields inline, and the original run's
-canonical result hash. `run-record-v1` is the document form #5 writes as `run.json`; every hash
-in a loaded document is recomputed and a mismatch is a `RecordError`, never trusted.
+proxies, the content hashes of the session calendar file and the corporate-action file, the
+stage-6 timeframe and price basis), the dataset manifest's hashed fields inline, and the
+original run's canonical result hash. The manifest names the calendar and tzdata versions the
+sessions were derived with (issue #7). `run-record-v2` is the document form #5 writes as
+`run.json` (#7 replaced the session-list hash with the calendar hash, so a `run-record-v1`
+document is refused by name); every hash in a loaded document is recomputed and a mismatch is a
+`RecordError`, never trusted.
 """
 
 import json
@@ -49,7 +52,7 @@ from swing.calculation.types import (
 )
 from swing.ingestion.market_data import BarFileError, parse_calendar_date
 
-RUN_RECORD_VERSION: Final = "run-record-v1"
+RUN_RECORD_VERSION: Final = "run-record-v2"
 
 _RECORD_KEYS: Final = frozenset(
     {"record_version", "manifest", "execution", "configuration", "dataset_manifest", "result_hash"}
@@ -82,7 +85,7 @@ class RunConfiguration:
     feed: str
     benchmark_instrument_id: str
     sector_proxies: Mapping[str, str]
-    session_list_hash: str
+    calendar_hash: str
     corporate_actions_hash: str | None
     reclaim: ReclaimConfiguration | None
 
@@ -124,7 +127,7 @@ def run_configuration_document(configuration: RunConfiguration) -> dict[str, Can
         "feed": configuration.feed,
         "benchmark_instrument_id": configuration.benchmark_instrument_id,
         "sector_proxies": proxies,
-        "session_list_hash": configuration.session_list_hash,
+        "calendar_hash": configuration.calendar_hash,
         "corporate_actions_hash": configuration.corporate_actions_hash,
         "reclaim": reclaim,
     }
@@ -151,7 +154,7 @@ def make_run_record(
             require_text("sector", sector)
             require_text("sector proxy", proxy)
         require_run_id("calculation_run_id", execution.calculation_run_id)
-        require_sha256("session_list_hash", configuration.session_list_hash)
+        require_sha256("calendar_hash", configuration.calendar_hash)
         if configuration.corporate_actions_hash is not None:
             require_sha256("corporate_actions_hash", configuration.corporate_actions_hash)
         if result_hash is not None:
@@ -161,6 +164,18 @@ def make_run_record(
         finished_at = to_optional_utc_instant(execution.finished_at)
     except (ContractError, TimePolicyError) as error:
         raise RecordError(str(error)) from error
+    unnamed = [
+        name
+        for name, value in (
+            ("calendar_version", manifest.calendar_version),
+            ("tzdata_version", manifest.tzdata_version),
+        )
+        if value is None
+    ]
+    if unnamed:
+        raise RecordError(
+            f"a record names the {' and '.join(unnamed)} its sessions were derived with"
+        )
     reclaim = configuration.reclaim
     if reclaim is None:
         if snapshot_as_of != manifest.as_of:
@@ -212,7 +227,7 @@ def make_run_record(
 
 
 def run_record_document(record: RunRecord) -> dict[str, CanonicalValue]:
-    """The `run-record-v1` document; the recorded hashes are included beside their fields."""
+    """The `run-record-v2` document; the recorded hashes are included beside their fields."""
     manifest = calculation_run_manifest_document(record.manifest)
     manifest["manifest_hash"] = record.manifest.manifest_hash
     dataset = dataset_manifest_document(record.dataset_manifest)
@@ -300,7 +315,10 @@ def _from_document(document: Mapping[str, object]) -> RunRecord:
             f"the run record has the keys {sorted(present)}, not {sorted(_RECORD_KEYS)}"
         )
     if document["record_version"] != RUN_RECORD_VERSION:
-        raise RecordError(f"record_version must be {RUN_RECORD_VERSION!r}")
+        raise RecordError(
+            f"record_version {document['record_version']!r} is not {RUN_RECORD_VERSION!r}, the "
+            "only form this checkout reads"
+        )
     manifest_block = _mapping(document["manifest"], "manifest")
     manifest = make_calculation_run_manifest(
         run_mode=RunMode(_int(manifest_block["run_mode"], "run_mode")),
@@ -360,7 +378,7 @@ def _from_document(document: Mapping[str, object]) -> RunRecord:
             _text(sector, "sector"): _text(proxy, "sector proxy")
             for sector, proxy in proxies_block.items()
         },
-        session_list_hash=_text(configuration_block["session_list_hash"], "session_list_hash"),
+        calendar_hash=_text(configuration_block["calendar_hash"], "calendar_hash"),
         corporate_actions_hash=_optional_text(
             configuration_block["corporate_actions_hash"], "corporate_actions_hash"
         ),

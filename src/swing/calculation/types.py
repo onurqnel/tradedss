@@ -351,7 +351,8 @@ class CorporateActionRevision:
 class SessionWindow:
     """A trading session as the daily engine receives it: local date and UTC bounds.
 
-    Until #7's versioned calendar exists the values come from the fixture's session list.
+    A run derives the values from the versioned calendar (`session_calendar.session_windows`,
+    issue #7); the engine tests also read the fixture's hand-listed session list.
     """
 
     session_date: date

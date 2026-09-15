@@ -55,6 +55,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
 MANIFEST = FIXTURE_DIR / "manifest.json"
 SCHEMA_DIR = ROOT / "schemas"
+CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
 # measured on the unchanged tree c8d0ed8 (37,439 canonical bytes), worklog 2026-09-13
@@ -344,8 +345,8 @@ def fixture_database(
     with connect(module_database) as connection:
         _migrated(connection)
         ingest_dataset(connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
-    for name in ("sessions.csv", "corporate_actions.csv"):
-        archive.store((FIXTURE_DIR / name).read_bytes())
+    archive.store(CALENDAR_FILE.read_bytes())
+    archive.store((FIXTURE_DIR / "corporate_actions.csv").read_bytes())
     setup = load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=SCHEMA_DIR)
     yield _Fixture(settings=module_database, archive=archive, setup=setup)
 
@@ -357,7 +358,7 @@ def _record(run_id: str, *, result_hash: str | None) -> RunRecord:
         feed=dataset.feed,
         benchmark_instrument_id="BENCH",
         sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},
-        session_list_hash=hashlib.sha256((FIXTURE_DIR / "sessions.csv").read_bytes()).hexdigest(),
+        calendar_hash=hashlib.sha256(CALENDAR_FILE.read_bytes()).hexdigest(),
         corporate_actions_hash=hashlib.sha256(
             (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
         ).hexdigest(),
@@ -376,8 +377,8 @@ def _record(run_id: str, *, result_hash: str | None) -> RunRecord:
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version="decimal-v1",
         time_policy_version="utc-v1",
-        calendar_version=None,
-        tzdata_version=None,
+        calendar_version="nyse-v1",
+        tzdata_version="2026c",
         canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
     )
     return make_run_record(

@@ -3,9 +3,10 @@
 The count is derived from the session contract's UTC bounds, never from a constant: a regular
 NYSE session (09:30-16:00 America/New_York, 13:30-20:00Z in EDT and 14:30-21:00Z in EST) has
 thirteen 30-minute intervals, a 13:00 early close seven and a holiday none. The bounds come
-from `SessionWindow` values (today the fixture's hand-listed sessions, later #7's calendar) or
-from the #1 `MarketSession` contract, whose holiday carries no bounds. Pure: no clock, no
-time-zone data; the DST shift is already inside the bounds.
+from `SessionWindow` values (a run's from the versioned calendar of #7, the engine tests' also
+from the fixture's hand-listed sessions) or from the #1 `MarketSession` contract, whose holiday
+carries no bounds. Pure: no clock, no time-zone data; the DST shift is already inside the
+bounds.
 """
 
 from collections.abc import Sequence
@@ -93,7 +94,7 @@ def starts_between_sessions(
     window of the validated `sessions`.
     """
     # ponytail: a feed's pre/post-market minutes land here too, making every row unknown until
-    # its adapter filters them; a list and bars shifted together stay invisible until #7
+    # its adapter filters them
     index = sessions.index(session)
     after_previous = sessions[index - 1].close_at if index > 0 else None
     before_next = sessions[index + 1].open_at if index + 1 < len(sessions) else None

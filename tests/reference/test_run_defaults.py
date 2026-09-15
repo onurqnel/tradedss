@@ -2,9 +2,11 @@
 
 The expected values are the literals of the `fixture` block of `fixtures/demo/manifest.json` as
 `fixtures/demo/README.md` documents them: the two cutoffs five minutes after the 2026-08-27 and
-2026-08-28 closes (20:00Z, EDT), the sectors and the benchmark, and the data-only file hashes
-recorded with `sha256sum` (worklog 2026-09-13). Every refusal is a hand edit of a copy of the
-manifest document, refused by `load_manifest` before anything is written.
+2026-08-28 closes (20:00Z, EDT), the sectors and the benchmark, and the corporate-action file
+hash recorded with `sha256sum` (worklog 2026-09-13). Since issue #7 the run's sessions come
+from the versioned calendar, so the fixture's `sessions.csv` is no run default. Every refusal is
+a hand edit of a copy of the manifest document, refused by `load_manifest` before anything is
+written.
 """
 
 import json
@@ -20,8 +22,7 @@ from swing.ingestion.dataset import IngestionError, load_manifest
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures" / "demo" / "manifest.json"
 SCHEMA_DIR = ROOT / "schemas"
-# sha256sum fixtures/demo/sessions.csv and fixtures/demo/corporate_actions.csv (worklog 2026-09-13)
-SESSION_LIST_HASH = "7b8b3a93b04777157fd6f046981337c63a770fc2b6563e0c7b0c06ce8f4e5df7"
+# sha256sum fixtures/demo/corporate_actions.csv (worklog 2026-09-13)
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
 
 
@@ -31,8 +32,6 @@ def test_the_loaded_manifest_carries_the_typed_run_defaults() -> None:
     assert dict(defaults.sector_proxies) == {"SYN-A": "SECT-A", "SYN-B": "SECT-B"}
     assert defaults.snapshot_as_of == datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
     assert defaults.reclaim_as_of == datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
-    assert defaults.session_list.input_ref == "sessions.csv"
-    assert defaults.session_list.content_hash == SESSION_LIST_HASH
     assert defaults.corporate_actions.input_ref == "corporate_actions.csv"
     assert defaults.corporate_actions.content_hash == CORPORATE_ACTIONS_HASH
 
@@ -54,10 +53,6 @@ def _corporate_actions_undeclared(document: dict[str, Any]) -> None:
     document["fixture"]["corporate_actions_file"] = "corrections/SYN-B1.2026-08-27.csv"
 
 
-def _sessions_undeclared(document: dict[str, Any]) -> None:
-    document["fixture"]["sessions_file"] = "absent.csv"
-
-
 @pytest.mark.parametrize(
     ("edit", "named"),
     [
@@ -65,7 +60,6 @@ def _sessions_undeclared(document: dict[str, Any]) -> None:
         (_reclaim_missing, "suggested_reclaim_as_of"),
         (_reclaim_malformed, "suggested_reclaim_as_of"),
         (_corporate_actions_undeclared, "corporate_actions_file"),
-        (_sessions_undeclared, "sessions_file"),
     ],
 )
 def test_a_faulty_run_default_is_refused_when_the_manifest_is_loaded(

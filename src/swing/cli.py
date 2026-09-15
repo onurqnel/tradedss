@@ -24,6 +24,7 @@ from swing.calculation.contracts import ContractError
 from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
 from swing.infrastructure.archive import RawArchive, RawArchiveError
+from swing.infrastructure.calendars import CalendarFileError
 from swing.infrastructure.database import DatabaseSessionError, StoredRecordConflict, connect
 from swing.infrastructure.migrations import (
     MigrationError,
@@ -64,6 +65,7 @@ DEFAULT_SCHEMA_DIR = Path("schemas")
 DEFAULT_RAW_DIR = Path(".local/raw")
 DEFAULT_ARTIFACT_DIR = Path("artifacts")
 DEFAULT_SETUP = Path("setups/base_reclaim_v1.json")
+DEFAULT_CALENDAR = Path("calendars/nyse-v1.json")
 RAW_DIR_VARIABLE = "SWING_RAW_DIR"
 ARTIFACT_DIR_VARIABLE = "SWING_ARTIFACT_DIR"
 LOCK_FILE_NAME = "uv.lock"
@@ -155,11 +157,11 @@ def _demo_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "demo",
         help="run the offline demo: ingest, evaluate, store the run and write its artifacts",
         description=(
-            "Check the output directory, ingest the manifest's files, archive the session list "
-            "and the corporate actions, evaluate stages 1-6 through the recorded-input path the "
-            "replay uses, store the run in one transaction and write run.json, result.json, "
-            "report.json, report.html and setup.json. The cutoffs default to the manifest's "
-            "fixture block; the database settings come from POSTGRES_*."
+            "Check the output directory, ingest the manifest's files, archive the session "
+            "calendar and the corporate actions, evaluate stages 1-6 through the recorded-input "
+            "path the replay uses, store the run in one transaction and write run.json, "
+            "result.json, report.json, report.html and setup.json. The cutoffs default to the "
+            "manifest's fixture block; the database settings come from POSTGRES_*."
         ),
     )
     demo.add_argument("--manifest", type=Path, required=True, help="dataset manifest JSON")
@@ -174,13 +176,19 @@ def _demo_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
         "--schema-dir",
         type=Path,
         default=DEFAULT_SCHEMA_DIR,
-        help="directory of the manifest, claim and setup schemas (default: ./schemas)",
+        help="directory of the manifest, claim, setup and calendar schemas (default: ./schemas)",
     )
     demo.add_argument(
         "--setup",
         type=Path,
         default=DEFAULT_SETUP,
         help=f"versioned setup file (default: {DEFAULT_SETUP})",
+    )
+    demo.add_argument(
+        "--calendar",
+        type=Path,
+        default=DEFAULT_CALENDAR,
+        help=f"versioned session calendar file (default: {DEFAULT_CALENDAR})",
     )
     demo.add_argument(
         "--snapshot-as-of",
@@ -303,6 +311,7 @@ def _demo(arguments: argparse.Namespace) -> int:
         raw_dir=_raw_dir(arguments.raw_dir),
         schema_dir=arguments.schema_dir,
         setup_path=arguments.setup,
+        calendar_path=arguments.calendar,
         settings=settings,
         context=_context(),
         snapshot_as_of=arguments.snapshot_as_of,
@@ -355,6 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         DatabaseSessionError,
         RecordError,
         SetupFileError,
+        CalendarFileError,
         RawArchiveError,
         StoredRecordConflict,
         ContractError,

@@ -6,8 +6,10 @@ uses (`resolve_recorded_inputs` and `evaluate_recorded_inputs`, ADR issue #4); i
 `compare_documents`. The clock, the run-id minter and the code identity are injected through a
 `RunContext`, so tests fix them and the CLI passes the real ones.
 
-`run_demo` checks the output before any database work, verifies the two data-only files against
-the hashes the manifest declares and archives them, ingests the dataset, freezes the run record,
+`run_demo` checks the output before any database work, loads the versioned session calendar,
+verifies the corporate-action file against the hash the manifest declares and archives both
+(issue #7: the calendar's bytes replace the fixture's session list; the manifest records the
+calendar version and the packaged tzdata release), ingests the dataset, freezes the run record,
 evaluates, stores the run in one transaction and only then swaps the artifact set into place; a
 write failure after the commit names the stored run. `run_replay` reads no database: the run
 record, the setup file (by default the `setup.json` the run froze beside its `run.json`) and the
@@ -36,9 +38,15 @@ from swing.calculation.numeric import NUMERIC_POLICY_VERSION, NumericPolicyError
 from swing.calculation.reclaim import RECLAIM_PRICE_BASIS, RECLAIM_TIMEFRAME
 from swing.calculation.result import canonical_result_document, canonical_result_hash
 from swing.calculation.setup import SetupDefinition
-from swing.calculation.timebase import TIME_POLICY_VERSION, TimePolicyError, to_utc_instant
+from swing.calculation.timebase import (
+    TIME_POLICY_VERSION,
+    TimePolicyError,
+    to_utc_instant,
+    tzdata_version,
+)
 from swing.calculation.types import EvaluationResult, RunMode
 from swing.infrastructure.archive import RawArchive, RawArchiveError
+from swing.infrastructure.calendars import load_calendar_file
 from swing.infrastructure.database import connect
 from swing.infrastructure.finality import stage6_finality
 from swing.infrastructure.provenance import CodeIdentity
@@ -159,6 +167,7 @@ def run_demo(
     raw_dir: Path,
     schema_dir: Path,
     setup_path: Path,
+    calendar_path: Path,
     settings: DatabaseSettings,
     context: RunContext,
     snapshot_as_of: datetime | None = None,
@@ -173,6 +182,7 @@ def run_demo(
             raw_dir=raw_dir,
             schema_dir=schema_dir,
             setup_path=setup_path,
+            calendar_path=calendar_path,
             settings=settings,
             context=context,
             snapshot_as_of=snapshot_as_of,
@@ -190,6 +200,7 @@ def _demo(
     raw_dir: Path,
     schema_dir: Path,
     setup_path: Path,
+    calendar_path: Path,
     settings: DatabaseSettings,
     context: RunContext,
     snapshot_as_of: datetime | None,
@@ -199,9 +210,9 @@ def _demo(
     defaults = loaded.run_defaults
     setup = load_setup_file(setup_path, schema_dir=schema_dir)
     setup_bytes = _read(setup_path, "setup file")
-    data_only = [
-        _data_only(loaded, file) for file in (defaults.session_list, defaults.corporate_actions)
-    ]
+    calendar = load_calendar_file(calendar_path, schema_dir=schema_dir)
+    calendar_bytes = _read(calendar_path, "calendar file")
+    actions_bytes = _data_only(loaded, defaults.corporate_actions)
     daily_cutoff = (
         defaults.snapshot_as_of if snapshot_as_of is None else to_utc_instant(snapshot_as_of)
     )
@@ -219,7 +230,7 @@ def _demo(
         feed=dataset.feed,
         benchmark_instrument_id=defaults.benchmark_instrument_id,
         sector_proxies=dict(defaults.sector_proxies),
-        session_list_hash=defaults.session_list.content_hash,
+        calendar_hash=hashlib.sha256(calendar_bytes).hexdigest(),
         corporate_actions_hash=defaults.corporate_actions.content_hash,
         reclaim=ReclaimConfiguration(timeframe=RECLAIM_TIMEFRAME, price_basis=RECLAIM_PRICE_BASIS),
     )
@@ -236,12 +247,12 @@ def _demo(
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version=NUMERIC_POLICY_VERSION,
         time_policy_version=TIME_POLICY_VERSION,
-        calendar_version=None,
-        tzdata_version=None,
+        calendar_version=calendar.calendar_version,
+        tzdata_version=tzdata_version(),
         canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
     )
     archive = RawArchive(raw_dir)
-    for data in data_only:
+    for data in (calendar_bytes, actions_bytes):
         archive.store(data)
     with connect(settings) as connection:
         ingest_dataset(connection, archive, manifest, schema_dir=schema_dir)

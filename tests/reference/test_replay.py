@@ -23,6 +23,7 @@ import pytest
 import swing.calculation.aggregation
 import swing.calculation.reclaim
 import swing.calculation.result
+import swing.calculation.session_calendar
 import swing.calculation.sessions
 import swing.replay.comparison
 import swing.replay.original
@@ -52,6 +53,7 @@ from swing.calculation.types import (
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import load_manifest
+from swing.ingestion.market_data import parse_session_file
 from swing.replay.comparison import MISSING, Difference, compare_documents
 from swing.replay.original import (
     ReplayOutcome,
@@ -84,7 +86,6 @@ RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
 # with the plain json module (2026-09-13, issue #11: the feed entered the hashed document;
 # the 2026-09-10 value was b0a59cd6…8461).
 DATASET_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
-SESSION_LIST_HASH = "7b8b3a93b04777157fd6f046981337c63a770fc2b6563e0c7b0c06ce8f4e5df7"
 # sha256sum of calendars/nyse-v1.json (issue #7, 2026-09-15)
 CALENDAR_HASH = "1e36af516db867cb52002ae65afded0e67b48d3798ea6befe4a974f149830a5e"
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
@@ -101,6 +102,9 @@ CONFIGURATION_BYTES = (
     b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},'
     b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
+CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
+# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15)
+TZDATA_RELEASE = "2026c"
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
 # sha256sum of fixtures/demo/bars/daily/SYN-B1.raw.csv (260 rows) and of the correction file
 # corrections/SYN-B1.2026-08-27.csv (3 rows, one per basis), listed in manifest.json.
@@ -145,13 +149,21 @@ def dataset() -> DatasetManifest:
     return manifest
 
 
-def _fill(archive: RawArchive, dataset: DatasetManifest, *, skip: str | None = None) -> None:
-    """Store what the demo retains: every manifest input plus the two data-only files."""
+def _fill(
+    archive: RawArchive,
+    dataset: DatasetManifest,
+    *,
+    skip: str | None = None,
+    calendar: bool = True,
+) -> None:
+    """Store what the demo retains: every manifest input, the calendar file and the corporate
+    actions."""
     for item in dataset.inputs:
         if item.input_ref != skip:
             archive.store((FIXTURE_DIR / item.input_ref).read_bytes())
-    for name in ("sessions.csv", "corporate_actions.csv"):
-        archive.store((FIXTURE_DIR / name).read_bytes())
+    if calendar:
+        archive.store(CALENDAR_FILE.read_bytes())
+    archive.store((FIXTURE_DIR / "corporate_actions.csv").read_bytes())
 
 
 @pytest.fixture(scope="module")
@@ -172,7 +184,7 @@ def _configuration(
         feed="fixture",
         benchmark_instrument_id="BENCH",
         sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},
-        session_list_hash=SESSION_LIST_HASH,
+        calendar_hash=CALENDAR_HASH,
         corporate_actions_hash=corporate_actions_hash,
         reclaim=reclaim,
     )
@@ -202,6 +214,8 @@ def _record(
     contract_version: str = CANONICAL_OUTPUT_CONTRACT_VERSION,
     setup_definition_hash: str = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61",
     code_revision_dirty: bool = False,
+    calendar_version: str | None = "nyse-v1",
+    tzdata_version: str | None = TZDATA_RELEASE,
 ) -> RunRecord:
     configuration = _configuration() if configuration is None else configuration
     manifest = make_calculation_run_manifest(
@@ -217,8 +231,8 @@ def _record(
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version="decimal-v1",
         time_policy_version="utc-v1",
-        calendar_version=None,
-        tzdata_version=None,
+        calendar_version=calendar_version,
+        tzdata_version=tzdata_version,
         canonical_output_contract_version=contract_version,
     )
     return make_run_record(
@@ -299,7 +313,7 @@ def test_the_run_record_document_round_trips_and_rejects_tampering(
 ) -> None:
     record = _record(dataset, result_hash="a" * 64)
     document = run_record_document(record)
-    assert document["record_version"] == RUN_RECORD_VERSION == "run-record-v1"
+    assert document["record_version"] == RUN_RECORD_VERSION == "run-record-v2"
     assert set(document) == {
         "record_version",
         "manifest",
@@ -312,6 +326,10 @@ def test_the_run_record_document_round_trips_and_rejects_tampering(
     assert isinstance(manifest_document, dict)
     assert manifest_document["manifest_hash"] == record.manifest.manifest_hash
     assert manifest_document["configuration_hash"] == CONFIGURATION_HASH
+    assert (manifest_document["calendar_version"], manifest_document["tzdata_version"]) == (
+        "nyse-v1",
+        TZDATA_RELEASE,
+    )
     assert manifest_document["as_of"] == "2026-08-28T20:05:00.000000Z"
     assert document["execution"] == {
         "calculation_run_id": "run-original",
@@ -409,12 +427,76 @@ def test_damaged_evidence_is_non_reproducible(
 ) -> None:
     damaged = RawArchive(tmp_path / "damaged")
     _fill(damaged, dataset)
-    damaged.path_for(SESSION_LIST_HASH).write_bytes(b"session_date,session_kind\n")
+    damaged.path_for(CALENDAR_HASH).write_bytes(b'{"calendar_version": "nyse-v1"}')
     outcome = _replay(_record(dataset), damaged, setup)
     assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
-    assert any(
-        SESSION_LIST_HASH in problem and "session list" in problem for problem in outcome.problems
+    assert any(CALENDAR_HASH in problem and "calendar" in problem for problem in outcome.problems)
+
+
+def test_the_replay_derives_the_fixture_sessions_from_the_recorded_calendar(
+    archive: RawArchive, dataset: DatasetManifest
+) -> None:
+    # The recorded calendar and tzdata release reproduce the fixture's hand-listed sessions
+    # over the dataset's coverage (2025-08-15 to 2026-08-28): the same UTC bounds, 261 rows.
+    resolved = resolve_recorded_inputs(_record(dataset), read_object=archive.read)
+    fixture = parse_session_file((FIXTURE_DIR / "sessions.csv").read_bytes())
+    assert len(fixture) == 261
+    assert resolved.daily.sessions == fixture
+
+
+def test_a_missing_calendar_is_non_reproducible_never_another_session_source(
+    tmp_path: Path, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    partial = RawArchive(tmp_path / "partial")
+    _fill(partial, dataset, calendar=False)
+    partial.store((FIXTURE_DIR / "sessions.csv").read_bytes())  # present, but not recorded
+    outcome = _replay(_record(dataset, result_hash="a" * 64), partial, setup)
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert "calendar" in outcome.problems[0] and CALENDAR_HASH in outcome.problems[0]
+
+
+@pytest.mark.parametrize(
+    ("calendar_version", "tzdata_version", "named"),
+    [
+        ("nyse-v1", "2099z", ("2099z", TZDATA_RELEASE)),
+        ("nyse-v9", TZDATA_RELEASE, ("nyse-v9", "nyse-v1")),
+    ],
+)
+def test_a_record_whose_versions_are_unavailable_is_non_reproducible(
+    archive: RawArchive,
+    dataset: DatasetManifest,
+    setup: SetupDefinition,
+    calendar_version: str,
+    tzdata_version: str,
+    named: tuple[str, str],
+) -> None:
+    # Design 06 criterion 6: unavailable original evidence is an explicit reproducibility
+    # failure; the installed tzdata release and the archived calendar are never substituted.
+    record = _record(
+        dataset,
+        result_hash="a" * 64,
+        calendar_version=calendar_version,
+        tzdata_version=tzdata_version,
     )
+    outcome = _replay(record, archive, setup)
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert all(value in outcome.problems[0] for value in named)
+
+
+def test_a_record_names_the_calendar_and_tzdata_versions(dataset: DatasetManifest) -> None:
+    with pytest.raises(RecordError, match="calendar_version"):
+        _record(dataset, calendar_version=None)
+    with pytest.raises(RecordError, match="tzdata_version"):
+        _record(dataset, tzdata_version=None)
+
+
+def test_a_run_record_v1_document_is_refused_by_name(dataset: DatasetManifest) -> None:
+    document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    document["record_version"] = "run-record-v1"
+    with pytest.raises(RecordError, match="'run-record-v1' is not 'run-record-v2'"):
+        run_record_from_document(document)
 
 
 def test_an_incompatible_setup_or_contract_version_is_reported(
@@ -666,6 +748,7 @@ def _imported_modules(path: Path) -> set[str]:
     "module",
     [
         swing.calculation.sessions,
+        swing.calculation.session_calendar,
         swing.calculation.aggregation,
         swing.calculation.reclaim,
         swing.calculation.result,
@@ -678,10 +761,8 @@ def test_the_stage_6_and_replay_modules_import_no_network_or_process_module(modu
     assert _imported_modules(Path(module.__file__)).isdisjoint(FORBIDDEN_IMPORTS)
 
 
-def test_the_fixture_data_only_files_hash_as_the_manifest_records() -> None:
-    assert (
-        hashlib.sha256((FIXTURE_DIR / "sessions.csv").read_bytes()).hexdigest() == SESSION_LIST_HASH
-    )
+def test_the_retained_calendar_and_corporate_actions_hash_as_recorded() -> None:
+    assert hashlib.sha256(CALENDAR_FILE.read_bytes()).hexdigest() == CALENDAR_HASH
     assert (
         hashlib.sha256((FIXTURE_DIR / "corporate_actions.csv").read_bytes()).hexdigest()
         == CORPORATE_ACTIONS_HASH

@@ -37,6 +37,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_DIR = ROOT / "schemas"
 MANIFEST = ROOT / "fixtures" / "demo" / "manifest.json"
 SETUP = ROOT / "setups" / "base_reclaim_v1.json"
+CALENDAR = ROOT / "calendars" / "nyse-v1.json"
+# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15, issue #7)
+TZDATA_RELEASE = "2026c"
 # measured on the unchanged tree c8d0ed8 (37,439 canonical bytes), worklog 2026-09-13
 BASELINE_RESULT_HASH = "aafd5feb74c0707528960c429d93c36fd620744f47873fb02d7ab0ad887eaca5"
 DEMO_FILES = {"run.json", "result.json", "report.json", "report.html", "setup.json"}
@@ -131,6 +134,8 @@ def _demo(output: Path, raw: Path, manifest: Path = MANIFEST) -> list[str]:
         str(SCHEMA_DIR),
         "--setup",
         str(SETUP),
+        "--calendar",
+        str(CALENDAR),
     ]
 
 
@@ -223,6 +228,13 @@ def test_demo_replay_and_verify_reproduce_the_fixture_end_to_end(
     assert {path.name for path in sets.replay.iterdir()} == REPLAY_FILES
     record = json.loads((sets.demo / "run.json").read_text(encoding="utf-8"))
     assert record["result_hash"] == BASELINE_RESULT_HASH
+    # issue #7: the sessions came from the versioned calendar and the packaged tzdata
+    assert record["record_version"] == "run-record-v2"
+    assert (record["manifest"]["calendar_version"], record["manifest"]["tzdata_version"]) == (
+        "nyse-v1",
+        TZDATA_RELEASE,
+    )
+    assert record["configuration"]["calendar_hash"] == _sha256(CALENDAR)
     assert _sha256(sets.demo / "result.json") == BASELINE_RESULT_HASH
     assert (sets.replay / "result.json").read_bytes() == (sets.demo / "result.json").read_bytes()
     assert (sets.demo / "setup.json").read_bytes() == SETUP.read_bytes()
@@ -333,10 +345,8 @@ def test_a_damaged_archive_object_leaves_a_replay_with_no_result_and_verify_fail
     output = tmp_path / "replay"
     assert swing.cli.main(_replay(sets.demo / "run.json", output, raw)) == 0
     assert (output / "result.json").is_file()
-    sessions = hashlib.sha256(
-        (ROOT / "fixtures" / "demo" / "sessions.csv").read_bytes()
-    ).hexdigest()
-    (raw / sessions[:2] / sessions).write_bytes(b"session_date\n")
+    calendar = _sha256(CALENDAR)
+    (raw / calendar[:2] / calendar).write_bytes(b"{}")
     capsys.readouterr()
     assert swing.cli.main(_replay(sets.demo / "run.json", output, raw)) == 1
     assert "non_reproducible" in capsys.readouterr().out
@@ -447,18 +457,65 @@ def test_a_data_only_file_that_does_not_parse_is_exit_one_naming_it(
     _configure(monkeypatch, sets.settings)
     copy = tmp_path / "fixture"
     shutil.copytree(MANIFEST.parent, copy)
-    broken = b"session_date,session_kind,open_at,close_at,utc_offset\nnot,a,valid,session,row\n"
-    (copy / "sessions.csv").write_bytes(broken)
+    broken = b"not,a,corporate,action,file\n"
+    (copy / "corporate_actions.csv").write_bytes(broken)
     document = json.loads((copy / "manifest.json").read_text(encoding="utf-8"))
     for item in document["fixture"]["data_only_files"]:
-        if item["input_ref"] == "sessions.csv":
+        if item["input_ref"] == "corporate_actions.csv":
             item["content_hash"] = hashlib.sha256(broken).hexdigest()
     (copy / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
     assert swing.cli.main(_demo(tmp_path / "out", tmp_path / "raw", copy / "manifest.json")) == 1
     captured = capsys.readouterr()
-    assert captured.err.startswith("swing: ") and "session" in captured.err
+    assert captured.err.startswith("swing: ") and "corporate actions" in captured.err
     assert "Traceback" not in captured.err
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.postgres
+def test_the_demo_records_the_loaded_calendar_and_the_installed_tzdata_release(
+    sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Issue #7: the manifest's versions are the loaded file's and the installed package's,
+    # never constants. A calendar file of another version (the same definition, so the same
+    # definition hash) and another IANA release on the package reach run.json unchanged,
+    # and the canonical result, which holds neither, stays the baseline.
+    _configure(monkeypatch, sets.settings)
+    document = json.loads(CALENDAR.read_text(encoding="utf-8"))
+    document["calendar_version"] = "nyse-v2"
+    other = tmp_path / "nyse-v2.json"
+    other.write_text(json.dumps(document), encoding="utf-8")
+    monkeypatch.setattr("tzdata.IANA_VERSION", "2099z")
+    arguments = _demo(tmp_path / "out", sets.raw)
+    arguments[arguments.index("--calendar") + 1] = str(other)
+    assert swing.cli.main(arguments) == 0
+    record = json.loads((tmp_path / "out" / "run.json").read_text(encoding="utf-8"))
+    assert (record["manifest"]["calendar_version"], record["manifest"]["tzdata_version"]) == (
+        "nyse-v2",
+        "2099z",
+    )
+    assert record["configuration"]["calendar_hash"] == _sha256(other)
+    assert record["result_hash"] == BASELINE_RESULT_HASH
+
+
+@pytest.mark.postgres
+def test_a_calendar_file_that_does_not_load_is_refused_before_any_database_work(
+    sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _configure(monkeypatch, sets.settings)
+    runs = "SELECT count(*) FROM calculation_run"
+    before = _count(sets.settings, runs)
+    document = json.loads(CALENDAR.read_text(encoding="utf-8"))
+    document["definition"]["holidays"][0]["date"] = "2025-09-02"  # fits the schema, not the hash
+    changed = tmp_path / "changed-calendar.json"
+    changed.write_text(json.dumps(document), encoding="utf-8")
+    arguments = _demo(tmp_path / "out", tmp_path / "raw")
+    arguments[arguments.index("--calendar") + 1] = str(changed)
+    assert swing.cli.main(arguments) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: ") and captured.err.count("\n") == 1
+    assert "changed-calendar.json" in captured.err and "definition_hash" in captured.err
+    assert _count(sets.settings, runs) == before
+    assert list(tmp_path.iterdir()) == [changed]
 
 
 # --- untrusted texts are printed escaped -----------------------------------------------------
@@ -635,7 +692,18 @@ def test_help_names_the_demo_replay_and_verify_flags_without_a_database(
 ) -> None:
     _no_connection(monkeypatch)
     for command, flags in (
-        ("demo", ("--manifest", "--output", "--raw-dir", "--setup", "--snapshot-as-of", "--as-of")),
+        (
+            "demo",
+            (
+                "--manifest",
+                "--output",
+                "--raw-dir",
+                "--setup",
+                "--calendar",
+                "--snapshot-as-of",
+                "--as-of",
+            ),
+        ),
         ("replay", ("--run-manifest", "--output", "--raw-dir", "--setup", "--schema-dir")),
         ("verify", ("--left", "--right")),
     ):

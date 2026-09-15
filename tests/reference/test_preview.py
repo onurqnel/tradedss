@@ -51,7 +51,7 @@ def _canonical(document: object) -> bytes:
 
 
 def _run_record(result_hash: str) -> bytes:
-    """A `run-record-v1` document built through the #1/#4 contracts, naming `result_hash`."""
+    """A `run-record-v2` document built through the #1/#4/#7 contracts, naming `result_hash`."""
     dataset = make_dataset_manifest(
         dataset_id="hand",
         dataset_version="1",
@@ -72,7 +72,7 @@ def _run_record(result_hash: str) -> bytes:
         feed="fixture",
         benchmark_instrument_id="HAND-A",
         sector_proxies={},
-        session_list_hash="11" * 32,
+        calendar_hash="11" * 32,
         corporate_actions_hash="22" * 32,
         reclaim=ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW),
     )
@@ -89,8 +89,8 @@ def _run_record(result_hash: str) -> bytes:
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version="decimal-v1",
         time_policy_version="utc-v1",
-        calendar_version=None,
-        tzdata_version=None,
+        calendar_version="nyse-v1",
+        tzdata_version="2026c",
         canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
     )
     record = make_run_record(

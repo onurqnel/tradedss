@@ -1,7 +1,7 @@
 """Independent references for the artifact sets of `swing demo` and `swing replay` and for the
 comparison `swing verify` runs (issue #5); no database is involved.
 
-Every set is hand-built under `tmp_path`: a `run-record-v1` document built through the #1/#4
+Every set is hand-built under `tmp_path`: a `run-record-v2` document built through the #1/#4/#7
 contracts, a small hand-written canonical document, and its sha256 computed here with
 `hashlib` over bytes written here with the plain `json` module. The `replay-v1` layout is
 written out by hand as the specification. The expected outcomes are the rules the owner fixed
@@ -85,7 +85,7 @@ def _record_document(result_hash: str | None, run_id: str) -> dict[str, Any]:
         feed="fixture",
         benchmark_instrument_id="HAND-A",
         sector_proxies={},
-        session_list_hash="11" * 32,
+        calendar_hash="11" * 32,
         corporate_actions_hash="22" * 32,
         reclaim=ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW),
     )
@@ -102,8 +102,8 @@ def _record_document(result_hash: str | None, run_id: str) -> dict[str, Any]:
         configuration_hash=run_configuration_hash(configuration),
         numeric_policy_version="decimal-v1",
         time_policy_version="utc-v1",
-        calendar_version=None,
-        tzdata_version=None,
+        calendar_version="nyse-v1",
+        tzdata_version="2026c",
         canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
     )
     record = make_run_record(
