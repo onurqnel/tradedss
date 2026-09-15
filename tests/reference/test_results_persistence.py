@@ -74,9 +74,10 @@ FINAL = {
     ("invalid", "fail", "split_pending"),
     ("invalid", "fail", "split_unresolved"),
     ("expired", "fail", "session_ended"),
+    # issue #13: a gap exists only from the session's completeness instant on
+    ("invalid", "fail", "interval_missing"),
 }
 OPEN = {
-    ("invalid", "fail", "interval_missing"),
     ("wait_above", "unknown", "interval_pending"),
     ("above", "unknown", "interval_pending"),
     ("lost", "unknown", "interval_pending"),
@@ -275,7 +276,7 @@ STAGE_6_ONLY = {
     "session_unknown",
 }
 STAGE_6_CODES = {reason for _, _, reason in FINAL | OPEN if reason is not None}
-FINAL_INVALID = {"base_broken", "split_pending", "split_unresolved"}
+FINAL_INVALID = {"base_broken", "split_pending", "split_unresolved", "interval_missing"}
 
 
 @pytest.mark.postgres
