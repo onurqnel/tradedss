@@ -51,7 +51,7 @@ def _canonical(document: object) -> bytes:
 
 
 def _run_record(result_hash: str) -> bytes:
-    """A `run-record-v2` document built through the #1/#4/#7 contracts, naming `result_hash`."""
+    """A `run-record-v3` document built through the #1/#4/#7 contracts, naming `result_hash`."""
     dataset = make_dataset_manifest(
         dataset_id="hand",
         dataset_version="1",
@@ -222,8 +222,8 @@ def test_a_symlinked_member_is_never_followed(tmp_path: Path) -> None:
 
 def test_the_placeholder_names_why_a_set_is_refused(tmp_path: Path) -> None:
     # a demo set written before issue #7 holds a run-record-v1 run.json
-    assert DEMO["run.json"].count(b'"record_version":"run-record-v2"') == 1
-    old_record = DEMO["run.json"].replace(b'"run-record-v2"', b'"run-record-v1"')
+    assert DEMO["run.json"].count(b'"record_version":"run-record-v3"') == 1
+    old_record = DEMO["run.json"].replace(b'"run-record-v3"', b'"run-record-v1"')
     directory = _set(tmp_path / "old", DEMO | {"run.json": old_record})
     assert pages_for(directory)[1] is False
     reason = preview.refusal(directory)

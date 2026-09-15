@@ -229,7 +229,7 @@ def test_demo_replay_and_verify_reproduce_the_fixture_end_to_end(
     record = json.loads((sets.demo / "run.json").read_text(encoding="utf-8"))
     assert record["result_hash"] == BASELINE_RESULT_HASH
     # issue #7: the sessions came from the versioned calendar and the packaged tzdata
-    assert record["record_version"] == "run-record-v2"
+    assert record["record_version"] == "run-record-v3"
     assert (record["manifest"]["calendar_version"], record["manifest"]["tzdata_version"]) == (
         "nyse-v1",
         TZDATA_RELEASE,

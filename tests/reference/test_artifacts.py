@@ -1,7 +1,7 @@
 """Independent references for the artifact sets of `swing demo` and `swing replay` and for the
 comparison `swing verify` runs (issue #5); no database is involved.
 
-Every set is hand-built under `tmp_path`: a `run-record-v2` document built through the #1/#4/#7
+Every set is hand-built under `tmp_path`: a `run-record-v3` document built through the #1/#4/#7
 contracts, a small hand-written canonical document, and its sha256 computed here with
 `hashlib` over bytes written here with the plain `json` module. The `replay-v1` layout is
 written out by hand as the specification. The expected outcomes are the rules the owner fixed

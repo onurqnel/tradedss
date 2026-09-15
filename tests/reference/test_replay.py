@@ -89,16 +89,17 @@ DATASET_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8
 # sha256sum of calendars/nyse-v1.json (issue #7, 2026-09-15)
 CALENDAR_HASH = "1e36af516db867cb52002ae65afded0e67b48d3798ea6befe4a974f149830a5e"
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
-# sha256sum of the hand-written 377-byte canonical configuration document below (issue #7:
-# `calendar_hash` replaced `session_list_hash`; the 2026-09-13 document was 381 bytes,
-# 5e43f35e…10cb).
-CONFIGURATION_HASH = "942c178a1b1bd3a94af0f4c6e47561214bffffe36c6e76a5bc59e31976087e6c"
+# sha256sum of the hand-written 406-byte canonical configuration document below (issue #13:
+# the reclaim block pins the 60 s completion wait; the issue #7 document was 377 bytes,
+# 942c178a…7e6c, and the 2026-09-13 one 381 bytes, 5e43f35e…10cb).
+CONFIGURATION_HASH = "b8f4452e82b6f1e3fa7c678087b6e1cb35487bde8a1e821ff6637b1245eec156"
 CONFIGURATION_BYTES = (
     b'{"benchmark_instrument_id":"BENCH","calendar_hash":"'
     + CALENDAR_HASH.encode()
     + b'","corporate_actions_hash":"'
     + CORPORATE_ACTIONS_HASH.encode()
-    + b'","feed":"fixture","reclaim":{"price_basis":"raw","timeframe":"30m"},'
+    + b'","feed":"fixture","reclaim":{"completion_wait_seconds":60,"price_basis":"raw",'
+    b'"timeframe":"30m"},'
     b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},'
     b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
@@ -303,7 +304,7 @@ def _replay(
 def test_the_configuration_hash_is_the_sha256_of_the_hand_written_document() -> None:
     configuration = _configuration()
     assert canonical_json_bytes(run_configuration_document(configuration)) == CONFIGURATION_BYTES
-    assert len(CONFIGURATION_BYTES) == 377
+    assert len(CONFIGURATION_BYTES) == 406
     assert run_configuration_hash(configuration) == CONFIGURATION_HASH
     assert run_configuration_hash(_configuration(corporate_actions_hash=None)) != CONFIGURATION_HASH
 
@@ -313,7 +314,7 @@ def test_the_run_record_document_round_trips_and_rejects_tampering(
 ) -> None:
     record = _record(dataset, result_hash="a" * 64)
     document = run_record_document(record)
-    assert document["record_version"] == RUN_RECORD_VERSION == "run-record-v2"
+    assert document["record_version"] == RUN_RECORD_VERSION == "run-record-v3"
     assert set(document) == {
         "record_version",
         "manifest",
@@ -624,7 +625,7 @@ def test_a_record_names_the_calendar_and_tzdata_versions(dataset: DatasetManifes
 def test_a_run_record_v1_document_is_refused_by_name(dataset: DatasetManifest) -> None:
     document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
     document["record_version"] = "run-record-v1"
-    with pytest.raises(RecordError, match="'run-record-v1' is not 'run-record-v2'"):
+    with pytest.raises(RecordError, match="'run-record-v1' is not 'run-record-v3'"):
         run_record_from_document(document)
 
 
