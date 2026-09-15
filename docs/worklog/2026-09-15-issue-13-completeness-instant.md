@@ -190,10 +190,9 @@
 
 ## Not done
 
-- **No commit, push or issue edit.** Per the root rules they wait for the owner's ask. The owner's
-  correctness `/code-review` of a numeric issue runs before any commit. The planned split is
-  above; `test_reclaim.py`, `test_replay.py` and `test_results_persistence.py` each hold hunks
-  of two commits and must be staged by hunk.
+- **Commits, push and close** came after the owner's correctness review, on the owner's ask:
+  `a0da79f` … `10c8b7b` in the planned split, with the review's fixes placed in it. The review
+  entry records them.
 - **Stored `run-record-v2` runs no longer replay.** This follows decision 2; they are refused by
   name, and `make demo` rewrites the demo set.
 - **0006 is not applied to the owner's Compose database.** That waits for the owner's review,

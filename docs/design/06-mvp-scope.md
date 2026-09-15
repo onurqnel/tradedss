@@ -56,7 +56,7 @@ The files to read per issue are in the
 |---|---|---|---|
 | M1-01 | [#6](https://github.com/onurqnel/swing-trade/issues/6) point-in-time replay and the offline acceptance suite | closed | – |
 | M1-02 | [#7](https://github.com/onurqnel/swing-trade/issues/7) session calendar and time-zone data | closed | – |
-| M1-03 | [#13](https://github.com/onurqnel/swing-trade/issues/13) stage-6 completeness from the calendar close | open | #7 |
+| M1-03 | [#13](https://github.com/onurqnel/swing-trade/issues/13) stage-6 completeness from the calendar close | closed | #7 |
 | M1-04 | [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | open | – |
 | M2-01 | [#14](https://github.com/onurqnel/swing-trade/issues/14) one InputKind vocabulary | open | – |
 | M2-02 | [#15](https://github.com/onurqnel/swing-trade/issues/15) eight-decimal bound for thresholds and amounts | open | – |

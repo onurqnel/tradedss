@@ -101,6 +101,11 @@ no:cacheprovider` with `--basetemp` in the session scratchpad, under `ulimit -u 
 | in-memory `re.search` of both regexes on that DROP message | 0 | the old regex matches (`True`), the new one does not (`False`): only the new test catches it |
 | `PYTEST_ADDOPTS="-p no:cacheprovider" SWING_REQUIRE_DATABASE=1 make test` | 0 | `821 passed in 113.26s`, none skipped |
 | `docker compose -f compose.yaml -f compose.local.yaml stop db` | 0 | `Exited (0)`, the state it was found in |
+| the eight commits of the planned split (owner's ask): split files staged by hunk with `git apply --cached` from a scratch script that picks hunks by header, then `git commit -F -` | 0 | `a0da79f` … `10c8b7b`; the clean status after the last commit shows the tip is the verified tree |
+| `git push origin main` | 0 | `fd5a907..10c8b7b  main -> main` |
+| first CI lookup (`gh run list --commit 10c8b7b0`, a mistyped prefix) | 1 | no run found, so the watch got a 404; re-run by the full SHA |
+| `gh run watch 35016262602 --exit-status` | 0 | `success`; log: `All checks passed!`, `155 files already formatted`, mypy `Success: no issues found in 84 source files`, `719 passed, 102 skipped` (the `postgres` tests skip: CI has no database service) |
+| `gh issue comment 13`, `gh issue close 13 --reason completed` | 0, 0 | summary `issuecomment-5687228833`; state `CLOSED`, reason `COMPLETED`, 2026-09-15T19:55:25Z; the work-order row M1-03 now reads `closed` |
 
 ## Not done
 
@@ -112,7 +117,7 @@ no:cacheprovider` with `--basetemp` in the session scratchpad, under `ulimit -u 
   - the finality CHECK ignores `status`, so the schema admits 70 triples the engine never
     produces; a stricter CHECK needs a new migration;
   - unknown keys in the record's `configuration` and `reclaim` blocks load unhashed.
-- **No commit, push or issue edit.** They wait for the owner's ask.
+- **Commits, push and close:** done on the owner's ask; see the table.
 - **Scratchpad note:** one reviewer wrote pytest output to a scratchpad file outside its
   `--basetemp`. No repository file was touched by the review.
 - **`ponytail:` markers:** none added.
