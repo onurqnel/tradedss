@@ -605,6 +605,7 @@ def test_splits_learned_late_invalidate_the_frozen_setup(
         "reason",
         "missing",
         "available",
+        "later_reclaims",
     ),
     [
         # the 14:03 minute arrives at 15:10Z: at 15:02Z interval 3 (ready 15:01Z) is available
@@ -618,10 +619,11 @@ def test_splits_learned_late_invalidate_the_frozen_setup(
             ReasonCode.INTERVAL_PENDING,
             [INTERVAL_STARTS[1], *INTERVAL_STARTS[3:]],
             2,
+            True,
         ),
-        # the same minute arrives at 20:30Z: at 20:05Z the last interval (ready 20:01Z) is
-        # available, so the hole is a gap; the later cutoff still reclaims (#5 must not
-        # persist interval_missing as final)
+        # the same minute arrives at 20:30Z, after the completeness instant 20:01Z: at 20:05Z
+        # the hole is a gap, and the later cutoff reads the same data as of 20:01Z (issue #13;
+        # before it, 20:35Z reclaimed under the same key)
         (
             datetime(2026, 8, 28, 20, 30, tzinfo=UTC),
             datetime(2026, 8, 28, 20, 5, tzinfo=UTC),
@@ -631,6 +633,7 @@ def test_splits_learned_late_invalidate_the_frozen_setup(
             ReasonCode.INTERVAL_MISSING,
             [INTERVAL_STARTS[1]],
             12,
+            False,
         ),
     ],
 )
@@ -645,6 +648,7 @@ def test_a_delayed_minute_is_pending_until_the_session_is_complete_then_a_gap(
     reason: ReasonCode,
     missing: list[str],
     available: int,
+    later_reclaims: bool,
 ) -> None:
     delayed_start = datetime(2026, 8, 28, 14, 3, tzinfo=UTC)
     # the receipt times move, the values and the content hash do not (ready_at >= interval_end
@@ -663,12 +667,15 @@ def test_a_delayed_minute_is_pending_until_the_session_is_complete_then_a_gap(
     assert (first.intervals_expected, first.intervals_available) == (13, available)
     assert _observed(first) == [("100.40", ReclaimState.ABOVE)]
     assert first.events == ()
-    # once the delayed minute is ready and the reclaim bar (ready 16:01Z) is available
     later = _evaluation(
         evaluate_reclaim(_inputs(snapshot, delayed), as_of=later_cutoff, run=RUN), "SYN-A1"
     )
-    assert (later.state, later.status) == (ReclaimState.RECLAIMED, StageStatus.PASS)
-    assert [event.idempotency_key for event in later.events] == [EVENT_KEY]
+    if later_reclaims:
+        # the delayed minute is ready before the completeness instant, so it counts
+        assert (later.state, later.status) == (ReclaimState.RECLAIMED, StageStatus.PASS)
+        assert [event.idempotency_key for event in later.events] == [EVENT_KEY]
+    else:
+        assert later == first
 
 
 def test_the_session_list_is_validated_before_stage_6_reads_it(
@@ -927,8 +934,12 @@ def test_an_interval_that_has_not_ended_at_the_cutoff_yields_no_bar() -> None:
 
 
 def test_a_hole_is_pending_while_the_last_interval_is_unavailable() -> None:
-    # Issue #12 gap rule: without the session's last bar a hole may still be delayed data
-    evaluation = _hand(["50.30", None, "49.70", "50.30", None])
+    # Issue #12 gap rule: without the session's last bar a hole may still be delayed data; the
+    # cutoff lies before the session's completeness instant 16:01Z (issue #13)
+    evaluation = _hand(
+        ["50.30", None, "49.70", "50.30", None],
+        as_of=datetime(2026, 8, 28, 16, 0, 30, tzinfo=UTC),
+    )
     assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
         ReclaimState.ABOVE,
         StageStatus.UNKNOWN,
@@ -940,7 +951,8 @@ def test_a_hole_is_pending_while_the_last_interval_is_unavailable() -> None:
     assert evaluation.events == ()
 
 
-def test_every_hole_is_a_gap_once_the_last_interval_is_available() -> None:
+def test_every_hole_is_a_gap_once_the_session_is_complete() -> None:
+    # the default 16:05Z cutoff lies after the completeness instant 16:01Z (issue #13)
     evaluation = _hand(["50.30", None, "49.70", None, "50.40"])
     assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
         ReclaimState.INVALID,
@@ -987,33 +999,60 @@ def test_the_listed_session_breaks_the_base_in_its_first_interval() -> None:
 # minutes late has the intervals 14:00-16:30Z, of which 14:00-15:30 are complete (4; 16:00 has
 # not ended); the row an hour late 14:30-17:00Z with 14:30-15:30 complete (3); the row an hour
 # early 12:30-15:00Z with 13:30-14:30 complete (3); minutes written in New York time as UTC
-# (09:30-11:59Z) complete none of 13:30-15:30Z (0).
+# (09:30-11:59Z) complete none of 13:30-15:30Z (0). The row an hour early is complete at 15:01Z
+# (issue #13), so stage 6 reads it as of 15:01Z: the minutes after its close (ready 15:02Z on)
+# are not seen, and its empty first intervals are a gap, which cannot trigger either.
+GUARDED = (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.SESSION_UNKNOWN, ("session",))
+
+
 @pytest.mark.parametrize(
-    ("sessions", "offset", "available"),
+    ("sessions", "offset", "available", "outcome"),
     [
         pytest.param(
-            _hand_sessions_with_the_28th((14, 0), (16, 30)), timedelta(0), 4, id="row-30-min-late"
+            _hand_sessions_with_the_28th((14, 0), (16, 30)),
+            timedelta(0),
+            4,
+            GUARDED,
+            id="row-30-min-late",
         ),
         pytest.param(
-            _hand_sessions_with_the_28th((14, 30), (17, 0)), timedelta(0), 3, id="row-1h-late"
+            _hand_sessions_with_the_28th((14, 30), (17, 0)),
+            timedelta(0),
+            3,
+            GUARDED,
+            id="row-1h-late",
         ),
         pytest.param(
-            _hand_sessions_with_the_28th((12, 30), (15, 0)), timedelta(0), 3, id="row-1h-early"
+            _hand_sessions_with_the_28th((12, 30), (15, 0)),
+            timedelta(0),
+            3,
+            (
+                ReclaimState.INVALID,
+                StageStatus.FAIL,
+                ReasonCode.INTERVAL_MISSING,
+                ("2026-08-28T12:30:00.000000Z", "2026-08-28T13:00:00.000000Z"),
+            ),
+            id="row-1h-early",
         ),
-        pytest.param(HAND_SESSIONS, timedelta(hours=-4), 0, id="minutes-local-time-as-utc"),
+        pytest.param(
+            HAND_SESSIONS, timedelta(hours=-4), 0, GUARDED, id="minutes-local-time-as-utc"
+        ),
     ],
 )
 def test_minutes_outside_the_listed_session_cannot_trigger(
-    sessions: tuple[SessionWindow, ...], offset: timedelta, available: int
+    sessions: tuple[SessionWindow, ...],
+    offset: timedelta,
+    available: int,
+    outcome: tuple[ReclaimState, StageStatus, ReasonCode, tuple[str, ...]],
 ) -> None:
     # before #6 the row 30 minutes late skipped the breaking bar and reclaimed at 15:30Z
     evaluation = _hand(BROKEN_FIRST, sessions=sessions, offset=offset)
-    assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
-        ReclaimState.WAIT_ABOVE,
-        StageStatus.UNKNOWN,
-        ReasonCode.SESSION_UNKNOWN,
-    )
-    assert evaluation.missing == ("session",)
+    assert (
+        evaluation.state,
+        evaluation.status,
+        evaluation.reason_code,
+        evaluation.missing,
+    ) == outcome
     assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, available)
     assert _observed(evaluation) == []
     assert evaluation.events == ()
