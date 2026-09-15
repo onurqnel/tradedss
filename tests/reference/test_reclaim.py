@@ -824,11 +824,12 @@ def _hand(
     sessions: tuple[SessionWindow, ...] = HAND_SESSIONS,
     offset: timedelta = timedelta(0),
     corporate_actions: tuple[CorporateActionRevision, ...] | None = (),
+    extra_bars: tuple[BarRevision, ...] = (),
 ) -> ReclaimEvaluation:
     inputs = ReclaimInputs(
         snapshot=_hand_snapshot(expires_at=sessions[-1].close_at),
         sessions=sessions,
-        bars=_hand_minutes(closes, ready_after=ready_after, offset=offset),
+        bars=(*_hand_minutes(closes, ready_after=ready_after, offset=offset), *extra_bars),
         corporate_actions=corporate_actions,
         feed="hand",
         price_basis=PriceBasis.RAW,
@@ -963,6 +964,257 @@ def test_every_hole_is_a_gap_once_the_session_is_complete() -> None:
     assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 3)
     assert _observed(evaluation) == [("50.30", ReclaimState.ABOVE)]
     assert evaluation.events == ()
+
+
+# --- the completeness instant (issue #13) ------------------------------------------------
+
+# The hand session closes at 16:00Z, so it is complete at 16:01:00Z (the close plus the 60 s
+# completion wait of design 03); the fixture session closes at 20:00Z and is complete at
+# 20:01:00Z. The hand minutes are ready 60 s after their end, so interval k's bar is ready at
+# its end plus 60 s: 14:01, 14:31, 15:01, 15:31, 16:01.
+HAND_COMPLETE = datetime(2026, 8, 28, 16, 1, tzinfo=UTC)
+LATER_CUTOFF = datetime(2026, 8, 28, 20, 35, tzinfo=UTC)
+
+
+def test_an_absent_last_interval_is_a_gap_from_the_completeness_instant() -> None:
+    at_instant = _hand(["50.30", None, "49.70", "50.30", None], as_of=HAND_COMPLETE)
+    assert (at_instant.state, at_instant.status, at_instant.reason_code) == (
+        ReclaimState.INVALID,
+        StageStatus.FAIL,
+        ReasonCode.INTERVAL_MISSING,
+    )
+    assert at_instant.missing == ("2026-08-28T14:00:00.000000Z", "2026-08-28T15:30:00.000000Z")
+    assert (at_instant.intervals_expected, at_instant.intervals_available) == (5, 3)
+    assert _observed(at_instant) == [("50.30", ReclaimState.ABOVE)]
+    assert at_instant.events == ()
+    later = _hand(
+        ["50.30", None, "49.70", "50.30", None], as_of=datetime(2026, 8, 28, 16, 30, tzinfo=UTC)
+    )
+    assert later == at_instant
+
+
+def test_an_absent_last_interval_after_every_other_bar_is_a_gap_not_an_expiry() -> None:
+    closes = ["50.30", "50.40", "50.50", "50.10", None]
+    before = _hand(closes, as_of=datetime(2026, 8, 28, 16, 0, 59, tzinfo=UTC))
+    assert (before.state, before.status, before.reason_code) == (
+        ReclaimState.ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.INTERVAL_PENDING,
+    )
+    assert before.missing == ("2026-08-28T15:30:00.000000Z",)
+    at_instant = _hand(closes, as_of=HAND_COMPLETE)
+    assert (at_instant.state, at_instant.status, at_instant.reason_code) == (
+        ReclaimState.INVALID,
+        StageStatus.FAIL,
+        ReasonCode.INTERVAL_MISSING,
+    )
+    assert at_instant.missing == ("2026-08-28T15:30:00.000000Z",)
+    assert (at_instant.intervals_expected, at_instant.intervals_available) == (5, 4)
+    assert [state for _, state in _observed(at_instant)] == [ReclaimState.ABOVE] * 4
+
+
+def test_a_middle_hole_is_pending_until_the_instant_even_with_the_last_bar() -> None:
+    # minutes ready at their own end: the last bar is ready at 16:00:00Z, before the instant,
+    # and a hole may still be delayed data until 16:01Z (under #12 alone it was a gap here)
+    closes = ["50.30", None, "49.70", None, "50.40"]
+    early = timedelta(minutes=1)
+    before = _hand(closes, as_of=datetime(2026, 8, 28, 16, 0, 30, tzinfo=UTC), ready_after=early)
+    assert (before.state, before.status, before.reason_code) == (
+        ReclaimState.ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.INTERVAL_PENDING,
+    )
+    assert before.missing == ("2026-08-28T14:00:00.000000Z", "2026-08-28T15:00:00.000000Z")
+    assert (before.intervals_expected, before.intervals_available) == (5, 3)
+    at_instant = _hand(closes, as_of=HAND_COMPLETE, ready_after=early)
+    assert (at_instant.state, at_instant.status, at_instant.reason_code) == (
+        ReclaimState.INVALID,
+        StageStatus.FAIL,
+        ReasonCode.INTERVAL_MISSING,
+    )
+    assert at_instant.missing == before.missing
+
+
+@pytest.mark.parametrize(
+    ("known_at", "state", "reason"),
+    [
+        # learned after the instant: stage 6 reads what was known at 16:01Z, at every cutoff
+        (datetime(2026, 8, 28, 16, 30, tzinfo=UTC), ReclaimState.RECLAIMED, None),
+        # learned exactly at the instant: known
+        (HAND_COMPLETE, ReclaimState.INVALID, ReasonCode.SPLIT_PENDING),
+    ],
+)
+def test_a_split_learned_after_the_completeness_instant_does_not_reach_stage_6(
+    known_at: datetime, state: ReclaimState, reason: ReasonCode | None
+) -> None:
+    # ABOVE, LOST, RECLAIMED at the 14:30-15:00 close; the split is effective on the reclaim
+    # session, after the 2026-08-27 setup session
+    split = (_split(date(2026, 8, 28), known_at, "HAND"),)
+    closes = ["50.30", "49.70", "50.30", "50.40", "50.50"]
+    evaluations = [
+        _hand(closes, as_of=cutoff, corporate_actions=split)
+        for cutoff in (
+            datetime(2026, 8, 28, 16, 5, tzinfo=UTC),
+            datetime(2026, 8, 28, 17, 0, tzinfo=UTC),
+        )
+    ]
+    assert (evaluations[0].state, evaluations[0].reason_code) == (state, reason)
+    assert evaluations[1] == evaluations[0]
+
+
+def _syn_a1_minute_ready_at(
+    minutes: tuple[BarRevision, ...], start: datetime, ready_at: datetime
+) -> tuple[BarRevision, ...]:
+    """The receipt times of one SYN-A1 minute move; its values and content hash do not."""
+    return tuple(
+        replace(m, received_at=ready_at, ready_at=ready_at)
+        if m.key.instrument_id == "SYN-A1" and m.key.interval_start == start
+        else m
+        for m in minutes
+    )
+
+
+@pytest.mark.parametrize(
+    ("ready_at", "state", "reason"),
+    [
+        # a revision ready exactly at the instant counts
+        (datetime(2026, 8, 28, 20, 1, tzinfo=UTC), ReclaimState.RECLAIMED, None),
+        # one ready a microsecond later is data learned after it
+        (
+            datetime(2026, 8, 28, 20, 1, 0, 1, tzinfo=UTC),
+            ReclaimState.INVALID,
+            ReasonCode.INTERVAL_MISSING,
+        ),
+    ],
+)
+def test_a_minute_ready_after_the_completeness_instant_never_changes_the_outcome(
+    snapshot: CandidateSnapshot,
+    minutes: tuple[BarRevision, ...],
+    ready_at: datetime,
+    state: ReclaimState,
+    reason: ReasonCode | None,
+) -> None:
+    delayed = _syn_a1_minute_ready_at(minutes, datetime(2026, 8, 28, 14, 3, tzinfo=UTC), ready_at)
+    at_close, later = (
+        _evaluation(evaluate_reclaim(_inputs(snapshot, delayed), as_of=cutoff, run=RUN), "SYN-A1")
+        for cutoff in (RECLAIM_AS_OF, LATER_CUTOFF)
+    )
+    assert (at_close.state, at_close.reason_code) == (state, reason)
+    assert later == at_close
+    if state is ReclaimState.RECLAIMED:
+        assert [event.idempotency_key for event in at_close.events] == [EVENT_KEY]
+    else:
+        assert list(at_close.missing) == [INTERVAL_STARTS[1]]
+        assert (at_close.intervals_expected, at_close.intervals_available) == (13, 12)
+        assert at_close.events == ()
+
+
+def test_an_after_close_minute_ready_after_the_instant_does_not_reopen_the_row(
+    snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
+) -> None:
+    # Issue #6 recorded that such a print turned the final RECLAIMED into session_unknown at a
+    # later cutoff; the session guard reads the data as of the instant too (issue #13)
+    start = datetime(2026, 8, 28, 20, 0, tzinfo=UTC)
+    late = make_bar_revision(
+        make_bar_key(
+            instrument_id="SYN-A1",
+            feed=FEED,
+            timeframe=Timeframe.MINUTE,
+            interval_start=start,
+            price_basis=PriceBasis.RAW,
+        ),
+        interval_end=start + timedelta(minutes=1),
+        open_text=MarketDecimalText("100.50"),
+        high_text=MarketDecimalText("100.50"),
+        low_text=MarketDecimalText("100.50"),
+        close_text=MarketDecimalText("100.50"),
+        volume_text=MarketDecimalText("100"),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=datetime(2026, 8, 28, 20, 30, tzinfo=UTC),
+        ready_at=datetime(2026, 8, 28, 20, 30, tzinfo=UTC),
+        raw_object_hash="0" * 64,
+    )
+    at_close, later = (
+        _evaluation(
+            evaluate_reclaim(_inputs(snapshot, (*minutes, late)), as_of=cutoff, run=RUN), "SYN-A1"
+        )
+        for cutoff in (RECLAIM_AS_OF, LATER_CUTOFF)
+    )
+    assert (at_close.state, at_close.status) == (ReclaimState.RECLAIMED, StageStatus.PASS)
+    assert later == at_close
+
+
+def test_an_after_close_minute_ready_at_the_instant_is_seen_by_the_session_guard() -> None:
+    # The guard reads the minutes known at the completeness instant 16:01Z, not at the 16:00Z
+    # close: a HAND minute starting at the close and ready at exactly 16:01Z disagrees with the
+    # listed bounds at 16:01Z and at every later cutoff. Without it the closes reclaim at 15:00Z.
+    after_close = make_bar_revision(
+        make_bar_key(
+            instrument_id="HAND",
+            feed="hand",
+            timeframe=Timeframe.MINUTE,
+            interval_start=HAND_EXPIRY,
+            price_basis=PriceBasis.RAW,
+        ),
+        interval_end=HAND_EXPIRY + timedelta(minutes=1),
+        open_text=MarketDecimalText("50.50"),
+        high_text=MarketDecimalText("50.50"),
+        low_text=MarketDecimalText("50.50"),
+        close_text=MarketDecimalText("50.50"),
+        volume_text=MarketDecimalText("100"),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=HAND_COMPLETE,
+        ready_at=HAND_COMPLETE,
+        raw_object_hash="0" * 64,
+    )
+    closes = ["50.30", "49.70", "50.30", "50.40", "50.50"]
+    guarded = (
+        ReclaimState.WAIT_ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.SESSION_UNKNOWN,
+        ("session",),
+    )
+    for cutoff in (HAND_COMPLETE, datetime(2026, 8, 28, 16, 30, tzinfo=UTC)):
+        evaluation = _hand(closes, as_of=cutoff, extra_bars=(after_close,))
+        assert (
+            evaluation.state,
+            evaluation.status,
+            evaluation.reason_code,
+            evaluation.missing,
+        ) == guarded
+        # the 15:30-16:00 bar is ready at 16:01Z too, so all five intervals are available
+        assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 5)
+        assert evaluation.events == ()
+    assert _hand(closes, as_of=HAND_COMPLETE).state is ReclaimState.RECLAIMED
+
+
+def test_a_row_that_expires_by_the_snapshot_cutoff_is_refused() -> None:
+    # Issue #13 review: stage 6 reads a row as of its session's completeness instant, so a row
+    # expiring at or before the daily cutoff would read less than its frozen setup saw (a split
+    # learned between the two would go unseen); the funnel never freezes such a row either
+    def inputs(snapshot_as_of: datetime) -> ReclaimInputs:
+        return ReclaimInputs(
+            snapshot=replace(_hand_snapshot(HAND_EXPIRY), as_of=snapshot_as_of),
+            sessions=HAND_SESSIONS,
+            bars=_hand_minutes(["50.30", "49.70", "50.30", "50.40", "50.50"]),
+            corporate_actions=(),
+            feed="hand",
+            price_basis=PriceBasis.RAW,
+        )
+
+    cutoff = datetime(2026, 8, 28, 17, 30, tzinfo=UTC)
+    for snapshot_as_of in (HAND_EXPIRY, datetime(2026, 8, 28, 17, 0, tzinfo=UTC)):
+        with pytest.raises(ContractError, match="HAND expires at 2026-08-28T16:00:00.000000Z"):
+            evaluate_reclaim(inputs(snapshot_as_of), as_of=cutoff, run=RUN)
+    # one microsecond earlier the row is evaluated: ABOVE, LOST, RECLAIMED at the third close
+    accepted = evaluate_reclaim(
+        inputs(HAND_EXPIRY - timedelta(microseconds=1)), as_of=cutoff, run=RUN
+    )
+    assert accepted.evaluations[0].state is ReclaimState.RECLAIMED
 
 
 # --- a wrong session or time zone (issue #6) ---------------------------------------------

@@ -9,22 +9,24 @@ above P + epsilon, ABOVE -> LOST on a close below P - epsilon, LOST -> RECLAIMED
 above P + epsilon with exactly one event; a close inside [P - epsilon, P + epsilon] changes
 nothing; a close below the invalidation boundary, a data gap or a split that moves the frozen
 share unit make the setup INVALID; every interval consumed without an event is EXPIRED; data
-that is not yet available leaves the outcome UNKNOWN and names the pending intervals. An
-unavailable interval reached before a terminal state is a gap only once the session is
-complete, that is once its last interval is available (issue #12); before that it is pending,
-because it may still be delayed data. A minute that arrives after the session's last bar
-therefore turns INVALID `interval_missing` into a later outcome, so #5 never persists that
-reason as final; a session whose last interval never becomes available keeps its rows pending,
-because nothing but the bars says the session's data is complete. A minute that starts between
+that is not yet available leaves the outcome UNKNOWN and names the pending intervals. A
+session's data is complete at its completeness instant, its close plus
+`RECLAIM_COMPLETION_WAIT` (design 03's completion wait; issue #13). Before it an unavailable
+interval reached before a terminal state is pending, because it may still be delayed data; from
+it on that interval is a gap, INVALID `interval_missing`, whether or not the session's last
+interval ever arrives. At a cutoff at or after the instant a row reads every input as of the
+instant, so data learned later (a late minute, a correction, a split, a print outside the
+session) never changes its outcome and every later cutoff agrees. A minute that starts between
 the session and its listed neighbours means the listed bounds and the bars disagree (a shifted
 row, a wrong zone), so the row stays UNKNOWN `session_unknown` rather than walk another stretch
 of the day (issue #6). Nothing is fabricated for a missing input.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import cache
 from typing import Final
 
 from swing.calculation.aggregation import interval_bars_from_minutes
@@ -67,6 +69,9 @@ RECLAIM_TIMEFRAME: Final = Timeframe.THIRTY_MINUTE
 """The only stage-6 bar timeframe this engine implements (design 03); a run record pins it."""
 RECLAIM_PRICE_BASIS: Final = PriceBasis.RAW
 """The minute price basis stage 6 reads (ADR, issue #4); a run record pins it."""
+RECLAIM_COMPLETION_WAIT: Final = timedelta(seconds=60)
+"""Design 03's completion wait, an unmeasured starting value: a session's data is complete at
+its close plus this (issue #13); a run record pins it."""
 _TERMINAL: Final = frozenset({ReclaimState.RECLAIMED, ReclaimState.INVALID})
 
 
@@ -80,16 +85,34 @@ def evaluate_reclaim(
             f"the stage-6 cutoff {canonical_instant_text(cutoff)} precedes the snapshot's as_of "
             f"{canonical_instant_text(snapshot.as_of)}"
         )
+    for row in snapshot.watchlist:
+        # a row reads its data as of its session's completeness instant, which must not precede
+        # the daily cutoff its setup was frozen at; the funnel never freezes such a row (#13)
+        if row.setup_instance.expires_at <= snapshot.as_of:
+            raise ContractError(
+                f"the setup of {row.instrument_id} expires at "
+                f"{canonical_instant_text(row.setup_instance.expires_at)}, not after the "
+                f"snapshot's as_of {canonical_instant_text(snapshot.as_of)}"
+            )
     if inputs.price_basis is not RECLAIM_PRICE_BASIS:
         raise ContractError(
             f"stage 6 reads minute bars on the {RECLAIM_PRICE_BASIS.value!r} price_basis, not "
             f"{inputs.price_basis.value!r}"
         )
     sessions = validate_sessions(inputs.sessions)
-    # one point-in-time selection per run; every row reads its own instrument from it
-    minutes = select_bars(inputs.bars, as_of=cutoff, feed=inputs.feed, timeframe=Timeframe.MINUTE)
+
+    # one point-in-time selection per information cutoff, each row reading its own instrument;
+    # every row of a snapshot expires with the same session, so a run selects once
+    @cache
+    def minutes_at(known_at: datetime) -> SelectedBars:
+        return select_bars(
+            inputs.bars, as_of=known_at, feed=inputs.feed, timeframe=Timeframe.MINUTE
+        )
+
     rows = sorted(snapshot.watchlist, key=lambda row: row.rank)
-    evaluations = tuple(_evaluate_row(row, inputs, sessions, minutes, cutoff, run) for row in rows)
+    evaluations = tuple(
+        _evaluate_row(row, inputs, sessions, minutes_at, cutoff, run) for row in rows
+    )
     return ReclaimSnapshot(
         as_of=cutoff,
         session_date=snapshot.next_session_date,
@@ -153,7 +176,7 @@ def _evaluate_row(
     row: WatchlistRow,
     inputs: ReclaimInputs,
     sessions: Sequence[SessionWindow],
-    minutes: SelectedBars,
+    minutes_at: Callable[[datetime], SelectedBars],
     cutoff: datetime,
     run: RunIdentity,
 ) -> ReclaimEvaluation:
@@ -170,9 +193,15 @@ def _evaluate_row(
             available=0,
         )
     intervals = closed_intervals(session)
-    # availability is a fact about the data at the cutoff, reported whatever stops the row
-    own: Mapping[datetime, BarRevision] = minutes.get((row.instrument_id, inputs.price_basis), {})
-    bars = interval_bars_from_minutes(own, intervals, as_of=cutoff)
+    # from the session's completeness instant on, the row reads what was known at it, so no
+    # later cutoff can change the outcome (issue #13)
+    complete_at = session.close_at + RECLAIM_COMPLETION_WAIT
+    known_at = min(cutoff, complete_at)
+    # availability is a fact about the data at that cutoff, reported whatever stops the row
+    own: Mapping[datetime, BarRevision] = minutes_at(known_at).get(
+        (row.instrument_id, inputs.price_basis), {}
+    )
+    bars = interval_bars_from_minutes(own, intervals, as_of=known_at)
     available = sum(1 for bar in bars if bar is not None)
     # bars beside the listed bounds mean a shifted row or a wrong zone: the walk would read
     # another stretch of the day and could skip a bar that breaks the base (issue #6)
@@ -202,7 +231,7 @@ def _evaluate_row(
         snapshot_as_of=inputs.snapshot.as_of,
         setup_session_date=inputs.snapshot.session_date,
         reclaim_session_date=session.session_date,
-        cutoff=cutoff,
+        cutoff=known_at,
     )
     if split is not None:
         return _outcome(
@@ -214,7 +243,16 @@ def _evaluate_row(
             expected=len(intervals),
             available=available,
         )
-    return _walk(row, inputs, session.session_date, intervals, bars, available, run)
+    return _walk(
+        row,
+        inputs,
+        session.session_date,
+        intervals,
+        bars,
+        available,
+        run,
+        complete=cutoff >= complete_at,
+    )
 
 
 def _walk(
@@ -225,6 +263,8 @@ def _walk(
     bars: tuple[DerivedBar | None, ...],
     available: int,
     run: RunIdentity,
+    *,
+    complete: bool,
 ) -> ReclaimEvaluation:
     instance = row.setup_instance
     expected = len(intervals)
@@ -242,9 +282,9 @@ def _walk(
                 for interval, candidate in zip(intervals, bars, strict=True)
                 if candidate is None
             )
-            # the session is complete once its last interval is available; only then is an
-            # unavailable interval a gap rather than data that may still arrive
-            if bars[-1] is not None:
+            # from the session's completeness instant on an unavailable interval is a gap;
+            # before it, it is data that may still arrive (issue #13)
+            if complete:
                 return _outcome(
                     row,
                     ReclaimState.INVALID,
