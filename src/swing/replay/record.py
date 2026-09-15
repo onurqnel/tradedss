@@ -5,18 +5,18 @@ boundary, so the stage-6 cutoff when stage 6 ran), the execution metadata kept a
 clock times), the run configuration whose canonical sha256 is the manifest's
 `configuration_hash` (the daily cutoff `snapshot_as_of`, the feed, the benchmark, the sector
 proxies, the content hashes of the session calendar file and the corporate-action file, the
-stage-6 timeframe and price basis), the dataset manifest's hashed fields inline, and the
-original run's canonical result hash. The manifest names the calendar and tzdata versions the
-sessions were derived with (issue #7). `run-record-v2` is the document form #5 writes as
-`run.json` (#7 replaced the session-list hash with the calendar hash, so a `run-record-v1`
-document is refused by name); every hash in a loaded document is recomputed and a mismatch is a
-`RecordError`, never trusted.
+stage-6 timeframe, price basis and completion wait), the dataset manifest's hashed fields
+inline, and the original run's canonical result hash. The manifest names the calendar and tzdata
+versions the sessions were derived with (issue #7). `run-record-v3` is the document form #5
+writes as `run.json` (#7 replaced the session-list hash with the calendar hash and #13 added the
+completion wait, so `run-record-v1` and `run-record-v2` documents are refused by name); every
+hash in a loaded document is recomputed and a mismatch is a `RecordError`, never trusted.
 """
 
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final, final
 
@@ -35,7 +35,11 @@ from swing.calculation.contracts import (
     sha256_hex,
 )
 from swing.calculation.numeric import NumericPolicyError
-from swing.calculation.reclaim import RECLAIM_PRICE_BASIS, RECLAIM_TIMEFRAME
+from swing.calculation.reclaim import (
+    RECLAIM_COMPLETION_WAIT,
+    RECLAIM_PRICE_BASIS,
+    RECLAIM_TIMEFRAME,
+)
 from swing.calculation.timebase import (
     TimePolicyError,
     canonical_instant_text,
@@ -52,7 +56,7 @@ from swing.calculation.types import (
 )
 from swing.ingestion.market_data import BarFileError, parse_calendar_date
 
-RUN_RECORD_VERSION: Final = "run-record-v2"
+RUN_RECORD_VERSION: Final = "run-record-v3"
 
 _RECORD_KEYS: Final = frozenset(
     {"record_version", "manifest", "execution", "configuration", "dataset_manifest", "result_hash"}
@@ -66,10 +70,12 @@ class RecordError(ValueError):
 @final
 @dataclass(frozen=True, slots=True)
 class ReclaimConfiguration:
-    """How stage 6 ran: the bar timeframe and the price basis of the minute bars."""
+    """How stage 6 ran: the bar timeframe, the price basis of the minute bars and the completion
+    wait that fixes each session's completeness instant (issue #13)."""
 
     timeframe: Timeframe
     price_basis: PriceBasis
+    completion_wait: timedelta = RECLAIM_COMPLETION_WAIT
 
 
 @final
@@ -117,6 +123,8 @@ def run_configuration_document(configuration: RunConfiguration) -> dict[str, Can
         else {
             "timeframe": configuration.reclaim.timeframe.value,
             "price_basis": configuration.reclaim.price_basis.value,
+            "completion_wait_seconds": configuration.reclaim.completion_wait
+            // timedelta(seconds=1),
         }
     )
     proxies: dict[str, CanonicalValue] = {
@@ -194,6 +202,11 @@ def make_run_record(
             f"reclaim.price_basis must be {RECLAIM_PRICE_BASIS.value!r} (the minute basis "
             f"stage 6 reads), not {reclaim.price_basis.value!r}"
         )
+    elif reclaim.completion_wait != RECLAIM_COMPLETION_WAIT:
+        raise RecordError(
+            f"reclaim.completion_wait must be {RECLAIM_COMPLETION_WAIT} (the contract constant "
+            f"of issue #13), not {reclaim.completion_wait}"
+        )
     if manifest.dataset_manifest_hash != dataset_manifest.manifest_hash:
         raise RecordError(
             f"the manifest's dataset_manifest_hash {manifest.dataset_manifest_hash} is not the "
@@ -227,7 +240,7 @@ def make_run_record(
 
 
 def run_record_document(record: RunRecord) -> dict[str, CanonicalValue]:
-    """The `run-record-v2` document; the recorded hashes are included beside their fields."""
+    """The `run-record-v3` document; the recorded hashes are included beside their fields."""
     manifest = calculation_run_manifest_document(record.manifest)
     manifest["manifest_hash"] = record.manifest.manifest_hash
     dataset = dataset_manifest_document(record.dataset_manifest)
@@ -261,6 +274,7 @@ def run_record_from_document(document: Mapping[str, object]) -> RunRecord:
         KeyError,
         TypeError,
         ValueError,
+        OverflowError,  # an integer no timedelta holds (issue #13's completion_wait_seconds)
     ) as error:
         if isinstance(error, RecordError):
             raise
@@ -370,6 +384,11 @@ def _from_document(document: Mapping[str, object]) -> RunRecord:
         reclaim = ReclaimConfiguration(
             timeframe=Timeframe(_text(reclaim_block["timeframe"], "reclaim.timeframe")),
             price_basis=PriceBasis(_text(reclaim_block["price_basis"], "reclaim.price_basis")),
+            completion_wait=timedelta(
+                seconds=_int(
+                    reclaim_block["completion_wait_seconds"], "reclaim.completion_wait_seconds"
+                )
+            ),
         )
     proxies_block = _mapping(configuration_block["sector_proxies"], "sector_proxies")
     configuration = RunConfiguration(

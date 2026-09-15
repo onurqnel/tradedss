@@ -14,7 +14,7 @@ import hashlib
 import json
 from collections import Counter
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -803,6 +803,54 @@ def test_the_record_pins_the_raw_minute_basis(dataset: DatasetManifest) -> None:
     )
     with pytest.raises(RecordError, match="price_basis"):
         _record(dataset, configuration=adjusted)
+
+
+def test_the_record_pins_the_completion_wait(dataset: DatasetManifest) -> None:
+    # Issue #13: the 60 s wait of design 03 fixes each session's completeness instant; it is a
+    # contract constant, and the record carries it so a replay cannot run under another one
+    slower = _configuration(
+        reclaim=ReclaimConfiguration(
+            timeframe=Timeframe.THIRTY_MINUTE,
+            price_basis=PriceBasis.RAW,
+            completion_wait=timedelta(seconds=90),
+        )
+    )
+    with pytest.raises(RecordError, match="completion_wait"):
+        _record(dataset, configuration=slower)
+    for value in (True, "60", 60.0, None):
+        document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+        document["configuration"]["reclaim"]["completion_wait_seconds"] = value
+        with pytest.raises(RecordError, match="completion_wait_seconds"):
+            run_record_from_document(document)
+
+
+def test_an_out_of_range_completion_wait_is_refused_not_raised(dataset: DatasetManifest) -> None:
+    # Issue #13 review: a timedelta holds at most 999 999 999 days, so 86 400 000 000 000 s (10**9
+    # days) and 10**20 s overflow; the loader refuses the record instead of raising past it
+    for value in (86_400_000_000_000, 10**20):
+        document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+        document["configuration"]["reclaim"]["completion_wait_seconds"] = value
+        with pytest.raises(RecordError, match="malformed.*OverflowError"):
+            run_record_from_document(document)
+
+
+def test_a_run_record_v3_document_without_the_completion_wait_is_refused(
+    dataset: DatasetManifest,
+) -> None:
+    # missing data stays explicit: the loader never supplies the 60 s constant itself
+    document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    del document["configuration"]["reclaim"]["completion_wait_seconds"]
+    with pytest.raises(RecordError, match="completion_wait_seconds"):
+        run_record_from_document(document)
+
+
+def test_a_run_record_v2_document_is_refused_by_name(dataset: DatasetManifest) -> None:
+    # a #7 record names no completion wait and was evaluated under the #12 gap rule alone
+    document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    document["record_version"] = "run-record-v2"
+    del document["configuration"]["reclaim"]["completion_wait_seconds"]
+    with pytest.raises(RecordError, match="'run-record-v2' is not 'run-record-v3'"):
+        run_record_from_document(document)
 
 
 # --- comparison ----------------------------------------------------------------------------
