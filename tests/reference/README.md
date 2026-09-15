@@ -106,8 +106,9 @@ This directory pins the contract policies and the #1 contracts:
   the band edges and the terminal reclaim; since #12 the validated session
   list, a delayed minute pending until the session is complete and a gap
   after it across two cutoffs, minutes usable before their own end, a hole
-  pending while the last interval is unavailable and every hole a gap once it
-  is available, the `EventKind` vocabulary with a key the document refuses
+  pending while the last interval is unavailable and every hole a gap once the
+  session is complete (since #13 its close plus the completion wait, not its
+  last bar), the `EventKind` vocabulary with a key the document refuses
   when the fields do not reproduce it, availability reported on rows a
   split or a missing source stopped, and the `raw` basis refused by the engine)
   and `test_replay.py` (a temporary
@@ -231,6 +232,27 @@ This directory pins the contract policies and the #1 contracts:
   `test_preview.py` name the refused `run.json`. Each was red before its fix,
   or, for a test that only closes a gap, fails under the mutant it was written
   for.
+
+- Issue #13, the completeness instant (the session's close plus the 60 s
+  completion wait): `test_reclaim.py` covers a last interval absent before and
+  at the instant, every bar but the last, a middle hole with an early last bar,
+  a split learned after the instant, the fixture's 14:03 minute ready at the
+  instant and one microsecond after it, and a print after the close learned
+  later, each at two cutoffs (either side of the instant, or two at or after it
+  that must agree). `test_results_persistence.py` holds `interval_missing`
+  final in code and in the 0006 CHECK; `test_replay.py` pins the wait in the
+  configuration literal (406 bytes) and refuses another wait and a
+  `run-record-v2` file; `test_migrations.py` and `test_cli.py` pin 0006.
+  Expected values are hand instants and `sha256sum` results derived in the
+  2026-09-15 worklog entry.
+
+  The review follow-up (2026-09-15) adds an after-close minute ready exactly at
+  the instant, which the session guard sees, and a row expiring by the daily
+  cutoff, which stage 6 refuses (`test_reclaim.py`); a wait no `timedelta`
+  holds and a `run-record-v3` file without the wait, both refused as records
+  (`test_replay.py`); and the 0006 refusal pinned to PostgreSQL's row
+  validation (`test_results_persistence.py`). Each was red before its fix, or,
+  for a test that only closes a gap, fails under the mutant it was written for.
 
 The daily stages and stage 6 are covered. The database-backed end-to-end
 acceptance runs in `test_mvp_acceptance.py` beside `test_cli_demo.py`. The

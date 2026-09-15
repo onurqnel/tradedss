@@ -53,6 +53,8 @@ changes the manifest hash.
 
 Every bar row carries `received_at = interval_end + 5 s` and
 `ready_at = interval_end + 60 s` (the 60-second completion wait of design 03).
+The 2026-08-28 session closes at 20:00:00Z, so stage 6 treats its data as
+complete at 20:01:00Z (issue #13), the instant its last minutes are ready.
 A raw object is received and ready when its last row is ready; reference files
 on 2025-08-14 12:00Z; the note on 2026-08-28 01:12Z and the claim one minute
 later. Nothing is backdated: the rows of the following session are ready only on

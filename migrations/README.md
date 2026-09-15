@@ -63,7 +63,8 @@ adds `bar_revision_closed_readiness` (a closed revision is ready no earlier
 than its interval ends, the rule `make_bar_revision` enforces since #11).
 `0005_run_results.sql` (issue #5) adds the stored results of a run:
 `calculation_result` (the run's canonical-output-v1 document and its run record,
-`run-record-v1` under #5 and `run-record-v2` since #7, while the immutable file's
+`run-record-v1` under #5, `run-record-v2` since #7 and `run-record-v3` since #13,
+while the immutable file's
 comment keeps the #5 name; the result hash stays in
 `calculation_run.canonical_result_hash`),
 `funnel_evaluation` (status, reason and missing names per instrument and
@@ -82,8 +83,12 @@ issue #5). The comment in `0002` that
 calls the four rights "never runtime checks" predates the 2026-09-13 decision:
 collection and storage are checked at ingestion, display gates the reports,
 model transmission stays a recorded decision (ADR "Review follow-up of #1 and
-#2"). Add the other tables only when the related MVP work requires them, as a
-new numbered file.
+#2"). `0006_stage6_completeness.sql` (issue #13) replaces
+`reclaim_evaluation_finality`: INVALID `interval_missing` is final, because stage 6
+produces it only from the session's completeness instant on, as
+`swing.infrastructure.finality` says. It validates the rows already stored, so a
+stored open `interval_missing` row stops it. Add the other tables only when the
+related MVP work requires them, as a new numbered file.
 
 Local setup commands are in [docs/development.md](../docs/development.md); the
 `tests/reference/test_migrations.py`, `test_core_storage.py`,

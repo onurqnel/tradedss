@@ -10,8 +10,8 @@ the one its record names. Any other path is 404 and there is no directory listin
 the repository root or a parent directory is never served. A directory that is not a complete
 set gets the static placeholder instead, and the command says that the placeholder proves
 nothing about the demo and names why `read_side` refuses the directory, if it does (a set
-written before #7 holds a `run-record-v1` run.json). A port it cannot listen on is one line on
-stderr and exit 1.
+written before #13 holds a `run-record-v2` run.json, one written before #7 a `run-record-v1`).
+A port it cannot listen on is one line on stderr and exit 1.
 """
 
 import argparse

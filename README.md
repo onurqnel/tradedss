@@ -65,7 +65,9 @@ Working today:
 - the nightly scan — universe, stages 1–5, ranking, and a frozen setup per
   surviving row;
 - the next session's reclaim on closed 30-minute bars, with one event per setup
-  under a stable idempotency key;
+  under a stable idempotency key; a session's data counts as complete at its
+  calendar close plus a 60-second completion wait: from then on data learned
+  later changes nothing, and every outcome but UNKNOWN is final;
 - sessions from a versioned NYSE calendar (`calendars/nyse-v1.json`, 2025-08-15
   to 2028-12-31) with New York time read from the locked `tzdata` package; every
   run records both versions, and a replay whose recorded calendar or tzdata

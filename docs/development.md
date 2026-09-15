@@ -178,13 +178,13 @@ when the retained calendar or the installed tzdata release is not the recorded
 version (naming both values). The retained calendar is read as the demo reads
 its file: strict UTF-8 JSON in which no object repeats a key, so a copy with a
 byte-order mark or a second `holidays` key is `non_reproducible` too. A
-`run-record-v1` file, or a record without the two versions, is refused before
-any replay, naming the file. It writes its set in every status and exits 0 only for `reproduced`. `swing verify` exits 0 when
+`run-record-v1` or `run-record-v2` file, or a record without the two versions,
+is refused before any replay, naming the file. It writes its set in every status and exits 0 only for `reproduced`. `swing verify` exits 0 when
 the two `result.json` documents are equal and 1 otherwise, printing every
 differing path with both values (at most 50, then a count) or the status and
-problems of a side that has no result. A demo set written before #7 holds a
-`run-record-v1` `run.json`, which verify and replay refuse naming it; `make
-demo` rewrites the set.
+problems of a side that has no result. A demo set written before #13 holds a
+`run-record-v2` `run.json` (before #7, `run-record-v1`), which verify and
+replay refuse naming it; `make demo` rewrites the set.
 
 An output directory holds one set of one kind: a symlink, a file or a directory
 holding anything else is refused before any database work, so `--output .` never
@@ -203,8 +203,8 @@ default 8000) serves one complete set on 127.0.0.1 only: every other path is
 404, a symlinked member is never followed, and a directory that is not a
 complete set gets the placeholder, which says "No report generated" and proves
 nothing about the demo. The command names why `swing verify` would refuse the
-directory, if it would; for a set written before #7 that is its `run-record-v1`
-`run.json`.
+directory, if it would; for a set written before #13 that is its `run-record-v2`
+`run.json` (before #7, `run-record-v1`).
 
 ### Artifact contract
 
@@ -213,7 +213,7 @@ These are the files the acceptance tests read (`test_cli_demo.py`,
 
 | File | Set | Contract |
 |---|---|---|
-| `run.json` | demo | `run-record-v2`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived), `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR, issues #4 and #7); a `run-record-v1` file is refused by name |
+| `run.json` | demo | `run-record-v3`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived, and `reclaim.completion_wait_seconds`, the 60 s completion wait), `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR, issues #4, #7 and #13); a `run-record-v1` or `run-record-v2` file is refused by name |
 | `result.json` | both | `canonical-output-v1` in canonical JSON bytes whose sha256 is the recorded result hash (ADR, issue #4); absent from a replay set without a result |
 | `replay.json` | replay | `replay-v1`: `replay_version`; `status` (`reproduced`, `diverged`, `unverified`, `non_reproducible`, `incompatible`); `problems` (texts); `recorded` (`calculation_run_id`, `run_manifest_hash`, `result_hash`); `replay` (`calculation_run_id`, `started_at`, `finished_at`, `code_revision`, `code_revision_dirty`, `dependency_lock_hash`); `result_hash` (null without a result); `resolved_inputs` (int); `code_revision_matches` and `dependency_lock_matches` (bool or null); a result (a `result_hash` and a `result.json`) exactly when `status` is `reproduced`, `diverged` or `unverified`, a `reproduced` `result_hash` equals `recorded.result_hash`, a `diverged` one differs from a non-null `recorded.result_hash`, and an `unverified` replay has a null `recorded.result_hash` |
 | `report.json` | both | `report-v2` (issue #7: `run` names `calendar_hash`, `calendar_version` and `tzdata_version`, where `report-v1` named `session_list_hash`): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash` |

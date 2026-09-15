@@ -53,3 +53,5 @@ run they belong to. The current setup guide is in
 | 2026-09-14 | [Issue #6: review of the uncommitted tree, the recorded guard limits, three tests and documentation fixes](worklog/2026-09-14-issue-6-review-and-fixes.md) |
 | 2026-09-15 | [Issue #7: the versioned session calendar `nyse-v1` and the packaged tzdata](worklog/2026-09-15-issue-7-session-calendar.md) |
 | 2026-09-15 | [Issue #7: review of the uncommitted tree, the owner's fixes and `report-v2`](worklog/2026-09-15-issue-7-review-and-fixes.md) |
+| 2026-09-15 | [Issue #13: the stage-6 completeness instant, final `interval_missing` and `run-record-v3`](worklog/2026-09-15-issue-13-completeness-instant.md) |
+| 2026-09-15 | [Issue #13: review of the uncommitted tree and the owner's fixes](worklog/2026-09-15-issue-13-review-and-fixes.md) |

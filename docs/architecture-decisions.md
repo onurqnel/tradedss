@@ -1641,3 +1641,94 @@ Status: implemented and verified on 2026-09-15
 ([worklog entry](worklog/2026-09-15-issue-7-session-calendar.md); review and fixes:
 [worklog entry](worklog/2026-09-15-issue-7-review-and-fixes.md)). The `market_session` table
 stays unwritten: its shape is #1's, and database tables are outside this issue.
+
+## Stage-6 completeness instant (2026-09-15, issue #13)
+
+**Decision:** issue #13 gives stage 6 a completeness signal other than the bars. The owner's
+current-scope comments of 2026-09-14 and 2026-09-15 hold where the issue body differs. Four
+choices were put to the owner on 2026-09-15 and taken as recorded here, each the recommended
+option. Triggers: decisions the design leaves open are taken (the completeness rule, data after
+it, the wait's home), and parameters of fixed decisions change (the #12 gap rule, the #5
+finality table, the run record becomes `run-record-v3`). No scope enters or leaves Deferred.
+
+- **The completeness instant (decision 1).** A reclaim session is complete at its `close_at`
+  plus `reclaim.RECLAIM_COMPLETION_WAIT`, design 03's 60-second completion wait, an unmeasured
+  starting value. `close_at` is the value stage 6 receives in its session list, which #7 derives
+  from the versioned calendar; no clock is read. Before the instant an unavailable interval
+  reached before a terminal state is UNKNOWN `interval_pending`. At or after it, that interval is
+  INVALID `interval_missing`, whether or not the session's last interval ever arrives, and a walk
+  over every bar without an event is EXPIRED `session_ended`. A middle hole with the last bar
+  already present before the instant (a bar ready in under 60 s) is therefore pending, where #12
+  alone made it a gap.
+- **Data after the instant (decision 1).** At a cutoff at or after the instant a row reads every
+  input as of the instant: minute revisions, corrections and split knowledge. The bound is
+  inclusive, the rule `select_bars` already applies (`ready_at` not after the cutoff): a bar
+  ready exactly at the instant counts, so SYN-A2's 19:30 bar, ready at 20:01:00Z, keeps SYN-A2
+  EXPIRED from 20:01:00Z on. Data ready later stays in the store and the archive, where a later
+  run finds it and a replay at the original cutoff never sees it; it never re-evaluates the row.
+  Two cutoffs at or after the instant yield the same evaluation. Measured before the code: every
+  fixture minute of 2026-08-28 is ready by 20:01:00Z, so the documented outcomes and the result
+  hash `aafd5feb…eaca5` stay. `evaluate_reclaim` selects once per information cutoff (a cached
+  function); every row of a snapshot expires with one session, so a run still selects once.
+  `evaluate_reclaim` refuses a row whose setup expires at or before the snapshot's `as_of` (the
+  funnel never freezes one), so the instant never precedes the daily cutoff and stage 6 never
+  reads less than the frozen setup saw (review follow-up).
+- **The session guard reads the same data (decision 3).** The #6 guard `starts_between_sessions`
+  reads the minutes selected as of the instant too, so a minute outside the session learned after
+  the instant no longer reopens a final row. The cost: minutes after the close that become ready
+  after the instant go unseen. A session list shifted earlier than its bars is then caught only
+  by its empty first intervals (pending before the instant, INVALID `interval_missing` from it
+  on), not by the guard; the hand row listed an hour early changed from `session_unknown` to that
+  outcome, in its own change. Since #7 a shifted list is a wrong calendar version.
+- **The wait's home (decision 2).** `RECLAIM_COMPLETION_WAIT` is a contract constant beside
+  `RECLAIM_TIMEFRAME` and `RECLAIM_PRICE_BASIS`. `ReclaimConfiguration.completion_wait` records it
+  as `completion_wait_seconds` in the hashed run configuration, and `make_run_record` refuses any
+  other value. The hand configuration document is 406 bytes, `b8f4452e…c156` (was 377 bytes,
+  `942c178a…7e6c`), derived with `sha256sum`. The record becomes `run-record-v3`, and a
+  `run-record-v2` document is refused by name, so a stored #7 run no longer replays, as #7 did
+  with v1.
+- **Finality (taken as the default, without a question).** `finality.py` marks INVALID
+  `interval_missing` final: the engine produces it only from the instant on, where no later
+  cutoff changes it. Every UNKNOWN triple stays open. `0006_stage6_completeness.sql` replaces the
+  CHECK `reclaim_evaluation_finality` (0005 is applied and immutable) and validates the rows
+  already stored, so a stored open `interval_missing` row stops the migration, naming the
+  constraint; its checksum is `d03fb1b5…33de`. `canonical-output-v1` gains no field. The report
+  sentence for `interval_missing` names the close and the wait and claims no finality, which
+  reaches the report as data. An outcome reached before the instant keeps the finality the #5
+  table gives it: when every bar is ready in under 60 s, a RECLAIMED or EXPIRED row before the
+  instant is final although a correction or split learned before the instant can still change
+  it, as before #13. The fixture's bars are ready exactly 60 s after their end, so it cannot
+  produce that case.
+- **Test seams (decision 4).** `test_reclaim.py` (hand cases before and at the instant, the
+  fixture's late minute at the instant and one microsecond after it, a split learned after the
+  instant, a print after the close), `test_results_persistence.py` (the table and the CHECK),
+  `test_replay.py` (the configuration and the record), `test_migrations.py` and `test_cli.py`
+  (the 0006 pin).
+- **Replaced sentences.**
+  - The #4 refinement that trailing unavailable intervals stay UNKNOWN `interval_pending`
+    "whatever the clock says", and the #12 bullet "Gaps versus delayed data" with its "#5
+    therefore never persists `interval_missing` as a final state", are replaced by the first two
+    bullets.
+  - The #12 "Review refinements" clause that the completeness rule has no time bound is answered
+    here: the calendar close plus the wait.
+  - The #5 finality bullet's open `interval_missing` and "Issue #13 is the one that changes the
+    table" are superseded by the Finality bullet.
+  - The #6 limit on a minute outside the session learned at a later cutoff is replaced by
+    decision 3, and its Status clause "stage-6 outcomes are asserted at the recorded cutoff only
+    until #13" by the tests above.
+  - The #7 name `run-record-v2` becomes `run-record-v3`.
+  - The `0005_run_results.sql` comment naming #13 stays, because applied migrations are
+    immutable.
+- **Changed expected values**, each its own change before the code:
+  - `test_reclaim.py`: the hole test's cutoff moves from 16:05Z to 16:00:30Z, before the hand
+    instant 16:01Z, with unchanged values; the delayed-minute case at 20:35Z stays INVALID; the
+    row listed an hour early is INVALID `interval_missing`.
+  - `test_results_persistence.py`: the finality sets `FINAL`, `OPEN` and `FINAL_INVALID`.
+  - The configuration literal and the record-version strings in `test_replay.py`,
+    `test_cli_demo.py`, `test_preview.py` and the `test_artifacts.py` docstring.
+
+Status: implemented and verified on 2026-09-15
+([worklog entry](worklog/2026-09-15-issue-13-completeness-instant.md); review and fixes:
+[worklog entry](worklog/2026-09-15-issue-13-review-and-fixes.md)). The #4 and #12 hand
+literals (the event key `1aa36508…` and the lineage hash `6d7849ad…`) and the demo result hash
+are unchanged; the configuration literal changed as recorded above.
