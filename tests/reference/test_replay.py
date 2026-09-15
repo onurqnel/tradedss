@@ -85,16 +85,21 @@ RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
 # the 2026-09-10 value was b0a59cd6…8461).
 DATASET_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
 SESSION_LIST_HASH = "7b8b3a93b04777157fd6f046981337c63a770fc2b6563e0c7b0c06ce8f4e5df7"
+# sha256sum of calendars/nyse-v1.json (issue #7, 2026-09-15)
+CALENDAR_HASH = "1e36af516db867cb52002ae65afded0e67b48d3798ea6befe4a974f149830a5e"
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
-# sha256sum of the hand-written 381-byte canonical configuration document below.
-CONFIGURATION_HASH = "5e43f35ee2671c5eb6c72f9735bc7825e73d892229dc5affabd67c92e43c10cb"
+# sha256sum of the hand-written 377-byte canonical configuration document below (issue #7:
+# `calendar_hash` replaced `session_list_hash`; the 2026-09-13 document was 381 bytes,
+# 5e43f35e…10cb).
+CONFIGURATION_HASH = "942c178a1b1bd3a94af0f4c6e47561214bffffe36c6e76a5bc59e31976087e6c"
 CONFIGURATION_BYTES = (
-    b'{"benchmark_instrument_id":"BENCH","corporate_actions_hash":"'
+    b'{"benchmark_instrument_id":"BENCH","calendar_hash":"'
+    + CALENDAR_HASH.encode()
+    + b'","corporate_actions_hash":"'
     + CORPORATE_ACTIONS_HASH.encode()
     + b'","feed":"fixture","reclaim":{"price_basis":"raw","timeframe":"30m"},'
-    b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},"session_list_hash":"'
-    + SESSION_LIST_HASH.encode()
-    + b'","snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
+    b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},'
+    b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
 # sha256sum of fixtures/demo/bars/daily/SYN-B1.raw.csv (260 rows) and of the correction file
@@ -284,7 +289,7 @@ def _replay(
 def test_the_configuration_hash_is_the_sha256_of_the_hand_written_document() -> None:
     configuration = _configuration()
     assert canonical_json_bytes(run_configuration_document(configuration)) == CONFIGURATION_BYTES
-    assert len(CONFIGURATION_BYTES) == 381
+    assert len(CONFIGURATION_BYTES) == 377
     assert run_configuration_hash(configuration) == CONFIGURATION_HASH
     assert run_configuration_hash(_configuration(corporate_actions_hash=None)) != CONFIGURATION_HASH
 
