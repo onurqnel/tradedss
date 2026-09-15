@@ -212,15 +212,10 @@ piped through `grep -iv password`, after `docker compose ps`.
 
 ## Not done
 
-- **Commit, push, the issue comment and close.** These wait for the owner's ask. Suggested
-  split, following the #12 precedent:
-  1. the `test_replay.py` configuration literal (`CONFIGURATION_HASH`,
-     `CONFIGURATION_BYTES`, the 377 count) with its rationale, before the code that forces
-     it;
-  2. the dependency and `timebase`;
-  3. the calendar;
-  4. the run and replay wiring;
-  5. the documentation.
+- **No commit, push or issue edit in this session.** The owner's review ran in a second session
+  the same day. Its findings, the fixes, the commit split (this entry's five groups, then the
+  review's), the push, the CI run and the close are in
+  [that day's review entry](2026-09-15-issue-7-review-and-fixes.md).
 - **`ponytail:` markers.** None added. The existing marker in `sessions.py` keeps its ceiling:
   a feed's pre- and post-market minutes would make every row `session_unknown` until its
   adapter filters them.
@@ -248,5 +243,3 @@ piped through `grep -iv password`, after `docker compose ps`.
   calendar.
 - **`make web-build`, `make web-test` and `make compose-check`**: not run. Nothing under
   `web/`, `src/swing/api/` or a Compose file changed.
-- **The work-order row M1-02 still reads `open`.** The owner closes the issue, and with it
-  the row.

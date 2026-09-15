@@ -124,6 +124,20 @@
     - `test_replay.py` +7;
     - `test_artifacts.py` +1;
     - `test_preview.py` +1.
+- **Commits** (on the owner's ask, after the fixes). The literal first, then #7's own work
+  from the pre-review snapshot, then the review:
+  1. `85bd426`: the configuration literal;
+  2. `57e3d5c`: tzdata and `timebase`;
+  3. `e8553f3`: the calendar;
+  4. `2e055e9`: the run and replay wiring;
+  5. `a7d2169`: #7's documentation;
+  6. `454227e`: the review's test gaps;
+  7. `743a98d`: `report-v2`;
+  8. `8ad0bc9`: the review's code fixes;
+  9. `398f212`: the review's documentation.
+
+  A tenth commit records the push, the CI run and the close. No reference expected value
+  changed except the literal in its own commit.
 - **Records.**
   - The ADR #7 section gains a "Review follow-up" bullet (`report-v2`, the one parse, the
     range, the separate release check, the named file) and a Status link to this entry.
@@ -165,23 +179,18 @@ through `grep -iv password`.
 | `git diff --check` | 0 | no whitespace error in the tracked changes |
 | trailing-space grep over the untracked files; added `ponytail:` markers | 123, 0 | no trailing space; the one hit is the #7 prose naming the existing marker |
 | `docker compose -f compose.yaml -f compose.local.yaml stop db` | 0 | `Exited (0)`, the state it was found in |
+| the nine commits, staged with `git update-index` from the working tree, the pre-review snapshot and three hand-cut test files, committed with `-F` message files | 127, then 0 | the first run staged and committed nothing: a zsh function variable named `path`, tied to `PATH`, hid `git`, and was renamed. Then the nine commits; the fifth commit's tree equals the pre-review snapshot (`diff -rq` 0) and the ninth's the verified working tree (clean status) |
+| each of the first eight commits in a scratch worktree (`PYTHONPATH` on its `src`): Ruff, format, mypy, the configuration check, the tests that need no database | 0, except pytest 1 in the first three | the first three: exactly `test_the_configuration_hash_is_the_sha256_of_the_hand_written_document` and `test_the_run_record_document_round_trips_and_rejects_tampering` red, the literal before its code; then `682`, `682`, `694`, `694`, `704` passed, `101` skipped; mypy 81, 81, then 84 source files |
+| `git reset --mixed 5a3b88a` and the nine commits again | 0, 0 | the first three messages named one red test where two are red; the nine tree hashes are identical before and after: `85bd426` … `398f212` |
+| `git push origin main` | 0 | `5a3b88a..398f212  main -> main` |
+| `gh run watch 35002607363 --exit-status` | 0 | `success`; log: `All checks passed!`, `153 files already formatted`, mypy `Success: no issues found in 84 source files`, `704 passed, 101 skipped` (the `postgres` tests; no database service in CI) |
+| `gh issue comment 7`, `gh issue close 7 --reason completed`, `gh issue comment 13` | 0, 0, 0 | summary `issuecomment-5685091468`; state `CLOSED`, reason `COMPLETED`, 2026-09-15T17:41:18Z; #13 `issuecomment-5685092144` names `session_calendar` as the source of the calendar close and the configuration literal `942c178a…`; the work-order row M1-02 now reads `closed` |
 
 ## Not done
 
-- **Commit, push, the issue comment and close.** These wait for the owner's ask. This work
-  lies on the uncommitted #7 tree, so its split joins the session entry's split:
-  1. the test-only gap closures (#1, #2, #8, #9), with the `_coverage_reversed` match
-     narrowed from `coverage` to `before its start`, a test input and not a reference value;
-  2. `report-v2` with its test;
-  3. the fixes #3, #5, #6, #7 with their tests;
-  4. the documentation.
-
-  No reference expected value changed in this entry.
 - **The setup loader** keeps `json.loads`, so a repeated key in a setup file is not refused.
   The fix is the same hook, but setups are outside #7.
 - **Report files written before #7** keep their `report-v1` label and `session_list_hash`;
   nothing reads `report.json` back. `make demo` rewrites the demo set.
 - **`make web-build`, `make web-test` and `make compose-check`**: not run. Nothing under
   `web/`, `src/swing/api/` or a Compose file changed.
-- **The work-order row M1-02 still reads `open`.** The owner closes the issue, and with it the
-  row.
