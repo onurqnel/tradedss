@@ -2,13 +2,14 @@
 
 A stored reclaim evaluation is final when no later cutoff can change it. The table holds the
 eleven (state, status, reason) triples `swing.calculation.reclaim` produces, as the owner fixed
-them for issue #5 on the #12 follow-up: RECLAIMED, INVALID `base_broken` / `split_pending` /
-`split_unresolved` and EXPIRED `session_ended` are final; INVALID `interval_missing` (a minute
-delayed past the session's last bar still turns it into RECLAIMED) and every UNKNOWN state stay
-open until #13 supplies the completeness rule. Any other triple is a `ContractError`, so a new
+them for issue #5 on the #12 follow-up and for issue #13: RECLAIMED, INVALID `base_broken` /
+`split_pending` / `split_unresolved` / `interval_missing` and EXPIRED `session_ended` are final;
+every UNKNOWN state stays open. `interval_missing` exists only from the session's completeness
+instant on, where stage 6 reads the data as of that instant (issue #13). Any other triple is a
+`ContractError`, so a new
 engine outcome is classified by a decision, never by a default. The module imports no database
-driver: the orchestration derives the replay's finality from it too, and migration 0005 mirrors
-the rule as a CHECK.
+driver: the orchestration derives the replay's finality from it too, and migration 0006 mirrors
+the rule as a CHECK (it replaced the one 0005 created).
 """
 
 from collections.abc import Mapping
@@ -23,7 +24,7 @@ _FINALITY: Final[Mapping[tuple[ReclaimState, StageStatus, ReasonCode | None], bo
     (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.SPLIT_PENDING): True,
     (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED): True,
     (ReclaimState.EXPIRED, StageStatus.FAIL, ReasonCode.SESSION_ENDED): True,
-    (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.INTERVAL_MISSING): False,
+    (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.INTERVAL_MISSING): True,
     (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING): False,
     (ReclaimState.ABOVE, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING): False,
     (ReclaimState.LOST, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING): False,

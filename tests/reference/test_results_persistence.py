@@ -36,7 +36,11 @@ from swing.calculation.types import EvaluationResult, PriceBasis, RunMode, Timef
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.database import StoredRecordConflict, connect, ensure_setup_version
 from swing.infrastructure.finality import stage6_finality
-from swing.infrastructure.migrations import apply_migrations, discover_migrations
+from swing.infrastructure.migrations import (
+    MigrationApplyError,
+    apply_migrations,
+    discover_migrations,
+)
 from swing.infrastructure.results import persist_run
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
@@ -308,6 +312,29 @@ def test_the_stored_reason_vocabularies_follow_the_engine_reason_codes(
             else:
                 with pytest.raises(errors.CheckViolation), db_connection.transaction():
                     db_connection.execute(insert, row)
+
+
+@pytest.mark.postgres
+def test_0006_refuses_a_stored_open_interval_missing_row(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    """Issue #13: 0006 validates the rows already stored, so a row kept open under the 0005
+    rule stops it, naming the constraint and PostgreSQL's row validation (a 0006 failing on
+    its DROP or its ADD would name the constraint too), and nothing of it is applied."""
+    migrations = discover_migrations(MIGRATIONS_DIR)
+    apply_migrations(db_connection, [m for m in migrations if m.version <= 5])
+    _hand_run(db_connection)
+    open_gap = ("invalid", "fail", "interval_missing", ["2026-09-09T19:30:00.000000Z"], False)
+    with db_connection.transaction():
+        db_connection.execute(_RECLAIM_INSERT, open_gap)
+    with pytest.raises(
+        MigrationApplyError,
+        match="0006_stage6_completeness.*reclaim_evaluation_finality.*violated by some row",
+    ):
+        apply_migrations(db_connection, migrations)
+    with db_connection.transaction():
+        versions = db_connection.execute("SELECT max(version) FROM schema_migration").fetchone()
+    assert versions == (5,)
 
 
 @pytest.mark.postgres
