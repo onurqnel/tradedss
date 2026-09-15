@@ -1616,7 +1616,28 @@ measured blocker.
   longer reads `fixture.sessions_file`, so it is not checked against `data_only_files` (the
   schema still requires the key). The Directory mapping row of the versioned contracts
   gains `calendars/`.
+- **Review follow-up (2026-09-15, the owner's choices after the correctness review).**
+  - `report.json` becomes **`report-v2`**: the run block's `session_list_hash` became
+    `calendar_hash`, the rename that made the run record `run-record-v2`, and a published
+    `report-v1` had only gained keys before. This supersedes the `report-v1` name in the #5
+    section's artifact list; a report written before #7 keeps its `report-v1` label.
+  - One parse for the calendar file and its archived copy,
+    `session_calendar.parse_calendar_json`: strict UTF-8 and no key repeated within an object,
+    because a JSON parser keeps the last of two keys while a reader sees the first. The demo
+    and a replay therefore read the same bytes the same way; a byte-order mark or a repeated
+    key is refused, and in a replay it is `non_reproducible`. The setup loader keeps
+    `json.loads` (outside #7).
+  - `session_windows` refuses a range that ends before it starts, and counts its days, so a
+    coverage ending on `date.max` cannot overflow.
+  - In `resolve_recorded_inputs` the installed tzdata release is checked apart from the
+    calendar parse, so a calendar that does not parse cannot hide an unavailable release,
+    and a tzdata without a usable `IANA_VERSION` is `non_reproducible`, never an escaping
+    error.
+  - The run record loader names its file in a refusal, so `swing verify`, `swing replay` and
+    the report preview say which `run.json` they refuse; the preview prints that reason
+    beside its placeholder.
 
 Status: implemented and verified on 2026-09-15
-([worklog entry](worklog/2026-09-15-issue-7-session-calendar.md)). The `market_session` table
+([worklog entry](worklog/2026-09-15-issue-7-session-calendar.md); review and fixes:
+[worklog entry](worklog/2026-09-15-issue-7-review-and-fixes.md)). The `market_session` table
 stays unwritten: its shape is #1's, and database tables are outside this issue.

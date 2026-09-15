@@ -217,6 +217,21 @@ This directory pins the contract policies and the #1 contracts:
   and a calendar file that does not load. Expected values are derived in the
   2026-09-15 worklog entry.
 
+  The review follow-up (2026-09-15) adds a refusal case for every calendar rule
+  (repeats, early-close order, a date after the coverage, early and regular
+  closes at the open, sources, top-level keys, date text; the reversed coverage
+  now reaches its own check), the inclusive coverage end, a reversed range and
+  a range ending on `date.max`, a decoy on `America/Chicago` that no earlier
+  lookup can have cached, a repeated key refused by the loader, and a tzdata
+  without a release. `test_replay.py` adds a retained object that is no
+  calendar, a calendar shorter than the dataset, both versions unavailable, a
+  repeated key and a byte-order mark, and the tzdata cases. `test_cli_demo.py`
+  reads both versions back from the stored `calculation_run` row;
+  `test_reporting.py` pins `report-v2`; `test_artifacts.py` and
+  `test_preview.py` name the refused `run.json`. Each was red before its fix,
+  or, for a test that only closes a gap, fails under the mutant it was written
+  for.
+
 The daily stages and stage 6 are covered. The database-backed end-to-end
 acceptance runs in `test_mvp_acceptance.py` beside `test_cli_demo.py`. The
 tests above do not prove the economic value of any rule.
