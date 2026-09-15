@@ -86,8 +86,8 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
     ),
     ReasonCode.BASE_BROKEN: "A closed 30-minute bar closed below the invalidation boundary.",
     ReasonCode.INTERVAL_MISSING: (
-        "A 30-minute interval is missing although the session's last one is available: a data "
-        "gap, not final, because a late minute can still change the outcome."
+        "A 30-minute interval is still missing after the session's close and its completion "
+        "wait: a data gap."
     ),
     ReasonCode.INTERVAL_PENDING: (
         "A 30-minute interval is not available yet, so the outcome is undecided."

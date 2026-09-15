@@ -897,6 +897,15 @@ def test_every_reason_code_has_a_template_that_claims_no_money_flow_or_instituti
         assert "institution" not in text.lower(), code
 
 
+def test_the_interval_missing_sentence_names_the_completeness_instant() -> None:
+    # Issue #13: a gap exists only from the session's close plus the completion wait; the row's
+    # finality arrives as data, so the sentence claims none
+    assert REASON_TEXT[ReasonCode.INTERVAL_MISSING] == (
+        "A 30-minute interval is still missing after the session's close and its completion "
+        "wait: a data gap."
+    )
+
+
 def test_the_applied_thresholds_and_the_reason_sentences_are_shown() -> None:
     [candidate] = _document(_original())["candidates"]
     [universe] = candidate["stages"]
