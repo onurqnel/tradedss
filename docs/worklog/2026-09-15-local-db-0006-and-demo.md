@@ -45,12 +45,19 @@
   - uv warned that the shell's active pyenv `VIRTUAL_ENV` does not match `.venv` and ignored
     it.
 - **Follow-up, on the owner's ask.**
-  - The entry was committed as `60e3b0d` and pushed, and CI passed.
-  - **Clock.** The local system clock is about 9 min 52 s fast, with NTP inactive. A `date -u`
-    pair around GitHub's `Date` header and the commit time against the CI run's creation both
-    show it. Times this machine stamps, such as 0006's `applied_at` and the commit time, are
-    about ten minutes ahead of real UTC. The result hash, the same on 2026-09-14 and
-    2026-09-15, does not depend on when the run happens.
+  - The entry was committed as `60e3b0d`, then its follow-up rows as `a7c5560`. Both were
+    pushed, and CI passed for each.
+  - **Clock.** The local system clock was about ten minutes fast, with NTP inactive. A
+    `date -u` pair around GitHub's `Date` header and the commit time against the CI run's
+    creation both showed it.
+    - The owner ran `sudo timedatectl set-ntp true`. `systemd-timesyncd` synchronized against
+      `0.arch.pool.ntp.org` and stepped the clock by −9 min 43.79 s: the clock was that much
+      fast.
+    - The header had read about 9 min 52 s. It runs a few seconds behind NTP time: after the
+      fix it read 5.1–5.8 s behind the synchronized clock.
+    - Times this machine stamped before the fix, such as 0006's `applied_at` and the commit
+      times of `60e3b0d` and `a7c5560`, are about 9 min 44 s ahead of real UTC. The result
+      hash, the same on 2026-09-14 and 2026-09-15, does not depend on when the run happens.
   - **`make test`.** It ran against the local database at 0006: 821 passed, none skipped. The
     database kept its migration level and run count, and `db` was stopped again.
 
@@ -85,7 +92,7 @@
 | `git add`; `git commit` (owner's ask) | 0, 0 | `60e3b0d Record the local database upgrade to 0006 and the run-record-v3 demo` |
 | `git push origin main` | 0 | `813da0c..60e3b0d  main -> main` |
 | `gh run watch 35017910343 --exit-status` | 0 | `success`; log: `All checks passed!`, `156 files already formatted`, mypy `Success: no issues found in 84 source files`, `719 passed, 102 skipped` (the `postgres` tests skip: CI has no database service) |
-| clock: `date -u`, the `Date` header of `curl -I https://api.github.com`, `date -u` | 0 | local 20:25:45.141Z and 20:25:45.241Z around GitHub's `20:15:53 GMT`: the local clock is about 9 min 52 s fast (±1 s, the header's resolution) |
+| clock: `date -u`, the `Date` header of `curl -I https://api.github.com`, `date -u` | 0 | local 20:25:45.141Z and 20:25:45.241Z around GitHub's `20:15:53 GMT`: the local clock read about 9 min 52 s ahead of the header. The header itself runs a few seconds behind (see the rows after the fix), so NTP's offset there is the measurement |
 | `timedatectl status` | 0 | `System clock synchronized: no`, `NTP service: inactive` |
 | `git log -1 --format=%cI 60e3b0d`; `gh run view 35017910343 --json createdAt,startedAt,updatedAt` | 0; 0 | commit `2026-09-15T16:19:10-04:00` (20:19:10Z) by the local clock, run `createdAt` 20:09:33Z by GitHub's, after the push: consistent with the skew |
 | `docker compose … ps -a`; `up -d --wait db` (owner allowed) | 0; 0 | `Exited (0) 12 minutes ago`; `Healthy` |
@@ -94,6 +101,17 @@
 | `PYTEST_ADDOPTS="-p no:cacheprovider" SWING_REQUIRE_DATABASE=1 timeout 570 make test` under `ulimit -u 1992` | 0 | `821 passed in 115.61s (0:01:55)`, none skipped |
 | read-only `docker exec … psql` after the tests | 0 | `schema_migration` max 6, 6 rows; `calculation_run` count 2: the migration level and run count from before the tests |
 | `docker compose -f compose.yaml -f compose.local.yaml stop db`; `ps -a` | 0; 0 | `Stopped`; `Exited (0)` |
+| `git diff --check`; trailing-space grep over this entry | 0, 1 | no whitespace error; none |
+| `git add`; `git commit` (owner's ask) | 0, 0 | `a7c5560 Record the push, CI run, clock check and make test of the 0006 refresh` |
+| `git push origin main` | 0 | `60e3b0d..a7c5560  main -> main` |
+| `gh run watch 35019087112 --exit-status` | 0 | `success`; log: `All checks passed!`, `156 files already formatted`, mypy `Success: no issues found in 84 source files`, `719 passed, 102 skipped` |
+| `sudo -n true` | 1 | `a password is required`: the agent cannot run `timedatectl set-ntp true` |
+| `timedatectl show -p CanNTP -p NTP -p NTPSynchronized`; `systemctl list-unit-files` grep for NTP services | 0; 0 | `CanNTP=yes`, `NTP=no`, `NTPSynchronized=no`; `systemd-timesyncd.service disabled` |
+| `systemctl is-active systemd-timesyncd chronyd` | 3 | `inactive`, `inactive` |
+| `sudo timedatectl set-ntp true` (the owner, in a terminal) | not seen | the owner reported it done |
+| `timedatectl show -p NTP -p NTPSynchronized`; `systemctl is-active systemd-timesyncd` | 0; 0 | `NTP=yes`, `NTPSynchronized=yes`; `active` |
+| `timedatectl timesync-status` | 0 | server `0.arch.pool.ntp.org`, stratum 2, delay 11.548 ms, `Offset: -9min 43.794854s` (the step), packet count 1 |
+| three `date -u` pairs around the `Date` header of `curl -I https://api.github.com` | 0 | local 20:24:54.821Z … 20:24:55.109Z, header `20:24:49 GMT` all three times: the header reads 5.1–5.8 s behind the synchronized clock |
 
 ## Not done
 
@@ -104,7 +122,9 @@
 - **Old runs and raw objects:** the 2026-09-14 demo run stays in the database, and the raw
   archive was not pruned (it is content addressed). Neither was asked for.
 - **ADR:** no section added; none of the three triggers applies.
-- **Clock:** not corrected. `timedatectl set-ntp true` needs sudo and is the owner's call.
-- **Commit and push:** `60e3b0d` on the owner's ask (see the table). The commit that adds
-  these follow-up rows, and its CI run, are not recorded here.
+- **Clock:** the agent has no passwordless sudo, so the owner ran `timedatectl set-ntp true`;
+  the agent verified the result (see the table). Earlier stamps are not rewritten.
+- **Commit and push:** `60e3b0d` and `a7c5560` on the owner's ask (see the table). The commit
+  that adds the clock fix and these last rows, and its CI run, are not recorded here: each
+  record of a push would need another commit.
 - **`ponytail:` markers:** none added.
