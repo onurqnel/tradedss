@@ -1,0 +1,67 @@
+{
+  "calendar_version": "nyse-v1",
+  "title": "NYSE equities: regular session calendar",
+  "description": "Exchange holidays and 1:00 p.m. early closes of the NYSE equity markets' core trading session (9:30 a.m. to 4:00 p.m. Eastern Time), transcribed by hand from the sources below. Local times are America/New_York wall clocks; UTC bounds are derived with the packaged tzdata release the run records (issue #7). A changed date is a new definition hash and a new calendar_version; a date outside the coverage is unknown, never guessed.",
+  "sources": [
+    {
+      "covers": "2025-08-15 to 2025-12-31",
+      "url": "https://www.nyse.com/publicdocs/ICE_NYSE_2025_Yearly_Trading_Calendar.pdf",
+      "accessed": "2026-09-15"
+    },
+    {
+      "covers": "2026-01-01 to 2028-12-31",
+      "url": "https://www.nyse.com/trade/hours-calendars",
+      "accessed": "2026-09-15"
+    }
+  ],
+  "definition": {
+    "exchange": "XNYS",
+    "time_zone": "America/New_York",
+    "coverage": {"start": "2025-08-15", "end": "2028-12-31"},
+    "regular_session": {"open": "09:30", "close": "16:00"},
+    "holidays": [
+      {"date": "2025-09-01", "name": "Labor Day"},
+      {"date": "2025-11-27", "name": "Thanksgiving Day"},
+      {"date": "2025-12-25", "name": "Christmas Day"},
+      {"date": "2026-01-01", "name": "New Year's Day"},
+      {"date": "2026-01-19", "name": "Martin Luther King, Jr. Day"},
+      {"date": "2026-02-16", "name": "Washington's Birthday"},
+      {"date": "2026-04-03", "name": "Good Friday"},
+      {"date": "2026-05-25", "name": "Memorial Day"},
+      {"date": "2026-06-19", "name": "Juneteenth National Independence Day"},
+      {"date": "2026-07-03", "name": "Independence Day observed"},
+      {"date": "2026-09-07", "name": "Labor Day"},
+      {"date": "2026-11-26", "name": "Thanksgiving Day"},
+      {"date": "2026-12-25", "name": "Christmas Day"},
+      {"date": "2027-01-01", "name": "New Year's Day"},
+      {"date": "2027-01-18", "name": "Martin Luther King, Jr. Day"},
+      {"date": "2027-02-15", "name": "Washington's Birthday"},
+      {"date": "2027-03-26", "name": "Good Friday"},
+      {"date": "2027-05-31", "name": "Memorial Day"},
+      {"date": "2027-06-18", "name": "Juneteenth National Independence Day observed"},
+      {"date": "2027-07-05", "name": "Independence Day observed"},
+      {"date": "2027-09-06", "name": "Labor Day"},
+      {"date": "2027-11-25", "name": "Thanksgiving Day"},
+      {"date": "2027-12-24", "name": "Christmas Day observed"},
+      {"date": "2028-01-17", "name": "Martin Luther King, Jr. Day"},
+      {"date": "2028-02-21", "name": "Washington's Birthday"},
+      {"date": "2028-04-14", "name": "Good Friday"},
+      {"date": "2028-05-29", "name": "Memorial Day"},
+      {"date": "2028-06-19", "name": "Juneteenth National Independence Day"},
+      {"date": "2028-07-04", "name": "Independence Day"},
+      {"date": "2028-09-04", "name": "Labor Day"},
+      {"date": "2028-11-23", "name": "Thanksgiving Day"},
+      {"date": "2028-12-25", "name": "Christmas Day"}
+    ],
+    "early_closes": [
+      {"date": "2025-11-28", "close": "13:00", "name": "Day after Thanksgiving"},
+      {"date": "2025-12-24", "close": "13:00", "name": "Christmas Eve"},
+      {"date": "2026-11-27", "close": "13:00", "name": "Day after Thanksgiving"},
+      {"date": "2026-12-24", "close": "13:00", "name": "Christmas Eve"},
+      {"date": "2027-11-26", "close": "13:00", "name": "Day after Thanksgiving"},
+      {"date": "2028-07-03", "close": "13:00", "name": "Day before Independence Day"},
+      {"date": "2028-11-24", "close": "13:00", "name": "Day after Thanksgiving"}
+    ]
+  },
+  "definition_hash": "3002384e00aa1507f42a079f3dd219c987153e3589570e6cb0e9bf9aff6496e4"
+}

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:swing-trade:schema:session-calendar:v1",
+  "title": "Versioned session calendar file",
+  "description": "The envelope of a calendars/<exchange>-<version>.json file (issue #7): the calendar version, its sources, the hashed `definition` object (exchange, IANA time zone, coverage, regular local open and close, holidays, early closes) and the definition hash. The calendar is built by swing.calculation.session_calendar, which checks the rules this schema cannot express (weekdays, ascending dates inside the coverage, no date listed twice, an early close between the open and the regular close) and recomputes the hash.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "calendar_version",
+    "title",
+    "description",
+    "sources",
+    "definition",
+    "definition_hash"
+  ],
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "wall_clock": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"}
+  },
+  "properties": {
+    "calendar_version": {"type": "string", "pattern": "^[a-z][a-z0-9]*-v[1-9][0-9]*$"},
+    "title": {"$ref": "#/$defs/text"},
+    "description": {"$ref": "#/$defs/text"},
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["covers", "url", "accessed"],
+        "properties": {
+          "covers": {"$ref": "#/$defs/text"},
+          "url": {"type": "string", "pattern": "^https://"},
+          "accessed": {"$ref": "#/$defs/date"}
+        }
+      }
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exchange",
+        "time_zone",
+        "coverage",
+        "regular_session",
+        "holidays",
+        "early_closes"
+      ],
+      "properties": {
+        "exchange": {"$ref": "#/$defs/text"},
+        "time_zone": {"$ref": "#/$defs/text"},
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["start", "end"],
+          "properties": {
+            "start": {"$ref": "#/$defs/date"},
+            "end": {"$ref": "#/$defs/date"}
+          }
+        },
+        "regular_session": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["open", "close"],
+          "properties": {
+            "open": {"$ref": "#/$defs/wall_clock"},
+            "close": {"$ref": "#/$defs/wall_clock"}
+          }
+        },
+        "holidays": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["date", "name"],
+            "properties": {
+              "date": {"$ref": "#/$defs/date"},
+              "name": {"$ref": "#/$defs/text"}
+            }
+          }
+        },
+        "early_closes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["date", "close", "name"],
+            "properties": {
+              "date": {"$ref": "#/$defs/date"},
+              "close": {"$ref": "#/$defs/wall_clock"},
+              "name": {"$ref": "#/$defs/text"}
+            }
+          }
+        }
+      }
+    },
+    "definition_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}
