@@ -537,6 +537,83 @@ def test_a_recorded_calendar_that_does_not_cover_the_dataset_is_non_reproducible
     assert "2026-07-01 lies outside the coverage" in outcome.problems[0]
 
 
+def _repeated_holidays_key(text: str) -> bytes:
+    """The calendar with a second "holidays" key without Thanksgiving 2025, hashed as a JSON
+    parser that keeps the last key would read it."""
+    document = json.loads(text)
+    kept = [item for item in document["definition"]["holidays"] if item["date"] != "2025-11-27"]
+    last_wins = dict(document["definition"], holidays=kept)
+    canonical = json.dumps(last_wins, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    repeated = text.replace(
+        '"early_closes": [', f'"holidays": {json.dumps(kept)},\n    "early_closes": ['
+    )
+    return repeated.replace(
+        document["definition_hash"], hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    ).encode("utf-8")
+
+
+def _byte_order_mark(text: str) -> bytes:
+    return b"\xef\xbb\xbf" + text.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("build", "named"),
+    [(_repeated_holidays_key, "repeated key 'holidays'"), (_byte_order_mark, "UTF-8 BOM")],
+)
+def test_a_retained_calendar_the_demo_loader_would_refuse_is_non_reproducible(
+    tmp_path: Path,
+    dataset: DatasetManifest,
+    setup: SetupDefinition,
+    build: Any,
+    named: str,
+) -> None:
+    # The replay parses the archived bytes as the demo's loader does: strict UTF-8 and no
+    # repeated key, so what a reviewer reads is what both evaluate.
+    retained = RawArchive(tmp_path / "retained")
+    _fill(retained, dataset, calendar=False)
+    calendar_hash = retained.store(build(CALENDAR_FILE.read_text(encoding="utf-8"))).content_hash
+    configuration = replace(_configuration(), calendar_hash=calendar_hash)
+    outcome = _replay(
+        _record(dataset, result_hash="a" * 64, configuration=configuration), retained, setup
+    )
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert calendar_hash in outcome.problems[0] and named in outcome.problems[0]
+
+
+def test_a_tzdata_without_a_usable_release_is_non_reproducible(
+    archive: RawArchive,
+    dataset: DatasetManifest,
+    setup: SetupDefinition,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tzdata.IANA_VERSION", "")
+    outcome = _replay(_record(dataset, result_hash="a" * 64), archive, setup)
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 1
+    assert "tzdata" in outcome.problems[0] and "no IANA release" in outcome.problems[0]
+
+
+def test_a_calendar_that_does_not_parse_still_names_an_unavailable_tzdata_release(
+    tmp_path: Path,
+    dataset: DatasetManifest,
+    setup: SetupDefinition,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listed = RawArchive(tmp_path / "listed")
+    _fill(listed, dataset, calendar=False)
+    not_a_calendar = listed.store(b"[1, 2]").content_hash
+    monkeypatch.setattr("tzdata.IANA_VERSION", "2099z")
+    configuration = replace(_configuration(), calendar_hash=not_a_calendar)
+    outcome = _replay(
+        _record(dataset, result_hash="a" * 64, configuration=configuration), listed, setup
+    )
+    assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
+    assert len(outcome.problems) == 2
+    assert any(f"calendar ({not_a_calendar})" in problem for problem in outcome.problems)
+    assert any("2099z" in problem and TZDATA_RELEASE in problem for problem in outcome.problems)
+
+
 def test_a_record_names_the_calendar_and_tzdata_versions(dataset: DatasetManifest) -> None:
     with pytest.raises(RecordError, match="calendar_version"):
         _record(dataset, calendar_version=None)

@@ -115,7 +115,7 @@ def reject_ambiguous_local_time(value: datetime) -> datetime:
 
 def tzdata_version() -> str:
     """The IANA release of the installed `tzdata` package, e.g. `2026c` (issue #7)."""
-    version: object = tzdata.IANA_VERSION
+    version: object = getattr(tzdata, "IANA_VERSION", None)
     if not isinstance(version, str) or version == "":
         raise TimePolicyError("the installed tzdata package names no IANA release")
     return version
@@ -134,9 +134,8 @@ def packaged_zone(key: str) -> ZoneInfo:
         with resources.files(package).joinpath(name).open("rb") as file:
             return ZoneInfo.from_file(file, key=key)
     except (ImportError, OSError, ValueError) as error:
-        raise TimePolicyError(
-            f"utc-v1 finds no zone {key!r} in the packaged tzdata {tzdata_version()}"
-        ) from error
+        # no tzdata_version() here: a package without a release would replace this error
+        raise TimePolicyError(f"utc-v1 finds no zone {key!r} in the packaged tzdata") from error
 
 
 def local_instant(day: date, wall: time, zone: ZoneInfo) -> datetime:

@@ -1,8 +1,10 @@
 """The versioned session calendar: a local date's session kind and UTC bounds (issue #7).
 
 `calendars/<exchange>-<version>.json` is schema-checked at the I/O boundary
-(`swing.infrastructure.calendars`); a replay builds the calendar from the archived bytes with
-`calendar_from_document` alone, so this module validates the document a second time in code:
+(`swing.infrastructure.calendars`); both that boundary and a replay read the bytes with
+`parse_calendar_json` (strict UTF-8, no repeated key), and a replay builds the calendar from the
+archived bytes with `calendar_from_document` alone, so this module validates the document a
+second time in code:
 dates are `YYYY-MM-DD`, wall clocks `HH:MM`, holidays and early closes are ascending weekdays
 inside the coverage and never both, an early close lies between the open and the regular close,
 and `definition_hash` is recomputed as the sha256 of the canonical JSON of the `definition`
@@ -12,6 +14,7 @@ outside the coverage is a `ContractError`: unknown, never guessed. No clock, net
 database; the packaged zone file is the only data read.
 """
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -61,6 +64,25 @@ class SessionCalendar:
     regular_close: time
     holidays: frozenset[date]
     early_closes: Mapping[date, time]
+
+
+def parse_calendar_json(data: bytes) -> Mapping[str, object]:
+    """The JSON object of a calendar file's bytes, read alike by the file boundary and a replay:
+    strict UTF-8 (a byte-order mark is refused) and no key repeated within an object, since a
+    parser keeps the last of two keys while a reader sees the first. Raises `ValueError`."""
+    document = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys)
+    if not isinstance(document, dict):
+        raise ContractError("the calendar file must hold a JSON object")
+    return document
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    document: dict[str, object] = {}
+    for key, value in pairs:
+        if key in document:
+            raise ContractError(f"the calendar file has a repeated key {key!r}")
+        document[key] = value
+    return document
 
 
 def calendar_from_document(document: Mapping[str, object]) -> SessionCalendar:
@@ -154,16 +176,19 @@ def market_session(calendar: SessionCalendar, day: date) -> MarketSession | None
 
 
 def session_windows(calendar: SessionCalendar, start: date, end: date) -> tuple[SessionWindow, ...]:
-    """The trading sessions from `start` to `end` inclusive, as the engine's session windows."""
+    """The trading sessions from `start` to `end` inclusive, as the engine's session windows;
+    a range that ends before it starts is refused, never read as empty."""
+    if end < start:
+        raise ContractError(f"the range ends on {end}, before its start {start}")
     zone = packaged_zone(calendar.time_zone)
     release = tzdata_version()
     windows: list[SessionWindow] = []
-    day = start
-    while day <= end:
+    # counted, not stepped past `end`: a step after date.max would overflow
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
         session = _session(calendar, day, zone, release)
         if session is not None and session.open_at is not None and session.close_at is not None:
             windows.append(SessionWindow(day, session.open_at, session.close_at))
-        day += timedelta(days=1)
     return tuple(windows)
 
 

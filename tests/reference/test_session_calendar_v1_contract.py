@@ -145,6 +145,17 @@ def test_a_zone_the_package_lacks_is_a_time_policy_error() -> None:
             packaged_zone(key)
 
 
+def test_a_tzdata_package_without_a_release_is_a_time_policy_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr("tzdata.IANA_VERSION")
+    with pytest.raises(TimePolicyError, match="names no IANA release"):
+        tzdata_version()
+    # the missing zone stays the error, naming its key
+    with pytest.raises(TimePolicyError, match="'America/Nowhere'"):
+        packaged_zone("America/Nowhere")
+
+
 def test_a_local_wall_clock_becomes_a_utc_instant_through_the_dst_guard() -> None:
     zone = packaged_zone(NEW_YORK)
     assert local_instant(date(2026, 1, 15), time(9, 30), zone) == datetime(
@@ -240,6 +251,32 @@ def test_a_date_outside_the_coverage_is_unknown_never_guessed(calendar: SessionC
         session_windows(calendar, date(2025, 8, 1), date(2025, 8, 20))
     # the coverage is inclusive: Christmas Monday 2028-12-25, then Tuesday to Friday trade
     assert len(session_windows(calendar, date(2028, 12, 25), date(2028, 12, 31))) == 4
+
+
+def test_a_reversed_range_is_refused_even_outside_the_coverage(calendar: SessionCalendar) -> None:
+    for start, end in (
+        (date(2026, 8, 28), date(2026, 8, 27)),
+        (date(2030, 1, 2), date(2020, 1, 1)),
+    ):
+        with pytest.raises(ContractError, match="before its start"):
+            session_windows(calendar, start, end)
+
+
+def test_a_range_ending_on_the_last_representable_day_yields_its_sessions() -> None:
+    # 9999-12-30 and 9999-12-31 are a Thursday and a Friday, and New York's POSIX rule gives
+    # EST -05:00 in December (both measured 2026-09-15): 09:30-16:00 local is 14:30-21:00Z.
+    document = _document()
+    document["definition"].update(
+        coverage={"start": "9999-12-30", "end": "9999-12-31"}, holidays=[], early_closes=[]
+    )
+    _rehash(document)
+    windows = session_windows(
+        calendar_from_document(document), date(9999, 12, 30), date(9999, 12, 31)
+    )
+    assert [(window.open_at, window.close_at) for window in windows] == [
+        (_utc(date(9999, 12, 30), 14, 30), _utc(date(9999, 12, 30), 21, 0)),
+        (_utc(date(9999, 12, 31), 14, 30), _utc(date(9999, 12, 31), 21, 0)),
+    ]
 
 
 def test_the_calendar_reproduces_the_fixture_session_list(calendar: SessionCalendar) -> None:
@@ -496,3 +533,23 @@ def test_a_calendar_file_outside_its_schema_unreadable_or_without_schema_is_refu
         load_calendar_file(changed, schema_dir=SCHEMA_DIR)
     with pytest.raises(CalendarFileError, match="calendar.schema.json"):
         load_calendar_file(CALENDAR_FILE, schema_dir=tmp_path)
+
+
+def test_a_calendar_file_that_repeats_a_key_is_refused(tmp_path: Path) -> None:
+    # A second "holidays" key without Thanksgiving 2026, and the hash of that last-wins
+    # definition: a JSON parser keeps the last key, so the list a reader sees first is not the
+    # one evaluated. The schema cannot see a repeated key.
+    text = CALENDAR_FILE.read_text(encoding="utf-8")
+    document = _document()
+    recorded_hash = document["definition_hash"]
+    kept = [item for item in document["definition"]["holidays"] if item["date"] != "2026-11-26"]
+    document["definition"]["holidays"] = kept
+    _rehash(document)
+    assert text.count('"early_closes": [') == 1 and text.count(recorded_hash) == 1
+    repeated = text.replace(
+        '"early_closes": [', f'"holidays": {json.dumps(kept)},\n    "early_closes": ['
+    ).replace(recorded_hash, document["definition_hash"])
+    path = tmp_path / "repeated.json"
+    path.write_text(repeated, encoding="utf-8")
+    with pytest.raises(CalendarFileError, match="repeated key 'holidays'"):
+        load_calendar_file(path, schema_dir=SCHEMA_DIR)

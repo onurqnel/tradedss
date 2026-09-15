@@ -459,6 +459,19 @@ def test_a_directory_with_no_record_is_no_side(tmp_path: Path) -> None:
         read_side(tmp_path / "absent")
 
 
+def test_a_run_record_this_checkout_does_not_read_is_refused_naming_its_file(
+    tmp_path: Path,
+) -> None:
+    # a demo set written before issue #7 holds a run-record-v1 run.json
+    _demo_set(tmp_path / "demo", RESULT)
+    path = tmp_path / "demo" / "run.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["record_version"] = "run-record-v1"
+    path.write_bytes(_canonical(document))
+    with pytest.raises(ArtifactError, match=r"run\.json: record_version 'run-record-v1'"):
+        read_side(tmp_path / "demo")
+
+
 def test_a_replay_without_a_result_is_a_side_with_its_status_and_problems(tmp_path: Path) -> None:
     _replay_set(
         tmp_path / "replay",

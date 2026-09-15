@@ -220,6 +220,17 @@ def test_a_symlinked_member_is_never_followed(tmp_path: Path) -> None:
             assert b"SECRET" not in _get(port, path)[1]
 
 
+def test_the_placeholder_names_why_a_set_is_refused(tmp_path: Path) -> None:
+    # a demo set written before issue #7 holds a run-record-v1 run.json
+    assert DEMO["run.json"].count(b'"record_version":"run-record-v2"') == 1
+    old_record = DEMO["run.json"].replace(b'"run-record-v2"', b'"run-record-v1"')
+    directory = _set(tmp_path / "old", DEMO | {"run.json": old_record})
+    assert pages_for(directory)[1] is False
+    reason = preview.refusal(directory)
+    assert reason is not None and "run.json: record_version 'run-record-v1'" in reason
+    assert preview.refusal(_set(tmp_path / "demo", DEMO)) is None
+
+
 def test_a_replay_set_is_complete_with_or_without_its_result(tmp_path: Path) -> None:
     with_result = _set(tmp_path / "with", REPLAY)
     without = _set(tmp_path / "without", REPLAY_WITHOUT_RESULT)

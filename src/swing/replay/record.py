@@ -285,7 +285,11 @@ def load_run_record(path: Path) -> RunRecord:
             f"the run record {path} holds a text that is not valid Unicode "
             "(a lone surrogate escape)"
         )
-    return run_record_from_document(document)
+    try:
+        return run_record_from_document(document)
+    except RecordError as error:
+        # name the file: `swing verify` and the preview read several sets
+        raise RecordError(f"the run record {path}: {error}") from error
 
 
 def _encodes_as_utf_8(document: object) -> bool:

@@ -17,7 +17,6 @@ compared when the caller supplies them and reported beside the result, never ins
 record made from a dirty tree matches no revision.
 """
 
-import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -29,8 +28,8 @@ from swing.calculation.numeric import NUMERIC_POLICY_VERSION, NumericPolicyError
 from swing.calculation.reclaim import evaluate_reclaim
 from swing.calculation.result import canonical_result_hash
 from swing.calculation.session_calendar import (
-    SessionCalendar,
     calendar_from_document,
+    parse_calendar_json,
     session_windows,
 )
 from swing.calculation.setup import SetupDefinition
@@ -198,19 +197,26 @@ def resolve_recorded_inputs(
             problems.append(f"{item.input_kind} {item.input_ref}: {error}")
     sessions: tuple[SessionWindow, ...] = ()
     calendar_what = f"{CALENDAR} ({configuration.calendar_hash})"
+    # the release is checked apart from the calendar, so a calendar that does not parse cannot
+    # hide it; the sessions are derived only when both recorded versions are available
+    unavailable = _unavailable_tzdata(record)
     try:
-        calendar = calendar_from_document(json.loads(payloads[calendar_key]))
+        calendar = calendar_from_document(parse_calendar_json(payloads[calendar_key]))
     except (*_PARSE_ERRORS, ValueError, RecursionError) as error:
-        problems.append(f"{calendar_what}: {error}")
+        unavailable.append(f"{calendar_what}: {error}")
     else:
-        unavailable = _unavailable_time_data(calendar, record)
-        problems.extend(unavailable)
+        if calendar.calendar_version != record.manifest.calendar_version:
+            unavailable.append(
+                f"{CALENDAR}: the retained calendar is {calendar.calendar_version!r}, the record "
+                f"names {record.manifest.calendar_version!r}"
+            )
         if not unavailable:
             dataset = record.dataset_manifest
             try:
                 sessions = session_windows(calendar, dataset.coverage_start, dataset.coverage_end)
             except _PARSE_ERRORS as error:
-                problems.append(f"{calendar_what}: {error}")
+                unavailable.append(f"{calendar_what}: {error}")
+    problems.extend(unavailable)
     actions: tuple[CorporateActionRevision, ...] | None = None
     if actions_key is not None:
         try:
@@ -232,22 +238,19 @@ def resolve_recorded_inputs(
     return RecordedInputs(daily=daily, resolved_inputs=len(payloads))
 
 
-def _unavailable_time_data(calendar: SessionCalendar, record: RunRecord) -> list[str]:
-    """The recorded calendar or tzdata version this replay cannot use, naming both values."""
-    manifest = record.manifest
-    problems: list[str] = []
-    if calendar.calendar_version != manifest.calendar_version:
-        problems.append(
-            f"{CALENDAR}: the retained calendar is {calendar.calendar_version!r}, the record "
-            f"names {manifest.calendar_version!r}"
-        )
-    installed = tzdata_version()
-    if installed != manifest.tzdata_version:
-        problems.append(
-            f"tzdata: the record names release {manifest.tzdata_version!r}, this checkout ships "
-            f"{installed!r}; the recorded time-zone data is unavailable"
-        )
-    return problems
+def _unavailable_tzdata(record: RunRecord) -> list[str]:
+    """The recorded tzdata release when this checkout cannot supply it, naming both values."""
+    recorded = record.manifest.tzdata_version
+    try:
+        installed = tzdata_version()
+    except TimePolicyError as error:
+        return [f"tzdata: the record names release {recorded!r}; {error}"]
+    if installed != recorded:
+        return [
+            f"tzdata: the record names release {recorded!r}, this checkout ships {installed!r}; "
+            "the recorded time-zone data is unavailable"
+        ]
+    return []
 
 
 def evaluate_recorded_inputs(

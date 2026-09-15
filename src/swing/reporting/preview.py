@@ -9,7 +9,9 @@ when `read_side`, the reader of `swing verify`, accepts it too and the served `r
 the one its record names. Any other path is 404 and there is no directory listing, so `.env`,
 the repository root or a parent directory is never served. A directory that is not a complete
 set gets the static placeholder instead, and the command says that the placeholder proves
-nothing about the demo. A port it cannot listen on is one line on stderr and exit 1.
+nothing about the demo and names why `read_side` refuses the directory, if it does (a set
+written before #7 holds a `run-record-v1` run.json). A port it cannot listen on is one line on
+stderr and exit 1.
 """
 
 import argparse
@@ -67,6 +69,18 @@ def read_complete_set(directory: Path) -> dict[str, bytes] | None:
     if served_hash != side.result_hash:
         return None
     return files
+
+
+def refusal(directory: Path) -> str | None:
+    """Why `read_side` refuses the directory, for the placeholder line; None when it accepts
+    it or cannot say (an unreadable directory)."""
+    try:
+        read_side(directory)
+    except ArtifactError as error:
+        return str(error)
+    except OSError:
+        return None
+    return None
 
 
 def _read_members(directory: Path) -> dict[str, bytes] | None:
@@ -177,9 +191,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             flush=True,
         )
     else:
+        # !r escapes what a record's text could carry, as runs.printable_text does
+        reason = refusal(arguments.directory)
+        why = "" if reason is None else f" ({reason!r})"
         print(
-            f"{arguments.directory} holds no complete artifact set: serving the placeholder at "
-            f"http://{LOOPBACK}:{server.server_port}/, which proves nothing about the demo",
+            f"{arguments.directory} holds no complete artifact set{why}: serving the "
+            f"placeholder at http://{LOOPBACK}:{server.server_port}/, which proves nothing "
+            "about the demo",
             flush=True,
         )
     try:
