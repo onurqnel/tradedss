@@ -282,9 +282,10 @@ Verification responsibilities live in separate places:
 - [`tests/typecheck/`](../typecheck/) verifies the raw/computed type boundary
   with the strict mypy check inside `make check`.
 - [`web/playwright.config.ts`](../../web/playwright.config.ts) defines the real
-  FastAPI/proxy and desktop/mobile environment for `make web-test`. The
-  `web/tests/` directory it expects does not currently exist; test listing
-  returns zero scenarios.
+  FastAPI/proxy and desktop/mobile environment for `make web-test`;
+  [`web/tests/health.spec.ts`](../../web/tests/health.spec.ts) runs the health
+  view's states on both (#8). A browser pass is never evidence of numeric
+  correctness.
 
 These checks do not prove return, indicator, candidate ranking, or replay
 correctness. When the numeric implementation arrives, the independent reference

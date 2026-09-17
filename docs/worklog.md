@@ -57,3 +57,6 @@ run they belong to. The current setup guide is in
 | 2026-09-15 | [Issue #13: review of the uncommitted tree and the owner's fixes](worklog/2026-09-15-issue-13-review-and-fixes.md) |
 | 2026-09-15 | [Local database to 0006 and the demo set rewritten as `run-record-v3`](worklog/2026-09-15-local-db-0006-and-demo.md) |
 | 2026-09-15 | [Project assessment by ten agents and the second-opinion prompt](worklog/2026-09-15-project-assessment.md) |
+| 2026-09-16 | [Issue #8: the Playwright browser scenarios under `web/tests/`](worklog/2026-09-16-issue-8-browser-scenarios.md) |
+| 2026-09-17 | [Issue #8: tighter retry and timeout checks, and the database run](worklog/2026-09-17-issue-8-retry-and-timeout-checks.md) |
+| 2026-09-17 | [Issue #8: correctness review of the uncommitted tree and the owner's fixes](worklog/2026-09-17-issue-8-review-and-fixes.md) |

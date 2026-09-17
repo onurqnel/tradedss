@@ -259,19 +259,38 @@ loopback and proves nothing about the application.
 
 ## Browser tests
 
-The Playwright configuration exists, but `web/tests/` does not, so `make
-web-test` starts the API server and then exits non-zero with
-`Error: No tests found`. The scenarios are tracked in
-[#8](https://github.com/onurqnel/swing-trade/issues/8); the earlier passing
-scenarios are history recorded in the
-[worklog](worklog/2026-09-07-presentation-skeleton.md), not current coverage.
+[`web/tests/health.spec.ts`](../web/tests/health.spec.ts) holds six scenarios
+([#8](https://github.com/onurqnel/swing-trade/issues/8)), each run on the
+`desktop` and the `mobile` (375×812) project, so 12 tests:
 
-Once scenarios exist, install Chromium with
-`npm --prefix web exec -- playwright install chromium` and run `make web-test`.
+- the real API through the Vite proxy: the `/api/health` response is exactly
+  `status=ok`, `scope=api`, `mode=scaffold` and the page shows "API connection
+  active";
+- an HTTP 500 and an aborted request, each routed with `page.route`: "API
+  connection failed"; the retry is held until "Checking connection" with the
+  refresh button disabled is seen, then the real API must answer it with HTTP
+  200 and the page shows "API connection active". That held retry runs twice,
+  the second time from the connected state;
+- malformed JSON and a wrong field type: "API connection failed";
+- a response that never arrives: "Checking connection" with the refresh button
+  disabled, then "API connection failed"; the browser must cancel the request
+  between 4.5 and 5.5 s after it was routed, and a retry after that recovers as
+  above, so this test takes about 6 s.
+
+Every state the suite waits for is also checked for no horizontal overflow
+(`scrollWidth <= clientWidth`), for no digit in the text of `#root`
+(attributes are not read) and for the eight static no-data strings, because the
+scaffold shows no price, count or timestamp and must not claim data in any
+state.
+
+Install Chromium once with
+`npm --prefix web exec -- playwright install chromium`, then run `make web-test`.
 Playwright starts the API with the `.venv` Python on port 18001 and Vite on
 15173, stops both afterwards and never reuses a running server, so both ports
 must be free (`API_PORT` and `WEB_PORT` affect only the development commands).
-Output goes to `web/test-results/`; presentation tests do not verify the engine.
+A pass ends with `12 passed` and exit 0. `Error: No tests found`, a skipped or
+a missing test is a failure. Output goes to `web/test-results/`. Presentation
+tests do not verify the engine.
 
 ## Compose and tool overrides
 

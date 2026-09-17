@@ -43,7 +43,7 @@ verification runs are in the [worklog](worklog.md).
 | FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
 | React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
 | Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
-| Playwright | Desktop and mobile configuration against the real local API/proxy. `web/tests/` does not exist in the working tree ([#8](https://github.com/onurqnel/swing-trade/issues/8)); an earlier passing run is history, not current coverage. |
+| Playwright | Desktop and mobile configuration against the real local API/proxy. `web/tests/health.spec.ts` runs six scenarios on both projects ([#8](https://github.com/onurqnel/swing-trade/issues/8), "Browser scenarios" below); `make web-test` stays outside CI. |
 | Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
 | Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
 
@@ -1732,3 +1732,59 @@ Status: implemented and verified on 2026-09-15
 [worklog entry](worklog/2026-09-15-issue-13-review-and-fixes.md)). The #4 and #12 hand
 literals (the event key `1aa36508…` and the lineage hash `6d7849ad…`) and the demo result hash
 are unchanged; the configuration literal changed as recorded above.
+
+## Browser scenarios (2026-09-16, issue #8)
+
+**Decision:** issue #8 adds the Playwright suite `web/tests/health.spec.ts` for the
+presentation skeleton. The owner's current-scope comment of 2026-09-14 holds where the
+issue body differs: the UI has three states ("Checking connection", "API connection
+active", "API connection failed"), the timeout ends in the failed state, and the scenarios
+assert labels, because the JSON fields are not rendered. Four choices were put to the owner
+on 2026-09-16 and taken, each the recommended option. Trigger: decisions the design leaves
+open are taken. No scope enters or leaves Deferred, and the Minimum CI decision keeps
+`make web-test` out of CI.
+
+- **No horizontal overflow (decision 1).** Every scenario asserts
+  `document.documentElement.scrollWidth <= clientWidth` after each state it reaches, on
+  both projects, so the 375-px `mobile` project checks every state.
+- **Red evidence (decision 2).** The UI existed before its tests, so each scenario's red
+  is an in-browser mutant. A scratch Playwright configuration outside the repository runs
+  the real spec. `page.route` serves Vite's transformed `/src/api/client.ts`, `/src/App.tsx`
+  or `/src/styles.css` with one string replaced. Each mutant must fail its scenarios, and an
+  identity mutant must pass. No repository file is edited, and the harness is not kept.
+- **The real response (decision 3).** The happy path installs no route. It asserts the
+  `/api/health` response through the Vite proxy (HTTP 200, exactly `status=ok`,
+  `scope=api`, `mode=scaffold`) besides the label. The eight static no-data strings are
+  asserted in every state the suite waits for, not only on the happy path: the review of
+  2026-09-17 showed that a failed state claiming cached data passed all 12 tests, so the
+  check moved into the per-state helper next to the overflow and digit checks.
+- **No number on screen (decision 4).** Every state asserts that the text of `#root`
+  contains no digit; attributes, input values and anything mounted outside `#root` are not
+  read. The scaffold renders none, so a fabricated price, count or timestamp rendered as
+  text fails the suite. The assertion has to change when real results arrive.
+- **Defaults taken without a question.**
+  - The failure scenario runs twice, as an HTTP 500 and as an aborted request. The 500
+    carries a valid health body, so only the `response.ok` check fails it. The retry is
+    held in a route handler until "Checking connection" and the disabled refresh button
+    are seen; the handler then continues it to the real API, which must answer HTTP 200,
+    and the page must show "API connection active". Since the review of 2026-09-17 the
+    held retry runs a second time, from the connected state, because a refresh that works
+    only once and a button disabled once connected both passed all 12 tests.
+  - The invalid-response scenario also runs twice: malformed JSON, and a valid body with
+    `mode: 1`.
+  - The stalled response never settles. It must show "Checking connection" with the refresh
+    button disabled, then the failed label. The browser must cancel the request more than
+    4 500 ms and less than 5 500 ms after its route handler ran, measured with
+    `performance.now()` on the last routed request, because React's development StrictMode
+    cancels the first one at once. The review replaced the planned bound (at least 5 000 ms
+    from the start of `goto`), which a 4-second timeout could pass. After the timeout the
+    same held retry must recover; it starts more than 5 s after the page loaded, so each
+    attempt needs a timeout of its own.
+
+Status: implemented and verified on 2026-09-16
+([worklog entry](worklog/2026-09-16-issue-8-browser-scenarios.md)); the retry and timeout
+checks were tightened on 2026-09-17
+([worklog entry](worklog/2026-09-17-issue-8-retry-and-timeout-checks.md)), and the review of
+the same day added the no-data check to every state and the second retry
+([worklog entry](worklog/2026-09-17-issue-8-review-and-fixes.md)). A browser pass is
+not evidence of numeric correctness.

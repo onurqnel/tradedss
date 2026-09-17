@@ -84,10 +84,8 @@ small CLI module (#1); `fixtures/demo/manifest.json` and the dataset (#2);
 #7's proposed calendar contract; `web/tests/` (#8); behaviour tests under
 `tests/reference/` (#1–#6); run artifacts under the ignored `artifacts/`.
 
-Of the paths to be created, only `web/tests/` is still absent on 2026-09-15
-(`calendars/nyse-v1.json` arrived with #7); `web/tests/` is configured in
-`web/playwright.config.ts`, and `make web-test` reports `Error: No tests found`
-(#8). Implementation state is recorded in the
+All the paths to be created exist on 2026-09-16: `calendars/nyse-v1.json`
+arrived with #7 and `web/tests/` with #8. Implementation state is recorded in the
 [ADR](../architecture-decisions.md) and the [worklog](../worklog.md).
 
 ## Acceptance criteria
@@ -227,7 +225,7 @@ None of these decisions blocks the work order: the MVP runs with no paid service
   file numbers 1–5 daily / 6 intraday, settled on 2026-09-09 (ADR, "Stage
   count"): #3's title is corrected to stages 1–5 of the six-stage funnel.
 - `calendars/nyse-<version>.json` and `[project.scripts]` in the layout come
-  from #7 and #1; the measured `No tests found` evidence from #8.
+  from #7 and #1.
 - Schedule estimates dropped; only the ordering of the work is kept.
 - "Unverified" renders the Turkish marker per the glossary; "trust boundary"
   renders the check list's boundary term after `tests/typecheck/`.
