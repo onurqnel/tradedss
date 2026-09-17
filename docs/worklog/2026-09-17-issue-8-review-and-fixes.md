@@ -151,6 +151,10 @@
 | `git diff --check` | 0 | no whitespace error |
 | relative-link check over the eight changed Markdown files (inline Python); trailing-space grep over them and the spec | 0; 1 | 132 links, 1 reported missing: the utc-v1 grammar `(Z\|+hh:mm\|-hh:mm)` in the ADR, text rather than a link; no match |
 | `ss -ltn` for 18001 and 15173 after the runs | 0 | no listener |
+| on the owner's ask: `git push origin main` | 0 | `c192ac6..932007e  main -> main` |
+| `gh run watch 35270244811 --exit-status` | 0 | `make check: success`; `All checks passed!`, `161 files already formatted`, `Success: no issues found in 84 source files`, `719 passed, 102 skipped in 36.99s` |
+| `gh issue close 8 --comment …` | 0 | `Closed issue onurqnel/swing-trade#8`; `CLOSED 2026-09-17T20:22:34Z` |
+| after the row flip and these rows: `make check`; `git diff --check` | 0; 0 | Ruff `All checks passed!`, `161 files already formatted`, mypy `Success: no issues found in 84 source files`, Prettier clean; no whitespace error |
 
 ## Not done
 
@@ -177,4 +181,10 @@
 - **The mutant harness** stays in the session scratchpad, which is wiped between sessions.
   Decision 2 keeps it out of the repository; this entry holds its tables and its commands.
 - **`ponytail:` markers:** none added.
-- **Commit, push, CI, closing #8 and work-order row M1-04:** the owner decides.
+- **Nothing:** on the owner's ask, the work was committed as `8dd483c` (the suite) and
+  `932007e` (the records) and pushed as `c192ac6..932007e`. CI run 35270244811 finished
+  success: `make check` clean with `161 files already formatted` and mypy
+  `Success: no issues found in 84 source files`, and `make test` `719 passed, 102 skipped`,
+  the skips being the PostgreSQL tests, since CI has no database service. Issue #8 was
+  closed with a summary comment, and work-order row M1-04 now reads `closed`. This commit
+  records all of them.
