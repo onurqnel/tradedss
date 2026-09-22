@@ -23,6 +23,7 @@ from swing.calculation.contracts import (
     make_bar_revision,
     make_dataset_manifest,
     make_identifier_history,
+    make_ingestion_attempt,
     make_instrument,
     make_market_session,
     make_raw_object_ref,
@@ -39,6 +40,7 @@ from swing.calculation.numeric import (
 from swing.calculation.timebase import TimePolicyError
 from swing.calculation.types import (
     BarRevision,
+    InputKind,
     PriceBasis,
     QualityStatus,
     RunMode,
@@ -511,3 +513,36 @@ def test_the_logical_key_separator_is_refused_inside_its_parts() -> None:
                 numeric_policy_version="decimal-v1",
                 time_policy_version="utc-v1",
             )
+
+
+def test_an_ingestion_attempt_names_its_input_kind_from_the_vocabulary() -> None:
+    """Issue #14: the attempt row names a kind of `InputKind`, so a loader cannot record a kind
+    the manifest contract would refuse; the text `bar_file` maps onto the member."""
+    attempt = make_ingestion_attempt(
+        raw_object_hash=HEX64_ZERO,
+        input_kind="bar_file",
+        feed="fixture",
+        grammar_version="fixture-csv-v1",
+        started_at=RECEIVED,
+        finished_at=READY,
+        status="succeeded",
+        rows_read=1,
+        revisions_inserted=1,
+        revisions_existing=0,
+        error=None,
+    )
+    assert attempt.input_kind is InputKind.BAR_FILE
+    with pytest.raises(ContractError, match="input_kind"):
+        make_ingestion_attempt(
+            raw_object_hash=HEX64_ZERO,
+            input_kind="bar_files",
+            feed="fixture",
+            grammar_version="fixture-csv-v1",
+            started_at=RECEIVED,
+            finished_at=READY,
+            status="succeeded",
+            rows_read=1,
+            revisions_inserted=1,
+            revisions_existing=0,
+            error=None,
+        )

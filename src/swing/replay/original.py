@@ -20,7 +20,7 @@ record made from a dirty tree matches no revision.
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, final
+from typing import Final, assert_never, final
 
 from swing.calculation.contracts import CANONICAL_OUTPUT_CONTRACT_VERSION, ContractError
 from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
@@ -38,6 +38,7 @@ from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
     EvaluationResult,
+    InputKind,
     Instrument,
     ReclaimInputs,
     RunMode,
@@ -183,16 +184,22 @@ def resolve_recorded_inputs(
     for item in record.dataset_manifest.inputs:
         data = payloads[(item.input_kind, item.input_ref, item.content_hash)]
         try:
-            if item.input_kind == "instrument_file":
-                instruments.extend(parse_instrument_file(data))
-            elif item.input_kind == "sector_membership_file":
-                memberships.extend(parse_sector_membership_file(data))
-            elif item.input_kind == "bar_file":
-                bars.extend(
-                    parse_bar_file(data, feed=configuration.feed, raw_object_hash=item.content_hash)
-                )
-            # identifier_history_file, note and claim (the rest of DATASET_INPUT_KINDS) are
-            # retained and resolved for the evidence to be complete, never engine inputs
+            match item.input_kind:
+                case InputKind.INSTRUMENT_FILE:
+                    instruments.extend(parse_instrument_file(data))
+                case InputKind.SECTOR_MEMBERSHIP_FILE:
+                    memberships.extend(parse_sector_membership_file(data))
+                case InputKind.BAR_FILE:
+                    bars.extend(
+                        parse_bar_file(
+                            data, feed=configuration.feed, raw_object_hash=item.content_hash
+                        )
+                    )
+                case InputKind.IDENTIFIER_HISTORY_FILE | InputKind.NOTE | InputKind.CLAIM:
+                    # retained and resolved for the evidence to be complete, never engine inputs
+                    pass
+                case _:
+                    assert_never(item.input_kind)
         except _PARSE_ERRORS as error:
             problems.append(f"{item.input_kind} {item.input_ref}: {error}")
     sessions: tuple[SessionWindow, ...] = ()

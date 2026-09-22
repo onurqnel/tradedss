@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, Final, final
+from typing import Any, Final, assert_never, final
 
 import psycopg
 from jsonschema import Draft202012Validator, SchemaError
@@ -38,7 +38,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
-from swing.calculation.types import DatasetManifest, SourceRecord
+from swing.calculation.types import DatasetManifest, InputKind, SourceRecord
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.database import (
     StoredRecordConflict,
@@ -86,15 +86,15 @@ class InputKindSpec:
 
 # One descriptor per input kind, in load order: rows reference earlier rows (bars need
 # instruments, a claim needs its note). Reports go back in manifest order.
-INPUT_KINDS: Final[Mapping[str, InputKindSpec]] = {
-    "instrument_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
-    "identifier_history_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
-    "sector_membership_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
-    "bar_file": InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
-    "note": InputKindSpec("text/markdown", NOTE_GRAMMAR_VERSION),
-    "claim": InputKindSpec("application/json", None),
+INPUT_KINDS: Final[Mapping[InputKind, InputKindSpec]] = {
+    InputKind.INSTRUMENT_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    InputKind.IDENTIFIER_HISTORY_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    InputKind.SECTOR_MEMBERSHIP_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    InputKind.BAR_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    InputKind.NOTE: InputKindSpec("text/markdown", NOTE_GRAMMAR_VERSION),
+    InputKind.CLAIM: InputKindSpec("application/json", None),
 }
-MEDIA_TYPES: Final[Mapping[str, str]] = {
+MEDIA_TYPES: Final[Mapping[InputKind, str]] = {
     kind: spec.media_type for kind, spec in INPUT_KINDS.items()
 }
 _ERROR_TEXT_LIMIT: Final = 2000
@@ -122,7 +122,7 @@ class IngestionError(Exception):
 @final
 @dataclass(frozen=True, slots=True)
 class InputReport:
-    input_kind: str
+    input_kind: InputKind
     input_ref: str
     content_hash: str
     rows_read: int
@@ -282,7 +282,7 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
                 f"{item.input_ref}: ready_at precedes received_at in the manifest metadata"
             )
         receipts[item.input_ref] = InputReceipt(received_at, ready_at)
-    for name, kind in ((text.note_ref, "note"), (text.claim_ref, "claim")):
+    for name, kind in ((text.note_ref, InputKind.NOTE), (text.claim_ref, InputKind.CLAIM)):
         if refs.get(name) != kind:
             raise IngestionError(
                 f"manifest {path} names {name} in fixture.text but not as a {kind} input"
@@ -423,7 +423,7 @@ def ingest_dataset(
                 input_ref=item.input_ref,
                 uri=_uri(manifest, item.input_ref),
                 provider=manifest.feed,
-                feed=manifest.feed if kind == "bar_file" else None,
+                feed=manifest.feed if kind is InputKind.BAR_FILE else None,
                 grammar_version=grammar[kind],
                 received_at=receipt.received_at,
                 ready_at=receipt.ready_at,
@@ -463,7 +463,7 @@ def ingest_bar_file(
         connection,
         archive,
         data,
-        input_kind="bar_file",
+        input_kind=InputKind.BAR_FILE,
         input_ref=uri if input_ref is None else input_ref,
         uri=uri,
         provider=feed,
@@ -480,7 +480,7 @@ def _ingest_input(
     archive: RawArchive,
     data: bytes,
     *,
-    input_kind: str,
+    input_kind: InputKind,
     input_ref: str,
     uri: str,
     provider: str,
@@ -571,7 +571,7 @@ def _error_text(error: BaseException) -> str:
 
 
 def _loader_for(
-    kind: str,
+    kind: InputKind,
     *,
     loaded: LoadedManifest,
     validator: Draft202012Validator,
@@ -579,33 +579,34 @@ def _loader_for(
     receipt: InputReceipt,
 ) -> Loader:
     match kind:
-        case "instrument_file":
+        case InputKind.INSTRUMENT_FILE:
             return lambda connection, data, _hash: _counts(
                 [ensure_instrument(connection, row) for row in parse_instrument_file(data)]
             )
-        case "identifier_history_file":
+        case InputKind.IDENTIFIER_HISTORY_FILE:
             return lambda connection, data, _hash: _counts(
                 [
                     insert_identifier_history(connection, row)
                     for row in parse_identifier_history_file(data)
                 ]
             )
-        case "sector_membership_file":
+        case InputKind.SECTOR_MEMBERSHIP_FILE:
             return lambda connection, data, _hash: _counts(
                 [
                     insert_sector_membership(connection, row)
                     for row in parse_sector_membership_file(data)
                 ]
             )
-        case "bar_file":
+        case InputKind.BAR_FILE:
             return _bar_loader(
                 loaded.manifest.feed, received_at=receipt.received_at, ready_at=receipt.ready_at
             )
-        case "note":
+        case InputKind.NOTE:
             return _note_loader(loaded.text)
-        case "claim":
+        case InputKind.CLAIM:
             return _claim_loader(loaded.text, validator, payloads[loaded.text.note_ref])
-    raise IngestionError(f"unknown input kind {kind!r}")
+        case _:
+            assert_never(kind)
 
 
 def _bar_loader(feed: str, *, received_at: datetime, ready_at: datetime) -> Loader:
@@ -707,7 +708,7 @@ def _read_and_check_inputs(loaded: LoadedManifest) -> dict[str, bytes]:
     return payloads
 
 
-def _in_receipt_order(loaded: LoadedManifest, kind: str) -> list[Any]:
+def _in_receipt_order(loaded: LoadedManifest, kind: InputKind) -> list[Any]:
     """The inputs of one kind ordered as they were received, then ready, then by manifest."""
     position = {item.input_ref: index for index, item in enumerate(loaded.manifest.inputs)}
     return sorted(

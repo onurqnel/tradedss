@@ -28,6 +28,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.numeric import numeric_localcontext
 from swing.calculation.timebase import canonical_instant_text
+from swing.calculation.types import InputKind
 from swing.ingestion.dataset import MEDIA_TYPES
 from swing.ingestion.market_data import BAR_COLUMNS
 
@@ -624,7 +625,7 @@ def generate(output: Path) -> None:
     """Write the whole dataset under `output`; identical parameters give identical bytes."""
     output.mkdir(parents=True, exist_ok=True)
     files: dict[str, bytes] = {}
-    kinds: dict[str, str] = {}
+    kinds: dict[str, InputKind] = {}
     receipts: dict[str, tuple[datetime, datetime, str]] = {}
     instruments = build_instruments()
 
@@ -651,7 +652,7 @@ def generate(output: Path) -> None:
         ("instrument_id", "instrument_type", "currency", "issuer_name"),
         [(s.instrument_id, s.instrument_type, "USD", s.issuer_name) for s in instruments],
     )
-    kinds["instruments/instruments.csv"] = "instrument_file"
+    kinds["instruments/instruments.csv"] = InputKind.INSTRUMENT_FILE
     files["instruments/identifier_history.csv"] = csv_bytes(
         (
             "instrument_id",
@@ -677,7 +678,7 @@ def generate(output: Path) -> None:
             for s in instruments
         ],
     )
-    kinds["instruments/identifier_history.csv"] = "identifier_history_file"
+    kinds["instruments/identifier_history.csv"] = InputKind.IDENTIFIER_HISTORY_FILE
     files["instruments/sector_membership.csv"] = csv_bytes(
         (
             "instrument_id",
@@ -702,7 +703,7 @@ def generate(output: Path) -> None:
             if s.sector is not None
         ],
     )
-    kinds["instruments/sector_membership.csv"] = "sector_membership_file"
+    kinds["instruments/sector_membership.csv"] = InputKind.SECTOR_MEMBERSHIP_FILE
     instrument_receipt = datetime(2025, 8, 14, 12, 0, tzinfo=UTC)
     for name in list(kinds):
         receipts[name] = (
@@ -736,7 +737,7 @@ def generate(output: Path) -> None:
                 last_ready = session.close_at + READY_AFTER_END
             name = f"bars/daily/{spec.instrument_id}.{basis}.csv"
             files[name] = csv_bytes(BAR_COLUMNS, rows)
-            kinds[name] = "bar_file"
+            kinds[name] = InputKind.BAR_FILE
             assert last_ready is not None
             receipts[name] = (
                 last_ready,
@@ -758,7 +759,7 @@ def generate(output: Path) -> None:
     for basis in BASES:
         name = f"bars/next_session/daily.{basis}.csv"
         files[name] = csv_bytes(BAR_COLUMNS, next_rows[basis])
-        kinds[name] = "bar_file"
+        kinds[name] = InputKind.BAR_FILE
         ready = SESSIONS[NEXT_INDEX].close_at + READY_AFTER_END
         receipts[name] = (
             ready,
@@ -776,7 +777,7 @@ def generate(output: Path) -> None:
         ]
         name = f"bars/minute/{instrument_id}.{session.day.isoformat()}.csv"
         files[name] = csv_bytes(BAR_COLUMNS, rows)
-        kinds[name] = "bar_file"
+        kinds[name] = InputKind.BAR_FILE
         ready = minutes[-1].start + timedelta(minutes=1) + READY_AFTER_END
         receipts[name] = (
             ready,
@@ -804,7 +805,7 @@ def generate(output: Path) -> None:
             )
         ],
     )
-    kinds[name] = "bar_file"
+    kinds[name] = InputKind.BAR_FILE
     receipts[name] = (
         snapshot_seen,
         snapshot_seen,
@@ -888,7 +889,7 @@ def generate(output: Path) -> None:
 
     # Text slice.
     files["text/note-0001.md"] = NOTE_TEXT.encode("utf-8")
-    kinds["text/note-0001.md"] = "note"
+    kinds["text/note-0001.md"] = InputKind.NOTE
     note_received = datetime(2026, 8, 28, 1, 12, tzinfo=UTC)
     receipts["text/note-0001.md"] = (
         note_received,
@@ -898,7 +899,7 @@ def generate(output: Path) -> None:
     files["text/note-0001.claim.json"] = (json.dumps(CLAIM_PAYLOAD, indent=2) + "\n").encode(
         "utf-8"
     )
-    kinds["text/note-0001.claim.json"] = "claim"
+    kinds["text/note-0001.claim.json"] = InputKind.CLAIM
     claim_received = datetime(2026, 8, 28, 1, 13, tzinfo=UTC)
     receipts["text/note-0001.claim.json"] = (
         claim_received,
@@ -977,7 +978,7 @@ def generate(output: Path) -> None:
         },
         "later_revisions": [
             {
-                "input_kind": "bar_file",
+                "input_kind": InputKind.BAR_FILE,
                 "input_ref": correction_name,
                 "content_hash": sha256_hex(files[correction_name]),
                 "received_at": canonical_instant_text(correction_seen),

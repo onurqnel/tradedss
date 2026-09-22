@@ -15,7 +15,6 @@ from conftest import in_a_small_stack
 
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
-    DATASET_INPUT_KINDS,
     CanonicalValue,
     ContractError,
     calculation_run_manifest_document,
@@ -26,7 +25,7 @@ from swing.calculation.contracts import (
     make_dataset_manifest_input,
     sha256_hex,
 )
-from swing.calculation.types import CalculationRunManifest, DatasetManifest, RunMode
+from swing.calculation.types import CalculationRunManifest, DatasetManifest, InputKind, RunMode
 from swing.ingestion.dataset import INPUT_KINDS, IngestionError, load_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -159,7 +158,8 @@ def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
 
 
 def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() -> None:
-    """Issue #12: one vocabulary, owned by the contract; a loaded record cannot bypass it."""
+    """Issue #12: one vocabulary; a loaded record cannot bypass it. Since #14 the vocabulary
+    is `types.InputKind`, pinned here against the schema enum and the ingestion table."""
     kinds = frozenset(
         {
             "instrument_file",
@@ -170,7 +170,7 @@ def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() 
             "claim",
         }
     )
-    assert DATASET_INPUT_KINDS == kinds
+    assert frozenset(InputKind) == kinds
     assert set(INPUT_KINDS) == kinds
     schema = json.loads(
         (ROOT / "schemas" / "dataset-manifest.schema.json").read_text(encoding="utf-8")
@@ -185,6 +185,19 @@ def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() 
         make_dataset_manifest_input(
             input_kind="bar_files", input_ref=BAR_REF, content_hash=BAR_HASH
         )
+
+
+def test_a_manifest_input_carries_the_input_kind_member() -> None:
+    """Issue #14: text from a manifest file or a run record maps onto the `InputKind` member,
+    and the member itself is accepted, so one input has one identity whichever way it enters."""
+    from_text = make_dataset_manifest_input(
+        input_kind="bar_file", input_ref=BAR_REF, content_hash=BAR_HASH
+    )
+    assert from_text.input_kind is InputKind.BAR_FILE
+    from_member = make_dataset_manifest_input(
+        input_kind=InputKind.BAR_FILE, input_ref=BAR_REF, content_hash=BAR_HASH
+    )
+    assert from_member == from_text
 
 
 def test_dataset_manifest_sorts_members_and_rejects_duplicates() -> None:

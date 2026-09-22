@@ -59,3 +59,4 @@ strict = true
 files = ["src", "scripts", "tests/typecheck", "tests/reference"]
 mypy_path = "src"
 warn_unused_ignores = true
+enable_error_code = ["exhaustive-match"]

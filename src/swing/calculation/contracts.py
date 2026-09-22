@@ -42,6 +42,7 @@ from swing.calculation.types import (
     ExtractionRun,
     IdentifierHistory,
     IngestionAttempt,
+    InputKind,
     Instrument,
     MarketSession,
     PriceBasis,
@@ -68,20 +69,6 @@ _MIN_EXPONENT: Final = int(CONTRACT_QUANTUM.as_tuple().exponent)
 refused at the boundary, the ingestion grammar's bound applied to every constructor caller."""
 _KEY_SEPARATOR: Final = "|"
 """The join of `bar_logical_key_text`; no key part may contain it, so the text is injective."""
-
-DATASET_INPUT_KINDS: Final = frozenset(
-    {
-        "instrument_file",
-        "identifier_history_file",
-        "sector_membership_file",
-        "bar_file",
-        "note",
-        "claim",
-    }
-)
-"""The `input_kind` vocabulary of `schemas/dataset-manifest.schema.json`, owned here since
-issue #12 so that a loaded run record cannot name a kind the replay would resolve and never
-parse; `swing.ingestion.dataset.INPUT_KINDS` maps the same names to their media types."""
 
 
 class ContractError(ValueError):
@@ -435,16 +422,12 @@ def make_corporate_action_revision(
 
 
 def make_dataset_manifest_input(
-    *, input_kind: str, input_ref: str, content_hash: str
+    *, input_kind: InputKind | str, input_ref: str, content_hash: str
 ) -> DatasetManifestInput:
-    """`input_kind` is one of `DATASET_INPUT_KINDS`; the schema enum guards only files."""
-    kind = require_text("input_kind", input_kind)
-    if kind not in DATASET_INPUT_KINDS:
-        raise ContractError(
-            f"input_kind must be one of {sorted(DATASET_INPUT_KINDS)}, not {kind!r}"
-        )
+    """`input_kind` maps onto `InputKind` (the text of a manifest file or a run record, or the
+    member itself); anything else is a `ContractError`. The schema enum guards only files."""
     return DatasetManifestInput(
-        input_kind=kind,
+        input_kind=_vocabulary(InputKind, "input_kind", input_kind),
         input_ref=require_text("input_ref", input_ref),
         content_hash=require_sha256("content_hash", content_hash),
     )
@@ -701,7 +684,7 @@ def _receipt_window(received_at: datetime, ready_at: datetime) -> tuple[datetime
 def make_ingestion_attempt(
     *,
     raw_object_hash: str,
-    input_kind: str,
+    input_kind: InputKind | str,
     feed: str | None,
     grammar_version: str,
     started_at: datetime,
@@ -729,7 +712,7 @@ def make_ingestion_attempt(
             raise ContractError(f"{name} must be a non-negative int")
     return IngestionAttempt(
         raw_object_hash=require_sha256("raw_object_hash", raw_object_hash),
-        input_kind=require_text("input_kind", input_kind),
+        input_kind=_vocabulary(InputKind, "input_kind", input_kind),
         feed=optional_text("feed", feed),
         grammar_version=require_text("grammar_version", grammar_version),
         started_at=start,

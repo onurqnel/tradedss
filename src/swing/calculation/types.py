@@ -68,6 +68,18 @@ class SessionKind(StrEnum):
     HOLIDAY = "holiday"
 
 
+class InputKind(StrEnum):
+    """The `input_kind` vocabulary of `schemas/dataset-manifest.schema.json`, owned here since
+    issue #14: the schema enum, the ingestion table and both dispatches are pinned to it."""
+
+    INSTRUMENT_FILE = "instrument_file"
+    IDENTIFIER_HISTORY_FILE = "identifier_history_file"
+    SECTOR_MEMBERSHIP_FILE = "sector_membership_file"
+    BAR_FILE = "bar_file"
+    NOTE = "note"
+    CLAIM = "claim"
+
+
 class RunMode(IntEnum):
     """`calculation_run.run_mode`; the MVP writes only ORIGINAL (design 02, run modes)."""
 
@@ -206,7 +218,7 @@ class SetupInstance:
 @final
 @dataclass(frozen=True, slots=True)
 class DatasetManifestInput:
-    input_kind: str
+    input_kind: InputKind
     input_ref: str
     content_hash: str
 
@@ -257,7 +269,7 @@ class IngestionAttempt:
     """One attempt to load one raw object; a rejected file keeps its object and its error."""
 
     raw_object_hash: str
-    input_kind: str
+    input_kind: InputKind
     feed: str | None
     grammar_version: str
     started_at: datetime
