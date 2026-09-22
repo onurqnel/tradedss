@@ -196,6 +196,10 @@
 | after this entry and its index row: `make check` | 0 | Ruff `All checks passed!`, `164 files already formatted` (this entry is the 164th), mypy `Success: no issues found in 85 source files`, the config line, `All matched files use Prettier code style!` |
 | `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 1 | no whitespace error; exit 1 only because the sides differ |
 | relative-link check over the six changed Markdown files (inline Python); trailing-space grep over them | 0; 1 | 126 links, 1 reported missing: the utc-v1 grammar `(Z\|+hh:mm\|-hh:mm)` in the ADR, text rather than a link; no match |
+| on the owner's ask: `git push origin main` | 0 | `44b01a7..1e243ce  main -> main` |
+| `gh run watch 35739636247 --exit-status` | 0 | `All checks passed!`, `164 files already formatted`, `Success: no issues found in 85 source files`, `721 passed, 102 skipped in 38.03s` |
+| `gh issue close 14 --comment …` | 0 | `Closed issue onurqnel/swing-trade#14`; `CLOSED 2026-09-22T14:22:11Z` |
+| after the row flip and these rows: `make check`; `git diff --check` | 0; 0 | Ruff `All checks passed!`, `164 files already formatted`, mypy `Success: no issues found in 85 source files`, Prettier clean; no whitespace error |
 
 ## Not done
 
@@ -220,4 +224,10 @@
 - **The harness** stays in the session scratchpad, which is wiped between sessions; this
   entry holds its tables and commands.
 - **`ponytail:` markers:** none added.
-- **Commit, push, CI, closing #14 and work-order row M2-01:** the owner decides.
+- **Nothing:** on the owner's ask, the work was committed as `076e025` (the vocabulary) and
+  `1e243ce` (the records) and pushed as `44b01a7..1e243ce`. CI run 35739636247 finished
+  success: `make check` clean with `164 files already formatted` and mypy `Success: no issues
+  found in 85 source files`, and `make test` `721 passed, 102 skipped`, the skips being the
+  PostgreSQL tests, since CI has no database service. Issue #14 was closed with a summary
+  comment naming the kept wide type and the two surviving ingestion mutants, and work-order
+  row M2-01 now reads `closed`. This commit records all of them.
