@@ -33,7 +33,9 @@ This directory pins the contract policies and the #1 contracts:
   since #12 `make_bar_revision` refuses more than eight decimals or a value
   too wide to render, and a `|` in an instrument id or feed is refused as the
   logical-key separator by every constructor that names one; since #5 a
-  manifest nested too deeply to decode is an `IngestionError` naming the file.
+  manifest nested too deeply to decode is an `IngestionError` naming the file;
+  since #14 a manifest input and an ingestion attempt carry the `InputKind`
+  member, and `bar_files` is refused by both constructors.
 - `test_database_settings.py`, `test_migrations.py`, `test_core_storage.py`
   and `test_cli.py` verify the environment-only settings, the migration
   runner, the schema's round trips and constraints, and the `swing` entry
@@ -280,7 +282,9 @@ changes an existing expected value in the same change as the code it checks.
 Verification responsibilities live in separate places:
 
 - [`tests/typecheck/`](../typecheck/) verifies the raw/computed type boundary
-  with the strict mypy check inside `make check`.
+  (`trust_boundary.py`) and, since #14, that a `match` over `InputKind` must
+  handle every kind (`input_kind.py`), with the strict mypy check inside
+  `make check`.
 - [`web/playwright.config.ts`](../../web/playwright.config.ts) defines the real
   FastAPI/proxy and desktop/mobile environment for `make web-test`;
   [`web/tests/health.spec.ts`](../../web/tests/health.spec.ts) runs the health

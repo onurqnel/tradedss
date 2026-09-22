@@ -63,7 +63,7 @@ fixed decisions and their parameters.
 | [#7](https://github.com/onurqnel/swing-trade/issues/7) session calendar | 03, "Sessions and bars" | ADR utc-v1 |
 | [#13](https://github.com/onurqnel/swing-trade/issues/13) stage-6 completeness signal | 03 "Sessions and bars" (the completion wait), 02 | ADR "Closed-bar aggregation, the reclaim state machine and original replay (2026-09-13, issue #4)" and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", #7's calendar contract |
 | [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | ADR "Presentation skeleton" | `web/CLAUDE.md`, `web/playwright.config.ts` |
-| [#14](https://github.com/onurqnel/swing-trade/issues/14) input-kind vocabulary | 02, 04 | `schemas/dataset-manifest.schema.json`, ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)" |
+| [#14](https://github.com/onurqnel/swing-trade/issues/14) input-kind vocabulary | 02, 04 | `schemas/dataset-manifest.schema.json`, ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)" and ADR "One `InputKind` vocabulary (2026-09-22, issue #14)" |
 | [#15](https://github.com/onurqnel/swing-trade/issues/15) threshold and amount precision | 02, 03 | ADR decimal-v1 and ADR "Stage-6 and replay review follow-up (2026-09-13, issue #12)", `setups/README.md` |
 
 The working protocol for an issue (read order, measuring first, test first,

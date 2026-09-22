@@ -1788,3 +1788,63 @@ checks were tightened on 2026-09-17
 the same day added the no-data check to every state and the second retry
 ([worklog entry](worklog/2026-09-17-issue-8-review-and-fixes.md)). A browser pass is
 not evidence of numeric correctness.
+
+## One `InputKind` vocabulary (2026-09-22, issue #14)
+
+**Decision:** the six dataset input kinds are the members of `types.InputKind`, a `StrEnum`
+read through `contracts._vocabulary` like `Timeframe` and `PriceBasis`. Two statements of the
+#12 section above are superseded: the vocabulary's owner is `InputKind`, not
+`contracts.DATASET_INPUT_KINDS`, which is deleted; and a kind the replay resolver neither
+parses nor names as retained-only fails `make check`, instead of being a `ContractError`
+behind a runtime branch. No scope enters or leaves Deferred; every canonical byte is unchanged.
+
+- **One owner, five spellings.** `ingestion.dataset.INPUT_KINDS` (now
+  `Mapping[InputKind, InputKindSpec]`, `MEDIA_TYPES` likewise), the ingestion dispatch
+  `_loader_for`, the replay resolver `resolve_recorded_inputs` and the demo generator
+  `scripts/generate_demo_fixtures.py` spell every member from the enum, and the two
+  `contracts` constructors map text onto it; the schema enum of
+  `schemas/dataset-manifest.schema.json` is a string list that reads nothing. The #12 test
+  `test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table` pins the schema
+  enum and the table to `frozenset(InputKind)` against its hand literal; the table stays a
+  mapping, whose completeness mypy cannot prove (a `dict` literal with a missing key
+  type-checks, measured), so that test remains its guard.
+- **Exhaustive dispatch.** Both dispatches are a `match` over the members ending in
+  `case _: assert_never(...)`. The resolver parses `instrument_file`, `sector_membership_file`
+  and `bar_file` and names `identifier_history_file`, `note` and `claim` as retained-only in
+  one case; `_loader_for` has a loader per kind, and its runtime
+  `IngestionError("unknown input kind …")` fallback is gone. Measured with mypy 1.20.2: a kind
+  removed from either `match` is
+  `Argument 1 to "assert_never" has incompatible type "Literal[InputKind.CLAIM]"; expected "Never"  [arg-type]`
+  in the resolver and `"Literal[InputKind.NOTE]"` in the dispatch, and a member-expression
+  subject (`match item.input_kind:`) narrows like a name. `tests/typecheck/input_kind.py` keeps
+  the report honest: its one function omits one kind under `# type: ignore[arg-type]`, which
+  `warn_unused_ignores` reports as unused the moment mypy stops reporting the gap (measured
+  both ways); the resolver itself is the positive case, so the file mirrors no complete `match`.
+  Since the 2026-09-22 review, `enable_error_code = ["exhaustive-match"]` in `[tool.mypy]`
+  also reports a `match` over the enum with a case missing and no wildcard
+  (`Match statement has unhandled case for values of type "Literal[InputKind.CLAIM]"  [exhaustive-match]`,
+  measured), so AC2 does not rest on the `assert_never` line alone.
+- **Text enters at the contract.** `make_dataset_manifest_input` and `make_ingestion_attempt`
+  take `InputKind | str` and map it through `_vocabulary`; the manifest loader and the record
+  loader hand them JSON text as before, so `bar_files` is still a `ContractError` naming
+  `input_kind` and still a `RecordError` on load (the #12 `bar_files` assertions, unchanged).
+  `DatasetManifestInput`, `IngestionAttempt` and ingestion's `InputReport` carry the member;
+  reporting's `RawInput` keeps `str`, because it renders text and imports no vocabulary.
+- **Bytes unchanged.** A member renders as its value in `json.dumps`, an f-string and `str()`,
+  and hashes and compares as its value (measured), so the demo manifest hash `de0b542f…50b8`,
+  the hand literal `c48712a9…1c10`, every run-record document and the fixture tree
+  (`test_regeneration_reproduces_the_checked_in_tree_byte_for_byte`; `GENERATOR_VERSION` stays
+  `demo-fixtures-v1`) are as before. psycopg 3.3.5 selects its `str` dumpers for a member
+  (`StrDumperUnknown` for text, `StrBinaryDumper` for binary, both writing `bar_file`), so the
+  stored text of `dataset_manifest_input.input_kind` and `ingestion_attempt.input_kind` is
+  unchanged and no migration follows.
+- **Owner decisions (2026-09-22, one round, each the recommended option).** Delete
+  `DATASET_INPUT_KINDS` rather than keep it as `frozenset(InputKind)`; type the ingestion
+  attempt and the input report by `InputKind`; the generator spells the members; the AC2
+  evidence is the static case plus the recorded probe.
+
+Status: implemented and verified on 2026-09-22 (worklog entry of that date); no hash literal,
+fixture or migration changed. Sources:
+[`enum.StrEnum`](https://docs.python.org/3.14/library/enum.html#enum.StrEnum),
+[`typing.assert_never`](https://docs.python.org/3.14/library/typing.html#typing.assert_never),
+[mypy exhaustiveness checking](https://mypy.readthedocs.io/en/stable/literal_types.html#exhaustiveness-checking).

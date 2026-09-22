@@ -60,3 +60,5 @@ run they belong to. The current setup guide is in
 | 2026-09-16 | [Issue #8: the Playwright browser scenarios under `web/tests/`](worklog/2026-09-16-issue-8-browser-scenarios.md) |
 | 2026-09-17 | [Issue #8: tighter retry and timeout checks, and the database run](worklog/2026-09-17-issue-8-retry-and-timeout-checks.md) |
 | 2026-09-17 | [Issue #8: correctness review of the uncommitted tree and the owner's fixes](worklog/2026-09-17-issue-8-review-and-fixes.md) |
+| 2026-09-22 | [Issue #14: one `InputKind` vocabulary across the schema, ingestion and the contracts](worklog/2026-09-22-issue-14-input-kind-vocabulary.md) |
+| 2026-09-22 | [Issue #14: correctness review of the uncommitted tree and the owner's fixes](worklog/2026-09-22-issue-14-review-and-fixes.md) |
