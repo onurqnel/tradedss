@@ -3,11 +3,13 @@
 `setups/<setup_id>_<setup_version>.json` is read and schema-checked at the I/O boundary
 (`swing.infrastructure.setups`); this module validates the document a second time in code,
 reads every threshold through decimal-v1 (`to_policy_decimal` on decimal text, never a
-float), fixes the rounding and tie rules as enums, checks the cross-field rules the schema
-cannot express (a fast window is shorter than its slow window, approval fields are paired,
-validity is ordered) and recomputes `definition_hash` as the sha256 of the canonical JSON
-of the `definition` object. Rules live in the file; this module holds no threshold of its
-own.
+float) and refuses one with more than eight decimals or too wide to render (the schema
+`decimal` pattern's eight-decimal bound applied to a document built in code, and a width
+the schema does not bound; #15), fixes the rounding and tie rules as enums, checks the
+cross-field rules the schema cannot express (a fast window is shorter than its slow window,
+approval fields are paired, validity is ordered) and recomputes `definition_hash` as the
+sha256 of the canonical JSON of the `definition` object. Rules live in the file; this module
+holds no threshold of its own.
 """
 
 from collections.abc import Mapping
@@ -22,6 +24,7 @@ from swing.calculation.contracts import (
     ContractError,
     canonical_json_bytes,
     optional_text,
+    require_contract_decimals,
     require_text,
     sha256_hex,
 )
@@ -378,10 +381,12 @@ def _optional_instant(mapping: Mapping[str, object], key: str) -> datetime | Non
 
 
 def _decimal(name: str, value: str) -> Decimal:
+    """A threshold under decimal-v1: at most eight decimals and renderable at 28 digits (#15),
+    so the raw value the engine compares is the value the document shows."""
     try:
-        parsed = to_policy_decimal(MarketDecimalText(value))
+        parsed = require_contract_decimals(name, to_policy_decimal(MarketDecimalText(value)))
     except NumericPolicyError as error:
-        raise ContractError(f"{name} must be decimal text: {error}") from error
+        raise ContractError(f"{name} must be decimal text under decimal-v1: {error}") from error
     if parsed < 0:
         raise ContractError(f"{name} must not be negative")
     return parsed

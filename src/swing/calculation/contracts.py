@@ -65,8 +65,12 @@ type CanonicalValue = str | int | bool | None | list[CanonicalValue] | dict[str,
 _SHA256_HEX: Final = re.compile(r"^[0-9a-f]{64}$")
 _GIT_COMMIT_HEX: Final = re.compile(r"^[0-9a-f]{40}$")
 _MIN_EXPONENT: Final = int(CONTRACT_QUANTUM.as_tuple().exponent)
-"""The decimal-v1 quantum as an exponent (-8): a market value written with more decimals is
-refused at the boundary, the ingestion grammar's bound applied to every constructor caller."""
+"""The decimal-v1 quantum as an exponent (-8): a value written with more decimals is refused
+where it enters, the ingestion grammar's bound applied to OHLCV (`make_bar_revision`), the
+dividend amount (`make_corporate_action_revision`) and every setup threshold (`setup._decimal`,
+#15), so none of these three sites admits a finer value than the file grammars do, nor a wider
+one than decimal-v1 renders; a computed setup value (`make_setup_instance`) is quantized
+instead."""
 _KEY_SEPARATOR: Final = "|"
 """The join of `bar_logical_key_text`; no key part may contain it, so the text is injective."""
 
@@ -281,11 +285,11 @@ def make_bar_revision(
     end = to_utc_instant(interval_end)
     if end <= key.interval_start:
         raise ContractError("interval_end must be after interval_start")
-    open_value = _contract_decimals("open", to_policy_decimal(open_text))
-    high = _contract_decimals("high", to_policy_decimal(high_text))
-    low = _contract_decimals("low", to_policy_decimal(low_text))
-    close = _contract_decimals("close", to_policy_decimal(close_text))
-    volume = _contract_decimals("volume", to_policy_decimal(volume_text))
+    open_value = require_contract_decimals("open", to_policy_decimal(open_text))
+    high = require_contract_decimals("high", to_policy_decimal(high_text))
+    low = require_contract_decimals("low", to_policy_decimal(low_text))
+    close = require_contract_decimals("close", to_policy_decimal(close_text))
+    volume = require_contract_decimals("volume", to_policy_decimal(volume_text))
     if low > high:
         raise ContractError("low must not exceed high")
     if not (low <= open_value <= high and low <= close <= high):
@@ -386,13 +390,22 @@ def make_corporate_action_revision(
     known_at: datetime,
     source: str,
 ) -> CorporateActionRevision:
-    """A split names its share ratio and no amount; a cash dividend the reverse."""
+    """A split names its share ratio and no amount; a cash dividend the reverse.
+
+    The amount is bounded like OHLCV (#15): at most eight decimals and renderable at the
+    28-digit precision, so this constructor admits no finer value than the file grammar does
+    and no wider one than decimal-v1 renders.
+    """
     kind = _vocabulary(CorporateActionType, "action_type", action_type)
     _require_calendar_date("announced_date", announced_date)
     _require_calendar_date("effective_date", effective_date)
     if effective_date < announced_date:
         raise ContractError("effective_date must not precede announced_date")
-    amount = None if amount_text is None else to_policy_decimal(amount_text)
+    amount = (
+        None
+        if amount_text is None
+        else require_contract_decimals("amount", to_policy_decimal(amount_text))
+    )
     if kind is CorporateActionType.SPLIT:
         if ratio_numerator is None or ratio_denominator is None or amount is not None:
             raise ContractError("a split carries a share ratio and no amount")
@@ -601,9 +614,10 @@ def _require_key_text(name: str, value: str) -> str:
     return text
 
 
-def _contract_decimals(name: str, value: Decimal) -> Decimal:
+def require_contract_decimals(name: str, value: Decimal) -> Decimal:
     """Refuse a value written with more decimals than decimal-v1 renders, and one too wide to
-    be rendered at all (`quantize_contract_value` raises); the value itself stays unquantized."""
+    be rendered at all (`quantize_contract_value` raises); the value itself stays unquantized.
+    Shared by the bar and corporate-action constructors and the setup definition (#15)."""
     exponent = value.as_tuple().exponent
     if isinstance(exponent, int) and exponent < _MIN_EXPONENT:
         raise ContractError(

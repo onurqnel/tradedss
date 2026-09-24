@@ -21,6 +21,7 @@ from swing.calculation.contracts import (
     bar_logical_key_text,
     make_bar_key,
     make_bar_revision,
+    make_corporate_action_revision,
     make_dataset_manifest,
     make_identifier_history,
     make_ingestion_attempt,
@@ -40,6 +41,8 @@ from swing.calculation.numeric import (
 from swing.calculation.timebase import TimePolicyError
 from swing.calculation.types import (
     BarRevision,
+    CorporateActionRevision,
+    CorporateActionType,
     InputKind,
     PriceBasis,
     QualityStatus,
@@ -148,6 +151,34 @@ def test_more_than_eight_decimals_is_a_contract_error() -> None:
     # the value could never be rendered, so it is refused before any range check (review of #12)
     with pytest.raises(NumericPolicyError):
         hand_bar_revision("12345678901234567890123.5")
+
+
+def _dividend(amount_text: str) -> CorporateActionRevision:
+    return make_corporate_action_revision(
+        instrument_id="AAPL-SYN",
+        action_type=CorporateActionType.CASH_DIVIDEND,
+        announced_date=date(2026, 8, 21),
+        effective_date=date(2026, 8, 28),
+        ratio_numerator=None,
+        ratio_denominator=None,
+        amount_text=MarketDecimalText(amount_text),
+        currency="USD",
+        known_at=datetime(2026, 8, 28, 12, 0, tzinfo=UTC),
+        source="hand",
+    )
+
+
+def test_a_dividend_amount_is_bounded_like_ohlcv() -> None:
+    """Issue #15: the amount takes the #12 bar rule; eight decimals stay as written."""
+    accepted = _dividend("0.12345678")
+    assert accepted.amount == Decimal("0.12345678")
+    assert str(accepted.amount) == "0.12345678"
+    assert str(_dividend("0.25").amount) == "0.25"  # a shorter text is not padded either
+    with pytest.raises(ContractError, match="amount 0.123456789 has more than eight decimals"):
+        _dividend("0.123456789")
+    # 21 integer digits plus the eight-decimal quantum exceed the 28-digit decimal-v1 precision
+    with pytest.raises(NumericPolicyError):
+        _dividend("123456789012345678901")
 
 
 def test_unknown_values_stay_none() -> None:

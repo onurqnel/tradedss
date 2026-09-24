@@ -2,7 +2,8 @@
 
 Reads one JSON file, checks it against `schemas/setup.schema.json` and hands the document to
 the pure builder in `swing.calculation.setup`, which reads every threshold under decimal-v1
-and recomputes the definition hash. No network and no database.
+(at most eight decimals, renderable at the 28-digit precision; #15) and recomputes the
+definition hash. No network and no database.
 """
 
 import json

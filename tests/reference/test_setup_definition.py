@@ -15,7 +15,7 @@ import pytest
 from conftest import in_a_small_stack
 from jsonschema import Draft202012Validator
 
-from swing.calculation.contracts import ContractError
+from swing.calculation.contracts import ContractError, canonical_json_bytes, sha256_hex
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION
 from swing.calculation.setup import (
     CountRounding,
@@ -73,6 +73,7 @@ def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition
     assert setup.sector.breadth_sma_window == 50
     assert setup.leader.return_window == 60
     assert setup.leader.share == Decimal("0.20")
+    assert str(setup.leader.share) == "0.20"  # decimal-v1 keeps the raw text; never padded
     assert setup.leader.count_rounding is CountRounding.CEIL
     assert (setup.leader.sma_fast, setup.leader.sma_slow) == (50, 200)
     assert setup.consolidation.window == 20
@@ -110,6 +111,85 @@ def test_a_changed_threshold_needs_a_new_hash(document: dict[str, Any]) -> None:
     changed["definition"]["accumulation"]["min_ratio"] = "0.50"
     with pytest.raises(ContractError, match="definition_hash"):
         setup_definition_from_document(changed)
+
+
+# The eleven decimal texts of the shipped definition, in file order, read by hand from
+# setups/base_reclaim_v1.json (issue #15): none has more than two decimals or more than eight
+# integer digits, well inside the bound the builder enforces (eight decimals, 20 integer digits).
+SHIPPED_DECIMAL_TEXTS = (
+    "5",
+    "20000000",
+    "0",
+    "0.55",
+    "0.20",
+    "0.12",
+    "0.75",
+    "0.8",
+    "0.55",
+    "0.1",
+    "0.03",
+)
+
+
+def test_every_shipped_threshold_is_within_the_render_bound(document: dict[str, Any]) -> None:
+    texts = tuple(
+        value
+        for section in document["definition"].values()
+        for value in section.values()
+        if isinstance(value, str) and value.replace(".", "", 1).isdigit()
+    )
+    assert texts == SHIPPED_DECIMAL_TEXTS
+    for text in texts:
+        integer_part, _, fraction = text.partition(".")
+        assert len(integer_part) <= 8
+        assert len(fraction) <= 2
+
+
+# 21 integer digits: 21 + 8 = 29 significant digits, above the 28-digit decimal-v1 precision, so
+# the threshold could never be rendered; the schema's decimal pattern bounds decimals only.
+TWENTY_ONE_DIGITS = "123456789012345678901"
+
+
+def _with_universe_threshold(document: dict[str, Any], key: str, value: str) -> dict[str, Any]:
+    """A copy with one universe threshold replaced and the hash recomputed (structural, as the
+    robustness tests do), so that only the threshold bound can refuse the document."""
+    changed: dict[str, Any] = json.loads(json.dumps(document))
+    changed["definition"]["universe"][key] = value
+    changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
+    return changed
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        # nine decimals: the engine would compare 5.000000001 while _threshold renders 5.00000000
+        ("min_raw_close", "5.000000001", r"universe\.min_raw_close 5\.000000001 .*eight decimals"),
+        (
+            "min_median_dollar_volume",
+            TWENTY_ONE_DIGITS,
+            r"universe\.min_median_dollar_volume .*cannot quantize 123456789012345678901",
+        ),
+    ],
+)
+def test_a_threshold_the_document_cannot_render_is_refused(
+    document: dict[str, Any], key: str, value: str, message: str
+) -> None:
+    """Issue #15: the #12 bar rule applied to every threshold, with the field named."""
+    with pytest.raises(ContractError, match=message):
+        setup_definition_from_document(_with_universe_threshold(document, key, value))
+
+
+def test_the_loader_refuses_a_threshold_too_wide_to_render(
+    document: dict[str, Any], tmp_path: Path
+) -> None:
+    # The schema's decimal pattern admits any number of integer digits (measured 2026-09-22),
+    # so this file passed the loader before #15 and failed only inside the evaluation.
+    wide = tmp_path / "base_reclaim_v1.json"
+    changed = _with_universe_threshold(document, "min_median_dollar_volume", TWENTY_ONE_DIGITS)
+    wide.write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(SetupFileError) as raised:
+        load_setup_file(wide, schema_dir=SCHEMA_DIR)
+    assert str(raised.value).startswith(f"{wide}: universe.min_median_dollar_volume ")
 
 
 @pytest.mark.parametrize(
