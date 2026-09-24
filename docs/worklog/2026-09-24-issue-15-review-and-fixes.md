@@ -176,10 +176,13 @@
 | `git diff --check`; `git diff --no-index --check /dev/null` on each of the two entries | 0; 1; 1 | no whitespace error; exit 1 only because the sides differ, no whitespace line in either |
 | relative-link check over the five changed Markdown files (inline Python); trailing-space grep over them; the marker form (a hash, a space and the name) over the two entries; `ponytail:` grep over `git diff HEAD` | 0; 1; 1; 1 | 73 relative links, 0 missing; no match; no match; no match |
 | after these rows: `make check`; `git diff --check` | 0; 0 | the same five lines with `166 files already formatted`; no whitespace error |
+| on the owner's ask: `git push origin main` | 0 | `9a778a2..24e779d  main -> main` |
+| `gh run watch 36051577415 --exit-status` | 0 | `All checks passed!`, `166 files already formatted`, `Success: no issues found in 85 source files`, `726 passed, 102 skipped in 48.75s` |
+| `gh issue close 15 --comment …` | 0 | `Closed issue onurqnel/swing-trade#15`; `CLOSED 2026-09-24T19:58:53Z` |
+| after the row flip and these rows: `make check`; `git diff --check` | 0; 0 | Ruff `All checks passed!`, `166 files already formatted`, mypy `Success: no issues found in 85 source files`, Prettier clean; no whitespace error |
 
 ## Not done
 
-- **Commit, push, CI, closing #15 and work-order row M2-02:** the owner decides.
 - **`make compose-check`, `make web-build`, `make web-test`:** not run; no Compose or web file
   changed (`make check` ran the web static checks).
 - **ADR:** no dated bullet; none of the four decisions changes (a docstring, two test pins and
@@ -207,3 +210,10 @@
 - **The mutant harness** stays in the session scratchpad, which is wiped between sessions and
   was wiped once inside this one; this entry holds its tables and commands.
 - **`ponytail:` markers:** none added.
+- **Nothing:** on the owner's ask, the work was committed as `c0327f2` (the bound and its
+  tests) and `24e779d` (the records) and pushed as `9a778a2..24e779d`. CI run 36051577415
+  finished success: `make check` clean with `166 files already formatted` and mypy `Success:
+  no issues found in 85 source files`, and `make test` `726 passed, 102 skipped`, the skips
+  being the PostgreSQL tests, since CI has no database service. Issue #15 was closed with a
+  summary comment naming the bound, the tests, the review's fixes and the later-issue items,
+  and work-order row M2-02 now reads `closed`. This commit records all of them.
