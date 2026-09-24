@@ -8,7 +8,8 @@ or an instruction file; the engine reads it through
 `swing.infrastructure.setups.load_setup_file`, which validates the file against
 [`schemas/setup.schema.json`](../schemas/setup.schema.json) and then
 `swing.calculation.setup.setup_definition_from_document`, which reads every
-threshold under decimal-v1 and recomputes the hash.
+threshold under decimal-v1 (at most eight decimals, renderable at the
+28-digit precision; #15) and recomputes the hash.
 
 ## File format
 
@@ -24,8 +25,10 @@ threshold under decimal-v1 and recomputes the hash.
 - `numeric_policy_version`: `decimal-v1`.
 - `definition`: the hashed rule set, one object per stage (`universe`,
   `sector`, `leader`, `consolidation`, `accumulation`, `setup`, `ranking`,
-  `price_bases`). Thresholds are decimal text (`"0.55"`, never a JSON number),
-  windows are integers, the rounding and tie rules are enumerations, and
+  `price_bases`). Thresholds are decimal text with at most eight decimals
+  (`"0.55"`, never a JSON number; the schema refuses finer text and, since #15,
+  the builder refuses finer or wider text), windows are integers, the rounding
+  and tie rules are enumerations, and
   `universe.instrument_types` is the list of instrument types the universe
   admits (every other type fails with `universe_instrument_type_excluded`).
   Since #10 the "positive RS20" rule is the threshold

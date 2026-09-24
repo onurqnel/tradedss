@@ -31,8 +31,9 @@ This directory pins the contract policies and the #1 contracts:
   manifest literal was re-derived on 2026-09-13 for #11 (the `feed` key) and
   again for #12 (the input kind became the vocabulary value `bar_file`), and
   since #12 `make_bar_revision` refuses more than eight decimals or a value
-  too wide to render, and a `|` in an instrument id or feed is refused as the
-  logical-key separator by every constructor that names one; since #5 a
+  too wide to render, since #15 `make_corporate_action_revision` refuses the
+  same for a dividend amount, and a `|` in an instrument id or feed is refused
+  as the logical-key separator by every constructor that names one; since #5 a
   manifest nested too deeply to decode is an `IngestionError` naming the file;
   since #14 a manifest input and an ingestion attempt carry the `InputKind`
   member, and `bar_files` is refused by both constructors.
@@ -71,8 +72,10 @@ This directory pins the contract policies and the #1 contracts:
   accumulation proxy with a flat day and a zero denominator),
   `test_setup_definition.py` (`setups/base_reclaim_v1.json` against its schema,
   the `sha256sum` definition hash, every threshold as a Decimal, rejections of
-  a float, a malformed decimal, a zero window, an unknown key, a wrong hash and,
-  since #5, a file nested too deeply to decode)
+  a float, a malformed decimal, a zero window, an unknown key, a wrong hash,
+  since #5 a file nested too deeply to decode and, since #15, a threshold with
+  more than eight decimals or too wide to render, the latter also through the
+  loader, with the shipped decimal texts checked by hand)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
