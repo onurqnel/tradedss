@@ -210,10 +210,12 @@
   record entries cite `ADR:NNN` as of their own commit.
 - **Memory:** the peer's `issues-m2-03-m2-04-drafts.md` still links the folded
   `[[issue-15-decisions]]`.
-- **Not run:** `/context` in a fresh session (the owner runs it); `make web-build`, `make web-test`
+- **Not run:** `/context` in a fresh session, which the owner ran on 2026-09-25 (the
+  [2026-09-25 entry](2026-09-25-synced-plugins-disabled.md)); `make web-build`, `make web-test`
   and `make compose-check`, since no web or Compose file changed.
 - **`ponytail:` markers:** none added.
 - **Scratchpad:** the checker, the row packets and the workflow outputs are wiped with the session;
   this entry and the ADR section hold what they established.
-- **No push or GitHub edit.** On the owner's ask (2026-09-25) the guidance files were committed as
-  `59213f4`, and this entry with the ADR section and the index row as the next commit.
+- **No GitHub edit.** On the owner's ask (2026-09-25) the guidance files were committed as
+  `59213f4`, and this entry with the ADR section and the index row as `71467bc`; both were pushed
+  as `c42de7d..71467bc`, and CI run 36127396881 finished success (`726 passed, 102 skipped`).

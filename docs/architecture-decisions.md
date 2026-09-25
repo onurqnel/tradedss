@@ -110,6 +110,9 @@ files only, and no module calls a provider or a model.
   project, since 2026-09-14 also `superpowers`, and later that day
   `obsidian`, `frontend-design`, `skill-creator`, `claude-md-management`,
   `code-simplifier` and `playwright` (the two 2026-09-14 sections below).
+  Since 2026-09-25 it also disables the fifteen plugins synced from
+  claude.ai and denies the tools of their MCP servers and of any plugin
+  server for Gmail, Google services or GitHub (2026-09-25 below).
   `.claude/settings.local.json` and `.claude/*.local.*` are ignored by git.
   `scripts/check_scaffold.py` parses the file as JSON.
 - `.claude/skills/work-issue/SKILL.md` is the only project skill. It orders
@@ -1878,3 +1881,48 @@ No scope enters or leaves Deferred.
 
 Status: configured on 2026-09-24; the changed files, the checks and their exit
 codes are in the [worklog entry](worklog/2026-09-24-post-mvp-docs-refresh.md).
+
+## Synced plugins disabled (2026-09-25)
+
+**Decision:** on 2026-09-25 the owner had the project settings disable the
+fifteen plugins synced from claude.ai and deny the tools of their MCP servers.
+A `/context` run in a fresh session showed them loaded (skills 9.9k tokens,
+5.3k on 2026-09-14) and their MCP servers reaching Gmail, Google Drive and
+Google Calendar under names such as `mcp__plugin_small-business_gmail__*`,
+which the connector deny of 2026-09-10 (`mcp__claude_ai_Gmail` and the two
+others) does not cover, and GitHub, which the root `CLAUDE.md` keeps out.
+Trigger: a parameter of a fixed decision changes (the disabled plugins and the
+connector deny of "Local infrastructure and agent tooling" above). No scope
+enters or leaves Deferred.
+
+- **Two layers.** `enabledPlugins` names `claude-tag-data-viz`,
+  `cowork-plugin-management`, `data`, `design`, `engineering`, `finance`,
+  `investment-banking`, `legal`, `operations`, `pdf-viewer`,
+  `product-management`, `productivity`, `sales`, `small-business` and
+  `sp-global`, each as `<name>@synced` with `false`. `permissions.deny` adds
+  `mcp__plugin_<name>_*` for the twelve of them that declare MCP servers, and
+  `mcp__plugin_*_gmail__*`, `mcp__plugin_*_google*` and
+  `mcp__plugin_*_github__*` for a plugin synced later. The deny layer holds
+  whatever the plugin layer does: the documentation gives the
+  `syncClaudeAiPlugins` switch user, local and managed scope only.
+- **Measured.** In a scratch project, `"small-business@synced": false` shows
+  that plugin `disabled` in `claude plugin list` while an unnamed synced plugin
+  stays `loaded`; in this repository all fifteen read `disabled`. A mid-string
+  deny glob (`mcp__plugin_*_context7__*`, scratch project) removes the
+  matching tools from a headless session (95 tools to 93). A headless
+  `claude -p` session loads no synced plugin at all, so their absence from an
+  interactive session was left to the owner's `/context`. In the running
+  session the change disconnected 72 tools of `pdf-viewer` and
+  `small-business` (Gmail, Google Drive, Shopify). The owner's `/context` in a
+  fresh interactive session then listed only `context7`'s MCP tools (1.4k
+  tokens, 56.6k before) but still every skill of the synced plugins (Skills
+  9.9k): the project switch closes their MCP servers, not their skills. For
+  the skills the owner set `syncClaudeAiPlugins: false` in the git-ignored
+  `.claude/settings.local.json` (local scope, this checkout only); after a
+  restart `/context` listed none of their skills (Skills 7.1k).
+- The plugins this repository uses stay enabled: `claude-security`,
+  `code-review`, `context7`, `mattpocock-skills`, `planning-with-files` and
+  `ponytail`; `context7`'s tools remain in the tool list.
+
+Status: configured on 2026-09-25; the commands and their exit codes are in the
+[worklog entry](worklog/2026-09-25-synced-plugins-disabled.md).

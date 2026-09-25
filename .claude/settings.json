@@ -35,7 +35,22 @@
       "Read(**/*.key)",
       "mcp__claude_ai_Gmail",
       "mcp__claude_ai_Google_Drive",
-      "mcp__claude_ai_Google_Calendar"
+      "mcp__claude_ai_Google_Calendar",
+      "mcp__plugin_data_*",
+      "mcp__plugin_design_*",
+      "mcp__plugin_engineering_*",
+      "mcp__plugin_finance_*",
+      "mcp__plugin_legal_*",
+      "mcp__plugin_operations_*",
+      "mcp__plugin_pdf-viewer_*",
+      "mcp__plugin_product-management_*",
+      "mcp__plugin_productivity_*",
+      "mcp__plugin_sales_*",
+      "mcp__plugin_small-business_*",
+      "mcp__plugin_sp-global_*",
+      "mcp__plugin_*_gmail__*",
+      "mcp__plugin_*_google*",
+      "mcp__plugin_*_github__*"
     ]
   },
   "disableClaudeAiConnectors": true,
@@ -52,6 +67,21 @@
     "skill-creator@claude-plugins-official": false,
     "claude-md-management@claude-plugins-official": false,
     "code-simplifier@claude-plugins-official": false,
-    "playwright@claude-plugins-official": false
+    "playwright@claude-plugins-official": false,
+    "claude-tag-data-viz@synced": false,
+    "cowork-plugin-management@synced": false,
+    "data@synced": false,
+    "design@synced": false,
+    "engineering@synced": false,
+    "finance@synced": false,
+    "investment-banking@synced": false,
+    "legal@synced": false,
+    "operations@synced": false,
+    "pdf-viewer@synced": false,
+    "product-management@synced": false,
+    "productivity@synced": false,
+    "sales@synced": false,
+    "small-business@synced": false,
+    "sp-global@synced": false
   }
 }
