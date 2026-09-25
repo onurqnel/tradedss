@@ -3,9 +3,8 @@
 Chronological verification record, one file per session under
 [`docs/worklog/`](worklog/). Commands, tool versions, and counts describe the
 run they belong to. The current setup guide is in
-[`development.md`](development.md), the current scope in the
-[architecture decisions](architecture-decisions.md), and the work order in the
-[work-order table](design/06-mvp-scope.md#work-order).
+[`development.md`](development.md) and the current scope in the
+[architecture decisions](architecture-decisions.md).
 
 | Date | Entry |
 |---|---|
@@ -64,3 +63,4 @@ run they belong to. The current setup guide is in
 | 2026-09-22 | [Issue #14: correctness review of the uncommitted tree and the owner's fixes](worklog/2026-09-22-issue-14-review-and-fixes.md) |
 | 2026-09-22 | [Issue #15: the eight-decimal bound reaches setup thresholds and dividend amounts](worklog/2026-09-22-issue-15-threshold-and-amount-bound.md) |
 | 2026-09-24 | [Issue #15: correctness review of the uncommitted tree and the owner's fixes](worklog/2026-09-24-issue-15-review-and-fixes.md) |
+| 2026-09-24 | [Post-MVP documentation refresh: per-area navigation, a trimmed instruction layer, one project-state memory](worklog/2026-09-24-post-mvp-docs-refresh.md) |

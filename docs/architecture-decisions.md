@@ -3,12 +3,16 @@
 Source: the English design set under [`design/`](design/README.md),
 translated and condensed on 2026-09-09 from the Turkish design document kept
 in git history (`git show 7f767f1:swingtrade-system-design.md`). This file
-records what the design fixes, which tools the skeleton chose, and what is
-deliberately deferred. The runnable demo of
-[`design/06-mvp-scope.md`](design/06-mvp-scope.md) is not a finished
-delivery; the work order is the
+records what the design fixes, which tools were chosen, and what is
+deliberately deferred. The MVP of
+[`design/06-mvp-scope.md`](design/06-mvp-scope.md) is delivered within the
+limits the dated sections below record; the order of issues is the
 [work-order table](design/06-mvp-scope.md#work-order) there, and real
 verification runs are in the [worklog](worklog.md).
+
+Current decisions by area are the ADR column of the
+[per-area table](design/README.md#which-files-to-read-per-area), oldest to
+newest; a later section's "Replaced sentences" win.
 
 ## Fixed by the design
 
@@ -29,21 +33,26 @@ verification runs are in the [worklog](worklog.md).
   [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md).
   The design deferred them; at the user's explicit request only the
   presentation skeleton was brought forward (2026-09-07 below). Real result
-  endpoints wait for the core MVP. TypeScript is not the engine language.
+  endpoints stay on the [Deferred](#deferred) list ("real result APIs");
+  wiring stored results into this skeleton is a post-MVP phase in
+  [design 06](design/06-mvp-scope.md#after-the-core-mvp). TypeScript is not
+  the engine language.
 
 ## Tool choices left open by the design
 
 | Choice | Reason and limit |
 |---|---|
 | CPython 3.14 | Matches the local runtime; the minor version is an implementation choice. |
-| uv 0.12.10 and Hatchling | The design already asks for `pyproject.toml` and `uv.lock`; a small installable `src/` package with locked dependencies. |
+| uv (version pinned by `[tool.uv] required-version` in `pyproject.toml`) and Hatchling | The design already asks for `pyproject.toml` and `uv.lock`; a small installable `src/` package with locked dependencies. |
 | PostgreSQL 17 and psycopg 3 | One database, plain SQL adapters and numbered SQL migrations; no ORM or migration framework at this stage. |
 | Standard-library `Decimal` | Context and quantize policy fixed by `decimal-v1` below. No array library chosen. |
+| jsonschema | Runtime validation of the manifest, claim, setup and calendar files against the checked-in Draft 2020-12 schemas under `schemas/`, through the one loader `swing.infrastructure.schemas`; `$schema` URLs are never fetched ("Synthetic fixtures and file-only ingestion" and "Daily funnel review follow-up" below). |
+| tzdata (packaged) | IANA zone data read from the locked package through `timebase.packaged_zone`, never from `TZPATH`; each run's manifest records `tzdata_version()` ("Session calendar `nyse-v1` and packaged tzdata" below). |
 | Ruff and strict mypy | Static verification only. The `DTZ` rules flag naive datetime construction; `tests/typecheck/trust_boundary.py` is the negative fixture for the raw/computed type boundary. |
 | FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
 | React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
 | Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
-| Playwright | Desktop and mobile configuration against the real local API/proxy. `web/tests/health.spec.ts` runs six scenarios on both projects ([#8](https://github.com/onurqnel/swing-trade/issues/8), "Browser scenarios" below); `make web-test` stays outside CI. |
+| Playwright | Desktop and mobile configuration against the real local API/proxy; the suite, its scenarios and how to run it: [`development.md`](development.md#browser-tests); its decisions: "Browser scenarios" (2026-09-16) below. `make web-test` stays outside CI. |
 | Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
 | Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
 
@@ -65,22 +74,18 @@ runtime validation of external values is the `contracts.py` module of the
 | The single pure numeric package | `src/swing/calculation/` |
 | Historical replay with the same engine | `src/swing/replay/` |
 | Explanations and HTML/JSON reports | `src/swing/reporting/` |
-| Command orchestration: demo, replay, verify (issue #5) | `src/swing/runs.py` |
+| Command orchestration: demo, replay, verify | `src/swing/runs.py` |
 | PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
 | HTTP presentation layer | `src/swing/api/` |
 | React/TypeScript interface | `web/` |
 | Versioned database, extraction, setup and calendar contracts | `migrations/`, `schemas/`, `setups/`, `calendars/` |
 | Synthetic demo and independent expected results | `fixtures/demo/`, `tests/reference/` |
 
-`calculation/` replaced the first draft's `engine/` at the user's request; the
-design document uses the same name. There is no second engine. Apart from the
-two policy modules below, the #1 contracts, schema, runner and CLI of
-2026-09-10, the #2 archive, ingestion modules and dataset of the same day,
-the #3 daily funnel modules of 2026-09-11 and the #4 stage-6 and replay
-modules of 2026-09-13, and the #5 persistence, reporting and command modules of
-the same day, the core source files are placeholders or types. The demo runs on
-synthetic fixture data only; the ingestion path loads local files only, and no
-module calls a provider or a model.
+Every module under `src/swing/` outside `api/` holds working code; the
+package `__init__.py` files hold docstrings only. `api/` is still the
+presentation skeleton: its only route is `/api/health` (2026-09-07 below).
+The demo runs on synthetic fixture data only; the ingestion path loads local
+files only, and no module calls a provider or a model.
 
 ## Local infrastructure and agent tooling
 
@@ -107,19 +112,20 @@ module calls a provider or a model.
   `code-simplifier` and `playwright` (the two 2026-09-14 sections below).
   `.claude/settings.local.json` and `.claude/*.local.*` are ignored by git.
   `scripts/check_scaffold.py` parses the file as JSON.
-- `.claude/skills/work-issue/SKILL.md` is the only project skill. It fixes
-  the reading order, the measure-first and hand-computed-expected-value
-  steps, the verification command set with exit codes, the worklog entry
-  shape and the Done / Not done report for one GitHub issue. Only the user
-  triggers it (`disable-model-invocation: true`). Since 2026-09-14 it calls
-  plugin skills at its steps, and its review step starts two read-only
-  subagents; it defines no hooks.
+- `.claude/skills/work-issue/SKILL.md` is the only project skill. It orders
+  the steps for one GitHub issue, from reading to the Done / Not done report,
+  and names the plugin skills its steps call; the measure-first, test-first,
+  verification, worklog and report rules those steps apply are the root
+  `CLAUDE.md`'s. Only the user triggers it (`disable-model-invocation: true`).
+  Its review step starts two read-only subagents, and it defines no hooks
+  (2026-09-14 below).
 - The user-scope plugins `planning-with-files`, `ponytail` and
   `mattpocock-skills` serve this repository with one skill per job under the
   "Plugin skills" section of the root `CLAUDE.md`; the first two run hooks
   that only add context (2026-09-14 below).
-- No database or market-data MCP server. Any API token stays in the process
-  environment, never in a file the agent reads.
+- No database or market-data MCP server ("Claude Code replaces Codex
+  (2026-09-09)" below). The MCP-server and API-token rules for agents are in
+  the root `CLAUDE.md`, "Untrusted input, secrets and tools".
 
 ## Deferred
 
@@ -130,55 +136,47 @@ module calls a provider or a model.
   skills left this list on 2026-09-14 (below).
 - Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
   deployment, queue workers, notifications, multi-user access and provider
-  SDKs. The rest of the local demo is the open rows of the
-  [work order](design/06-mvp-scope.md#work-order); the core schema,
-  migration runner and `swing db upgrade` left this list on 2026-09-10,
-  fixture generation with file-only ingestion (`swing ingest`) later that day
-  (#2 below), the daily numeric rules of stages 1–5 with the versioned setup
-  on 2026-09-11 (#3 below), the stage-6 numeric rules (the 30-minute
-  aggregation, the epsilon band, invalidation and expiry, the interval counts
-  derived from the session bounds), the reclaim state machine and the
-  original-run replay with the canonical comparison on 2026-09-13 (#4 below),
-  and the demo, replay and verify commands, the persistence of evaluations,
-  setup instances and signal events and the report generation the same day
-  (#5 below). Broker orders are outside the product scope.
+  SDKs. Items that left this list are named in the dated sections below
+  ("Scope leaving Deferred"). Broker orders are outside the product scope.
 - The `universe_snapshot` and `corporate_action_revision` tables and the
-  as-of read adapters for bars and memberships that the #3 section assigned to
-  #5 (owner decision 8 of the #5 section): the stored canonical document holds
-  the universe evaluations, the raw archive pinned by the run configuration
-  holds the corporate actions, and the original run reads the archive, not the
-  database. No issue owns them.
+  as-of read adapters for bars and memberships (decision 8 of "Demo CLI, run
+  persistence and reports", 2026-09-13, below): the stored canonical document
+  holds the universe evaluations, the raw archive pinned by the run
+  configuration holds the corporate actions, and the original run reads the
+  archive, not the database.
 - A point-in-time review skill (the design's `point-in-time-replay-review`),
   until real verification scripts exist for it to run. The `/work-issue`
   skill added on 2026-09-09 is a working protocol for one issue, not a
   review tool; the `CLAUDE.md` files carry the concrete rules.
 - Observability and cost guards: live bar age, close-to-evaluation and
-  notification latency (initial target p95 ≤ 120 s, distinct from #6's
-  ≤ 10 s demo target), the data-quality and ingestion-quality counters, the
-  warn-at-80%-of-budget / controlled-stop rule and retention-job latency
-  listed in
-  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md).
-  They start with the first real data integration; no issue owns them.
-- Off-host backup and monthly restore drills against the production targets
-  RPO ≤ 15 min / RTO ≤ 4 h; leased job locks and queue workers for the future
-  job table; the human-review queue of the ingestion pipeline. No issue owns
-  them.
+  notification latency, the data-quality and ingestion-quality counters, the
+  budget warning and controlled stop, and retention-job latency. Their
+  targets and rules are in design 05
+  [Observability (post-MVP)](design/05-technology-and-risks.md#observability-post-mvp).
+  They start with the first real data integration.
+- Off-host backup and restore drills against the recovery objectives of
+  design 05
+  [Measurement, gap risk and recovery (post-MVP)](design/05-technology-and-risks.md#measurement-gap-risk-and-recovery-post-mvp);
+  leased job locks and queue workers for the future job table; the
+  human-review queue of the ingestion pipeline.
 - The earnings- and news-driven gap risk as an open field requiring user
   review (never an emitted "no risk"), and the measurement of symbol
   precision and extraction quality on human-labelled held-out samples. Both
-  are design requirements without an owning issue.
+  are design requirements.
 - The LLM watchlist grade column (2026-09-09 below): a post-MVP grade per
   watchlist row, stored as proposal data and shown beside the deterministic
-  rank, never a ranking input. No owning issue.
-- Licensing and provider choices; they do not block the synthetic skeleton.
-  The open decisions are listed in `design/06-mvp-scope.md`.
+  rank, never a ranking input.
+- Licensing and provider choices: the licence and budget decision under
+  [Open decisions](design/06-mvp-scope.md#open-decisions); the provider
+  choice in the "Market-data provider" row of
+  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md#technology-choices).
 - Nothing from the removed `.codex/` directory is carried forward
   (2026-09-09 below).
 
-Working boundary: dependency downloads and explicitly requested GitHub issue
-operations are setup activities. No external market or LLM provider is called.
-HTTP checks against the local presentation skeleton are inside this boundary.
-Record every check and its real limit in the worklog.
+Working boundary (root `CLAUDE.md`, "Architecture and scope": no live market
+or LLM calls): dependency downloads and explicitly requested GitHub issue
+operations are setup activities, and HTTP checks against the local
+presentation skeleton are inside the boundary.
 
 ## Presentation skeleton (2026-09-07)
 
@@ -1848,3 +1846,35 @@ fixture or migration changed. Sources:
 [`enum.StrEnum`](https://docs.python.org/3.14/library/enum.html#enum.StrEnum),
 [`typing.assert_never`](https://docs.python.org/3.14/library/typing.html#typing.assert_never),
 [mypy exhaustiveness checking](https://mypy.readthedocs.io/en/stable/literal_types.html#exhaustiveness-checking).
+
+## Post-MVP documentation refresh (2026-09-24)
+
+**Decision:** with every row of the work-order table closed at `c42de7d`, the
+guidance was refreshed to describe the code as it is and to lead from an area
+to its rules. The owner answered one round of questions on 2026-09-24, each
+with the recommended option; the three answers below meet a trigger of the
+root `CLAUDE.md` "Working protocol", and the rest changed no decision.
+Triggers: a decision the design leaves open is taken (the next issue when no
+row is open), and a parameter of a fixed decision changes (the reading list of
+"Work order: plan IDs, milestones and blocked-by links (2026-09-14)" above).
+No scope enters or leaves Deferred.
+
+- **Work order.** The table under "Work order" in
+  [`design/06-mvp-scope.md`](design/06-mvp-scope.md#work-order) stays the
+  single copy of the order. When no row is open, the owner names the next
+  issue, a case the 2026-09-14 rule left open. #16 waits on the owner's
+  input.
+- **One reading list per area.** The
+  [per-area table](design/README.md#which-files-to-read-per-area) in
+  `design/README.md` replaces the per-issue table as the one reading list,
+  and step 1.4 of `/work-issue` reads it: the row of each area a change
+  touches. This changes the "One reading list" parameter of the 2026-09-14
+  work-order section, which stays as written.
+- **ADR shape.** No separate index: the ADR column of the per-area table,
+  each area's sections oldest to newest, is the index of current decisions,
+  and a later section's "Replaced sentences" win. The head of this file
+  points to it. A note inside a dated section counts as editing the record,
+  so no "superseded by" note is added.
+
+Status: configured on 2026-09-24; the changed files, the checks and their exit
+codes are in the [worklog entry](worklog/2026-09-24-post-mvp-docs-refresh.md).
