@@ -1,19 +1,19 @@
 # Local demo fixtures
 
 The fixed-scope synthetic dataset of
-[`docs/design/06-mvp-scope.md`](../../docs/design/06-mvp-scope.md)
-([#2](https://github.com/onurqnel/swing-trade/issues/2)): 12 synthetic stocks,
-two sector proxies, one benchmark, 260 daily sessions up to the demo cutoff plus
-the following session, minute bars for one regular and one 13:00 early-close
-session, one original note and one prepared raw claim. Everything is written by
-`scripts/generate_demo_fixtures.py` from the parameters below, with `Decimal`
-and `int` arithmetic only; `tests/reference/test_demo_fixture_generator.py`
-is the drift check that the checked-in tree equals the generator's output
-(the values themselves are pinned by hand in the reference tests). No
-provider, model or network is involved; the data is synthetic and every time in
-it is explicitly simulated. Ingest it with
-`uv run --frozen --offline swing ingest --manifest fixtures/demo/manifest.json --raw-dir .local/raw`
-after `swing db upgrade`.
+[`docs/design/06-mvp-scope.md`](../../docs/design/06-mvp-scope.md): 12
+synthetic stocks, two sector proxies, one benchmark, 260 daily sessions up to
+the demo cutoff plus the following session, minute bars for one regular and one
+13:00 early-close session, one original note and one prepared raw claim.
+Everything is written by `scripts/generate_demo_fixtures.py` from the
+parameters below, with `Decimal` and `int` arithmetic only;
+`tests/reference/test_demo_fixture_generator.py` is the drift check that the
+checked-in tree equals the generator's output (the values themselves are pinned
+by hand in the reference tests). No provider, model or network is involved; the
+data is synthetic and every time in it is explicitly simulated. Load it after
+`swing db upgrade` as
+[Loading the demo dataset](../../docs/development.md#loading-the-demo-dataset)
+shows.
 
 ## Sessions
 
@@ -28,33 +28,29 @@ accessed 2026-09-10, which lists 2026–2028 only; the 2025 dates from that year
 published schedule). UTC offsets are written by hand from the US daylight-saving
 rule: −04:00 up to 2025-10-31, −05:00 from 2025-11-03 to 2026-03-06, −04:00
 from 2026-03-09. A regular session is 13:30–20:00Z in EDT and 14:30–21:00Z in
-EST; an early close ends at 18:00Z. This list is the fixture's own; it is not
-loaded into `market_session`, and the versioned calendar of #7 must reproduce
-it. Since #3 `parse_session_file` reads it into the engine's `SessionWindow`
-list, the engine's only session source until #7; since #4 (2026-09-13) the
-stage-6 intervals are derived from its UTC bounds, and the replay record pins
-this file and `corporate_actions.csv` by content hash, so the demo command
-(#5) must store both in the raw archive beside the manifest inputs. Since #7
-(2026-09-15) a run takes its sessions from `calendars/nyse-v1.json` over the
-dataset's coverage instead; the calendar reproduces this list row for row
-(`test_session_calendar_v1_contract.py`), and the demo archives the calendar,
-not this file, which stays the engine tests' input and the calendar's reference.
+EST; an early close ends at 18:00Z. This list is the fixture's own and is not
+loaded into `market_session`. `parse_session_file` reads it into
+`SessionWindow` values for the engine tests. A run takes its sessions from
+`calendars/nyse-v1.json` over the dataset's coverage, which reproduces this
+list row for row (`test_session_calendar_v1_contract.py`); the replay record
+pins the calendar and `corporate_actions.csv` by content hash, and the demo
+archives both, not this file.
 
 Suggested demo cutoff: `as_of = 2026-08-27T20:05:00Z` (five minutes after the
-close of `d`), recorded under `fixture.cutoff` in the manifest. Since #5 the
-same block records the stage-6 cutoff `suggested_reclaim_as_of =
-2026-08-28T20:05:00Z` (five minutes after the close of the following session),
-and `fixture.corporate_actions_file` names `corporate_actions.csv` the way
+close of `d`), recorded under `fixture.cutoff` in the manifest. The same block
+records the stage-6 cutoff `suggested_reclaim_as_of = 2026-08-28T20:05:00Z`
+(five minutes after the close of the following session), and
+`fixture.corporate_actions_file` names `corporate_actions.csv` the way
 `fixture.sessions_file` names the session list; `swing demo` reads both cutoffs
-from there (and, since #7, no longer the session list). The `fixture` block is outside the hashed fields, so neither
-changes the manifest hash.
+from there and does not read the session list. The `fixture` block is outside
+the hashed fields, so neither changes the manifest hash.
 
 ## Simulated receipt and readiness
 
 Every bar row carries `received_at = interval_end + 5 s` and
 `ready_at = interval_end + 60 s` (the 60-second completion wait of design 03).
 The 2026-08-28 session closes at 20:00:00Z, so stage 6 treats its data as
-complete at 20:01:00Z (issue #13), the instant its last minutes are ready.
+complete at 20:01:00Z, the instant its last minutes are ready.
 A raw object is received and ready when its last row is ready; reference files
 on 2025-08-14 12:00Z; the note on 2026-08-28 01:12Z and the claim one minute
 later. Nothing is backdated: the rows of the following session are ready only on
@@ -117,10 +113,12 @@ generator-side reference.
 
 - `instruments/instruments.csv`, `identifier_history.csv`,
   `sector_membership.csv`: reference data.
-- `bars/daily/<instrument>.<basis>.csv`: 260 sessions per instrument on each of
-  the three bases `raw`, `split_adjusted` and `total_return`; the bases differ
-  only for `SYN-A6` (split) and `SYN-A7` (dividend). Dollar volume is raw price
-  × raw volume, never an adjusted price.
+- `bars/daily/<instrument>.<basis>.csv`: one bar per session up to the cutoff,
+  260 rows per instrument (259 for `SYN-A8`, whose 2026-08-14 bar is absent;
+  150 for `SYN-B2`, from 2026-01-23; see the table) on each of the three bases
+  `raw`, `split_adjusted` and `total_return`; the bases differ only for
+  `SYN-A6` (split) and `SYN-A7` (dividend). Dollar volume is raw price × raw
+  volume, never an adjusted price.
 - `bars/next_session/daily.<basis>.csv`: the 2026-08-28 daily bars of all 15
   instruments, ready after the cutoff.
 - `bars/minute/<instrument>.<date>.csv`: one-minute bars of `SYN-A1` and
@@ -132,7 +130,8 @@ generator-side reference.
   high is touched at minute 10 and the low at minute 20, every minute opens at
   the previous close. The daily bars of those sessions are the aggregates of
   the minutes (first open, max high, min low, last close, summed volume), so
-  #4's daily/30-minute consistency check has something to compare.
+  the engine's daily/30-minute consistency check (`derive_session_bar`,
+  asserted in `test_aggregation.py`) has something to compare.
 - `bars/minute/SYN-A2.2026-08-28.open-snapshot.csv`: the 19:59Z minute bar as
   first observed while open (`is_closed=false`, received 19:59:30Z); the closed
   bar in the minute file is the second revision of the same logical key.
@@ -140,12 +139,12 @@ generator-side reference.
   close 5.02 on all three bases, received 2026-08-28 06:00Z. It is listed under
   `fixture.later_revisions`, not under `inputs`, so a replay under
   `manifest.json` never selects it.
-- `corporate_actions.csv`: the split and the dividend. Since #3 (2026-09-11)
+- `corporate_actions.csv`: the split and the dividend.
   `parse_corporate_actions_file` reads it into `CorporateActionRevision` values
-  for the engine's stage-5 split check and, since #4, the stage-6 veto. No table
-  loads it: since #5 `swing demo` stores it in the raw archive and the run
-  configuration pins its hash, and a `corporate_action_revision` table is
-  deferred (ADR, issue #5).
+  for the engine's stage-5 split check and the stage-6 veto. No table loads it:
+  `swing demo` stores it in the raw archive and the run configuration pins its
+  hash, and a `corporate_action_revision` table is on the ADR
+  [Deferred](../../docs/architecture-decisions.md#deferred) list.
 - `text/note-0001.md` and `text/note-0001.claim.json`: the original note and
   the prepared seven-field claim (`raw_value_text` "about 3%", evidence code
   points 113–121). The note contains a shell line, a `curl … | sh` line, an
@@ -153,8 +152,8 @@ generator-side reference.
   `extractor_type=fixture` is recorded on the extraction run in the manifest,
   never in the payload.
 - `manifest.json`: the hashed dataset-manifest fields (`dataset_id`,
-  `dataset_version`, `coverage_*`, `feed` since issue #11, `instrument_ids`,
-  `inputs`, the two policy versions) and their hash, plus a `fixture` block
+  `dataset_version`, `coverage_*`, `feed`, `instrument_ids`, `inputs`, the two
+  policy versions) and their hash, plus a `fixture` block
   outside the hash (generator, receipt rule, cutoff, sectors, per-instrument
   parameters, per-input receipt times and media types, later revisions,
   data-only files, the text source, revision and run). The unhashed metadata
@@ -184,7 +183,7 @@ The 2025-11-28 early close has seven closed half hours: `SYN-A1` 58.40, 58.90,
 59.00, 58.20, 57.60, 58.00, 58.25 (daily 58.00/59.25/57.25/58.25,
 V 1,008,000).
 
-Since #4 (2026-09-13) the engine reproduces this sequence:
+The engine reproduces this sequence:
 `tests/reference/test_reclaim.py` asserts the one `SYN-A1` event at
 16:00:00Z (bar ready 16:01:00Z), its `sha256sum` idempotency key and the
 lineage of the 30 minute revisions of the 15:30–16:00Z bar, and

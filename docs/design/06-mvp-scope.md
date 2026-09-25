@@ -7,7 +7,7 @@ see [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for: the deliverable, the fixed scope, the work order and the nine
-acceptance criteria. Agent rules are in [CLAUDE.md](../../CLAUDE.md).
+acceptance criteria.
 
 ## Deliverable
 
@@ -29,8 +29,8 @@ Fixed scope:
 - Small minute fixtures for one regular session and one 13:00 early-close
   session only; no full-universe minute history.
 - Exactly one `base_reclaim_v1`; all six funnel stages in the same Python
-  package, `src/swing/calculation/`. #3 owns stages 1–5 (daily), #4 owns stage
-  6 (the intraday 30-minute reclaim).
+  package, `src/swing/calculation/`. Stages 1–5 are daily (built in #3), stage
+  6 is the intraday 30-minute reclaim (#4).
 - One original note and one prepared raw-claim example validated against
   `schemas/extraction.schema.json`; `extractor_type=fixture` is recorded in
   the extraction-run and manifest metadata, outside that strict payload, and
@@ -40,17 +40,18 @@ Fixed scope:
 
 ## Work order
 
-The issues are the source for procedure and definition of done; the design
-files are the source for numbers and rules. Where an issue is more precise than
-the design, the English files adopt the issue's precision and say so.
+Where an issue is more precise than the design, the English files adopt the
+issue's precision and say so.
 
 This table is the only copy of the order. A plan ID `M<milestone>-<seq>` is
 never reused or renumbered; the row order is the order, and the next issue is
 the first open row. GitHub milestones hold the phases and GitHub's blocked-by
 links the edges
 ([ADR](../architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14)).
-The files to read per issue are in the
-[per-issue table](README.md#which-files-to-read-per-issue).
+With no open row, the owner names the next issue; #16 waits on the owner's
+input ([ADR](../architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24)).
+The files to read per area are in the
+[per-area table](README.md#which-files-to-read-per-area).
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
@@ -67,26 +68,10 @@ IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 
 ## Target layout
 
-Existing in the working tree on 2026-09-09: `pyproject.toml`, `uv.lock`,
-`compose.yaml`, `Makefile`, `.github/workflows/ci.yml`,
-`scripts/check_scaffold.py`,
-`src/swing/{ingestion,calculation,replay,reporting,infrastructure,api}/`,
-`web/` with `web/package-lock.json`, `schemas/extraction.schema.json`,
-`tests/reference/`, `tests/typecheck/`, `docs/design/`,
-`docs/architecture-decisions.md`, `docs/worklog.md` (index) with
-`docs/worklog/<date>-<slug>.md` entries, and the `CLAUDE.md` rule files.
-
-To be created: `migrations/000N_*.sql` and the psycopg migration runner (#1);
-the `swing` entry point under `[project.scripts]` in `pyproject.toml` with a
-small CLI module (#1); `fixtures/demo/manifest.json` and the dataset (#2);
-`setups/base_reclaim_v1.json` (#3, see
-[setups/README.md](../../setups/README.md)); `calendars/nyse-<version>.json`,
-#7's proposed calendar contract; `web/tests/` (#8); behaviour tests under
-`tests/reference/` (#1–#6); run artifacts under the ignored `artifacts/`.
-
-All the paths to be created exist on 2026-09-16: `calendars/nyse-v1.json`
-arrived with #7 and `web/tests/` with #8. Implementation state is recorded in the
-[ADR](../architecture-decisions.md) and the [worklog](../worklog.md).
+Every path the MVP layout named exists since 2026-09-16. The
+responsibility-to-path map is the ADR
+[Directory mapping](../architecture-decisions.md#directory-mapping); run
+artifacts go under the ignored `artifacts/`.
 
 ## Acceptance criteria
 
@@ -125,25 +110,21 @@ arrived with #7 and `web/tests/` with #8. Implementation state is recorded in th
    silently changed.
 
 These nine criteria predate decimal-v1 and utc-v1 and contain no criterion for
-them, although criteria 2 and 6 rely on both. Per the ADR, wiring the policy
-functions at the input boundary is #1's acceptance:
+them, although criteria 2 and 6 rely on both. Per the ADR, the policy functions
+are wired at the input boundary:
 [decimal-v1](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08),
 [utc-v1](../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08).
 
 An acceptance run is judged on independent evidence together, as the root
-[CLAUDE.md](../../CLAUDE.md) requires, and the #3, #4 and #6 reference cases
-are listed in [tests/reference/README.md](../../tests/reference/README.md).
+[CLAUDE.md](../../CLAUDE.md) requires, and the reference cases are listed in
+[tests/reference/README.md](../../tests/reference/README.md).
 
 ## CLI contract
 
-The `swing` entry point exists since #1 (2026-09-10) with `db upgrade`, and
-since #2 (same day) with `ingest --manifest fixtures/demo/manifest.json`;
-since #5 (2026-09-13) `demo`, `replay` and `verify` work as below, with the
-artifact contract in [docs/development.md](../development.md) and `make demo`
-as the recorded form of the first line. `make test` runs the policy, contract,
-settings, migration, storage, archive, fixture, ingestion, setup-definition,
-daily-funnel, session, aggregation, reclaim, revision-selection, replay,
-run-default, provenance, persistence, report, artifact, preview and CLI tests.
+The commands below are the MVP's `swing` contract.
+[docs/development.md](../development.md) holds the walkthrough
+(`make db-upgrade` and `make demo` run the first two lines; `make demo` adds
+`--raw-dir`), the artifact contract and what `make test` runs.
 
 ```bash
 uv run --frozen --offline swing db upgrade
@@ -170,10 +151,18 @@ to them, which were development estimates and are not carried:
 - Observing real-time conditions without sending orders, and closing defects.
 - Team access only after usage rights and cost are clear.
 
+Each phase's code seam, ADR sections, Deferred items and open decisions are in
+the [post-MVP phases table](README.md#post-mvp-phases).
+
 Deferred work is listed in the
 [ADR Deferred section](../architecture-decisions.md#deferred). The design also
-defers vector search, MCP enablement, 13F data and automatic X/YouTube content
-processing. Nothing in this file authorises automation beyond the
+defers vector search ([05 Notes](05-technology-and-risks.md#notes), the
+vector-database bullet), MCP enablement (the MCP rule in the root
+[CLAUDE.md](../../CLAUDE.md) and the ADR
+[tooling section](../architecture-decisions.md#local-infrastructure-and-agent-tooling)),
+13F data ([03](03-funnel-and-reclaim.md#sector-proxies-and-13f)) and automatic
+X/YouTube content processing ([04](04-source-ingestion.md), "Sources and
+platform access"). Nothing in this file authorises automation beyond the
 [minimum CI](../architecture-decisions.md#minimum-ci-2026-09-08).
 
 ## Open decisions
@@ -195,7 +184,8 @@ processing. Nothing in this file authorises automation beyond the
   from now on and label older data as scoped historical research; a full
   historical replay needs its own data contract and budget.
 
-None of these decisions blocks the work order: the MVP runs with no paid service.
+None of these decisions blocked the MVP work order: the MVP runs with no paid
+service.
 
 ## Clarifications added in the English edition
 

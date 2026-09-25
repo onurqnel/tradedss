@@ -2,8 +2,9 @@
 
 - Render what the engine computed and the storage layer returned; never compute an
   indicator, threshold, rank, state or finality here. Import no evaluation module
-  (`features`, `funnel`, `reclaim`, `aggregation`, `series`, `sessions`, `result`) and no
-  `swing.infrastructure` adapter: database ids and the stage-6 finality arrive as data.
+  (`features`, `funnel`, `reclaim`, `aggregation`, `series`, `sessions`,
+  `session_calendar`, `result`) and no `swing.infrastructure` adapter: database ids and
+  the stage-6 finality arrive as data.
 - A computed cell is `ComputedText`, minted by `computed_text` from a computed value only.
   A claim's text is never a computed cell; a missing value stays a missing name, never zero.
 - Every text that enters the HTML page passes the one escaping element builder; tag and

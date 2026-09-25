@@ -8,8 +8,9 @@ runs in the [worklog](worklog.md).
 
 ## Toolchain
 
-CPython 3.14, uv 0.12.10, and a Node.js that satisfies the
-`^20.19.0 || >=22.12.0` range in `web/package.json`, with a compatible npm.
+CPython from `.python-version`, the uv that `[tool.uv] required-version` in
+`pyproject.toml` pins, and a Node.js within `engines.node` of
+`web/package.json`, with an npm that supports that Node.
 
 ```sh
 make install
@@ -27,21 +28,20 @@ make web-build
 `make install` includes the dev group, and the runtime needs none of it. In a
 separate clone, after `uv sync --frozen --offline --no-dev`,
 `uv run --no-dev --frozen --offline swing …` runs `db upgrade`, `demo`, `replay`
-and `verify` without pytest, mypy or Ruff (issue #6's walkthrough in the
-worklog). Run that sync in a clone: in the working checkout it removes the dev
-tools from `.venv` until the next `make install` or plain `uv run`, which syncs
-the default groups, dev included.
+and `verify` without pytest, mypy or Ruff (the
+[clean no-dev walkthrough of 2026-09-14](worklog/2026-09-14-issue-6-acceptance-suite.md)).
+Run that sync in a clone: in the working checkout it removes the dev tools from
+`.venv` until the next `make install` or plain `uv run`, which syncs the default
+groups, dev included.
 
 `make check` runs Ruff, strict mypy, the configuration check, strict TypeScript,
 Oxlint and Prettier. It is static only: no browser test, no database.
 
-`make test` runs the `tests/reference/` suite with pytest — the `decimal-v1` and
-`utc-v1` contract tests, the contract and manifest tests, the archive,
-bar-grammar, claim, fixture and generator tests, the engine and replay tests,
-the provenance, report, artifact and preview tests, and the `postgres`-marked
-migration, storage, ingestion, persistence and CLI tests (the demo, replay and
-verify walkthrough among them). It is independent of `make check`
-and fails when a test fails or when nothing is collected (pytest exit code 5).
+`make test` runs the `tests/reference/` suite with pytest, the
+`postgres`-marked tests included;
+[tests/reference/README.md](../tests/reference/README.md) describes what each
+file covers. It is independent of `make check` and fails when a test fails or
+when nothing is collected (pytest exit code 5).
 
 `make web-build` writes `web/dist/`. All of `install`, `check` and `test` run in
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) on push and pull
@@ -89,13 +89,12 @@ then applies the pending files of `migrations/` and prints one
 comment-only file, a file with transaction control, a `.SQL`-like suffix or a
 non-UTF-8 file is refused at discovery, naming the file.
 
-A missing variable exits 2 naming the variable and nothing else. Every
-migration, ingestion or database error exits 1 with a `swing: …` line and no
-traceback. `swing --help` opens no connection.
+`swing --help` opens no connection. The exit codes of every subcommand are at
+the end of [The demo, replay and verify](#the-demo-replay-and-verify).
 
 The `postgres` tests create one throwaway `swing_test_<pid>_<n>` database per
-test (one per module for read-only ingestion tests) on the configured server and
-drop it afterwards. `docker compose down -v` deletes the local data.
+test (one per module where the module's tests share one setup) on the configured
+server and drop it afterwards. `docker compose down -v` deletes the local data.
 
 If the Docker daemon's default runtime is unusable, put a `runtime:` override in
 an ignored `compose.local.yaml` and run
@@ -150,10 +149,11 @@ make report-preview                                    # http://127.0.0.1:8000/r
 ```
 
 `make demo` runs `swing demo --manifest fixtures/demo/manifest.json --output
-artifacts/demo --raw-dir "${SWING_RAW_DIR:-.local/raw}"` and prints the run id,
-the result hash, the raw archive and the artifact directory. `swing demo` checks
-the output directory before it touches the database, reads the manifest and the
-setup file, loads the session calendar (`--calendar`, default
+artifacts/demo --raw-dir "${SWING_RAW_DIR:-.local/raw}"` and prints the run id
+and result hash, the candidate and event counts (events recorded by this run and
+already recorded), the raw archive and the artifact directory. `swing demo`
+checks the output directory before it touches the database, reads the manifest
+and the setup file, loads the session calendar (`--calendar`, default
 `calendars/nyse-v1.json`, checked against `schemas/calendar.schema.json` and its
 definition hash), checks the corporate actions against the hash the manifest
 declares and stores both in the raw archive, then ingests the manifest
@@ -161,7 +161,7 @@ declares and stores both in the raw archive, then ingests the manifest
 uses, stores the run in one transaction and then writes the artifact set. The run's sessions are the calendar's trading days over
 the dataset's coverage, in New York time read from the locked `tzdata` package;
 `run.json` records `calendar_version` and `tzdata_version` (the package's IANA
-release, `2026c` with tzdata 2026.3). The daily and the stage-6
+release, for example `2026c` for tzdata 2026.3). The daily and the stage-6
 cutoff default to the manifest's `fixture.cutoff` block; `--snapshot-as-of` and
 `--as-of` override them. A second run stores a second run but no second event:
 the report names the run that recorded the event first.
@@ -182,9 +182,8 @@ byte-order mark or a second `holidays` key is `non_reproducible` too. A
 is refused before any replay, naming the file. It writes its set in every status and exits 0 only for `reproduced`. `swing verify` exits 0 when
 the two `result.json` documents are equal and 1 otherwise, printing every
 differing path with both values (at most 50, then a count) or the status and
-problems of a side that has no result. A demo set written before #13 holds a
-`run-record-v2` `run.json` (before #7, `run-record-v1`), which verify and
-replay refuse naming it; `make demo` rewrites the set.
+problems of a side that has no result. `make demo` rewrites an older local set
+that verify and replay refuse.
 
 An output directory holds one set of one kind: a symlink, a file or a directory
 holding anything else is refused before any database work, so `--output .` never
@@ -203,8 +202,7 @@ default 8000) serves one complete set on 127.0.0.1 only: every other path is
 404, a symlinked member is never followed, and a directory that is not a
 complete set gets the placeholder, which says "No report generated" and proves
 nothing about the demo. The command names why `swing verify` would refuse the
-directory, if it would; for a set written before #13 that is its `run-record-v2`
-`run.json` (before #7, `run-record-v1`).
+directory, if it would.
 
 ### Artifact contract
 
@@ -213,10 +211,10 @@ These are the files the acceptance tests read (`test_cli_demo.py`,
 
 | File | Set | Contract |
 |---|---|---|
-| `run.json` | demo | `run-record-v3`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived, and `reclaim.completion_wait_seconds`, the 60 s completion wait), `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR, issues #4, #7 and #13); a `run-record-v1` or `run-record-v2` file is refused by name |
-| `result.json` | both | `canonical-output-v1` in canonical JSON bytes whose sha256 is the recorded result hash (ADR, issue #4); absent from a replay set without a result |
+| `run.json` | demo | `run-record-v3`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived, and `reclaim.completion_wait_seconds`, the 60 s completion wait), `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR: [original replay](architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4), [session calendar](architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7) and [stage-6 completeness instant](architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13)); a `run-record-v1` or `run-record-v2` file is refused by name |
+| `result.json` | both | `canonical-output-v1` in canonical JSON bytes whose sha256 is the recorded result hash (ADR: [original replay](architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4)); absent from a replay set without a result |
 | `replay.json` | replay | `replay-v1`: `replay_version`; `status` (`reproduced`, `diverged`, `unverified`, `non_reproducible`, `incompatible`); `problems` (texts); `recorded` (`calculation_run_id`, `run_manifest_hash`, `result_hash`); `replay` (`calculation_run_id`, `started_at`, `finished_at`, `code_revision`, `code_revision_dirty`, `dependency_lock_hash`); `result_hash` (null without a result); `resolved_inputs` (int); `code_revision_matches` and `dependency_lock_matches` (bool or null); a result (a `result_hash` and a `result.json`) exactly when `status` is `reproduced`, `diverged` or `unverified`, a `reproduced` `result_hash` equals `recorded.result_hash`, a `diverged` one differs from a non-null `recorded.result_hash`, and an `unverified` replay has a null `recorded.result_hash` |
-| `report.json` | both | `report-v2` (issue #7: `run` names `calendar_hash`, `calendar_version` and `tzdata_version`, where `report-v1` named `session_list_hash`): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash` |
+| `report.json` | both | `report-v2` (`run` names `calendar_hash`, `calendar_version` and `tzdata_version`; ADR [session calendar](architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7)): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash` |
 | `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |
 | `setup.json` | both | demo: the exact bytes of the setup file the run froze; replay: the exact bytes of the setup file the replay evaluated under, by default the demo set's own `setup.json` beside `run.json` (the bytes the run froze), else the `--setup` file |
 
@@ -227,11 +225,13 @@ record that names none, and a text in `run.json`, `replay.json` or
 `result.json` that is not valid Unicode (a lone surrogate escape), each as an
 error naming the file.
 
-Exit codes: `demo` 0 when the run is stored and its set written; `replay` 0 only
-for `reproduced`; `verify` 0 for equal results; 2 for a usage error (argparse
-prints the usage and the error) or a missing or malformed `POSTGRES_*` setting;
-1 for every other outcome or error, an error printed as one `swing: …` line.
-None of them prints a traceback.
+Exit codes of every `swing` subcommand: `db upgrade` and `ingest` 0 when done;
+`demo` 0 when the run is stored and its set written; `replay` 0 only for
+`reproduced`; `verify` 0 for equal results; 2 for a usage error (argparse
+prints the usage and the error) or a missing or malformed `POSTGRES_*` setting,
+whose message names the variable, never a value; 1 for every other outcome or
+error, an error printed as one `swing: …` line. None of them prints a
+traceback.
 
 ## The API and the web app
 
@@ -249,7 +249,8 @@ taken, use `make API_PORT=8002 api-dev` and
 on its own.
 
 React sends relative `/api` requests through the Vite proxy, validates the
-response with Zod and retries after an error or the 5-second timeout. The
+response with Zod, reports a failure after an error or the 5-second timeout,
+and sends a new request when the Refresh connection button is pressed. The
 `status=ok`, `scope=api`, `mode=scaffold` response means only that the HTTP
 service is running — not that PostgreSQL, ingestion or calculation is ready.
 There is no watchlist or signal endpoint and no fabricated market data.
@@ -259,9 +260,8 @@ loopback and proves nothing about the application.
 
 ## Browser tests
 
-[`web/tests/health.spec.ts`](../web/tests/health.spec.ts) holds six scenarios
-([#8](https://github.com/onurqnel/swing-trade/issues/8)), each run on the
-`desktop` and the `mobile` (375×812) project, so 12 tests:
+[`web/tests/health.spec.ts`](../web/tests/health.spec.ts) holds six scenarios,
+each run on the `desktop` and the `mobile` (375×812) project, so 12 tests:
 
 - the real API through the Vite proxy: the `/api/health` response is exactly
   `status=ok`, `scope=api`, `mode=scaffold` and the page shows "API connection

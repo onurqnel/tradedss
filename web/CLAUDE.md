@@ -6,6 +6,9 @@
   empty computed result, and a failed request distinct.
 - No fabricated prices, candidates, counts, charts, or calculation timestamps.
   Future result views must preserve `as_of` and run/data/setup references.
+- The no-digit assertion in `web/tests/health.spec.ts` holds only while the
+  scaffold renders no result; it changes when real results arrive (ADR
+  "Browser scenarios", decision 4).
 - Treat source text as untrusted data; do not use `dangerouslySetInnerHTML`.
 - Use relative `/api` URLs. Never put database or provider credentials in browser
   code, `VITE_*` variables, bundles, or fixtures.

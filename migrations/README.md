@@ -47,7 +47,8 @@ Rules of the runner:
 instant is `timestamptz` and sessions run with `TimeZone=UTC`; every number is
 an unconstrained `numeric`; vocabularies (`price_basis`, `timeframe`,
 `quality_status`, `session_kind`, `run_mode`, `status`) are `CHECK`
-constraints matching the enums in `src/swing/calculation/types.py`.
+constraints matching the enums in `src/swing/calculation/types.py`
+(`status`: `StageStatus` in `src/swing/calculation/reasons.py`).
 `0002_ingestion_text.sql` (issue #2) adds `ingestion_attempt` (one row per
 attempt to load one raw object, with the error text of a rejected file),
 `source` (the four recorded rights decisions), `content_revision`,
@@ -78,8 +79,9 @@ as CHECKs: a pass and only a pass carries no reason (`funnel_evaluation_reason`,
 `reclaim_evaluation_complete`), an unknown names what is missing
 (`funnel_evaluation_unknown`, `reclaim_evaluation_unknown`), and in stage 6
 reclaimed is exactly a pass (`reclaim_evaluation_pass`). `feature_value` stays
-unwritten: values and thresholds live in the stored canonical document (ADR,
-issue #5). The comment in `0002` that
+unwritten: values and thresholds live in the stored canonical document (ADR
+"[Demo CLI, run persistence and reports](../docs/architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5)").
+The comment in `0002` that
 calls the four rights "never runtime checks" predates the 2026-09-13 decision:
 collection and storage are checked at ingestion, display gates the reports,
 model transmission stays a recorded decision (ADR "Review follow-up of #1 and
@@ -87,8 +89,8 @@ model transmission stays a recorded decision (ADR "Review follow-up of #1 and
 `reclaim_evaluation_finality`: INVALID `interval_missing` is final, because stage 6
 produces it only from the session's completeness instant on, as
 `swing.infrastructure.finality` says. It validates the rows already stored, so a
-stored open `interval_missing` row stops it. Add the other tables only when the
-related MVP work requires them, as a new numbered file.
+stored open `interval_missing` row stops it. Add another table of the data model
+only when an issue's work requires it, as a new numbered file.
 
 Local setup commands are in [docs/development.md](../docs/development.md); the
 `tests/reference/test_migrations.py`, `test_core_storage.py`,

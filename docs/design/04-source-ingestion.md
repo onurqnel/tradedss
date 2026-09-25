@@ -6,11 +6,10 @@ Target design, not implementation status — see
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
-Read this for [#2](https://github.com/onurqnel/swing-trade/issues/2) (file-only
-ingestion: rights gate, deduplication, evidence checks, untrusted text),
-[#1](https://github.com/onurqnel/swing-trade/issues/1) (the tables it binds to),
-[#5](https://github.com/onurqnel/swing-trade/issues/5) (HTML escaping, evidence
-per row), [#6](https://github.com/onurqnel/swing-trade/issues/6) (replay proof).
+Read this for text ingestion (the rights gate, deduplication, evidence checks,
+untrusted text), the tables it binds to ([02](02-data-model.md)), HTML
+escaping and evidence per report row, replay of a stored extraction, and the
+permitted-text-extraction phase of [06](06-mvp-scope.md#after-the-core-mvp).
 
 ## Decision
 
@@ -21,30 +20,30 @@ precondition of the first delivery: multi-source archiving is deferred
 ([Deferred](../architecture-decisions.md)), and the social-content rights
 decision is still open ([open decisions](06-mvp-scope.md)). The MVP text slice
 is one original note plus a prepared payload with `extractor_type=fixture`
-recorded on the extraction run, not an LLM run; no model is in the loop in
-#1–#8.
+recorded on the extraction run, not an LLM run. No model is in the loop yet:
+`src/swing` makes no model call, and permitted text extraction is a
+[post-MVP phase](06-mvp-scope.md#after-the-core-mvp).
 
 ## Text pipeline (six steps)
 
-| Step | Rule | Status in #1–#8 |
+| Step | Rule | In code |
 |---|---|---|
-| 1. Rights and source check | Four rights, checked before anything else: collection, sending to a model, storage, display. (`src/swing/ingestion/CLAUDE.md` writes the second as "processing"; read it as transmission to a third-party model.) | Collection and storage are checked at ingestion since #11 (2026-09-13): a source whose right is refused is not ingested, before any write. Display gates the reports (#5). The model-transmission half cannot be a runtime check: no LLM call exists and #2 must prove the ingestion path makes no model call. It is a recorded-decision field. |
-| 2. Deduplication | Key on platform content ID + revision; detect repeats by content hash; preserve the provenance link of quotes and reposts. | #2: identical bytes create no duplicate, changed bytes create a new revision and keep the earlier observation ([02-data-model.md](02-data-model.md)). No quote/repost source exists in #1–#8. |
-| 3. Message/section classification | Education or signal, market, language, horizon `intraday` / `swing` / `long_term` / `general`, related funnel stages. These live on `extraction_run`/`claim`, not inside the strict claim envelope (#2: it contains no `extractor_type` field; extra fields are rejected). | No implementing issue. |
-| 4. Symbol resolution | The model emits surface forms only (`$NVDA`, `NVDA`, "Nvidia"); code binds them to the dated instrument dictionary (`instrument` + `identifier_history`, #1). Word/ticker collisions such as `ON` and `IT`, and foreign-market symbols, go to human review when ambiguous. | No implementing issue; the tables are #1's. |
-| 5. Schema and evidence validation | Unknown fields are rejected; every claim is anchored to a character range in the source text or a transcript time range. `schemas/extraction.schema.json` is shape only: it pins `additionalProperties: false` and integer `evidence_start`/`evidence_end` with `minimum: 0`, but does not bound offsets by document length, does not reject reversal and has no transcript time-range field. | #2 owns the code checks: offsets outside or reversed, dates, a number instead of `raw_value_text`. The transcript time range is unmodelled. |
-| 6. Human review | Rule proposals, ambiguous symbols, contradictions, low-quality extractions. The only path from an LLM draft to a versioned setup ([approval metadata](../../setups/README.md)). | No implementing issue; the review queue is in the ADR Deferred list. |
+| 1. Rights and source check | Four rights, checked before anything else: collection, sending to a model, storage, display. | Collection and storage: `load_manifest` (`swing.ingestion.dataset`) refuses the source before any write. Display: `swing.reporting.model` withholds the note. Model transmission is a recorded-decision field (`rights_model_transmission`), not a runtime check, while no model is called. |
+| 2. Deduplication | Key on platform content ID + revision; detect repeats by content hash; preserve the provenance link of quotes and reposts. | `content_revision` (migration 0002): identical bytes create no duplicate; changed bytes are a new revision under a new revision ID and the earlier observation stays ([02-data-model.md](02-data-model.md)); one ID with different content is refused. No quote/repost source exists. |
+| 3. Message/section classification | Education or signal, market, language, horizon `intraday` / `swing` / `long_term` / `general`, related funnel stages. These live on `extraction_run`/`claim`, not inside the strict claim envelope (#2: it contains no `extractor_type` field; extra fields are rejected). | None. |
+| 4. Symbol resolution | The model emits surface forms only (`$NVDA`, `NVDA`, "Nvidia"); code binds them to the dated instrument dictionary (`instrument` + `identifier_history`, #1). Word/ticker collisions such as `ON` and `IT`, and foreign-market symbols, go to human review when ambiguous. | None; the tables exist (0001). |
+| 5. Schema and evidence validation | Unknown fields are rejected; every claim is anchored to a character range in the source text or a transcript time range. `schemas/extraction.schema.json` is shape only: it pins `additionalProperties: false` and integer `evidence_start`/`evidence_end` with `minimum: 0`, but does not bound offsets by document length, does not reject reversal and has no transcript time-range field. | `swing.ingestion.text` makes the code checks: offsets outside or reversed, dates, a number instead of `raw_value_text`. The transcript time range is unmodelled. |
+| 6. Human review | Rule proposals, ambiguous symbols, contradictions, low-quality extractions. The only path from an LLM draft to a versioned setup ([approval metadata](../../setups/README.md)). | None: `claim.review_status` is stored, and the review queue is on the ADR Deferred list. |
 
-Only steps 1, 2 and 5 have partial #2 coverage; steps 3, 4 and 6 are not
-current work.
+Steps 1, 2 and 5 have partial code; steps 3, 4 and 6 have none.
 
 ## Validity, intraday content and drafts
 
 - Default validity: a dated opinion lives three sessions; an intraday opinion
   lives for its own session. These are versioned strategy assumptions, not
-  prose rules. A session needs the versioned calendar of
-  [#7](https://github.com/onurqnel/swing-trade/issues/7); the lifetimes are
-  not expressible before it lands.
+  prose rules. A session is a trading session of the versioned session
+  calendar (today `calendars/nyse-v1.json`; ADR "Session calendar `nyse-v1`
+  and packaged tzdata"); no code applies these lifetimes yet.
 - Educational content, even when treated as timeless, is not exempt from
   rights and validity checks.
 - Intraday content is not excluded outright: tag it `intraday`, exclude it
@@ -72,24 +71,30 @@ current work.
   valid JSON is still false. Code verifies evidence ranges, symbol matching
   and time conditions; a human promotes a rule.
 - Computing price or volume from a chart image is not supported in v1.
-- Where this lands: #2 (a note with shell/tool instructions or URLs stays
-  literal data; tests prove no network or model call), #5 (server-side HTML
-  escaping of source notes, rendered separately from computed reasons), #6
-  (script-bearing note test; no provider/LLM path). The React rule in
-  `web/CLAUDE.md` covers only the browser, not the static report.
+- Where this holds: the ingestion path (`swing.ingestion.text`;
+  `test_text_fixture.py`: a note with shell or tool instructions or URLs stays
+  literal data, and no ingestion module imports a network or model client);
+  the report (`swing.reporting.render` escapes every text server-side and
+  renders source notes apart from computed reasons; the script-bearing note
+  test in `test_reporting.py`); the runtime (`test_cli_demo.py`: the demo page
+  carries no script, and an import allowlist shows no provider or LLM path).
+  The React rule in `web/CLAUDE.md` covers only the browser, not the static
+  report.
 
 ## Retention and deletion
 
 - "Immutable for the retention period" is not "indefinite retention". A
   required deletion must reach raw copies, quotations, embeddings, related
   derivatives and backups. The tombstone/deletion machinery
-  (`deletion_tombstone`) is outside the
-  [first migration set](../../migrations/README.md) — deferred.
+  (`deletion_tombstone`) is in no [migration](../../migrations/README.md):
+  deferred.
 - Live now: a run must declare explicitly when stored evidence cannot
-  reproduce the original; keeping a hash is not keeping the content.
-  Acceptance in #4 and #6.
+  reproduce the original; keeping a hash is not keeping the content. The
+  original-run replay (`swing.replay`) reports this as `non_reproducible`; the
+  acceptance tests are listed in
+  [tests/reference/README.md](../../tests/reference/README.md).
 
-## Sources and platform access (deferred, do not build in #1–#8)
+## Sources and platform access (deferred)
 
 The classifications below are initial inferences from the primary material
 that could be accessed. Full account histories and video transcripts were not
@@ -111,10 +116,10 @@ stages 1–6 of 03-funnel-and-reclaim.md.
 | Qullamaggie | Education | 2, 3, 5 | EN | Strong-stock, consolidation and breakout methodology aligns; transfer of intraday details needs separate review. [Own setup description](https://qullamaggie.com/my-3-timeless-setups-that-have-made-me-tens-of-millions/), accessed 2026-09-07. |
 
 Note on Daytrade Warrior: the original "may be reviewed for stage 6" cannot
-happen in #1–#8. Stage 6 is closed for v1 — a fixed `base_reclaim_v1` state
-machine with no intraday volume condition — and
-[#4](https://github.com/onurqnel/swing-trade/issues/4) bars alternate pivots
-and added intraday filters.
+happen in v1. Stage 6 is closed for v1: a fixed `base_reclaim_v1` state
+machine with no intraday volume condition in the first version, where an
+alternative pivot is a new setup version, not a code fork
+([03](03-funnel-and-reclaim.md)).
 
 **Pre-production sample — BLOCKED, not a ready checklist.** Before production,
 run human classification over 20 permitted samples per X account spread across
@@ -133,9 +138,9 @@ X requires stored content to stay consistent with deletion and edit events; a
 removal request carries a 24-hour limit. Redistribution and the approved use
 purpose are also restricted.
 [X Developer Policy](https://docs.x.com/developer-terms/policy), accessed
-2026-09-07. No scheduler exists to meet the 24-hour limit: the
-`job`/`outbox` tables are not in the first migration set and queue workers are
-deferred — outside #1–#8.
+2026-09-07. No scheduler exists to meet the 24-hour limit: no migration
+creates the `job`/`outbox` tables, and queue workers are
+[deferred](../architecture-decisions.md#deferred).
 
 Do not confuse the foundation/frontier model training and fine-tuning
 prohibition with permission to run inference. The suitability of the planned
@@ -156,8 +161,8 @@ accessed 2026-09-07.
 
 YouTube terms restrict scraping, unauthorised audio/video download and derived
 data built from API data; most stored metadata must be refreshed or deleted
-within 30 days (no scheduler exists; outside #1–#8). Permission for automatic
-setup extraction in this project is **Unverified**. Use the API for discovery
+within 30 days (no scheduler exists). Permission for automatic setup
+extraction in this project is **Unverified**. Use the API for discovery
 and links; extract only from material the author has directly licensed or from
 original notes. Author permission does not by itself waive the platform terms.
 [YouTube Developer Policies](https://developers.google.com/youtube/terms/developer-policies),

@@ -17,8 +17,8 @@ checkout. Finish each step before starting the next.
 2. The issue, body and every comment, as the root "Read first" says.
 3. `docs/architecture-decisions.md`: the Deferred list, then the `decimal-v1`
    and `utc-v1` sections.
-4. The files and ADR sections in the issue's row of the per-issue table in
-   `docs/design/README.md` (both columns), plus any file the issue's
+4. The row of each area the change touches in the per-area table in
+   `docs/design/README.md` (every column), plus any file the issue's
    "Design coverage" line names.
 5. The last two worklog entries, as the root "Read first" says.
 
@@ -73,5 +73,5 @@ either plan.
 
 ## 7. Report
 
-Close with **Done** (each item backed by the command, its exit code and the
-test count) and **Not done** (each item with its reason).
+Report **Done** and **Not done** as the root "Working protocol" says; each
+Done item also names the test count, and each Not done item its reason.

@@ -6,10 +6,12 @@ Target design, not implementation status — see
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
-Read this for [#1](https://github.com/onurqnel/swing-trade/issues/1) (schema, bar key, time kinds, manifest),
-[#2](https://github.com/onurqnel/swing-trade/issues/2) (raw archive, revisions, receipt/readiness),
-[#3](https://github.com/onurqnel/swing-trade/issues/3) (universe, sectors, setups, values, price bases), [#4](https://github.com/onurqnel/swing-trade/issues/4)
-(sessions, closed bars, events, run mode 1), [#5](https://github.com/onurqnel/swing-trade/issues/5) and [#6](https://github.com/onurqnel/swing-trade/issues/6) (provenance, hashes, idempotency), [#7](https://github.com/onurqnel/swing-trade/issues/7) (`market_session` versions).
+Read this for: the schema and its tables (instruments, sectors, universe,
+sessions and `market_session` versions, raw objects, bar revisions, setups,
+manifests, results and events), revision and run provenance, the bar key, the
+two hash families and idempotency, the three kinds of time (receipt and
+readiness), run modes, point-in-time and price-basis rules, and manifest
+fields.
 
 ## Decision
 
@@ -19,44 +21,43 @@ provenance live in one PostgreSQL database; raw bytes live in the
 content-addressed raw archive on disk and are referenced by URI plus content
 hash. The whole historical minute archive is never loaded into PostgreSQL
 (design §5, line 233 of the Turkish original, carried in
-[05-technology-and-risks.md](05-technology-and-risks.md)). For the MVP the
-archive is the local filesystem under `SWING_RAW_DIR`; object storage remains
-the target at real data volume and is deferred (ADR: tool choices table and
-Deferred list).
+[05-technology-and-risks.md](05-technology-and-risks.md)). The archive is the
+local filesystem under `SWING_RAW_DIR`; object storage remains the target at
+real data volume and is deferred (ADR
+[tool choices](../architecture-decisions.md#tool-choices-left-open-by-the-design),
+"Local raw files").
 
-Scope of the first migration, as
-[migrations/README.md](../../migrations/README.md) states: the
-subset needed by the fixture MVP — instruments and dated sector membership,
-sessions, raw objects, immutable bar revisions, setup versions, dataset/run
-manifests, result/event provenance. The other tables are added only when the
-related MVP work needs them.
+The schema is the numbered files under `migrations/`;
+[migrations/README.md](../../migrations/README.md) lists what each file adds
+and the rule for adding a table. A table below that no migration creates is a
+target table.
 
 ## Tables and record groups
 
-| Table / record group | Key fields and keys | Purpose | MVP subset and notes |
+| Table / record group | Key fields and keys | Purpose | Notes |
 |---|---|---|---|
-| `instrument` | Stable `instrument_id`, type, currency, issuer identity | Never use the symbol as identity. | #1. `ComputedNumericResult.instrument_id` refers to this row. |
-| `identifier_history`, `sector_membership` | Instrument FK, symbol/exchange/sector, `valid_from/to`, `known_at`, source, mapping version | Symbol changes, recycled symbols, historical sector membership. | #1. `instrument` + `identifier_history` are the dated instrument dictionary that symbol resolution binds to ([04-source-ingestion.md](04-source-ingestion.md)); #3 reads dated sector membership. |
-| `universe_snapshot` | Snapshot ID, session, members, universe rule version, coverage manifest | Freeze which stocks were evaluable on that date. | #3 (initial-universe thresholds in [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md)). |
-| `market_session` | Exchange, local session `date`, UTC open/close, `calendar_version`, `tzdata_version` | Holidays, early closes, DST. | #1 persists the shape; #7 supplies the version values: the versioned calendar's `calendar_version` and the IANA release of the locked `tzdata` package. The 13 / 7 / 0 closed 30-minute intervals come from the session contract, not a hard-coded loop. |
-| `raw_object`, `ingestion_attempt` | Object URI, content hash, provider, secret-scrubbed request metadata, `received_at`, `ready_at`, licence/retention policy, error | Data provenance and reprocessing. | #2. The hash is over the unmodified bytes; the MVP URI is a local file under `SWING_RAW_DIR`; fixtures record explicitly simulated receipt/readiness times. |
-| `bar_revision` | `instrument_id`, feed, timeframe, interval start/end, `price_basis`, OHLCV, `received_at`, `ready_at`, closed/open marker, revision content hash, raw-record FK, quality status | A corrected bar must not erase the earlier observation. | #1 defines, #2 loads idempotently, #3 reads daily bars, #4 aggregates minutes. Only closed, ready bars are evaluated; an open bar cannot trigger. |
-| `corporate_action_revision` | Split/dividend type, announcement/effective dates, ratio/amount, `known_at`, revision, source | Adjust using only the corporate actions known at that moment. | #4: an unresolved split cannot trigger. Fixture data only in the MVP. |
-| `source`, `content_revision` | Platform user/channel ID, content ID, publication/edit/receipt time, language, rights record, retention end, raw-record FK | Separate source defaults from message-level facts. | #2 (one original note). `source_revision_id` in [schemas/extraction.schema.json](../../schemas/extraction.schema.json) points here. |
-| `extraction_run`, `claim` | Run level: model identity, prompt/schema version, input/output hash, `extractor_type`, cost. Claim level: education or signal, horizon, related funnel stage(s), symbol candidates, evidence ranges (`evidence_start`/`evidence_end`), review status | Keep LLM output as auditable proposal data. | Target record. The shipped envelope is the seven-field claim payload in `schemas/extraction.schema.json`; `extractor_type=fixture` is run-level (#2). Reproduction uses the stored verified extraction, never a new model call: model and prompt version alone do not reproduce an output. `entity_resolution` results and per-run cost are deferred until real extraction runs exist. The post-MVP watchlist grade is a claim on an extraction run keyed by `watchlist_row` (ADR 2026-09-09); its scale and fields are a **Decision needed**. |
-| `setup_version`, `setup_instance` | Definition hash, feature versions, approver, effective time; per instance the pivot, invalidation boundary, creation and expiry time | Separate the rule definition from the setup on a specific stock. | #3 (`setups/base_reclaim_v1.json`, frozen pivot and epsilon); #4 (invalidation, `EXPIRED`). |
-| `dataset_manifest`, `calculation_run` | Exact input revisions/hashes, coverage, `as_of`, run mode, Git commit with a dirty-working-tree marker, dependency lock, configuration hash, `numeric_policy_version`, `time_policy_version`, `calendar_version`, `tzdata_version`, start/end, canonical result hash | Reproducible calculation. | #1 defines; #4 replay resolves it; #5 and #6 compare the canonical hash. The run's own clock time and UUID never enter the hash (ADR utc-v1). |
-| `feature_value`, `funnel_evaluation` | Run/instrument/stage, `feature_name`, value, `unit`, threshold, `PASS`/`FAIL`/`UNKNOWN`, reason code, `as_of`, `calculation_run_id`, `dataset_manifest_id`, `setup_version` | Explain elimination and missing data as fully as success. | #3. Fields match `ComputedNumericResult` in `src/swing/calculation/types.py`; values follow decimal-v1. `UNKNOWN` is never zero. |
-| `watchlist_row`, `signal_event` | Candidate/run/setup FKs, rank, state, evidence references, triggering bar revision, event time, idempotency key | Reach full provenance from every row. | #4: a stable idempotency key, so reprocessing cannot duplicate an event; #5 renders row-to-source links from these fields. |
-| `job`, `outbox`, `audit_event`, `deletion_tombstone` | Job key, attempt/lock lease, delivery state, deduplication key; actor, action, deletion reason and scope | Idempotent jobs, notifications (deferred), auditable deletion. | Post-MVP operational tables, in no issue #1–#8. Notifications and queue workers are on the ADR Deferred list; replay never emits a live notification (`src/swing/replay/CLAUDE.md`). |
+| `instrument` | Stable `instrument_id`, type, currency, issuer identity | Never use the symbol as identity. | `ComputedNumericResult.instrument_id` refers to this row. |
+| `identifier_history`, `sector_membership` | Instrument FK, symbol/exchange/sector, `valid_from/to`, `known_at`, source, mapping version | Symbol changes, recycled symbols, historical sector membership. | `instrument` + `identifier_history` are the dated instrument dictionary that symbol resolution binds to ([04-source-ingestion.md](04-source-ingestion.md)); the daily funnel reads dated sector membership. |
+| `universe_snapshot` | Snapshot ID, session, members, universe rule version, coverage manifest | Freeze which stocks were evaluable on that date. | No table: deferred ([ADR Deferred](../architecture-decisions.md#deferred)). A run's universe evaluations are its `universe`-stage `funnel_evaluation` rows and the stored canonical document. Initial-universe thresholds in [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md). |
+| `market_session` | Exchange, local session `date`, UTC open/close, `calendar_version`, `tzdata_version` | Holidays, early closes, DST. | The version values are the versioned calendar's `calendar_version` and the IANA release of the locked `tzdata` package. The 13 / 7 / 0 closed 30-minute intervals come from the session contract, not a hard-coded loop. |
+| `raw_object`, `ingestion_attempt` | Object URI, content hash, provider, secret-scrubbed request metadata, `received_at`, `ready_at`, licence/retention policy, error | Data provenance and reprocessing. | The hash is over the unmodified bytes, stored once under that hash in the local archive (`SWING_RAW_DIR`); fixtures record explicitly simulated receipt/readiness times. |
+| `bar_revision` | `instrument_id`, feed, timeframe, interval start/end, `price_basis`, OHLCV, `received_at`, `ready_at`, closed/open marker, revision content hash, raw-record FK, quality status | A corrected bar must not erase the earlier observation. | Only closed, ready bars are evaluated; an open bar cannot trigger. The bar-CSV loader (`swing.ingestion.market_data`) stores `ok` on every row. `swing.calculation.series.select_bars` evaluates only `ok` revisions, so it drops a non-`ok` revision before it chooses the latest ready one. A changed `quality_status` for the same observation is a `StoredRecordConflict` ([ADR 2026-09-13 review follow-up, item 10](../architecture-decisions.md#review-follow-up-of-1-and-2-2026-09-13-issue-11)). What sets `suspect` or `rejected`, and where those checks run: **Decision needed**. |
+| `corporate_action_revision` | Split/dividend type, announcement/effective dates, ratio/amount, `known_at`, revision, source | Adjust using only the corporate actions known at that moment. | No table: deferred ([ADR Deferred](../architecture-decisions.md#deferred)). The run reads `CorporateActionRevision` records from the corporate-actions file that its configuration pins by hash in the raw archive; the only such file is the demo fixture's. An unresolved split cannot trigger ([03](03-funnel-and-reclaim.md) stages 5 and 6). |
+| `source`, `content_revision` | Platform user/channel ID, content ID, publication/edit/receipt time, language, rights record, retention end, raw-record FK | Separate source defaults from message-level facts. | `source_revision_id` in [schemas/extraction.schema.json](../../schemas/extraction.schema.json) points here. |
+| `extraction_run`, `claim` | Run level: model identity, prompt/schema version, input/output hash, `extractor_type`, cost. Claim level: education or signal, horizon, related funnel stage(s), symbol candidates, evidence ranges (`evidence_start`/`evidence_end`), review status | Keep LLM output as auditable proposal data. | Target record. The shipped envelope is the seven-field claim payload in `schemas/extraction.schema.json`; `extractor_type=fixture` is run-level. Reproduction uses the stored verified extraction, never a new model call: model and prompt version alone do not reproduce an output. `entity_resolution` results and per-run cost are deferred until real extraction runs exist. The post-MVP watchlist grade is a claim on an extraction run keyed by `watchlist_row` (ADR 2026-09-09); its scale and fields are a **Decision needed**. |
+| `setup_version`, `setup_instance` | Definition hash, feature versions, approver, effective time; per instance the pivot, invalidation boundary, creation and expiry time | Separate the rule definition from the setup on a specific stock. | `setups/base_reclaim_v1.json`; frozen pivot and epsilon; invalidation, `EXPIRED`. |
+| `dataset_manifest`, `dataset_manifest_input`, `calculation_run`, `calculation_result` | Exact input revisions/hashes, coverage, `as_of`, run mode, Git commit with a dirty-working-tree marker, dependency lock, configuration hash, `numeric_policy_version`, `time_policy_version`, `calendar_version`, `tzdata_version`, start/end, canonical result hash | Reproducible calculation. | Original replay resolves it and compares the canonical result hash. `calculation_result` stores the run's canonical result document (hashed as `canonical_result_hash`) and its run record. The run's own clock time and UUID never enter the hash (ADR utc-v1). |
+| `feature_value`, `funnel_evaluation` | Run/instrument/stage, `feature_name`, value, `unit`, threshold, `PASS`/`FAIL`/`UNKNOWN`, reason code, `as_of`, `calculation_run_id`, `dataset_manifest_id`, `setup_version` | Explain elimination and missing data as fully as success. | `feature_value` is defined, but nothing writes it: values and thresholds live in the run's canonical document (`calculation_result`), and `funnel_evaluation` holds status, reason and missing names per instrument and stage ([migrations/README.md](../../migrations/README.md)). The per-feature fields come from `ComputedNumericResult` in `src/swing/calculation/types.py`; values follow decimal-v1. `UNKNOWN` is never zero. |
+| `watchlist_row`, `signal_event`, `reclaim_evaluation` | Candidate/run/setup FKs, rank, state, evidence references, triggering bar revision, event time, idempotency key | Reach full provenance from every row. | A stable idempotency key, so reprocessing cannot duplicate an event; the reports render row-to-source links from these fields. `reclaim_evaluation` holds stage 6 per watchlist row (state, status, reason, missing names, interval counts, `is_final`). |
+| `job`, `outbox`, `audit_event`, `deletion_tombstone` | Job key, attempt/lock lease, delivery state, deduplication key; actor, action, deletion reason and scope | Idempotent jobs, notifications (deferred), auditable deletion. | Post-MVP operational tables. Notifications, queue workers and the job table's leased locks are on the ADR Deferred list; replay never emits a live notification (`src/swing/replay/CLAUDE.md`). |
 
 ## Bar identity and content hashes
 
 - The logical key of a bar is `(instrument_id, feed, timeframe, interval_start,
   price_basis)`; the revision carries its own identity. Re-receiving the same
   content hash creates no new bar or revision; different content is added as a
-  new revision and the earlier observation stays reachable (#2: identical
-  bytes create no duplicate, changed bytes create a new revision).
+  new revision and the earlier observation stays reachable (identical bytes
+  create no duplicate, changed bytes create a new revision).
 - Two hash families, never mixed. `feature_value`, threshold and setup values
   and the canonical result hash follow
   [decimal-v1](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08).
@@ -83,22 +84,24 @@ unusable before that approval (`claim.review_status`).
 ## Run modes
 
 `calculation_run.run_mode` is a target-state enumeration; mode 1 is the only
-value the MVP writes. `src/swing/replay/CLAUDE.md` restates the three.
+value the code writes (`src/swing/runs.py`); original replay refuses any other
+mode (`src/swing/replay/original.py`). `src/swing/replay/CLAUDE.md` restates
+the three.
 
 1. **Replay of the original run:** the same data revisions, rules and stored
    LLM extractions.
 2. **Historical experiment with a new rule:** a new setup version applied to
-   past information cutoffs; a legitimate counterfactual. Outside #1–#6 (#4
-   excludes counterfactual runners).
+   past information cutoffs; a legitimate counterfactual. No runner exists.
 3. **Research on history acquired later:** data downloaded today; never
    presented as a real-time replay when the original publication/revision
-   history is missing. Outside #1–#6 (#2 excludes network downloads).
+   history is missing. No runner exists; how older data is labelled is the
+   historical-evidence open decision in [06](06-mvp-scope.md#open-decisions).
 
 ## Point-in-time rules
 
 - Writing today's download time into the past does not produce point-in-time
-  data. Fixtures record explicitly simulated receipt/readiness times (#2),
-  never backdated ones.
+  data. Fixtures record explicitly simulated receipt/readiness times, never
+  backdated ones.
 - A provider's historical symbol query alone does not prove how every field
   was known in the past.
 
@@ -111,12 +114,12 @@ value the MVP writes. `src/swing/replay/CLAUDE.md` restates the three.
 - Massive's `adjusted` parameter means split adjustment only; it does not
   produce a total-return series
   ([Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars),
-  accessed 2026-09-07; no provider is called in #1–#6). This is why #3 keeps
-  the split-adjusted and total-return bases distinct and why a fixture built
+  accessed 2026-09-07; no module calls a provider). This is why the calculation
+  keeps the split-adjusted and total-return bases distinct and why a fixture built
   from adjusted bars must not be labelled total-return. `price_basis` names
   which basis a bar carries.
 
-## Provider notes (no provider is called in #1–#6)
+## Provider notes (Massive; not called by any module)
 
 Massive's `date` and `active` fields help build a historical universe;
 coverage and revision guarantees must be tested separately

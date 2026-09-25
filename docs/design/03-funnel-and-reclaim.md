@@ -6,10 +6,9 @@ Target design, not implementation status — see
 [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
-Read this for [#3](https://github.com/onurqnel/swing-trade/issues/3) (universe, stages 1–5,
-frozen setup, reason codes), [#4](https://github.com/onurqnel/swing-trade/issues/4) (stage 6,
-sessions, bars), [#7](https://github.com/onurqnel/swing-trade/issues/7) (sessions), [#2](https://github.com/onurqnel/swing-trade/issues/2)
-(fixture thresholds, minute data), [#5](https://github.com/onurqnel/swing-trade/issues/5) and [#6](https://github.com/onurqnel/swing-trade/issues/6) (counts, metrics).
+Read this for the initial universe, stages 1–5 with thresholds and reason
+codes, the frozen setup, stage 6 with its sessions and bars, the fixture
+thresholds and minute data, and the stage counts and metrics.
 
 ## Hypothesis warning
 
@@ -32,26 +31,24 @@ setup are specified in [`setups/README.md`](../../setups/README.md), not here.
   no true range; with fewer than n true ranges available, `ATRn` is `UNKNOWN`,
   never zero, per decimal-v1 "missing stays UNKNOWN" in the
   [ADR](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08).
-- Price bases are defined in [02-data-model.md](02-data-model.md):
-  split-adjusted technical prices in the evaluation day's share unit for
-  levels and averages, same-basis total-return series for relative returns,
-  and dollar volume as raw price × raw volume. Stages 3 and 4 depend on
-  these distinctions.
+- Price bases: [02-data-model.md](02-data-model.md#price-bases); levels and
+  averages use the split-adjusted series, and stages 3 and 4 depend on these
+  distinctions.
 
 ## Initial universe
 
 Active common stocks as of the evaluation date, raw close >= $5, 20-session
 median dollar volume >= $20 million, and at least 200 sessions of the required
-history. The dated `universe_snapshot` of [02-data-model.md](02-data-model.md)
-fixes membership as of that date. These limits are also the constraints #2's
-fixture generator must satisfy inside its 260 daily sessions.
+history. Each run's `universe` stage fixes membership as of that date; the
+`universe_snapshot` of [02-data-model.md](02-data-model.md) is
+[Deferred](../architecture-decisions.md#deferred). The demo fixture generator
+must satisfy these limits in its 260 daily sessions.
 
 ## The six stages
 
-Stages 1–5 are the daily funnel and one frozen next-session setup (#3); stage
-6 is the intraday reclaim (#4). All six run in the single calculation package
-`src/swing/calculation/`; the split is ownership of work, not a second
-implementation unit.
+Stages 1–5 are the daily funnel and one frozen next-session setup; stage 6 is
+the intraday reclaim. All six run in the single calculation package
+`src/swing/calculation/`, not in a second implementation unit.
 
 | Stage | Required data | Deterministic starting rule | Output and failure mode |
 |---|---|---|---|
@@ -74,8 +71,7 @@ Fewer than three sectors: every sector with positive RS20 that passes the
 breadth gate is selected, up to three; ties at the cut are broken as the setup
 definition fixes them. When no sector qualifies, stage 1 is `FAIL` for every
 stock with a reason code and the watchlist may be empty — a valid empty
-result, not a data failure. With #2's two synthetic proxies the cap of three
-is never reached; the rule is still exercised.
+result, not a data failure.
 
 ## Sector proxies and 13F
 
@@ -84,8 +80,9 @@ represent S&P 500 sectors and are not a one-to-one map of the whole
 NYSE/NASDAQ universe; the breadth ratio computed from the project's own dated
 sector mapping partly offsets this limitation. Source:
 [State Street sector funds](https://www.ssga.com/us/en/intermediary/capabilities/equities/sector-investing/select-sector-etfs),
-accessed 2026-09-07. No provider is called in #1–#8: the MVP exercises the
-stage-1 rule with the two synthetic sector proxies and one benchmark of #2.
+accessed 2026-09-07. No module calls a provider: the demo fixtures exercise
+stage 1 with two synthetic sector proxies and one benchmark, so the cap of
+three is never reached.
 
 Do not make 13F data a mandatory gate for stage 4. Filings may arrive up to 45
 days after quarter end, and visible ownership does not show today's buying
@@ -96,7 +93,8 @@ accessed 2026-09-07.
 ## The frozen setup
 
 Stage 5 creates one immutable setup instance per candidate at the daily
-cutoff. It carries, frozen at creation and never recalculated or moved by #4:
+cutoff. It carries, frozen at creation and never recalculated or moved by
+stage 6:
 
 - the pivot `P = max(H20)`, the highest high of the 20-session base;
 - the invalidation boundary, the lower bound of that base (min L over the
@@ -109,18 +107,17 @@ cutoff. It carries, frozen at creation and never recalculated or moved by #4:
 Pivot, boundary and epsilon are contract-boundary values under decimal-v1
 (quantised and rendered as canonical text; parameters in the
 [ADR](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08)).
-An unquantised epsilon would make #4's replay hash unstable. The assumption
+An unquantised epsilon would make the replay hash unstable. The assumption
 behind the setup: the daily base pivot is lost and reclaimed within the
 following session.
 
-Corporate-action status is a stage-5 input without a contract yet: the data
-model names `corporate_action_revision`, but #1's in-scope list and #2's
-fixture list carry no corporate-action or split-resolution payload, although
-acceptance criterion 4 of [06-mvp-scope.md](06-mvp-scope.md) and #4's
-"unresolved splits cannot trigger" both test it. #1 must supply the contract
-and #2 a fixture that exercises it; until then the "unresolved split"
-condition has no data source and must be reported as missing, never treated
-as resolved.
+Corporate-action status is a stage-5 input: `corporate_action_status` checks
+every split known at `as_of` against the split-adjusted series. An unresolved
+split fails (`split_unresolved`); one effective after the cutoff session and
+by the next session fails (`split_pending`). Without a corporate-action source
+the status is `UNKNOWN` (`corporate_actions_unknown`), never resolved. The
+`corporate_action_revision` table is
+[Deferred](../architecture-decisions.md#deferred).
 
 ## Stage 6: the 30-minute reclaim state machine
 
@@ -143,7 +140,7 @@ End of session: EXPIRED.
 - The first breakout (`WAIT_ABOVE → ABOVE`) is not a reclaim and emits no
   event; repeated bars in one state emit no extra events. `RECLAIMED` emits
   exactly one event per setup instance, carrying the triggering bar revision,
-  the event time and a stable idempotency key (#4).
+  the event time and a stable idempotency key.
 - An open or missing bar, a missing required interval, delayed data, an
   unresolved split, expiry or an unavailable revision cannot trigger.
   Invalidation and `EXPIRED` are explicit states with reason codes, never
@@ -160,23 +157,26 @@ End of session: EXPIRED.
 - Bars are produced against the `America/New_York` session and stored in UTC.
   A regular 09:30–16:00 session yields 13 closed 30-minute intervals, a 13:00
   early close yields 7 and a holiday yields none; the count is derived from
-  the versioned session calendar of #7, never hard-coded. Calendar and
-  time-zone data versioning follow utc-v1 in the
-  [ADR](../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08).
+  the versioned session calendar, never hard-coded. Calendar and time-zone
+  data versioning follow
+  [utc-v1](../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08)
+  and the ADR's
+  [`nyse-v1` calendar section](../architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7).
   Source: [NYSE hours and calendars](https://www.nyse.com/trade/hours-calendars),
   accessed 2026-09-07.
 - Derive the daily and the 30-minute RTH series from the same minute-data
   contract, and do not assume that a provider's daily bar covers only the
-  regular session. MVP exception: #2 ships minute fixtures for one regular
-  and one early-close session only, so #4 requires daily/30-minute
-  consistency on those covered fixture sessions and does not require 260
-  sessions of minute data.
+  regular session. Fixture exception: the demo fixtures carry minute data
+  for one regular and one early-close session only, so daily/30-minute
+  consistency is required on those sessions and 260 sessions of minute data
+  are not.
 - Completion wait: a bar is usable only after a completion wait past its
   interval end. The starting value is 60 seconds — an unmeasured value, to be
-  updated once correction delays are measured. The readiness semantics behind
-  it are needed now: #2 records simulated receipt/readiness times and #4
-  tests cutoff availability against `ready_at`
-  ([02-data-model.md](02-data-model.md)).
+  updated once correction delays are measured. The code applies it as
+  `RECLAIM_COMPLETION_WAIT` at the session close
+  ([ADR](../architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13));
+  per bar it reads `ready_at`, which the demo fixtures set to interval
+  end + 60 s.
 - Live path, post-MVP: no live entry notification for a trigger older than
   two minutes; record it as a delayed observation. Replay never emits a live
   notification.
@@ -184,24 +184,23 @@ End of session: EXPIRED.
 ## Evaluation output and ranking
 
 - Every stage emits its value, threshold, `PASS`/`FAIL`/`UNKNOWN` status and
-  reason code into the `funnel_evaluation` contract of
-  [02-data-model.md](02-data-model.md), with run, input and setup provenance.
-  #3 defines the reason-code vocabulary for stages 1–5 and the frozen setup;
-  #4 extends it for invalidation and `EXPIRED`; #5 displays it. Neither
+  reason code into `FunnelEvaluation` (stage 6: `ReclaimEvaluation`), held in
+  the run's canonical document ([02-data-model.md](02-data-model.md)), with
+  run, input and setup provenance. Its reason codes, stage 6's included, are
+  `ReasonCode` (`reasons.py`); the report renders them. Neither
   missing data nor an unvalidated LLM claim can produce a passing result.
 - Report the `PASS`/`FAIL`/`UNKNOWN` counts of every stage. A data shortage
   must never be presented as "no eligible stock" (from the former section 7);
-  this is the rationale behind the empty-versus-failed distinction in #5's
-  and #6's acceptance criteria.
+  the report's outcome kinds `valid_empty`, `insufficient_data` and
+  `data_failure` keep them apart.
 - Survivors of stages 1–5 are ranked by the rule in
-  [01-architecture.md](01-architecture.md): sector relative strength, stock
-  relative strength, consolidation width (tighter first), liquidity; stable
-  `instrument_id` tie-break; at most 20 rows; an empty list is valid.
+  [01-architecture.md](01-architecture.md#deterministic-ranking)
+  "Deterministic ranking"; an empty list is valid.
 
 ## Calibration and measurement (post-MVP research)
 
-Nothing here is implementable in #1–#8; #2's 260 synthetic sessions carry no
-forward labels. The rules that bind now: every threshold is versioned, and no
+Nothing here runs on the synthetic fixture: its 260 sessions carry no forward
+labels. The rules that bind now: every threshold is versioned, and no
 threshold, window or pivot is ever re-derived from what price did afterwards.
 
 - No random train/test split. With enough history, start with 36 months of
@@ -215,9 +214,9 @@ threshold, window or pivot is ever re-derived from what price did afterwards.
   few pre-chosen windows and thresholds and review false positives against
   human-labelled chart examples (3); run a stage-ablation experiment with
   stage 4 on and off — if it adds no information, a later setup version may
-  drop it from the mandatory filter; in #1–#8 it is mandatory (4); validate
-  setup instances against a small human-labelled set before time-ordered
-  research (5); examine the neutral band and false triggers (6).
+  drop it from the mandatory filter; in `base_reclaim_v1` it is mandatory
+  (4); validate setup instances against a small human-labelled set before
+  time-ordered research (5); examine the neutral band and false triggers (6).
 - Exit and position rules are out of scope, so no strategy P&L or Sharpe is
   reported. Measurable quantities: signal count, price moves 5/10/20 sessions
   later, maximum favourable and adverse excursion, and human review time. The

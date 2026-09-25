@@ -6,12 +6,11 @@ translated and condensed 2026-09-09. Target design, not implementation status
 — see [architecture decisions](../architecture-decisions.md) and the
 [worklog](../worklog.md).*
 
-Read this for [#3](https://github.com/onurqnel/swing-trade/issues/3) (funnel,
-ranking, candidate snapshot) and
-[#5](https://github.com/onurqnel/swing-trade/issues/5) ("why here" text,
-evidence surface); also #1 (identity and snapshot contracts), #2 and #7
-(universe scope, RTH only), #4 (binds to the snapshot), #8 (the browser never
-computes).
+Read this for: the funnel, deterministic ranking and the candidate snapshot
+with its intraday hand-off (the 30-minute engine binds to the snapshot); the
+"why here" text and the evidence surface; identity and snapshot contracts;
+universe scope (RTH only); component boundaries and their code homes; and the
+rule that the API and browser serve stored results and never recompute.
 
 ## System proposal
 
@@ -23,10 +22,10 @@ section 1 adds:
 - The daily calculation prepares the watchlist of instruments that clear the
   first five funnel stages. The same calculation package,
   `src/swing/calculation/`, then watches the entry condition on the next
-  session's closed 30-minute bars. This is the daily/intraday split along
-  which #3 (stages 1–5, daily) and #4 (stage 6, the 30-minute reclaim) are
-  partitioned; there is one engine, not two
-  ([03-funnel-and-reclaim.md](03-funnel-and-reclaim.md)).
+  session's closed 30-minute bars. This is the daily/intraday split: stages
+  1–5 in `funnel.py` (`evaluate_daily`), stage 6 in `reclaim.py`
+  (`evaluate_reclaim`, on 30-minute bars from `aggregation.py`); there is one
+  engine, not two ([03-funnel-and-reclaim.md](03-funnel-and-reclaim.md)).
 - The LLM only extracts structured claims from licensed text. It never
   computes an indicator, threshold, ranking or state transition.
 - Bar fetching, the calendar, price adjustments, calculation, the funnel,
@@ -41,8 +40,7 @@ NASDAQ; only long-only setups; only the regular session (RTH). The first pilot
 runs with a single user; the target is a private team of 2–5 people, and
 multi-user access is deferred ([ADR](../architecture-decisions.md#deferred)).
 The fixture-backed MVP slice (12 synthetic stocks, two sector proxies, one
-benchmark) is defined in [06-mvp-scope.md](06-mvp-scope.md), which links here
-for the universe scope rather than restating it.
+benchmark) is defined in [06-mvp-scope.md](06-mvp-scope.md#deliverable).
 
 ## Two corrected strategy statements
 
@@ -65,7 +63,7 @@ proven. Thresholds and calibration rules are in
 ```mermaid
 flowchart TD
     M["Official market data (provider; post-MVP)"] --> R["Raw archive and data revisions"]
-    F["Synthetic fixtures (MVP, #2)"] --> R
+    F["Synthetic fixtures (demo)"] --> R
     R --> K["Python: features and the six-stage funnel"]
     S["Licensed content and original notes (post-MVP)"] --> X["Tool-free LLM extraction (post-MVP)"]
     X --> V["Schema, symbol and evidence validation"]
@@ -77,15 +75,16 @@ flowchart TD
     E --> W
     W --> G["Tool-free LLM grade of the watchlist (post-MVP)"]
     G --> W
-    W --> P["Static HTML/JSON report (MVP, #5)"]
+    W --> P["Static HTML/JSON report"]
     W --> A["FastAPI: serve stored results (post-MVP)"]
     A --> U["React: reasons, data cutoff, human decision (post-MVP)"]
 ```
 
-The MVP path (#1–#6) is fixtures → raw archive → calculation → PostgreSQL →
-static HTML/JSON report. No provider and no model is called in #1–#8; the MVP
-text slice is a prepared fixture payload recorded with `extractor_type=fixture`
-on the run, not an LLM run ([04-source-ingestion.md](04-source-ingestion.md)).
+The demo path (`swing demo`) is fixtures → raw archive → calculation →
+PostgreSQL → static HTML/JSON report. No module calls a provider or a model;
+the text slice is a prepared fixture payload recorded with
+`extractor_type=fixture` on its extraction run, not an LLM run
+([04-source-ingestion.md](04-source-ingestion.md)).
 Three edges carry information found nowhere else: validation forks into a
 dated source context (kept as a source note beside the computed result) and
 human review (a rule proposal), the versioned setup definition feeds back into
@@ -96,14 +95,14 @@ one-to-one onto the ADR
 
 ## Component boundaries
 
-| Component | Responsibility (target) | MVP subset and status |
+| Component | Responsibility (target) | Code home and boundary |
 |---|---|---|
-| Collector | API access, pagination, retry, recording raw responses, backfilling missing ranges. | Post-MVP shape. #2 implements idempotent local-file ingestion only (`src/swing/ingestion/`): raw bytes hashed and retained, revisions and receipt/readiness times recorded. |
-| Normalisation and calculation | Calendar, price adjustments, bar production, indicators, ranking and state transitions in one pure calculation package that needs no network access. | `src/swing/calculation/`: #3 daily stages, #4 aggregation and reclaim, #7 session calendar; what exists is in the ADR, open work in the [work order](06-mvp-scope.md#work-order). |
-| Text extractor | Education/signal split, horizon, symbol candidates and evidence-linked claims (fields in [02-data-model.md](02-data-model.md)) and, post-MVP, the watchlist grade (ADR 2026-09-09). Has no access to SQL, shell, broker or data-provider tools. | Post-MVP; no model call in #1–#8. #2 validates a fixture payload against `schemas/extraction.schema.json`. |
-| Rule review workflow | A human evaluates the LLM proposal and turns it into a versioned setup (`setup_version`). This is the only path from an extracted claim to a setup definition. | Post-MVP, no owning issue. `setups/base_reclaim_v1.json` is authored directly in #3 with the approval metadata [setups/README.md](../../setups/README.md) requires. |
-| API and UI | `src/swing/api/` and `web/` serve stored results and hold user notes and review records (where the rule review above is captured); they never recompute indicators. Evidence display here is post-MVP. | Only the `/api/health` link exists. For #1–#8 the evidence surface is #5's static HTML/JSON; #5 forbids real-result wiring in the FastAPI/React skeleton, and #8 covers the health and no-data browser states only. |
-| Job scheduler and notification | Start jobs by the exchange calendar; deliver a deduplicated notification only when the data is sufficient. | Deferred ([ADR](../architecture-decisions.md#deferred)); `job`/`outbox` in 02. The deduplication key survives as #4's stable idempotency key, "only when the data is sufficient" as #4's no-trigger rules. |
+| Collector | API access, pagination, retry, recording raw responses, backfilling missing ranges. | `src/swing/ingestion/` ([directory mapping](../architecture-decisions.md#directory-mapping)) loads local files only (`swing ingest`; raw archive `swing.infrastructure.archive`), and the reference suite pins its current modules network-free. A licensed adapter is a plain module in that package and runs as its own process ([Processes and permissions](#processes-and-permissions)). **Decision needed:** which module holds the provider client, which process identity runs it, and how its responses reach `ingest_dataset` (archived bytes plus a dataset manifest, or another path). It needs 02 "Point-in-time rules", "Price bases" and "Provider notes", 03 "Sessions and bars" (one minute-data contract) and 05 "Market-data provider"; data-quality checks: the quality status of `bar_revision` (02) and the counters of 05 "Observability (post-MVP)". Building it takes live feeds (and any provider SDK) off the ADR [Deferred](../architecture-decisions.md#deferred) list and is subject to the licence **Decision needed** in 06 "Open decisions". |
+| Normalisation and calculation | Calendar, price adjustments, bar production, indicators, ranking and state transitions in one pure calculation package that needs no network access. | `src/swing/calculation/` ([directory mapping](../architecture-decisions.md#directory-mapping)). The split-adjusted and total-return series are read as delivered; `corporate_action_status` in `funnel.py` checks every split known at `as_of` against the split-adjusted series. |
+| Text extractor | Education/signal split, horizon, symbol candidates and evidence-linked claims (fields in [02-data-model.md](02-data-model.md)) and, post-MVP, the watchlist grade (ADR 2026-09-09). Has no access to SQL, shell, broker or data-provider tools. | No module calls a model; calling one takes "LLM calls" off the ADR [Deferred](../architecture-decisions.md#deferred) list. `swing.ingestion.text.validate_claim_payload` checks a prepared claim payload against `schemas/extraction.schema.json` and returns `LLMExtractedRawData`; `extraction_run.extractor_type` admits `fixture` and `llm`. **Decision needed:** the module that holds the extractor; the directory mapping names text collection only (`src/swing/ingestion/`). It runs as its own process with its own identity ([Processes and permissions](#processes-and-permissions)). |
+| Rule review workflow | A human evaluates the LLM proposal and turns it into a versioned setup (`setup_version`). This is the only path from an extracted claim to a setup definition. | The human-review queue is on the ADR [Deferred](../architecture-decisions.md#deferred) list. A setup is a versioned file under `setups/` carrying the approval metadata [setups/README.md](../../setups/README.md) requires. |
+| API and UI | `src/swing/api/` and `web/` serve stored results and hold user notes and review records (where the rule review above is captured); they never recompute indicators. Evidence display here is post-MVP. | Only `/api/health` exists; the evidence surface is the static HTML/JSON report (`swing.reporting`). Real result APIs are on the ADR [Deferred](../architecture-decisions.md#deferred) list. `swing.infrastructure.results` is a write adapter and there is no read adapter; routes read stored results only through `swing.infrastructure` adapters (`src/swing/api/CLAUDE.md`). The browser tests cover the health and no-data states; their no-digit assertion changes when real results arrive (ADR [Browser scenarios](../architecture-decisions.md#browser-scenarios-2026-09-16-issue-8)). |
+| Job scheduler and notification | Start jobs by the exchange calendar; deliver a deduplicated notification only when the data is sufficient. | Deferred ([ADR](../architecture-decisions.md#deferred): queue workers, notifications, leased job locks); `job`/`outbox` in 02; the worker design is the 05 "Job execution" row with its `SKIP LOCKED` note. The deduplication key survives as the stable `signal_event.idempotency_key` (`idempotency_key` in `reclaim.py`), "only when the data is sufficient" as the stage-6 no-trigger rules ([03](03-funnel-and-reclaim.md#stage-6-the-30-minute-reclaim-state-machine)). A live observer extends `evaluate_reclaim`, whose `as_of` is an explicit cutoff (one engine for live and replay); **Decision needed:** the module that runs it (the directory mapping gives `src/swing/runs.py` demo, replay and verify only). Live-path rules: [03 "Sessions and bars"](03-funnel-and-reclaim.md#sessions-and-bars). |
 
 ## Candidate snapshot and the intraday hand-off
 
@@ -112,8 +111,12 @@ a candidate snapshot. The next session's 30-minute engine binds to that
 snapshot and never to the day's still-open daily bar. The snapshot carries the
 ranked candidates, each with its frozen setup (pivot, invalidation boundary,
 epsilon, expiry — [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md)), the
-run and dataset identity and `as_of`. This is the snapshot contract that #3's
-definition of done documents for #4 and #5.
+run and dataset identity and `as_of`. In code it is `CandidateSnapshot`
+(`src/swing/calculation/types.py`): `evaluate_daily` returns it,
+`evaluate_reclaim` binds to it and `swing.reporting` renders it. Only the
+displayed rows (at most `max_rows`) carry a frozen setup; survivors beyond are
+listed in `beyond_limit` without one
+([ADR](../architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11)).
 
 ## Deterministic ranking
 
@@ -128,12 +131,14 @@ result, not a failure.
 ## The "why here" explanation and social content
 
 Generate the "why here" explanation from the computed values through a
-template: the machine side is the reason-code vocabulary #3 defines; the
-human-readable string is templated from those values and thresholds in #5.
-Social commentary is a separate source note, rendered apart from the computed
-reasons. In the first version social content has exactly zero elimination and
-ranking weight. It may be added later only through a versioned rule, and only
-after its contribution has been measured.
+template: the machine side is the reason-code vocabulary
+`swing.calculation.reasons.ReasonCode`; the human-readable side is one fixed
+sentence per code (`swing.reporting.templates`), shown with the computed
+values and the applied thresholds beside it. Social commentary is a separate
+source note, rendered apart from the computed reasons. In the first version
+social content has exactly zero elimination and ranking weight. It may be
+added later only through a versioned rule, and only after its contribution
+has been measured.
 
 After the ranking, a tool-free LLM call may grade each watchlist row. The
 grade is its own displayed column beside the deterministic rank, stored on an
@@ -157,9 +162,9 @@ Four snapshot-like nouns occur in the design; each names a different thing.
 | Term | Meaning | Where |
 |---|---|---|
 | universe snapshot | The instruments eligible for evaluation on a session date, with the universe rule version and coverage manifest. | `universe_snapshot`, [02-data-model.md](02-data-model.md) |
-| candidate snapshot | The immutable result the daily scan publishes after close and data checks: ranked candidates with frozen setups, run/dataset identity, `as_of`. The object #4 binds to and the referent of #3's "snapshot contract". | this file; the frozen setups it carries are specified in [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md) |
+| candidate snapshot | The immutable result the daily scan publishes after close and data checks: ranked candidates with frozen setups, run/dataset identity, `as_of`. The object stage 6 binds to: `CandidateSnapshot` in `src/swing/calculation/types.py`, the "snapshot contract" of the ADR. | this file; the frozen setups it carries are specified in [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md) |
 | frozen setup | One instrument's immutable setup instance: pivot `P`, invalidation boundary, epsilon, creation/cutoff, next-session expiry. Distinct from `setup_version`, the rule definition. | `setup_instance`, 02; state machine in 03 |
-| watchlist / candidate | The watchlist is the ranked daily output as a whole, one `watchlist_row` per candidate; a candidate is one instrument in it. The MVP's "candidate JSON" is the serialised watchlist. `web/src/App.tsx` (h1 "Watchlist" over h2 "Candidate stocks") follows the same reading. | `watchlist_row`, 02; [06-mvp-scope.md](06-mvp-scope.md) |
+| watchlist / candidate | The watchlist is the ranked daily output as a whole, one `watchlist_row` per candidate; a candidate is one instrument in it. `result.json` serialises it under `snapshot.watchlist`, `report.json` under `candidates`. The web app (`web/src/App.tsx`) uses the same reading. | `watchlist_row`, 02; [06-mvp-scope.md](06-mvp-scope.md) |
 
 ## Clarifications added in the English edition
 

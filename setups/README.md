@@ -1,15 +1,25 @@
 # Versioned setups
 
-`base_reclaim_v1.json` is the single setup of the MVP
-([`docs/design/03-funnel-and-reclaim.md`](../docs/design/03-funnel-and-reclaim.md),
-[#3](https://github.com/onurqnel/swing-trade/issues/3)). Every tunable number of
-the initial universe and stages 1-5 lives in this file, never in code, a prompt
-or an instruction file; the engine reads it through
+`base_reclaim_v1.json` is the first versioned setup
+([`docs/design/03-funnel-and-reclaim.md`](../docs/design/03-funnel-and-reclaim.md);
+ADR ["Daily funnel and `base_reclaim_v1`"](../docs/architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11)).
+Every tunable number of the initial universe and stages 1-5 lives in this file,
+never in code, a prompt or an instruction file; the engine reads it through
 `swing.infrastructure.setups.load_setup_file`, which validates the file against
 [`schemas/setup.schema.json`](../schemas/setup.schema.json) and then
 `swing.calculation.setup.setup_definition_from_document`, which reads every
 threshold under decimal-v1 (at most eight decimals, renderable at the
-28-digit precision; #15) and recomputes the hash.
+28-digit precision) and recomputes the hash.
+
+Stage 6 reads no number from this file directly: it works on the setup
+instances stage 5 froze, whose epsilon is `setup.epsilon_atr_multiple` times
+the ATR over `setup.atr_window`. Its 30-minute timeframe, raw minute price
+basis and 60-second completion wait are contract constants in
+`swing.calculation.reclaim` (`RECLAIM_TIMEFRAME`, `RECLAIM_PRICE_BASIS`,
+`RECLAIM_COMPLETION_WAIT`); `make_run_record` pins them in the hashed run
+configuration and refuses any other value (ADR
+["Stage-6 completeness instant"](../docs/architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13),
+decision 2).
 
 ## File format
 
@@ -26,18 +36,21 @@ threshold under decimal-v1 (at most eight decimals, renderable at the
 - `definition`: the hashed rule set, one object per stage (`universe`,
   `sector`, `leader`, `consolidation`, `accumulation`, `setup`, `ranking`,
   `price_bases`). Thresholds are decimal text with at most eight decimals
-  (`"0.55"`, never a JSON number; the schema refuses finer text and, since #15,
-  the builder refuses finer or wider text), windows are integers, the rounding
-  and tie rules are enumerations, and
-  `universe.instrument_types` is the list of instrument types the universe
-  admits (every other type fails with `universe_instrument_type_excluded`).
-  Since #10 the "positive RS20" rule is the threshold
-  `sector.min_relative_strength` (strictly above it) and nothing about the
-  rules lives in code.
+  (`"0.55"`, never a JSON number; the schema refuses finer text and the
+  builder refuses finer or wider text), windows are integers ≥ 1,
+  `leader.count_rounding` is `ceil` or `floor`, each tie breaker and
+  `price_bases` entry admits only the one value this engine implements
+  (another value is refused on load, so changing one needs a code change, not
+  only a new setup file), and `universe.instrument_types` is the list of
+  instrument types the universe admits (every other type fails with
+  `universe_instrument_type_excluded`). The "positive RS20" rule is the
+  threshold `sector.min_relative_strength` (strictly above it) and nothing
+  about the rules lives in code.
 - `definition_hash`: sha256 of the canonical JSON (sorted keys, no whitespace,
   ASCII) of the `definition` object only. Metadata changes keep the hash; a
   changed threshold changes it and is a new definition, a changed rule a new
-  setup version.
+  setup version. How storage treats a changed hash:
+  [Publishing a new version](#publishing-a-new-version).
 
 ## Deterministic rules fixed in v1 (owner decisions of 2026-09-11)
 
@@ -47,10 +60,11 @@ threshold under decimal-v1 (at most eight decimals, renderable at the
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
   `max_sectors`.
-- Ranking of survivors: sector relative strength, relative return and median
-  dollar volume descending, base width ascending, then `instrument_id`; at
-  most `max_rows` rows are displayed and the rest are recorded as beyond the
-  limit.
+- Ranking of survivors, in the order of
+  [01 "Deterministic ranking"](../docs/design/01-architecture.md#deterministic-ranking):
+  sector relative strength descending, relative return descending, base width
+  ascending, median dollar volume descending, then `instrument_id`; at most
+  `max_rows` rows are displayed and the rest are recorded as beyond the limit.
 - Windows are the last n sessions of the session list; a gap makes the feature
   UNKNOWN. A zero denominator is UNKNOWN. Price bases: `levels`
   split-adjusted, `returns` total-return, `dollar_volume` raw.
@@ -58,3 +72,38 @@ threshold under decimal-v1 (at most eight decimals, renderable at the
   fast window is shorter than its slow window (`sma`, `atr`, `volume`),
   `approved_by` and `approved_at` are set together, `valid_to` follows
   `valid_from`.
+
+## Publishing a new version
+
+A new version is a new file `<setup_id>_<setup_version>.json`; the schema
+admits `setup_version` values `v1`, `v2`, … (`^v[1-9][0-9]*$`). What the code
+does with it:
+
+- Storage keys a setup version by `setup_id` and `setup_version` and compares
+  only `definition_hash`: storing a run whose file carries another hash under
+  a pair the database already holds raises `StoredRecordConflict`, and the
+  run's transaction stores nothing
+  (`swing.infrastructure.database.ensure_setup_version`; ADR
+  ["Demo CLI, run persistence and reports"](../docs/architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5),
+  decision 7). A changed threshold therefore ships under a new
+  `setup_version`, for example `base_reclaim_v2.json`.
+- As for v1, `status` stays `hypothesis` and `approved_by`/`approved_at` null
+  until the owner reviews the file; the owner approves a version in place,
+  and the approval lies outside the hash. The builder recomputes
+  `definition_hash` and refuses a file whose recorded hash differs.
+- `swing demo --setup <file>` evaluates a file other than the default named
+  by `swing demo --help`. A new version applied to past cutoffs is a
+  historical experiment (run mode 2 in
+  [design 02](../docs/design/02-data-model.md#run-modes)), kept apart from the
+  original run ([`src/swing/replay/CLAUDE.md`](../src/swing/replay/CLAUDE.md)).
+- `make config-check` validates only the payloads named in `PAYLOAD_PATHS` of
+  `scripts/check_scaffold.py` ([`schemas/README.md`](../schemas/README.md)),
+  and `tests/reference/test_setup_definition.py` pins v1's file and hash, so
+  a new file is covered by neither until they name it; its tests follow the
+  root [`CLAUDE.md`](../CLAUDE.md) "Tests and evidence".
+
+The rules that bind the new values: no threshold, window or pivot is
+re-derived from what price did afterwards
+([03 "Calibration and measurement"](../docs/design/03-funnel-and-reclaim.md#calibration-and-measurement-post-mvp-research)),
+and an LLM draft reaches a setup only through human review
+([04 step 6](../docs/design/04-source-ingestion.md#text-pipeline-six-steps)).
