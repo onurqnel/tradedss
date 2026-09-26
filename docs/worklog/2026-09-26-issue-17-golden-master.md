@@ -74,6 +74,12 @@
   - Acted on: both docstrings now say where the hash was measured and that it is a regression
     pin for the engine; the consumer list is gone; the lines are rewrapped. The rest is under
     Not done.
+- **Commit, push and close (on the owner's ask).**
+  - Committed as `a147e68` (the test, the literal and the two documents) and `a860ae8` (this
+    entry and its row), and pushed as `474914d..a860ae8`.
+  - CI run 36267272769 finished success: `make check` clean with `172 files already formatted`,
+    and `make test` `727 passed, 102 skipped`, one more pass than the 726 of the #18 run.
+  - Issue #17 was closed with a summary comment, and work-order row M2-04 now reads `closed`.
 - **No ADR section** (the definition of done): the new test needs no service, so the Minimum CI
   decision stands. No expected value changed. No per-area table change: `golden_master.py`
   holds a value, not tests.
@@ -104,6 +110,9 @@
 | (owner's ask) `make -C <repo> LOAD_ENV=: UV=… test` (no `POSTGRES_*` in the shell), under `ulimit -u 1800`, `timeout 600` | 0 | recipe line `:; …/uv run --frozen --offline pytest`; `727 passed, 102 skipped in 30.28s` |
 | (owner's ask) the same with `PYTEST_ADDOPTS=-rA` | 0 | `PASSED tests/reference/test_replay.py::test_the_original_evaluation_hashes_to_the_golden_master`; `727 passed, 102 skipped`; every `SKIPPED` line the PostgreSQL skip |
 | (owner's ask) the three mutant runs on the final tree: identity; control; `price_basis` | 0; 1; 1 | `727 passed, 102 skipped`; `2 failed, 725 passed, 102 skipped`; `1 failed, 726 passed, 102 skipped`, the failure the new test |
+| (owner's ask) `git fetch origin`; `git commit` (the change); `git commit` (records); `git push origin main` | 0; 0; 0; 0 | 0 ahead, 0 behind before the commits; `a147e68`; `a860ae8`; `474914d..a860ae8  main -> main` |
+| (owner's ask) `gh run watch 36267272769 --exit-status`; `gh run view 36267272769 --log` | 0; 0 | `All checks passed!`, `172 files already formatted`, `Success: no issues found in 86 source files`, Prettier clean; `727 passed, 102 skipped in 48.93s` |
+| (owner's ask) `gh issue close 17 --comment …`; `gh issue view 17 --json state,closedAt` | 0; 0 | `Closed issue onurqnel/swing-trade#17`; `CLOSED 2026-09-26T19:49:22Z` |
 
 `uv` is not on this machine's `PATH`; each command used `.tools/bootstrap/bin/uv`.
 
@@ -120,3 +129,5 @@
 - **The mutant harness is not versioned**: it stays in the session scratchpad, as in earlier
   reviews.
 - **`ponytail:` markers:** none added.
+- **The push and CI run of the commit that records the close:** not recorded here; recording
+  them would need another commit.
