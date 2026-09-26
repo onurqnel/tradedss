@@ -10,6 +10,11 @@ from packaging.specifiers import SpecifierSet
 
 TOML_PATHS = ("pyproject.toml", "uv.lock")
 JSON_PATHS = (".claude/settings.json",)
+GIT_OUTPUT_DENY_RULES = (
+    "Bash(git diff *--output*)",
+    "Bash(git log *--output*)",
+    "Bash(git show *--output*)",
+)
 PAYLOAD_PATHS = (
     ("fixtures/demo/manifest.json", "dataset-manifest.schema.json"),
     ("fixtures/demo/text/note-0001.claim.json", "extraction.schema.json"),
@@ -29,6 +34,21 @@ def main() -> None:
         settings = json.loads((root / relative_path).read_text(encoding="utf-8"))
         if not isinstance(settings, dict):
             raise SystemExit(f"{relative_path}: expected a JSON object at the top level")
+        # Issue #18: Claude Code's built-in read-only set runs the read-only forms of
+        # git diff/log/show; a wildcard allow would also approve their --output=<file> writes,
+        # and the deny rules stop those writes whatever another settings scope allows.
+        permissions = settings.get("permissions", {})
+        wildcard_git = [
+            rule
+            for rule in permissions.get("allow", [])
+            if rule.startswith(("Bash(git diff", "Bash(git log", "Bash(git show")) and "*" in rule
+        ]
+        if wildcard_git:
+            raise SystemExit(f"{relative_path}: wildcard git allow rule(s) {wildcard_git} (#18)")
+        denied = permissions.get("deny", [])
+        missing_deny = [rule for rule in GIT_OUTPUT_DENY_RULES if rule not in denied]
+        if missing_deny:
+            raise SystemExit(f"{relative_path}: missing deny rule(s) {missing_deny} (#18)")
 
     with (root / "pyproject.toml").open("rb") as project_file:
         project = tomllib.load(project_file)
