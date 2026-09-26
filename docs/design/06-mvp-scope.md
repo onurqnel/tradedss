@@ -61,7 +61,7 @@ The files to read per area are in the
 | M1-04 | [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | closed | – |
 | M2-01 | [#14](https://github.com/onurqnel/swing-trade/issues/14) one InputKind vocabulary | closed | – |
 | M2-02 | [#15](https://github.com/onurqnel/swing-trade/issues/15) eight-decimal bound for thresholds and amounts | closed | – |
-| M2-03 | [#18](https://github.com/onurqnel/swing-trade/issues/18) auto-allowed git rules: paths to `.env` and file writes | open | – |
+| M2-03 | [#18](https://github.com/onurqnel/swing-trade/issues/18) auto-allowed git rules: paths to `.env` and file writes | closed | – |
 | M2-04 | [#17](https://github.com/onurqnel/swing-trade/issues/17) golden-master result hash in the database-free suite | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup". Before plan

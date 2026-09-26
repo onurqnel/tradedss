@@ -29,16 +29,16 @@
     - a rule denial: "Permission to use Bash with command … has been denied";
     - a call that needs approval: "It requires approval, and this session has no approval surface".
   - **A**, `HEAD` settings, all scopes:
-    - all 14 spellings that read `.env` were denied by rule: `/dev/null`, `--no-index`, an
+    - all 11 spellings that read `.env` were denied by rule: `/dev/null`, `--no-index`, an
       absolute, a `../` and a `~/` path, `git -C .`, `--no-pager`, `git 'diff'`, a quoted
       `'.env'`, `"/dev/"null` and `F=.env; … "$F"`;
     - `git diff --output=…`, `git log -1 --output=…` and `git show --output=… HEAD` wrote their
       files;
     - all nine workflow forms ran.
   - **A2**, the same settings. `git diff /dev/null probe.txt` and `git diff /dev/null
-    ignored.local.yaml` (with and without `--no-index`) ran, and the second printed the ignored
-    file. `git diff ../outside.txt probe.txt` needed approval. `git diff probe.txt .env` was
-    denied.
+    ignored.local.yaml` ran, the second also with `--no-index`, and it printed the ignored file.
+    `git diff ../outside.txt probe.txt` needed approval. `git diff probe.txt .env` and
+    `git diff --no-index probe.txt .env` were denied.
   - **A3**, the `Read(.env…)` rules removed in the worktree only:
     - `git diff /dev/null .env` and `git diff --no-index probe.txt .env` printed the dummy, so those
       rules are what denies the `.env` forms, although the documentation does not name `git`;
@@ -77,7 +77,7 @@
     `"Bash(git diff:*)",` deleted. 63 allow rules remain, none for `git diff`, `git log` or
     `git show` (`jq` exit 0).
 - **Confirmed in the worktree** with the final project file:
-  - **D**, the user-scope rule still loaded, and **E**, after its removal: all 14 `.env` forms and
+  - **D**, the user-scope rule still loaded, and **E**, after its removal: all 11 `.env` forms and
     the three `--output` forms denied by rule, no file written, every workflow form run.
   - **F**: nine more `--output` spellings. `git diff --output out-diff.txt HEAD` and
     `git show '--output=out-show.txt' HEAD` were denied by rule. `git -C . diff`,
@@ -85,9 +85,9 @@
     `git -C . log` and `git --no-pager show` needed approval. No file was written. So did
     `git -C . diff --check` and `git --no-pager log --oneline -1`.
 - **Owner's flow** in the main tree: `git diff --check`, `git diff HEAD --stat`,
-  `git status --short`, `git log --oneline -3`, `git show --stat HEAD` and
-  `git show HEAD:.python-version` ran, each exit 0. This session was in auto mode, so the default-mode
-  probes D and E are the evidence that no prompt is needed.
+  `git status --short`, `git log --oneline -3` and `git show HEAD:.python-version` ran, each
+  exit 0; `git show --stat HEAD` ran through `head -3`, its exit not captured. This session was
+  in auto mode, so the default-mode probes D and E are the evidence that no prompt is needed.
 - **Review** (`mattpocock-skills:code-review`, two read-only subagents over `git diff HEAD`):
   - Standards: the ADR and worklog were not yet written. Four judgement calls: the docstrings, the
     inline prefix tuple, a non-string allow entry raising `AttributeError`, and the check
@@ -118,6 +118,18 @@
     database was left, and `db` was stopped again.
   - **Documents:** the ADR head bullet, and the section's "Guard" bullet and Status line, now name
     the deny-rule check.
+- **Commit, push and close (2026-09-26, on the owner's ask).**
+  - Committed as `275268f` (the settings and the check) and `d6c455a` (the records), and pushed as
+    `bd803bb..d6c455a`.
+  - CI run 36263929144 finished success: `make check` clean with `170 files already formatted`,
+    and `make test` `726 passed, 102 skipped`, the skips being the PostgreSQL tests, since CI has
+    no database service.
+  - Issue #18 was closed with a summary comment, and work-order row M2-03 now reads `closed`.
+- **Correction.** The records of `d6c455a` and the message of `275268f` counted 14 `.env`
+  spellings. The probes held 11: commands 1–14 of the probe list included the three `--output`
+  writes. The closing comment names the correction. This entry and the ADR section now say 11;
+  the message of `275268f` keeps the old count. Two wordings were also made exact: A2's
+  `--no-index` runs and the owner's-flow exit codes.
 
 ## Verification (with exit codes)
 
@@ -129,7 +141,7 @@
 | `make … config-check` before the settings change (red) | 2 | `.claude/settings.json: wildcard git allow rule(s) ['Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)'] (#18)` |
 | `make … config-check` after it (green) | 0 | `Validated 2 TOML file(s), 1 JSON settings file(s), dependency declarations, 4 JSON schema(s), and 4 payload(s).` |
 | `jq -e '[.permissions.allow[] \| select(test("^Bash\\(git (diff\|log\|show)"))] \| length == 0' ~/.claude/settings.json` | 0 | `true` |
-| main tree: `git diff --check`; `git diff HEAD --stat`; `git status --short`; `git log --oneline -3`; `git show … HEAD` | 0 each | the two changed files listed; `bd803bb` at the top |
+| main tree: `git diff --check`; `git diff HEAD --stat`; `git status --short`; `git log --oneline -3`; `git show HEAD:.python-version`; `git show --stat HEAD \| head -3` | 0 each; not captured | the two changed files listed; `bd803bb` at the top; `3.14`; the commit header |
 | `make -C <repo> UV=<repo>/.tools/bootstrap/bin/uv check` (after the code, again after the documents) | 0; 0 | Ruff `All checks passed!`, `169 files already formatted`, mypy `Success: no issues found in 85 source files`, the config line, Prettier clean |
 | `UV_CACHE_DIR=<repo>/.cache/uv <repo>/.tools/bootstrap/bin/uv lock --check --offline` | 0 | `Resolved 34 packages in 5ms` |
 | `git diff --check` (after the code, again after the documents) | 0; 0 | no whitespace error |
@@ -147,6 +159,10 @@
 | (2026-09-26) `docker compose … stop db`; `docker compose … ps -a --format '{{.Service}} {{.Status}}'` | 0; 0 | `Stopping`, `Stopped`; `db Exited (0) Less than a second ago` |
 | (2026-09-26) after the code: `make … check`; `uv lock --check --offline`; `git diff --check` | 0; 0; 0 | the same five lines with `170 files already formatted`; `Resolved 34 packages in 5ms`; no whitespace error |
 | (2026-09-26) after the documents: link check over the ADR, `docs/design/README.md`, `docs/worklog.md` and this entry; `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; trailing-space grep on it | 0; 0; 0; 1; 1 | 163 links, the one miss the utc-v1 code span; the same five lines; no whitespace error; exit 1 only because the sides differ; no match |
+| (2026-09-26) on the owner's ask: `git fetch origin`; `git commit` (settings and check); `git commit` (records); `git push origin main` | 0; 0; 0; 0 | 0 ahead, 0 behind before the commits; `275268f`; `d6c455a`; `bd803bb..d6c455a  main -> main` |
+| (2026-09-26) `gh run watch 36263929144 --exit-status`; `gh run view 36263929144 --log` | 0; 0 | `All checks passed!`, `170 files already formatted`, `Success: no issues found in 85 source files`, the config line, Prettier clean; `726 passed, 102 skipped in 38.37s` |
+| (2026-09-26) `gh issue close 18 --comment …`; `gh issue view 18 --json state,closedAt` | 0; 0 | `Closed issue onurqnel/swing-trade#18`; `CLOSED 2026-09-26T18:52:32Z` |
+| (2026-09-26) after the row flip, the correction and these rows: link check over the ADR, `docs/design/06-mvp-scope.md` and this entry; `make … check`; `git diff --check`; trailing-space grep on this entry | 0; 0; 0; 1 | 76 links, the one miss the utc-v1 code span; the same five lines with `170 files already formatted`; no whitespace error; no match |
 
 `uv` is not on this machine's `PATH`; each `make` used `.tools/bootstrap/bin/uv`.
 
@@ -167,5 +183,6 @@
 - **The sandbox** was not probed; the owner did not choose it.
 - **Other users and checkouts:** the user-scope edit applies to this owner only; the project deny
   rules hold for everyone.
-- **Work-order row M2-03** stays `open` until the issue closes. No commit, push or GitHub edit.
+- **The push and CI run of the commit that records the close:** not recorded here; recording
+  them would need another commit.
 - **`ponytail:` markers:** none added.

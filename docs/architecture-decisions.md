@@ -1958,7 +1958,7 @@ corrects). No scope enters or leaves Deferred.
   `claude -p --permission-prompts none` in a git worktree of `bd803bb` under
   the session scratchpad, whose ignored `.env` held one dummy line; nothing
   ran against this repository's `.env`:
-  - With the old rules, all 14 spellings that read `.env` (`/dev/null`,
+  - With the old rules, all 11 spellings that read `.env` (`/dev/null`,
     `--no-index`, paths outside the tree, `git -C .`, `--no-pager`, quotes, a
     variable) were denied by the existing `Read(.env)` rule. With the
     `Read(.env…)` rules removed, `git diff /dev/null .env` printed the dummy.
