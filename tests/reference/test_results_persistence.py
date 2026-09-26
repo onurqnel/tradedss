@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 from conftest import MIGRATIONS_DIR
+from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
 
 from swing.calculation.contracts import (
@@ -62,8 +63,6 @@ SCHEMA_DIR = ROOT / "schemas"
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
-# measured on the unchanged tree c8d0ed8 (37,439 canonical bytes), worklog 2026-09-13
-BASELINE_RESULT_HASH = "aafd5feb74c0707528960c429d93c36fd620744f47873fb02d7ab0ad887eaca5"
 # the fixture event of SYN-A1, `sha256sum` over its 329 canonical bytes (test_reclaim.py)
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
 # the definition hash of setups/base_reclaim_v1.json, pinned in test_setup_definition.py

@@ -120,9 +120,11 @@ The files and what each pins (a file can appear under more than one bullet):
   source stopped, and the `raw` basis refused by the engine)
   and `test_replay.py` (a temporary
   raw archive of the retained inputs, the hand-hashed configuration document,
-  the record round trip and its tampering rejections, replay under another
-  run id reproducing the hash, a later correction changing nothing, missing
-  and damaged evidence, an incompatible setup or contract version, a diverged
+  the original evaluation's result hash against the baseline hash of
+  `golden_master.py`, the one assertion of it that needs no database, so CI
+  runs it, the record round trip and its tampering rejections, replay under
+  another run id reproducing the hash, a later correction changing nothing,
+  missing and damaged evidence, an incompatible setup or contract version, a diverged
   and an unverified record, code identity reported beside the result, a
   contract violation as an explicit failure, the comparator's paths, and the
   import scan of the stage-6 and replay modules; two objects under one ref
@@ -134,7 +136,7 @@ The files and what each pins (a file can appear under more than one bullet):
   report, a run id holding the setup-instance separator and a record holding
   a text that is not valid Unicode). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
-  2026-09-13 worklog.
+  2026-09-13 worklog, and the baseline hash.
 
 - Revision selection: `test_revision_selection.py` (the SYN-A2
   2026-08-28T19:59:00Z pair, whose open snapshot carries the higher
@@ -154,8 +156,8 @@ The files and what each pins (a file can appear under more than one bullet):
   eleven stage-6 finality triples in code and in the
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
   reason vocabularies, the status rules of both evaluation tables,
-  the fixture run stored whole and re-hashing to the baseline hash measured
-  before #5, one event per key with both triggers reported, a failure leaving
+  the fixture run stored whole and re-hashing to the baseline hash through the
+  database, one event per key with both triggers reported, a failure leaving
   no row, the approval rule, and a result of another run, setup, daily cutoff
   or stage-6 cutoff refused before any write), `test_reporting.py` (hand-built
   snapshots: byte-identical renders, escaping, a claim that never reaches a
@@ -176,8 +178,9 @@ The files and what each pins (a file can appear under more than one bullet):
   without one, refusals before any database work, missing evidence, a
   mid-session stage-6 cutoff, untrusted text printed escaped, no traceback, the
   runtime-import allowlist). Expected values are hand literals,
-  `hashlib`/`sha256sum` values and the baseline hash recorded in the 2026-09-13
-  worklog; the 2026-09-14 review additions are derived in that day's entry.
+  `hashlib`/`sha256sum` values and the baseline hash of `golden_master.py`,
+  measured before #5 existed and recorded in the 2026-09-13 worklog; the
+  2026-09-14 review additions are derived in that day's entry.
 
 - End-to-end acceptance: `test_mvp_acceptance.py`, a `postgres` suite, covers:
   - the SYN-B1 correction appended to the database and the archive after the

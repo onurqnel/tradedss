@@ -29,8 +29,8 @@ from typing import Any
 
 import pytest
 from conftest import DEMO_MANIFEST_HASH, MIGRATIONS_DIR
+from golden_master import BASELINE_RESULT_HASH
 from test_cli_demo import (
-    BASELINE_RESULT_HASH,
     MANIFEST,
     _configure,
     _demo,

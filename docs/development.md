@@ -57,10 +57,11 @@ Every pytest run uses `--tb=short` (`addopts`): the long traceback printed the
 connection parameters, password included, when a connection failed.
 
 Passing tests pin the contracts, the schema, the engine and replay against
-hand-computed values and, with a database, the demo, replay and verify
-walkthrough; they do not prove the economic value of any rule. The `decimal-v1`
-and `utc-v1` grammars and the field sets behind every hash are specified in the
-[architecture decisions](architecture-decisions.md), not here.
+hand-computed values, the demo evaluation's result hash against the golden
+master with or without a database, and, with a database, the demo, replay and
+verify walkthrough; they do not prove the economic value of any rule. The
+`decimal-v1` and `utc-v1` grammars and the field sets behind every hash are
+specified in the [architecture decisions](architecture-decisions.md), not here.
 
 ## Local database
 

@@ -5,7 +5,9 @@ archive, exactly as `swing ingest` stores them; the run record pins them by hash
 configuration hash and the event key are `sha256sum` results over hand-written canonical
 documents (worklog 2026-09-13); every other expectation is a relation the design fixes
 (equality across execution ids, an explicit failure when evidence is missing), never a value
-produced by the module under test.
+produced by the module under test. The one exception is the original evaluation's result
+hash: the golden master of `golden_master.py`, which this path produced on `c8d0ed8` before
+#5, a regression pin rather than an independent derivation.
 """
 
 import ast
@@ -19,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from golden_master import BASELINE_RESULT_HASH
 
 import swing.calculation.aggregation
 import swing.calculation.reclaim
@@ -374,7 +377,12 @@ def test_the_original_evaluation_has_the_documented_watchlist_and_event(
     assert original.snapshot.as_of == DAILY_AS_OF
     assert original.reclaim is not None and original.reclaim.as_of == RECLAIM_AS_OF
     assert [e.idempotency_key for e in original.reclaim.events] == [EVENT_KEY]
-    assert len(canonical_result_hash(original)) == 64
+
+
+def test_the_original_evaluation_hashes_to_the_golden_master(original: EvaluationResult) -> None:
+    # The only absolute check of the result bytes without a database: a replay compared with
+    # the in-process original moves with it when the canonical document changes (#17).
+    assert canonical_result_hash(original) == BASELINE_RESULT_HASH
 
 
 def test_a_replay_under_another_run_id_reproduces_the_recorded_hash(

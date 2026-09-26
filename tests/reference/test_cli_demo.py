@@ -24,6 +24,7 @@ from typing import Any
 import psycopg
 import pytest
 from conftest import MIGRATIONS_DIR
+from golden_master import BASELINE_RESULT_HASH
 
 import swing.cli
 import swing.runs
@@ -40,8 +41,6 @@ SETUP = ROOT / "setups" / "base_reclaim_v1.json"
 CALENDAR = ROOT / "calendars" / "nyse-v1.json"
 # `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15, issue #7)
 TZDATA_RELEASE = "2026c"
-# measured on the unchanged tree c8d0ed8 (37,439 canonical bytes), worklog 2026-09-13
-BASELINE_RESULT_HASH = "aafd5feb74c0707528960c429d93c36fd620744f47873fb02d7ab0ad887eaca5"
 DEMO_FILES = {"run.json", "result.json", "report.json", "report.html", "setup.json"}
 REPLAY_FILES = {"replay.json", "result.json", "report.json", "report.html", "setup.json"}
 REPORT_KEYS = {
