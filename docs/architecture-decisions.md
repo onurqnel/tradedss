@@ -99,7 +99,7 @@ files only, and no module calls a provider or a model.
   allow the repository's own verification commands (`make install`,
   `make check`, `make test`, `make compose-check`, `make web-build`,
   `make web-test`, `make config-check`, `uv run --frozen --offline pytest`,
-  `uv lock --check`) and read-only `git` and `gh issue`/`gh run` queries
+  `uv lock --check`), `git status` and `gh issue`/`gh run` queries
   (`list`, `view`, `watch`), and deny reading `.env`, `.env.local`,
   `.env.development`, `.env.production`, `.env.test`, `.env.staging`,
   `.envrc`, `secrets/`, `credentials/`, `*.pem` and `*.key`. Since
@@ -113,8 +113,14 @@ files only, and no module calls a provider or a model.
   Since 2026-09-25 it also disables the fifteen plugins synced from
   claude.ai and denies the tools of their MCP servers and of any plugin
   server for Gmail, Google services or GitHub (2026-09-25 below).
+  Since 2026-09-25 (issue #18) `git diff`, `git log` and `git show` have no
+  allow rule: Claude Code's built-in read-only set runs their read-only
+  forms, and deny rules stop their `--output=<file>` writes ("Git allow
+  rules", 2026-09-25 below).
   `.claude/settings.local.json` and `.claude/*.local.*` are ignored by git.
-  `scripts/check_scaffold.py` parses the file as JSON.
+  `scripts/check_scaffold.py` parses the file as JSON and fails on a
+  wildcard allow rule for `git diff`, `git log` or `git show` or a missing
+  `--output` deny rule.
 - `.claude/skills/work-issue/SKILL.md` is the only project skill. It orders
   the steps for one GitHub issue, from reading to the Done / Not done report,
   and names the plugin skills its steps call; the measure-first, test-first,
@@ -1926,3 +1932,64 @@ enters or leaves Deferred.
 
 Status: configured on 2026-09-25; the commands and their exit codes are in the
 [worklog entry](worklog/2026-09-25-synced-plugins-disabled.md).
+
+## Git allow rules (2026-09-25, issue #18)
+
+**Decision:** on 2026-09-25 the owner had the project settings drop the allow
+rules `Bash(git diff *)`, `Bash(git log *)` and `Bash(git show *)` and deny
+`Bash(git diff *--output*)`, `Bash(git log *--output*)` and
+`Bash(git show *--output*)`, and removed the user-scope `Bash(git diff:*)` from
+`~/.claude/settings.json`, outside the repository. The wildcards let
+`--output=<file>` overwrite any file without a prompt, under a head sentence
+that called them "read-only `git` … queries"; the 2026-09-13 review and the
+2026-09-15 assessment (C5) had also named a path to `.env`. Trigger: a
+parameter of a fixed decision changes (the allow list of "Local
+infrastructure and agent tooling" above, whose wording this section
+corrects). No scope enters or leaves Deferred.
+
+- **Documentation, re-read 2026-09-25.** Allow lists from every scope merge;
+  rules are evaluated deny, then ask, then allow, whatever their specificity.
+  Claude Code runs a built-in, non-configurable set of read-only commands,
+  "read-only forms of `git`" among them, without a prompt in every mode.
+  Read deny rules are documented for the file tools, `cat`, `head`, `tail`,
+  `sed`, `tee` and redirect targets only. Bash rules match command text, and
+  the sandbox is the documented OS-level boundary.
+- **Measured** with Claude Code 2.1.266 and git 2.55.0 through
+  `claude -p --permission-prompts none` in a git worktree of `bd803bb` under
+  the session scratchpad, whose ignored `.env` held one dummy line; nothing
+  ran against this repository's `.env`:
+  - With the old rules, all 14 spellings that read `.env` (`/dev/null`,
+    `--no-index`, paths outside the tree, `git -C .`, `--no-pager`, quotes, a
+    variable) were denied by the existing `Read(.env)` rule. With the
+    `Read(.env…)` rules removed, `git diff /dev/null .env` printed the dummy.
+    The three `--output` forms wrote their files.
+  - With the wildcards removed and the user scope off, the `--output` forms
+    need approval, and every workflow form (`git diff --check`,
+    `git diff HEAD`, `git diff HEAD --stat`, `git diff -- <dir>`,
+    `git status --short`/`--porcelain`, `git log --oneline -3`,
+    `git show --stat HEAD`, `git show HEAD:<path>`) runs through the built-in
+    set, so no exact allow rule is needed. With the user-scope rule loaded,
+    `git diff --output=<file>` still wrote.
+  - With the final rules, with and without the user-scope rule, every
+    measured form is denied or needs approval and every workflow form runs.
+    Nine more `--output` spellings (`git -C . diff`, `git --no-pager diff`,
+    `git -c … log`, quoted and space-separated forms) are denied or need
+    approval; no file was written.
+- **No replacement for the whitespace check.** `git diff --no-index --check
+  /dev/null <new file>` still runs through the built-in set for a file no
+  Read rule names, so the worklogs keep it. The owner's first round had chosen
+  a `make check` step before this was measured; the second round dropped it.
+- **Accepted by the owner:** (a) the `.env` reads stay closed because Claude
+  Code 2.1.266 applies `Read(.env)` deny rules to `git`'s path arguments,
+  which the documentation does not state; a later version can change that,
+  and the worklog's probe re-checks it. (b) Ignored files that no Read rule
+  names (for example `*.local.yaml`, `.env.backup`, `*.p12`) print through
+  `git diff /dev/null <file>` and `cat` without a prompt; this predates #18.
+- **Guard.** `scripts/check_scaffold.py` (`make config-check`, inside
+  `make check` and CI) fails while an allow rule for `git diff`, `git log` or
+  `git show` contains `*` and, since 2026-09-26 on the owner's ask after the
+  review, while one of the three `--output` deny rules is missing.
+
+Status: configured on 2026-09-25, the deny-rule check added on 2026-09-26; the
+commands and their exit codes are in the
+[worklog entry](worklog/2026-09-25-issue-18-git-allow-rules.md).

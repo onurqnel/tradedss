@@ -66,3 +66,4 @@ run they belong to. The current setup guide is in
 | 2026-09-24 | [Post-MVP documentation refresh: per-area navigation, a trimmed instruction layer, one project-state memory](worklog/2026-09-24-post-mvp-docs-refresh.md) |
 | 2026-09-25 | [Issues #17 and #18 filed and placed as M2-04 and M2-03](worklog/2026-09-25-issues-17-18-filed.md) |
 | 2026-09-25 | [Synced plugins disabled and their MCP servers denied for the project](worklog/2026-09-25-synced-plugins-disabled.md) |
+| 2026-09-25 | [Issue #18: git diff, log and show lose their wildcard allow rules; their --output writes are denied](worklog/2026-09-25-issue-18-git-allow-rules.md) |

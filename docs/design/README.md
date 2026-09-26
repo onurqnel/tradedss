@@ -34,7 +34,7 @@ ADR): root [CLAUDE.md](../../CLAUDE.md#read-first) "Read first".
 
 | Turkish section (lines) | Now |
 |---|---|
-| Implementation status (1–23) | Dropped from 01 on 2026-09-13; per-decision state in the ADR, the order of issues in the [work order](06-mvp-scope.md#work-order) |
+| Implementation status (1–23) | Dropped from 01 on 2026-09-13; per-decision state in the ADR |
 | 1 System architecture (24–71) | 01 |
 | 2 Data model (72–114) | 02 |
 | 3 Funnel stages (115–157) | 03 |
@@ -67,7 +67,7 @@ top-level directory are under `src/swing/`; tests are in `tests/reference/`.
 | Reporting and artifacts | `reporting/` | 01 "why here" section; 03 "Evaluation output and ranking"; 04 "Untrusted text and prompt injection" | [Demo CLI (#5)][d5]; [Calendar (#7)][c7] (`report-v2`) | `reporting/CLAUDE.md` | `docs/development.md` "Artifact contract" | test_reporting, test_artifacts, test_preview |
 | HTTP API | `api/{app,routes,schemas}.py` | 01 "Data flow", "Component boundaries" (API and UI) | [Fixed by the design][fd]; [Presentation skeleton][ps] | `api/CLAUDE.md` | `docs/development.md` "The API and the web app" | none; `web/tests/health.spec.ts` calls `/api/health` |
 | Web app | `web/`; `web/playwright.config.ts` | 01 "Component boundaries" (API and UI), "Terminology" | [Presentation skeleton][ps]; [Browser scenarios (#8)][b8] | `web/CLAUDE.md` | `docs/development.md` "The API and the web app", "Browser tests" | none; `web/tests/health.spec.ts` |
-| Agent tooling, docs, CI and checks | `CLAUDE.md`; `.claude/`; `scripts/check_scaffold.py`; `Makefile`; `.github/workflows/ci.yml`; `pyproject.toml` | this index (conventions) | [Local infrastructure][li]; [Deferred][def]; [Minimum CI][ci]; [Claude Code][cc]; [English design set][en]; [Plugin skills][pl]; [Context audit][ca]; [Work order][wo]; [Docs refresh][doc]; [Synced plugins][sp] | root `CLAUDE.md` | `docs/development.md` "Toolchain", "What each command runs", "Compose and tool overrides" | none; `make config-check` runs `scripts/check_scaffold.py` |
+| Agent tooling, docs, CI and checks | `CLAUDE.md`; `.claude/`; `scripts/check_scaffold.py`; `Makefile`; `.github/workflows/ci.yml`; `pyproject.toml` | this index (conventions) | [Local infrastructure][li]; [Deferred][def]; [Minimum CI][ci]; [Claude Code][cc]; [English design set][en]; [Plugin skills][pl]; [Context audit][ca]; [Work order][wo]; [Docs refresh][doc]; [Synced plugins][sp]; [Git (#18)][gr] | root `CLAUDE.md` | `docs/development.md` "Toolchain", "What each command runs", "Compose and tool overrides" | none; `make config-check` runs `scripts/check_scaffold.py` |
 
 ### Post-MVP phases
 
@@ -115,3 +115,4 @@ in 06 [Open decisions](06-mvp-scope.md#open-decisions), the code homes in 01
 [ik]: ../architecture-decisions.md#one-inputkind-vocabulary-2026-09-22-issue-14
 [doc]: ../architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24
 [sp]: ../architecture-decisions.md#synced-plugins-disabled-2026-09-25
+[gr]: ../architecture-decisions.md#git-allow-rules-2026-09-25-issue-18
