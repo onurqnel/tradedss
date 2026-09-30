@@ -47,6 +47,7 @@ from swing.calculation.types import (
     FunnelEvaluation,
     PriceBasis,
     QualityStatus,
+    SectorEvaluation,
     SessionWindow,
     Timeframe,
 )
@@ -674,6 +675,90 @@ def test_sector_selection_caps_at_three_and_breaks_ties_by_sector_id(
         mixed[0].status is StageStatus.FAIL
         and mixed[0].reason_code is ReasonCode.SECTOR_RS_NOT_POSITIVE
     )
+
+
+type Cut = tuple[StageStatus, ReasonCode | None, bool, int | None]
+"""A sector's outcome at the cut: status, reason, selected and selection rank."""
+
+
+def _cut(evaluation: SectorEvaluation) -> Cut:
+    return evaluation.status, evaluation.reason_code, evaluation.selected, evaluation.selection_rank
+
+
+def _selected(rank: int) -> Cut:
+    return StageStatus.PASS, None, True, rank
+
+
+CUT_UNKNOWN: Cut = (StageStatus.UNKNOWN, ReasonCode.SECTOR_CUT_UNKNOWN, False, None)
+BREADTH_UNKNOWN: Cut = (StageStatus.UNKNOWN, ReasonCode.SECTOR_BREADTH_UNKNOWN, False, None)
+PROXY_MISSING: Cut = (StageStatus.UNKNOWN, ReasonCode.SECTOR_PROXY_MISSING, False, None)
+# S-A, S-B and S-C pass by their own components at positions 1, 2 and 3 of the cap of 3.
+THREE_PASSING = [
+    _sector("S-A", "0.05", "0.80"),
+    _sector("S-B", "0.04", "0.70"),
+    _sector("S-C", "0.02", "0.60"),
+]
+
+
+@pytest.mark.parametrize(
+    ("unknown", "third", "own"),
+    [
+        # A: 0.03 lies between S-B and S-C, so S-U could outrank S-C only: 3 + 1 = 4 > 3
+        pytest.param(_sector("S-U", "0.03", None, members=0), CUT_UNKNOWN, BREADTH_UNKNOWN, id="A"),
+        # B: 0.01 is below S-C, so S-U could outrank nothing: 3 + 0 = 3
+        pytest.param(
+            _sector("S-U", "0.01", None, members=0), _selected(3), BREADTH_UNKNOWN, id="B"
+        ),
+        # C: an unknown RS20 could outrank all three: S-A 1 + 1 and S-B 2 + 1 stay selected at
+        # their positions, S-C 3 + 1 = 4 > 3
+        pytest.param(_sector("S-U", None, "0.80"), CUT_UNKNOWN, PROXY_MISSING, id="C"),
+        # D, the tie edge at RS20 0.02: a smaller sector id (S-BZ < S-C) would sort before S-C
+        pytest.param(
+            _sector("S-BZ", "0.02", None, members=0),
+            CUT_UNKNOWN,
+            BREADTH_UNKNOWN,
+            id="D-smaller-id",
+        ),
+        # ... and a larger one (S-U > S-C) would not
+        pytest.param(
+            _sector("S-U", "0.02", None, members=0),
+            _selected(3),
+            BREADTH_UNKNOWN,
+            id="D-larger-id",
+        ),
+    ],
+)
+def test_an_unknown_sector_that_could_outrank_the_third_passing_sector_leaves_its_cut_unknown(
+    setup: SetupDefinition,
+    unknown: SectorValues,
+    third: Cut,
+    own: Cut,
+) -> None:
+    """Issue #19, ADR "Pre-feed decision round" (Sector cut): an UNKNOWN sector can outrank a
+    passing one when its RS20 is unknown, greater, or equal with a smaller sector id; with `u`
+    such sectors the passing sector at position `p` is selected when `p + u <= 3` and UNKNOWN
+    `sector_cut_unknown` when `p <= 3 < p + u`. The UNKNOWN sector keeps its own reason."""
+    by = {e.sector: e for e in evaluate_sectors([*THREE_PASSING, unknown], setup)}
+    assert _cut(by["S-A"]) == _selected(1)
+    assert _cut(by["S-B"]) == _selected(2)
+    assert _cut(by["S-C"]) == third
+    assert _cut(by[unknown.sector]) == own
+
+
+def test_unknown_sectors_take_the_slots_after_a_passing_sector_not_its_rank(
+    setup: SetupDefinition,
+) -> None:
+    """Case F of issue #19: two UNKNOWN sectors of unknown RS20 could outrank any passing
+    sector. S-A alone is 1 + 2 = 3 <= 3 and selected at rank 1, its position among the passing
+    sectors (owner decision of 2026-09-30: `selection_rank` stays `p`); S-B behind it is
+    2 + 2 = 4 > 3 from position 2, UNKNOWN `sector_cut_unknown`."""
+    unknown = [_sector("S-U1", None, "0.70"), _sector("S-U2", None, None, members=0)]
+    alone = {e.sector: e for e in evaluate_sectors([THREE_PASSING[0], *unknown], setup)}
+    assert _cut(alone["S-A"]) == _selected(1)
+    with_b = {e.sector: e for e in evaluate_sectors([*THREE_PASSING[:2], *unknown], setup)}
+    assert _cut(with_b["S-A"]) == _selected(1)
+    assert _cut(with_b["S-B"]) == CUT_UNKNOWN
+    assert {_cut(with_b[s]) for s in ("S-U1", "S-U2")} == {PROXY_MISSING}
 
 
 def _record(instrument_id: str, rs: str, rel: str, width: str, liquidity: str) -> RankingRecord:

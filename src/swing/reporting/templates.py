@@ -34,6 +34,10 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
     ReasonCode.SECTOR_BEYOND_CAP: (
         "The sector qualifies but ranks beyond the number of sectors the setup selects."
     ),
+    ReasonCode.SECTOR_CUT_UNKNOWN: (
+        "The sector qualifies, but a sector with unknown data could rank ahead of it, so the "
+        "sector cut is undecided."
+    ),
     ReasonCode.SECTOR_NOT_SELECTED: "The stock's sector is not among the selected sectors.",
     ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN: (
         "No single valid sector membership is known at the cutoff."

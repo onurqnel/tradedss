@@ -40,6 +40,7 @@ class ReasonCode(StrEnum):
     SECTOR_BREADTH_BELOW_MIN = "sector_breadth_below_min"
     SECTOR_BREADTH_UNKNOWN = "sector_breadth_unknown"
     SECTOR_BEYOND_CAP = "sector_beyond_cap"
+    SECTOR_CUT_UNKNOWN = "sector_cut_unknown"
     SECTOR_NOT_SELECTED = "sector_not_selected"
     SECTOR_MEMBERSHIP_UNKNOWN = "sector_membership_unknown"
     SECTOR_PROXY_MISSING = "sector_proxy_missing"

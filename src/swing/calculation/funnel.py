@@ -96,6 +96,8 @@ MISSING_PRIOR_STAGES: Final = "prior_stages"
 """Named in `missing` when stage 5 inherits UNKNOWN from stages 1-4."""
 MISSING_LEADER_STATUS: Final = "leader_status"
 """Named in `missing` when unknown members of the sector leave the cut band undecidable."""
+MISSING_SECTOR_SELECTION: Final = "sector_selection"
+"""Named in `missing` when an UNKNOWN sector could still outrank the stock's sector at the cut."""
 
 
 @final
@@ -455,9 +457,15 @@ def evaluate_sectors(
 ) -> tuple[SectorEvaluation, ...]:
     """Apply the stage-1 rule: positive RS20, breadth at least the share, at most `max_sectors`.
 
-    Qualified sectors are ordered by relative strength descending, then sector id; those
-    beyond the cap FAIL with `SECTOR_BEYOND_CAP`. An unknown component never qualifies and
-    never consumes a slot.
+    A sector that passes by its own components has position `p` in the order relative
+    strength descending, then sector id. An UNKNOWN sector (no known failing component) could
+    still qualify and could outrank it when its RS20 is unknown, greater, or equal with a
+    smaller sector id; with `u` such sectors the passing sector is selected when
+    `p + u <= max_sectors`, UNKNOWN `SECTOR_CUT_UNKNOWN` when `p <= max_sectors < p + u`, and
+    FAIL `SECTOR_BEYOND_CAP` when `p > max_sectors` (#19, ADR "Pre-feed decision round").
+    `selection_rank` is `p`, the position among the sectors passing at the cutoff; an UNKNOWN
+    sector that could outrank a selected one does not lower it. An UNKNOWN sector keeps its
+    own reason and is never selected.
     """
     rule = setup.sector
     thresholds = (
@@ -506,28 +514,33 @@ def evaluate_sectors(
         (e for e in evaluations if e.status is StageStatus.PASS),
         key=lambda e: (-_known(e.relative_strength), e.sector),
     )
-    selected = [e.sector for e in qualified[: rule.max_sectors]]
-    result = []
-    for evaluation in evaluations:
-        if evaluation.sector in selected:
-            result.append(
-                replace(
-                    evaluation,
-                    selected=True,
-                    selection_rank=selected.index(evaluation.sector) + 1,
-                )
-            )
-        elif evaluation.status is StageStatus.PASS:
-            result.append(
-                replace(
-                    evaluation,
-                    status=StageStatus.FAIL,
-                    reason_code=ReasonCode.SECTOR_BEYOND_CAP,
-                )
+    undecided = [e for e in evaluations if e.status is StageStatus.UNKNOWN]
+    decided: dict[str, SectorEvaluation] = {}
+    for position, evaluation in enumerate(qualified, start=1):
+        ahead = sum(1 for other in undecided if _could_outrank(other, evaluation))
+        if position + ahead <= rule.max_sectors:
+            decided[evaluation.sector] = replace(evaluation, selected=True, selection_rank=position)
+        elif position <= rule.max_sectors:
+            decided[evaluation.sector] = replace(
+                evaluation, status=StageStatus.UNKNOWN, reason_code=ReasonCode.SECTOR_CUT_UNKNOWN
             )
         else:
-            result.append(evaluation)
-    return tuple(result)
+            decided[evaluation.sector] = replace(
+                evaluation, status=StageStatus.FAIL, reason_code=ReasonCode.SECTOR_BEYOND_CAP
+            )
+    return tuple(decided.get(evaluation.sector, evaluation) for evaluation in evaluations)
+
+
+def _could_outrank(unknown: SectorEvaluation, passing: SectorEvaluation) -> bool:
+    """Whether the UNKNOWN sector would sort before the passing one if its missing component
+    turned out to pass: an unknown RS20 could take any value, a known one is compared exactly
+    (Decimal comparisons do not round under the caller's context; negation does)."""
+    if unknown.relative_strength is None:
+        return True
+    strength = _known(passing.relative_strength)
+    return unknown.relative_strength > strength or (
+        unknown.relative_strength == strength and unknown.sector < passing.sector
+    )
 
 
 def _evaluate_membership(
@@ -552,6 +565,9 @@ def _evaluate_membership(
         fail = ReasonCode.SECTOR_NOT_SELECTED
     elif sector.status is StageStatus.UNKNOWN:
         unknown = sector.reason_code
+        if unknown is ReasonCode.SECTOR_CUT_UNKNOWN:
+            # both sector values are known; what is missing is the sector's place at the cut
+            missing.append(MISSING_SECTOR_SELECTION)
     return _evaluation(Stage.SECTOR, stock, fail, unknown, values, sector.thresholds, missing)
 
 

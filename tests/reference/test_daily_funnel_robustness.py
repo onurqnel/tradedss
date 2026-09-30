@@ -130,6 +130,69 @@ def test_one_missing_historical_bar_leaves_the_cut_band_unknown(
     assert a2_setup.reason_code is ReasonCode.PRIOR_STAGE_UNKNOWN
 
 
+def test_a_sector_an_unknown_sector_could_outrank_leaves_its_members_unknown_at_the_cut(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    """Case G of issue #19 (ADR "Pre-feed decision round", Sector cut). Three sectors whose
+    proxies have no bars are UNKNOWN `sector_proxy_missing` with an unknown RS20, so each could
+    outrank SYN-A at position 1: 1 + 3 = 4 > 3 leaves SYN-A's cut undecided, and with it stage
+    1 of every SYN-A member, which names the selection as missing while its sector values are
+    known; stage 5 inherits the unknown and no setup is frozen. With two such sectors
+    1 + 2 = 3 keeps SYN-A selected at rank 1."""
+    absent = {"SYN-C": "NONE-C", "SYN-D": "NONE-D", "SYN-E": "NONE-E"}
+    snapshot = evaluate_daily(
+        replace(inputs, sector_proxies={**inputs.sector_proxies, **absent}),
+        setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    by_sector = {s.sector: s for s in snapshot.sectors}
+    a = by_sector["SYN-A"]
+    assert (a.status, a.reason_code, a.selected, a.selection_rank) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.SECTOR_CUT_UNKNOWN,
+        False,
+        None,
+    )
+    # RS20 = 2.00 / 73.90 - 4.00 / 447.80 and breadth 8 of 9, as on the unchanged fixture
+    assert a.relative_strength is not None
+    assert canonical_numeric_text(a.relative_strength) == "0.01813104"
+    assert a.breadth is not None and canonical_numeric_text(a.breadth) == "0.88888889"
+    for sector in absent:
+        assert (by_sector[sector].status, by_sector[sector].reason_code) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.SECTOR_PROXY_MISSING,
+        ), sector
+    assert by_sector["SYN-B"].reason_code is ReasonCode.SECTOR_RS_NOT_POSITIVE
+    a1_sector = _evaluation(snapshot, Stage.SECTOR, "SYN-A1")
+    assert (a1_sector.status, a1_sector.reason_code) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.SECTOR_CUT_UNKNOWN,
+    )
+    assert a1_sector.missing == ("sector_selection",)
+    assert _value(a1_sector, "sector_relative_strength_20") == "0.01813104"
+    assert _value(a1_sector, "sector_breadth_50") == "0.88888889"
+    assert _counts(snapshot, Stage.SECTOR) == (0, 0, 9)
+    a1_setup = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1_setup.status, a1_setup.reason_code) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.PRIOR_STAGE_UNKNOWN,
+    )
+    assert a1_setup.missing == ("prior_stages",)
+    assert _counts(snapshot, Stage.SETUP) == (0, 7, 2)  # A1 and A2 unknown, the rest failed
+    assert snapshot.watchlist == ()
+    two = evaluate_daily(
+        replace(inputs, sector_proxies={**inputs.sector_proxies, **dict(list(absent.items())[:2])}),
+        setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    a_two = next(s for s in two.sectors if s.sector == "SYN-A")
+    assert (a_two.status, a_two.selected, a_two.selection_rank) == (StageStatus.PASS, True, 1)
+    assert _evaluation(two, Stage.SECTOR, "SYN-A1").status is StageStatus.PASS
+    assert [r.instrument_id for r in two.watchlist] == ["SYN-A1", "SYN-A2"]
+
+
 # --- split resolution --------------------------------------------------------------------
 
 
