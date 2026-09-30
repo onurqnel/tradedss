@@ -2134,3 +2134,46 @@ Status: implemented and verified on 2026-09-30
 document, `BASELINE_RESULT_HASH` and `canonical-output-v1` are unchanged. 0007 reaches the
 owner's Compose database, at 0006 with 120 stored funnel rows, through the owner's
 `make db-upgrade`; the worklog entry records why the agent did not run it.
+
+## Revision tie refused and the membership `valid_to` pin (2026-09-30, issue #20)
+
+**Decision:** issue #20 implements the "A full tie of two revisions is refused" and "A sector
+membership is valid on `[valid_from, valid_to)`" bullets of the Pre-feed section above. Its two
+open points and the test seams were put to the owner on 2026-09-30 in one round (decisions 1–4
+below), each taken as the recommended option. Trigger: a decision the design leaves open is
+taken (which tied pairs are refused). No scope enters or leaves Deferred; `canonical-output-v1`
+gains no field and the fixture's result hash `aafd5feb…eaca5` is unchanged, because the fixture
+holds no tied pair and no membership ending at its cutoff.
+
+- **Every tied pair (decision 1).** `select_bars` refuses any two competing revisions of one
+  logical key (same feed and timeframe, closed, `ok`, ready at or before the cutoff) that are
+  equal on `ready_at`, `received_at` and `content_hash` and differ in `interval_end`, in any
+  list order and whether or not a later revision inside the cutoff supersedes them: a
+  `ContractError` names the key in its `bar_logical_key_text` form. Reason: the pair itself is
+  the violation, as the database treats it on a re-delivery, and a refusal that depended on a
+  third revision would make one archive fail at one cutoff and pass at a later one. Measured
+  before the code, at `2135a5c`: the six orders of the pair beside a losing third revision
+  selected `a` in three orders and `b` in the other three. In code, one dictionary per
+  selection maps `(BarKey, order key)` to the first `interval_end` seen; the winner comparison
+  is unchanged, so a copy differing only in `raw_object_hash` or `provider_available_at` is not
+  refused and never replaces the revision already selected, which the reference test pins
+  because no computed value reads either field. A run on a refused pair stops, and a replay
+  reports `non_reproducible` ("Replay outcomes" of the #4 section).
+- **Different receipt times stay accepted (decision 2, open point 2 not taken).** One content
+  hash with two interval ends and different order keys is decided by the order keys, the greater
+  order key winning, as before; the database's stricter re-delivery check stays at ingestion.
+- **Test seams (decision 3).** `test_revision_selection.py` at `select_bars` and
+  `select_daily_bars` with the hand key of the issue (R1–R7), `test_daily_funnel_boundaries.py`
+  through `evaluate_daily` on S5-PIVOT (V1, V2). The two 2026-09-27 survivors, the `>` of the
+  winner comparison and the `<` of `_membership_at`, are killed by R3 and by V1 and V2; the
+  worklog entry lists every mutant.
+- **Record (decision 4)** is this section. Open point 3 needs no decision: backfilled history
+  with simulated times gives overlapping downloads equal order keys, so equal content passes as
+  a copy and a different `interval_end` is refused; #16's sub-issue (a) inherits this.
+- **Replaced sentences.** The Pre-feed section's Status "not implemented" no longer applies to
+  its membership and tie bullets, and the #19 section's "the revision tie and the `valid_to`
+  pin wait for #20" is superseded.
+
+Status: implemented and verified on 2026-09-30
+([worklog entry](worklog/2026-09-30-issue-20-revision-tie-and-valid-to.md)); the fixture's
+canonical document, `BASELINE_RESULT_HASH` and `canonical-output-v1` are unchanged.

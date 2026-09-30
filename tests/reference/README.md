@@ -145,7 +145,12 @@ The files and what each pins (a file can appear under more than one bullet):
   report, a run id holding the setup-instance separator and a record holding
   a text that is not valid Unicode). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
-  2026-09-13 worklog, and the baseline hash.
+  2026-09-13 worklog, and the baseline hash. That hash is the one expected
+  value the engine itself produced, a regression pin: a new
+  `BASELINE_RESULT_HASH` literal is accepted only in its own change, apart
+  from the code that moves it, and only after the owner has reviewed the
+  `compare_documents` difference between the old and the new fixture document
+  (ADR "Pre-feed decision round", 2026-09-30).
 
 - Revision selection: `test_revision_selection.py` (the SYN-A2
   2026-08-28T19:59:00Z pair, whose open snapshot carries the higher
@@ -155,6 +160,16 @@ The files and what each pins (a file can appear under more than one bullet):
   half hour with its closing revision hash, and stage 6 pending and then
   expired. Expected values are the fixture's CSV texts, the generator's last
   half hour and shell `sha256sum` results recorded in the 2026-09-13 worklog.
+  Since #20 it also pins the full tie of two revisions (ADR "Pre-feed decision
+  round"): a pair equal on `ready_at`, `received_at` and `content_hash` that
+  differs in `interval_end` is refused with a `ContractError` naming the key,
+  in both list orders, on the daily timeframe and beside a third revision that
+  wins or loses (R1, R5, R7 of the issue); an exact copy, a copy differing only
+  in receipt metadata, a revision ready later and a pair that never competes
+  are not refused, a copy never replaces the revision already selected
+  (R2–R4, R6), and a revision of another key with the same order keys never
+  ties. Expected values are hand instants and the shell `sha256sum` of
+  the hand content document, recorded in the 2026-09-30 worklog entry of #20.
 
 - Run inputs, persistence, reports, artifacts, preview and the demo CLI:
   `test_run_defaults.py` (the typed run defaults of the manifest's fixture
@@ -283,7 +298,9 @@ The files and what each pins (a file can appear under more than one bullet):
     `C > SMA50 > SMA200` fails; width 0.12, ATR ratio 0.75, volume ratio 0.8,
     accumulation 0.55 and pivot distance 0.03 pass; the setup's validity is
     `[valid_from, valid_to)`; a membership known or valid from exactly `as_of`
-    counts; a session closing exactly at `as_of` is the cutoff session
+    counts, one ending at `as_of` has ended and its successor starting there
+    holds the sector (V1 and V2 of #20); a session closing exactly at `as_of`
+    is the cutoff session
   - `test_daily_funnel_robustness.py` and `test_daily_funnel.py`: a split
     known exactly at the cutoff, effective on the cutoff session or on the
     first listed session, a difference equal to the tolerance, and a display
@@ -312,11 +329,12 @@ The files and what each pins (a file can appear under more than one bullet):
     pin in `test_migrations.py` and `test_cli.py`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
-  test; the edges were found by flipping each comparison in memory, and three
-  are not pinned (worklog 2026-09-27, comparison edges): a membership's
-  `valid_to` equal to `as_of` and a full tie of two revisions' order keys,
-  whose direction no text fixes, and the expiry guard of `_freeze`, which no
-  public input reaches.
+  test; the edges were found by flipping each comparison in memory (worklog
+  2026-09-27, comparison edges). Of the three left unpinned there, the two that
+  needed words, a membership's `valid_to` equal to `as_of` and a full tie of
+  two revisions' order keys, were fixed by the owner on 2026-09-30 and are
+  pinned since #20 (above); the expiry guard of `_freeze` stays unpinned,
+  because no public input reaches it.
 
 The daily stages and stage 6 are covered. The database-backed end-to-end
 acceptance runs in `test_mvp_acceptance.py` beside `test_cli_demo.py`. The
