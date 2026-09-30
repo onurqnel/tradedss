@@ -190,12 +190,19 @@ thread count plus 500) and `timeout`. Database output was read through `grep -iv
 | final tree: `docker compose … up -d --wait --wait-timeout 60 db`; `SWING_REQUIRE_DATABASE=1 make … test`, `timeout 900`; the `swing_test_%` count; `docker compose … stop db`; `… ps -a db` | 0; 0; 0; 0; 0 | `Healthy`; `918 passed in 139.86s`; `0`; `Stopped`; `Exited (0)`, the state it was found in |
 | final tree: `uv --directory <repo> lock --check --offline`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; `git diff HEAD \| grep -c 'ponytail:'`; `git diff HEAD -- tests/reference/golden_master.py \| wc -l`; trailing-space grep over the ten changed files; `check_links.py` over the six documents; `wc -lm` on design 02 | 0; 0; 1; 1 (count 0); 0 (`0`); 1; 1; 0 | `Resolved 34 packages in 0.46ms`; no whitespace error; nothing printed (the sides differ); no marker; the golden master unchanged; no match; `200 relative links checked, 1 missing`, the utc-v1 non-link; `163 14825` |
 | (owner's ask) `git commit` ×2 in the planned split: V1, V2 and the `_membership_at` docstring; `series.py` with its tests | 0; 0 | `f5264a3`; `759c0c5` |
+| (owner's ask) `git commit` (the records); `git push origin main`; `git rev-parse HEAD origin/main` | 0; 0; 0 | `11d9f24`; `2135a5c..11d9f24  main -> main`; both `11d9f241d7cc2e314a8eb3246f05be2d6e71043a` |
+| (owner's ask) `gh run watch 36778582078 --exit-status`; `gh run view … --json status,conclusion,headSha`; `… --log`, the result lines | 0; 0; 0 | `completed success` on `11d9f241…`; `All checks passed!`, `183 files already formatted`, `Success: no issues found in 87 source files`, the `Validated …` line, Prettier clean, `815 passed, 103 skipped in 51.25s` |
+| (owner's ask) `gh issue close 20 --reason completed --comment …`; `gh issue view 20 --json state,stateReason,closedAt` | 0; 0 | `Closed issue onurqnel/swing-trade#20`; `CLOSED COMPLETED 2026-09-30T21:20:35Z` |
+| `sed` on the M2-06 row of `docs/design/06-mvp-scope.md`; `grep -c '\| open \|'` on it | 0; 1 (count 0) | the row reads `closed`; no open row |
+| after the row and this record: `make … check`; `git diff --check`; trailing-space grep on the two changed documents; `check_links.py` over them and the ADR | 0; 0; 1; 1 | the same five check lines; no whitespace error; no match; `1 missing`, the utc-v1 non-link |
 
 ## Not done
 
-- **Commit and push, in progress on the owner's ask:** `f5264a3` and `759c0c5` are committed in
-  the planned split; this entry's own commit, the push, the CI run, the close of #20 and the
-  work-order row M2-06 (still `open` here) are recorded by a following commit.
+- **Committed, pushed and closed on the owner's ask ("do them accordingly"):** `f5264a3`,
+  `759c0c5` and `11d9f24` were pushed as `2135a5c..11d9f24`, CI run 36778582078 green; #20 is
+  closed as completed with a summary comment, and the work-order row M2-06 reads `closed` in
+  the commit that holds these lines, whose own push and CI run are not recorded here. No
+  work-order row is open, so the next issue is the owner's call.
 - **Two built-in review findings kept as they are:** the tie map keys on `(BarKey, order)`, a
   reference to the existing frozen key and one entry per competing revision, which a narrower
   key would not reduce; `_tie_revision` stays a per-file builder beside

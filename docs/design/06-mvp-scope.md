@@ -64,7 +64,7 @@ The files to read per area are in the
 | M2-03 | [#18](https://github.com/onurqnel/swing-trade/issues/18) auto-allowed git rules: paths to `.env` and file writes | closed | – |
 | M2-04 | [#17](https://github.com/onurqnel/swing-trade/issues/17) golden-master result hash in the database-free suite | closed | – |
 | M2-05 | [#19](https://github.com/onurqnel/swing-trade/issues/19) stage-1 sector cut UNKNOWN when an UNKNOWN sector could outrank a passing one | closed | – |
-| M2-06 | [#20](https://github.com/onurqnel/swing-trade/issues/20) a full tie of two bar revisions refused; a membership's `valid_to` edge pinned | open | – |
+| M2-06 | [#20](https://github.com/onurqnel/swing-trade/issues/20) a full tie of two bar revisions refused; a membership's `valid_to` edge pinned | closed | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup". Before plan
 IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
