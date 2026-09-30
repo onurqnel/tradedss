@@ -1993,3 +1993,81 @@ corrects). No scope enters or leaves Deferred.
 Status: configured on 2026-09-25, the deny-rule check added on 2026-09-26; the
 commands and their exit codes are in the
 [worklog entry](worklog/2026-09-25-issue-18-git-allow-rules.md).
+
+## Pre-feed decision round: the sector cut, two comparison edges and the golden-master re-pin (2026-09-30)
+
+**Decision:** on 2026-09-30 the owner took one decision round on the four
+engine decisions the 2026-09-27 assessment put before the first real bar
+([findings 7, 8 and 10](reviews/2026-09-27-project-assessment.md#4-findings-ranked))
+and, in the same round, on the two comparison edges left open on 2026-09-27.
+Each case was re-measured by a scratch probe before it was put to the owner,
+and every option taken was the recommended one. Triggers: a fixed decision
+changes (the sector selection of the #3 section), and decisions the design
+leaves open are taken (a membership at its `valid_to`, a full tie of two
+revisions, the golden-master re-pin). No scope enters or leaves Deferred. No
+code changed: each change below arrives with its own issue, and until that
+issue lands the code and the tests follow the older sentence.
+
+- **Sector cut (changes "Sector selection" of the #3 section).** A sector that
+  passes by its own components keeps its position `p` in the order RS20
+  descending, then sector id. An UNKNOWN sector can still qualify, because a
+  known failing component makes it FAIL first. It can outrank a passing sector
+  when its RS20 is unknown, greater, or equal with a smaller sector id. With
+  `u` such sectors, the passing sector is selected when `p + u ≤ max_sectors`,
+  UNKNOWN `sector_cut_unknown` when `p ≤ max_sectors < p + u`, and FAIL
+  `sector_beyond_cap` when `p > max_sectors`, as before.
+  - Reason: measured, a sector at rank 3 is PASS while a sector with RS20
+    between the second and the third has an unknown breadth, and FAIL
+    `sector_beyond_cap` once that breadth is known at 0.80. Design 03 says
+    missing data cannot produce a passing result, and the leader cut of the
+    same section already answers the same case with `leader_cut_unknown`.
+  - Consequence: one new `ReasonCode` with its report sentence, a migration
+    that replaces the `funnel_evaluation` reason CHECK, and new hand values
+    for the sector-selection reference test in their own change. The fixture
+    has one passing and one failing sector, so its document and the result
+    hash `aafd5feb…eaca5` do not move.
+- **The output contract stays `canonical-output-v1`.** The sector cut adds no
+  field, as #13 added none. The version is a field of the canonical document,
+  so a new version would move every result hash. Accepted: a run stored by the
+  older code whose inputs reach the case would replay as `diverged`, not
+  `incompatible`; only fixture runs are stored, and the fixture does not reach
+  it.
+- **A sector membership is valid on `[valid_from, valid_to)`.** At the instant
+  `valid_to` the binding has ended, which is what `funnel._membership_at`
+  computes and how the setup's validity range reads. Measured: a membership
+  that ends at `T` and its successor that starts at `T` give exactly one
+  sector at `T`. Under a closed range both would be valid there and the stock
+  would be UNKNOWN `sector_membership_unknown`. No code changes; the test that
+  pins the edge comes with the comparison-edge issue.
+- **A full tie of two revisions is refused.** Two revisions of one logical key
+  that are equal on `ready_at`, `received_at` and `content_hash` and differ in
+  a field the database compares on a re-delivery are a contract violation:
+  `series.select_bars` raises a `ContractError` that names the key. Among
+  closed `ok` revisions with one content hash that field is `interval_end`,
+  which the hash does not cover. The receipt metadata (`raw_object_hash`,
+  `provider_available_at`) makes no conflict, as in the database, and an exact
+  copy is not refused.
+  - Reason: measured, with `interval_end` one minute apart the list order
+    decides whether the 30-minute bar exists. The database already refuses
+    such a pair (`StoredRecordConflict`); the bar-file loader and a replay
+    from archived files do not.
+  - Consequence: a run on such inputs stops, and a replay reports
+    `non_reproducible` ("Replay outcomes" of the #4 section). `select_bars` is
+    the one place, because every daily and minute selection passes through it.
+- **Golden-master re-pin.** `BASELINE_RESULT_HASH` is a regression pin the
+  engine produced, so the root rule on independent expected values does not
+  cover it. A new literal is accepted only in its own change, apart from the
+  code that moves it, and only after the owner has reviewed the
+  `compare_documents` difference between the old and the new fixture
+  document. Nothing decided in this round moves the literal.
+- **Kept and deferred, recorded in the worklog entry.** The gap rule and the
+  universe gate ("Gap rule" of the #3 section, "gap effect kept" of the #10
+  section) stay as recorded and are reopened together with decision D6 of
+  issue #16. The no-trade minute and the finality of an outcome reached before
+  the completeness instant (the #4 and #13 sections) wait for the input issue
+  #16 waits on.
+
+Status: decided on 2026-09-30
+([worklog entry](worklog/2026-09-30-pre-feed-decision-round.md)); not
+implemented. The two issue texts are drafts outside the repository, and no
+issue is filed.

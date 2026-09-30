@@ -63,6 +63,12 @@ verify walkthrough; they do not prove the economic value of any rule. The
 `decimal-v1` and `utc-v1` grammars and the field sets behind every hash are
 specified in the [architecture decisions](architecture-decisions.md), not here.
 
+The golden master is a regression pin the engine itself produced. A new
+literal is accepted only in its own change, apart from the code that moves it,
+and only after the owner has reviewed the `compare_documents` difference
+between the old and the new fixture document (ADR:
+[pre-feed decision round](architecture-decisions.md#pre-feed-decision-round-the-sector-cut-two-comparison-edges-and-the-golden-master-re-pin-2026-09-30)).
+
 ## Local database
 
 Copy `.env.example` to the ignored `.env`, set a private `POSTGRES_PASSWORD`
