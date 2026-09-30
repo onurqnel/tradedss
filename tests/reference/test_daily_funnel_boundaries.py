@@ -70,6 +70,7 @@ CUTOFF_CLOSE = datetime(2026, 7, 23, 21, 0, tzinfo=UTC)  # close of session inde
 AS_OF = datetime(2026, 7, 23, 21, 5, tzinfo=UTC)
 MICROSECOND = timedelta(microseconds=1)  # the quantum of a utc-v1 instant
 EARLY = datetime(2025, 1, 1, tzinfo=UTC)
+JANUARY_FIRST = datetime(2026, 1, 1, tzinfo=UTC)  # the membership start of issue #20's V1 and V2
 FILE_VALID_FROM = datetime(2025, 8, 15, tzinfo=UTC)  # setups/base_reclaim_v1.json, validity
 RUN = RunIdentity(
     calculation_run_id="run-edge-0001",
@@ -627,11 +628,55 @@ def test_a_membership_known_or_valid_from_exactly_as_of_counts(
 ) -> None:
     # S5-PIVOT's sector S passes stage 1 (RS20 0.01696353, breadth 1 of 1), so the stock's
     # stage 1 is PASS exactly when the binding counts at as_of. The edge at `valid_to` is
-    # not pinned here: no design text says whether a binding is still valid at the instant
-    # valid_to.
+    # pinned by the two tests below (ADR "Pre-feed decision round", 2026-09-30; issue #20).
     membership = _membership("S5-PIVOT", "S", known_at=known_at, valid_from=valid_from)
     result = evaluate_daily(_pivot_only(membership), setup, as_of=AS_OF, run=RUN)
     assert _outcome(_evaluation(result, Stage.SECTOR, "S5-PIVOT")) == outcome
+
+
+def test_a_membership_ending_at_as_of_has_ended(setup: SetupDefinition) -> None:
+    # ADR "Pre-feed decision round" (2026-09-30): "A sector membership is valid on
+    # `[valid_from, valid_to)`. At the instant `valid_to` the binding has ended". A membership
+    # ending at as_of gives S5-PIVOT no sector at as_of: stage 1 is UNKNOWN naming the two
+    # sector features it cannot read, sector S counts no member and nothing is frozen. One
+    # microsecond earlier the binding holds and the stock passes stage 1 (issue #20, V1).
+    membership = _membership("S5-PIVOT", "S", valid_from=JANUARY_FIRST, valid_to=AS_OF)
+    inputs = _pivot_only(membership)
+    ended = evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
+    stage_one = _evaluation(ended, Stage.SECTOR, "S5-PIVOT")
+    assert _outcome(stage_one) == (StageStatus.UNKNOWN, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN)
+    # the two sector features of the canonical document, the names the fixture pins of
+    # `test_daily_funnel.py` use; no text fixes their order inside `missing`
+    assert set(stage_one.missing) == {"sector_relative_strength_20", "sector_breadth_50"}
+    assert _sector(ended, "S").member_count == 0
+    assert ended.watchlist == ()
+    holding = evaluate_daily(inputs, setup, as_of=AS_OF - MICROSECOND, run=RUN)
+    assert _outcome(_evaluation(holding, Stage.SECTOR, "S5-PIVOT")) == (StageStatus.PASS, None)
+    assert _sector(holding, "S").member_count == 1
+    assert [(row.instrument_id, row.sector) for row in holding.watchlist] == [("S5-PIVOT", "S")]
+
+
+def test_a_successor_membership_starting_at_as_of_holds_the_sector_at_as_of(
+    setup: SetupDefinition,
+) -> None:
+    # The same bullet, measured: "a membership that ends at T and its successor that starts
+    # at T give exactly one sector at T"; under a closed range both would be valid there and
+    # the stock UNKNOWN sector_membership_unknown. Sector T's proxy PT is the same line as PX,
+    # so T passes stage 1 as S does (RS20 0.01696353, breadth 1 of 1), and the watchlist row
+    # names the sector that holds at each cutoff (issue #20, V2).
+    old = _membership("S5-PIVOT", "S", valid_from=JANUARY_FIRST, valid_to=AS_OF)
+    new = _membership("S5-PIVOT", "T", valid_from=AS_OF)
+    inputs = _inputs(("BM", "PX", "PT", "S5-PIVOT"), (old, new), {"S": "PX", "T": "PT"})
+    for as_of, holding, other in ((AS_OF, "T", "S"), (AS_OF - MICROSECOND, "S", "T")):
+        result = evaluate_daily(inputs, setup, as_of=as_of, run=RUN)
+        assert _outcome(_evaluation(result, Stage.SECTOR, "S5-PIVOT")) == (StageStatus.PASS, None)
+        assert (_sector(result, holding).member_count, _sector(result, other).member_count) == (
+            1,
+            0,
+        )
+        assert [(row.instrument_id, row.sector) for row in result.watchlist] == [
+            ("S5-PIVOT", holding)
+        ]
 
 
 # --- the cutoff session -------------------------------------------------------------------

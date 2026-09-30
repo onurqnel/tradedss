@@ -1147,7 +1147,11 @@ def _memberships_by_instrument(
 
 
 def _membership_at(memberships: Iterable[SectorMembership], as_of: datetime) -> str | None:
-    """The single sector binding valid and known at `as_of`; none or several is unknown."""
+    """The single sector binding valid and known at `as_of`; none or several is unknown.
+
+    A binding is valid on `[valid_from, valid_to)`: at the instant `valid_to` it has ended, and
+    a successor starting there holds alone (ADR "Pre-feed decision round", 2026-09-30; #20).
+    """
     sectors = {
         m.sector
         for m in memberships
