@@ -52,7 +52,7 @@ the intraday reclaim. All six run in the single calculation package
 
 | Stage | Required data | Deterministic starting rule | Output and failure mode |
 |---|---|---|---|
-| **1. Sector** | Sector proxies, SPY, point-in-time sector membership, daily prices | `RS20 = R20(sector) - R20(SPY)`. At most the top three sectors with positive RS20; at least 55% of that sector's universe must close above SMA50 (breadth). | Selected sectors and their component values. Wrong membership or a missing benchmark -> `UNKNOWN`. Effort: medium. |
+| **1. Sector** | Sector proxies, SPY, point-in-time sector membership, daily prices | `RS20 = R20(sector) - R20(SPY)`. At most the top three sectors with positive RS20; at least 55% of that sector's universe must close above SMA50 (breadth). | Selected sectors and their component values. Wrong membership or a missing benchmark -> `UNKNOWN`; a passing sector that an `UNKNOWN` sector could still outrank at the cut is `UNKNOWN` (`sector_cut_unknown`), not selected. Effort: medium. |
 | **2. Leader** | Stock and sector returns, liquidity, SMA50/200 | Within the sector, the top 20% by `R60(stock) - R60(sector)`, with `C > SMA50 > SMA200`. | Leader candidates: a narrow leader group rather than one forced pick. Effort: low–medium. |
 | **3. Consolidation** | Daily OHLCV on one price basis | Over the last 20 sessions `(max H - min L)/C <= 12%`, `ATR5/ATR20 <= 0.75`, `mean V5/mean V20 <= 0.8`, all three from the same price basis. | Base range, width and contraction measures. Effort: medium. |
 | **4. Accumulation proxy** | Split-consistent price direction, raw dollar volume | Over the last 20 sessions, up-day dollar volume `U` and down-day dollar volume `D`: `U/(U+D) >= 0.55`. Flat days excluded; zero denominator -> `UNKNOWN`. Raw dollar volume, never adjusted price. | "Accumulation proxy passed". Computation low, interpretation risk high. |
@@ -188,7 +188,10 @@ End of session: EXPIRED.
   the run's canonical document ([02-data-model.md](02-data-model.md)), with
   run, input and setup provenance. Its reason codes, stage 6's included, are
   `ReasonCode` (`reasons.py`); the report renders them. Neither
-  missing data nor an unvalidated LLM claim can produce a passing result.
+  missing data nor an unvalidated LLM claim can produce a passing result; at
+  the stage-1 cut this holds across sectors, so a sector is selected only when
+  no `UNKNOWN` sector could outrank it
+  ([ADR](../architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19)).
 - Report the `PASS`/`FAIL`/`UNKNOWN` counts of every stage. A data shortage
   must never be presented as "no eligible stock" (from the former section 7);
   the report's outcome kinds `valid_empty`, `insufficient_data` and
@@ -240,4 +243,5 @@ threshold, window or pivot is ever re-derived from what price did afterwards.
 - The reason-code vocabulary is assigned to #3, its extension to #4.
 - Stage 1's 55% breadth share and stage 4's 0.55 accumulation ratio are kept
   as distinct units (percentage versus ratio) so they are versioned apart.
+- The stage-1 cut a passing sector cannot win for certain is `UNKNOWN` (#19).
 - Calibration is marked post-MVP.

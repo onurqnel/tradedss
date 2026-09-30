@@ -86,11 +86,20 @@ The files and what each pins (a file can appear under more than one bullet):
   invariance, the leaked cutoff that flips SYN-B1, the cutoff before readiness
   as a valid empty result, and hand-built cases for the sector cap, the
   20-row display limit and split resolution). Expected values are hand
-  arithmetic recorded in the 2026-09-11 worklog.
+  arithmetic recorded in the 2026-09-11 worklog. Since #19 the sector-cap cases
+  pin the UNKNOWN cut (ADR "Stage-1 sector cut UNKNOWN"): an UNKNOWN sector
+  whose RS20 is unknown, greater, or equal with a smaller sector id could
+  outrank a passing one, so the third passing sector is UNKNOWN
+  `sector_cut_unknown` (cases A, C, D of the issue), selected when the UNKNOWN
+  sector could not outrank it (B, the tie's other side), and a selected sector
+  keeps its position as rank (F); the hand values of the eight-sector test
+  changed in their own change (E).
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed
-  session rows, a sector without a proxy) and the single-rounding rule for
+  session rows, a sector without a proxy, three sectors whose proxies have no
+  bars leaving SYN-A's cut and its members' stage 1 UNKNOWN with
+  `sector_selection` missing, case G of #19) and the single-rounding rule for
   derived values.
 
 - Sessions, aggregation, reclaim and replay: `test_sessions.py` (13 / 7 / 0
@@ -295,9 +304,12 @@ The files and what each pins (a file can appear under more than one bullet):
     a session closing at its open, a window of length 0, lists of different
     length in `compare_documents`, and a run record finishing at its start
   - `test_results_persistence.py`, without a database: every `IN (...)` CHECK
-    vocabulary of the migration files against the code vocabulary it mirrors,
-    and the finality CHECK of 0006 (and the superseded one of 0005) against
-    `stage6_finality`
+    vocabulary of the migration files against the code vocabulary it mirrors
+    (since #19 the funnel reasons of 0007, with 0005's list as the superseded
+    one), and the finality CHECK of 0006 (and the superseded one of 0005)
+    against `stage6_finality`; with a database, the stage-1 row
+    `sector_cut_unknown` refused at 0006 and stored after 0007, and the 0007
+    pin in `test_migrations.py` and `test_cli.py`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
   test; the edges were found by flipping each comparison in memory, and three

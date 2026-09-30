@@ -59,7 +59,9 @@ decision 2).
   a strict count.
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
-  `max_sectors`.
+  `max_sectors`; a passing sector that an UNKNOWN sector could still outrank at
+  the cut is UNKNOWN, not selected (ADR
+  ["Stage-1 sector cut UNKNOWN"](../docs/architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19)).
 - Ranking of survivors, in the order of
   [01 "Deterministic ranking"](../docs/design/01-architecture.md#deterministic-ranking):
   sector relative strength descending, relative return descending, base width

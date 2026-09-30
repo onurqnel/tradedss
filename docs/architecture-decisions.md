@@ -2071,3 +2071,66 @@ Status: decided on 2026-09-30
 ([worklog entry](worklog/2026-09-30-pre-feed-decision-round.md)); not
 implemented. The two issue texts are drafts outside the repository, and no
 issue is filed.
+
+## Stage-1 sector cut UNKNOWN (2026-09-30, issue #19)
+
+**Decision:** issue #19 implements the "Sector cut" bullet of the section above. The three
+open points the issue left to its own decision round, and the test seams, were put to the
+owner on 2026-09-30 in one round (decisions 1–4 below) and taken as recorded here, each the
+recommended option. Triggers: decisions the design leaves open are taken (the missing name,
+the rank under an undecided cut, the replaced CHECK). No scope enters or leaves Deferred;
+`canonical-output-v1` gains no field, and the fixture's result hash `aafd5feb…eaca5` is
+unchanged, because the fixture has one passing and one failing sector and so `u = 0`.
+
+- **The rule in code.** `evaluate_sectors` keeps the order of the sectors that pass by their
+  own components (RS20 descending, then sector id; position `p`) and counts for each one the
+  UNKNOWN sectors that could outrank it (`u`: RS20 unknown, or greater, or equal with a smaller
+  sector id, compared as exact `Decimal` comparisons and never through a negation the caller's
+  context could round). It is selected with `selection_rank = p` when `p + u ≤ max_sectors`,
+  UNKNOWN `sector_cut_unknown` and not selected when `p ≤ max_sectors < p + u`, and FAIL
+  `sector_beyond_cap` when `p > max_sectors`. An UNKNOWN sector keeps its own reason
+  (`sector_breadth_unknown`, `sector_proxy_missing`, `benchmark_missing`) and is never
+  selected; a sector with a known failing component is FAIL and counts for nothing. Measured
+  before the code: every case of the issue at `ac8c04b` (S-C PASS rank 3 beside an UNKNOWN
+  S-U that could outrank it), and that a `Decimal` comparison is exact under a three-digit
+  context while the negation `-x` rounds there.
+- **The missing name (decision 1).** A member of a sector whose cut is undecided is stage 1
+  UNKNOWN `sector_cut_unknown` with `sector_selection` in `missing`
+  (`funnel.MISSING_SECTOR_SELECTION`, beside `leader_status`), while both sector values are
+  recorded; stage 5 inherits `prior_stage_unknown` and no setup is frozen.
+- **The selection rank (decision 2).** `selection_rank` stays `p`, the position among the
+  sectors passing at the cutoff; an UNKNOWN sector that could outrank a selected sector does
+  not lower it. S-A 0.05/0.80 beside one sector of unknown RS20 is selected at rank 1, though
+  its rank would be 2 if that sector passed.
+- **The replaced CHECK (decision 3).** `0007_sector_cut_unknown.sql` drops and re-adds the
+  `funnel_evaluation.reason_code` vocabulary CHECK under `funnel_evaluation_reason_code_check`,
+  the name PostgreSQL gave the unnamed 0005 column constraint (measured on a throwaway database
+  at 0006), with `sector_cut_unknown` added, validating the stored rows as 0006 did; the new
+  list contains the old one, so the validation cannot fail. Its checksum is `31a0af3b…6b62e`.
+  The database-free vocabulary pin reads 0005 as the superseded list and 0007 as the code
+  vocabulary. The report sentence is "The sector qualifies, but a sector with unknown data could
+  rank ahead of it, so the sector cut is undecided."
+- **Test seams (decision 4).** `test_daily_funnel.py` (the sector-selection test's new hand
+  values and the issue's cases A–F at `evaluate_sectors`), `test_daily_funnel_robustness.py`
+  (case G through `evaluate_daily`: the fixture beside three sectors whose proxies have no
+  bars), `test_results_persistence.py` (the vocabulary table without a database; the row
+  refused at 0006 and stored after 0007 with one), `test_migrations.py` and `test_cli.py` (the
+  0007 pin). Seven in-memory mutants of the new branches were each killed by a named case.
+- **Replaced sentences.** The #3 "Sector selection" clause "An unknown component never
+  qualifies and never consumes a slot" is replaced by the rule above, which is the "Sector cut"
+  bullet of the section above, now the code. That section's Status clause "not implemented" no
+  longer applies to the sector cut (the revision tie and the `valid_to` pin wait for #20), and
+  its "no issue is filed" was superseded the same day by the filing of #19 and #20 (worklog
+  entry of 2026-09-30). The #5 "Storage" bullet's vocabulary CHECKs are 0005's except the
+  funnel reasons, which 0007 holds.
+- **Changed expected values.** `test_sector_selection_caps_at_three_and_breaks_ties_by_sector_id`
+  (S-A alone selected at rank 1; S-B and S-D UNKNOWN `sector_cut_unknown`; S-E FAIL
+  `sector_beyond_cap` as before), in its own change before the code with this issue as the
+  rationale; the vocabulary pin's 0005 list becomes the superseded one in the change that adds
+  0007, which the pin names.
+
+Status: implemented and verified on 2026-09-30
+([worklog entry](worklog/2026-09-30-issue-19-sector-cut-unknown.md)); the fixture's canonical
+document, `BASELINE_RESULT_HASH` and `canonical-output-v1` are unchanged. 0007 reaches the
+owner's Compose database, at 0006 with 120 stored funnel rows, through the owner's
+`make db-upgrade`; the worklog entry records why the agent did not run it.
