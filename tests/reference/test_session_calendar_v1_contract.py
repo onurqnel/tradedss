@@ -470,6 +470,64 @@ def test_a_calendar_that_breaks_a_rule_is_refused_even_with_a_matching_hash(
         calendar_from_document(document)
 
 
+def test_a_coverage_of_one_day_is_a_calendar() -> None:
+    # The refusal reads "the coverage ends on <end>, before its start <start>": an end equal to
+    # its start is not before it, so one covered day is a calendar. Friday 2026-08-28 lies in
+    # EDT (-04:00, module docstring): 09:30-16:00 local is 13:30-20:00Z.
+    document = _document()
+    document["definition"].update(
+        coverage={"start": "2026-08-28", "end": "2026-08-28"}, holidays=[], early_closes=[]
+    )
+    _rehash(document)
+    one_day = calendar_from_document(document)
+    assert (one_day.coverage_start, one_day.coverage_end) == (date(2026, 8, 28), date(2026, 8, 28))
+    [window] = session_windows(one_day, date(2026, 8, 28), date(2026, 8, 28))
+    assert (window.session_date, window.open_at, window.close_at) == (
+        date(2026, 8, 28),
+        _utc(date(2026, 8, 28), 13, 30),
+        _utc(date(2026, 8, 28), 20, 0),
+    )
+
+
+@pytest.mark.parametrize(
+    ("listed", "day", "kind"),
+    [
+        ("holidays", date(2026, 8, 27), HOLIDAY),
+        ("holidays", date(2026, 8, 28), HOLIDAY),
+        ("early_closes", date(2026, 8, 27), EARLY_CLOSE),
+        ("early_closes", date(2026, 8, 28), EARLY_CLOSE),
+    ],
+    ids=[
+        "holiday-on-the-first-day",
+        "holiday-on-the-last-day",
+        "early-close-on-the-first-day",
+        "early-close-on-the-last-day",
+    ],
+)
+def test_a_day_listed_on_the_first_or_the_last_coverage_day_lies_inside_the_coverage(
+    listed: str, day: date, kind: SessionKind
+) -> None:
+    # Module docstring of session_calendar: "holidays and early closes are ascending weekdays
+    # inside the coverage"; the refusal reads "lies outside the coverage <start> to <end>". The
+    # coverage is inclusive (its first and last day are answered by `market_session`), so a
+    # listed day equal to either bound is inside. Coverage Thursday 2026-08-27 to Friday
+    # 2026-08-28, both EDT (-04:00): the 09:30 open is 13:30Z, the 13:00 early close 17:00Z.
+    entry = {"date": day.isoformat(), "name": "Invented"}
+    if listed == "early_closes":
+        entry["close"] = "13:00"
+    document = _document()
+    document["definition"].update(
+        coverage={"start": "2026-08-27", "end": "2026-08-28"}, holidays=[], early_closes=[]
+    )
+    document["definition"][listed] = [entry]
+    _rehash(document)
+    session = market_session(calendar_from_document(document), day)
+    assert session is not None and session.session_kind is kind
+    assert (session.open_at, session.close_at) == (
+        (None, None) if kind is HOLIDAY else (_utc(day, 13, 30), _utc(day, 17, 0))
+    )
+
+
 def test_a_definition_that_does_not_match_its_recorded_hash_is_refused() -> None:
     document = _document()
     document["definition"]["holidays"][0]["date"] = "2025-09-02"  # a Tuesday, valid otherwise

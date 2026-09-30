@@ -16,6 +16,7 @@ from swing.calculation.sessions import (
     INTERVAL_LENGTH,
     Interval,
     closed_intervals,
+    interval_ended,
     session_closing_at,
     session_on,
     starts_between_sessions,
@@ -145,6 +146,44 @@ def test_the_count_follows_the_bounds_not_a_constant() -> None:
     )
     with pytest.raises(ContractError):
         closed_intervals(odd)
+
+
+def test_a_zero_interval_length_is_refused() -> None:
+    # `closed_intervals`: "an interval length must be positive" (its error text); zero is not
+    # positive. The smallest positive length, one microsecond, is accepted: a session of one
+    # microsecond holds exactly one such interval, from its open to its close.
+    regular = _session(date(2026, 8, 28))
+    with pytest.raises(ContractError, match="an interval length must be positive"):
+        closed_intervals(regular, length=timedelta(0))
+    open_at = datetime(2026, 9, 1, 13, 30, tzinfo=UTC)
+    close_at = datetime(2026, 9, 1, 13, 30, 0, 1, tzinfo=UTC)
+    shortest = SessionWindow(session_date=date(2026, 9, 1), open_at=open_at, close_at=close_at)
+    assert closed_intervals(shortest, length=timedelta(microseconds=1)) == (
+        Interval(start=open_at, end=close_at),
+    )
+
+
+def test_a_session_closing_at_its_open_is_refused() -> None:
+    # The session contract: "every other kind has an open strictly before its close"
+    # (`make_market_session`), "a non-holiday session needs a non-NULL close after its open"
+    # (ADR, `market_session_shape`); `closed_intervals` yields none for a holiday only. A
+    # window whose close equals its open is no session, not a session of zero intervals.
+    instant = datetime(2026, 9, 1, 13, 30, tzinfo=UTC)
+    empty = SessionWindow(session_date=date(2026, 9, 1), open_at=instant, close_at=instant)
+    with pytest.raises(ContractError, match="session 2026-09-01"):
+        closed_intervals(empty)
+
+
+def test_an_interval_ending_at_the_cutoff_has_ended() -> None:
+    # `interval_ended`: "the end itself counts as ended" (issue #12). The 13:30-14:00Z
+    # interval has ended at 14:00:00Z and not at 13:59:59.999999Z.
+    interval = Interval(
+        start=datetime(2026, 8, 28, 13, 30, tzinfo=UTC),
+        end=datetime(2026, 8, 28, 14, 0, tzinfo=UTC),
+    )
+    assert interval_ended(interval, datetime(2026, 8, 28, 14, 0, tzinfo=UTC)) is True
+    assert interval_ended(interval, datetime(2026, 8, 28, 13, 59, 59, 999999, tzinfo=UTC)) is False
+    assert interval_ended(interval, datetime(2026, 8, 28, 14, 0, 0, 1, tzinfo=UTC)) is True
 
 
 def test_the_reclaim_session_is_found_by_its_close() -> None:

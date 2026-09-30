@@ -150,9 +150,11 @@ def test_every_shipped_threshold_is_within_the_render_bound(document: dict[str, 
 TWENTY_ONE_DIGITS = "123456789012345678901"
 
 
-def _with_universe_threshold(document: dict[str, Any], key: str, value: str) -> dict[str, Any]:
-    """A copy with one universe threshold replaced and the hash recomputed (structural, as the
-    robustness tests do), so that only the threshold bound can refuse the document."""
+def _with_universe_threshold(
+    document: dict[str, Any], key: str, value: str | int
+) -> dict[str, Any]:
+    """A copy with one universe threshold or window replaced and the hash recomputed (structural,
+    as the robustness tests do), so that only the bound on that value can refuse the document."""
     changed: dict[str, Any] = json.loads(json.dumps(document))
     changed["definition"]["universe"][key] = value
     changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
@@ -215,6 +217,41 @@ def test_rejections(
     target[path[-1]] = value
     with pytest.raises((ContractError, SetupFileError), match=message):
         setup_definition_from_document(changed)
+
+
+def test_a_window_of_exactly_one_session_is_accepted(document: dict[str, Any]) -> None:
+    """Edge `value < 1` of a window. Words: the error message "must be at least 1" and
+    "windows are integers ≥ 1" (setups/README.md; ADR, "Setup file"). One is at least one, so a
+    one-session window loads as 1; zero, the nearest integer below, is refused by name.
+    `universe.dollar_volume_window` belongs to no fast-before-slow pair, so no cross rule
+    speaks for or against the value."""
+    one = setup_definition_from_document(
+        _with_universe_threshold(document, "dollar_volume_window", 1)
+    )
+    assert one.universe.dollar_volume_window == 1
+    with pytest.raises(
+        ContractError, match=r"universe\.dollar_volume_window must be at least 1, not 0"
+    ):
+        setup_definition_from_document(
+            _with_universe_threshold(document, "dollar_volume_window", 0)
+        )
+
+
+def test_a_validity_ending_at_its_start_is_refused(document: dict[str, Any]) -> None:
+    """Edge `valid_to <= valid_from`. Words: the error message "valid_to must be after
+    valid_from"; setups/README.md: "`valid_to` follows `valid_from`" and an `as_of` is valid
+    inside `[valid_from, valid_to)`, which holds no instant when the two are equal. The shipped
+    `valid_from` is 2025-08-15T00:00:00.000000Z; one microsecond later is a valid end. The
+    validity block is outside the hashed definition, so the recorded hash still holds."""
+    assert document["validity"]["valid_from"] == "2025-08-15T00:00:00.000000Z"
+    changed = json.loads(json.dumps(document))
+    changed["validity"]["valid_to"] = "2025-08-15T00:00:00.000000Z"
+    with pytest.raises(ContractError, match="valid_to must be after valid_from"):
+        setup_definition_from_document(changed)
+    changed["validity"]["valid_to"] = "2025-08-15T00:00:00.000001Z"
+    accepted = setup_definition_from_document(changed)
+    assert accepted.valid_from == datetime(2025, 8, 15, tzinfo=UTC)
+    assert accepted.valid_to == datetime(2025, 8, 15, 0, 0, 0, 1, tzinfo=UTC)
 
 
 def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:

@@ -92,6 +92,17 @@ def test_average_true_range_needs_a_previous_close() -> None:
     assert average_true_range([]) is None
 
 
+def test_two_bars_give_one_true_range_and_so_an_average() -> None:
+    # Edge `len(bars) < 2`. Words: the `average_true_range` docstring "Fewer than two bars give
+    # no true range" and design 03 "the first bar of a series has no previous close and
+    # therefore no true range". Two bars are not fewer than two: the second has a previous
+    # close, so there is one true range and ATR1 is its mean over one value.
+    # bars 0-1: max(11.0 - 9.8, |11.0 - 10.0|, |9.8 - 10.0|) = max(1.2, 1.0, 0.2) = 1.2; 1.2 / 1
+    assert average_true_range(BARS[:2]) == Decimal("1.2")
+    # bars 4-5: max(12.3 - 11.6, |12.3 - 11.9|, |11.6 - 11.9|) = max(0.7, 0.4, 0.3) = 0.7; 0.7 / 1
+    assert average_true_range(BARS[-2:]) == Decimal("0.7")
+
+
 def test_n_session_return_is_end_over_start_minus_one() -> None:
     assert n_session_return(CLOSES[0], CLOSES[5]) == Decimal("0.2")
     assert canonical_numeric_text(n_session_return_or_fail(CLOSES[4], CLOSES[5])) == "0.00840336"

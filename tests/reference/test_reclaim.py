@@ -38,6 +38,7 @@ from swing.calculation.result import (
     EvaluationResult,
     canonical_result_document,
     canonical_result_hash,
+    reclaim_evaluation_document,
     reclaim_snapshot_document,
     signal_event_document,
 )
@@ -204,8 +205,12 @@ def test_syn_a1_reclaims_once_with_the_documented_sequence(
         (),
     )
     assert (a1.rank, a1.intervals_expected, a1.intervals_available) == (1, 13, 13)
-    # the first breakout is not a signal, equality at P +- epsilon changes nothing, the walk
-    # stops at the event: no bar after the reclaim is recorded and none emits a second event
+    # the first breakout is not a signal and the walk stops at the event: no bar after the
+    # reclaim is recorded and none emits a second event. 100.17 (P + epsilon) arrives while
+    # ABOVE, which reacts only to the lower edge, and 99.83 (P - epsilon) while LOST, which
+    # reacts only to the upper edge, so these two bars decide no transition edge; the edges
+    # are pinned by `test_closes_on_the_band_edges_never_move_the_state` (WAIT_ABOVE) and
+    # `test_a_close_on_a_band_edge_leaves_above_and_lost_unchanged` (ABOVE, LOST)
     assert _observed(a1) == [
         ("100.40", ReclaimState.ABOVE),
         ("100.17", ReclaimState.ABOVE),
@@ -573,6 +578,46 @@ def _split(
             StageStatus.PASS,
             None,
         ),
+        # The edges of `_split_reason`, in the words of its docstring and of the ADR ("Splits
+        # at stage 6"): "effective after the setup's session and on or before the reclaim
+        # session" is pending; "effective on or before the setup's session but learned only
+        # after the daily cutoff" is unresolved; "splits stage 5 already saw are its
+        # responsibility". The setup's session is 2026-08-27, the daily cutoff 20:05:00Z.
+        # Effective on the setup's own session is not after it, so not pending; known a week
+        # before the daily cutoff, stage 5 saw it.
+        pytest.param(
+            _split(date(2026, 8, 27), datetime(2026, 8, 20, 21, 0, tzinfo=UTC)),
+            ReclaimState.RECLAIMED,
+            StageStatus.PASS,
+            None,
+            id="effective-on-the-setup-session-known-before-the-daily-cutoff",
+        ),
+        # Effective on the setup's own session is "on or before" it; learned at 21:00Z, after
+        # the 20:05Z daily cutoff: unresolved, not pending.
+        pytest.param(
+            _split(date(2026, 8, 27), datetime(2026, 8, 27, 21, 0, tzinfo=UTC)),
+            ReclaimState.INVALID,
+            StageStatus.FAIL,
+            ReasonCode.SPLIT_UNRESOLVED,
+            id="effective-on-the-setup-session-learned-after-the-daily-cutoff",
+        ),
+        # Learned exactly at the daily cutoff is not "after" it: stage 5 checks "every split
+        # known at `as_of`" (design 03), so it is stage 5's.
+        pytest.param(
+            _split(date(2026, 8, 20), DAILY_AS_OF),
+            ReclaimState.RECLAIMED,
+            StageStatus.PASS,
+            None,
+            id="learned-exactly-at-the-daily-cutoff",
+        ),
+        # One microsecond later (20:05:00.000001Z) it was learned after the daily cutoff.
+        pytest.param(
+            _split(date(2026, 8, 20), DAILY_AS_OF + timedelta(microseconds=1)),
+            ReclaimState.INVALID,
+            StageStatus.FAIL,
+            ReasonCode.SPLIT_UNRESOLVED,
+            id="learned-one-microsecond-after-the-daily-cutoff",
+        ),
     ],
 )
 def test_splits_learned_late_invalidate_the_frozen_setup(
@@ -894,6 +939,97 @@ def test_closes_on_the_band_edges_never_move_the_state() -> None:
     assert evaluation.state is ReclaimState.EXPIRED
     assert [state for _, state in _observed(evaluation)] == [ReclaimState.WAIT_ABOVE] * 5
     assert evaluation.events == ()
+
+
+# Design 03, "Equality" (its Greek letter written out here): "the transitions use strict
+# inequalities. A close exactly at P + epsilon or P - epsilon lies inside the neutral band
+# [P - epsilon, P + epsilon] and leaves the state unchanged"; the ADR's state machine: "the
+# band edges change nothing". By hand: P = 50.00 and epsilon = 0.20, so P + epsilon = 50.20
+# and P - epsilon = 49.80; 50.30 > 50.20 takes WAIT_ABOVE to ABOVE and 49.70 < 49.80 takes
+# ABOVE to LOST; 50.00 lies inside the band. The nearest values outside the band under the
+# eight-decimal quantum are 49.79999999 and 50.20000001.
+@pytest.mark.parametrize(
+    ("closes", "states", "final", "events"),
+    [
+        # ABOVE reacts only to the lower edge: 49.80 is not below 49.80, twice
+        pytest.param(
+            ["50.30", "49.80", "50.30", "49.80", "50.30"],
+            [ReclaimState.ABOVE] * 5,
+            ReclaimState.EXPIRED,
+            0,
+            id="above-at-the-lower-edge",
+        ),
+        # 49.79999999 < 49.80 loses the pivot; 50.00 is neutral, so LOST stays to the end
+        pytest.param(
+            ["50.30", "49.79999999", "50.00", "50.00", "50.00"],
+            [ReclaimState.ABOVE, *[ReclaimState.LOST] * 4],
+            ReclaimState.EXPIRED,
+            0,
+            id="above-one-quantum-below-the-lower-edge",
+        ),
+        # LOST reacts only to the upper edge: 50.20 is not above 50.20, three times
+        pytest.param(
+            ["50.30", "49.70", "50.20", "50.20", "50.20"],
+            [ReclaimState.ABOVE, *[ReclaimState.LOST] * 4],
+            ReclaimState.EXPIRED,
+            0,
+            id="lost-at-the-upper-edge",
+        ),
+        # 50.20000001 > 50.20 reclaims at the third close and the walk stops there
+        pytest.param(
+            ["50.30", "49.70", "50.20000001", "50.20", "50.20"],
+            [ReclaimState.ABOVE, ReclaimState.LOST, ReclaimState.RECLAIMED],
+            ReclaimState.RECLAIMED,
+            1,
+            id="lost-one-quantum-above-the-upper-edge",
+        ),
+    ],
+)
+def test_a_close_on_a_band_edge_leaves_above_and_lost_unchanged(
+    closes: list[str], states: list[ReclaimState], final: ReclaimState, events: int
+) -> None:
+    evaluation = _hand(closes)
+    assert [state for _, state in _observed(evaluation)] == states
+    assert evaluation.state is final
+    assert len(evaluation.events) == events
+
+
+def test_a_cutoff_equal_to_the_snapshots_as_of_is_accepted() -> None:
+    # `evaluate_reclaim` refuses a cutoff that "precedes the snapshot's as_of" (its error
+    # text), and the ADR's run-record rule has the daily cutoff "never after `as_of`": an
+    # equal instant precedes nothing. At 2026-08-27T20:05:00Z the 2026-08-28 session (13:30Z
+    # to 16:00Z) has not opened, so none of its five intervals has ended: all five are
+    # pending and nothing can trigger.
+    closes = ["50.30", "49.70", "50.30", "50.40", "50.50"]
+    evaluation = _hand(closes, as_of=DAILY_AS_OF)
+    assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
+        ReclaimState.WAIT_ABOVE,
+        StageStatus.UNKNOWN,
+        ReasonCode.INTERVAL_PENDING,
+    )
+    assert evaluation.missing == (
+        "2026-08-28T13:30:00.000000Z",
+        "2026-08-28T14:00:00.000000Z",
+        "2026-08-28T14:30:00.000000Z",
+        "2026-08-28T15:00:00.000000Z",
+        "2026-08-28T15:30:00.000000Z",
+    )
+    assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 0)
+    assert evaluation.bars == () and evaluation.events == ()
+    # one microsecond earlier (20:04:59.999999Z) the cutoff precedes the snapshot
+    with pytest.raises(ContractError, match="precedes the snapshot's as_of"):
+        _hand(closes, as_of=DAILY_AS_OF - timedelta(microseconds=1))
+
+
+def test_the_document_names_the_expected_and_the_available_intervals_apart() -> None:
+    # The fields `intervals_expected` and `intervals_available` render as `expected` and
+    # `available` (ADR, canonical result: "interval counts"); every document rendered so far
+    # had 13 of 13, which a swap of the two leaves unchanged. The 13:30-16:00Z session has
+    # five intervals (expected 5) and the 14:00 one is empty (available 4).
+    evaluation = _hand(["50.30", None, "49.70", "50.30", "50.40"])
+    assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 4)
+    document = reclaim_evaluation_document(evaluation)
+    assert document["intervals"] == {"expected": 5, "available": 4}
 
 
 def test_the_reclaim_is_terminal_and_emits_exactly_one_event() -> None:

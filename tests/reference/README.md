@@ -152,7 +152,8 @@ The files and what each pins (a file can appear under more than one bullet):
   block and their refusals), `test_provenance.py` (the code revision and dirty
   flag from git in a throwaway repository with an isolated environment, a file
   name git prints raw and not as UTF-8, the lock hash against the FIPS sha256
-  vectors, the run-id pattern), `test_results_persistence.py` (`postgres`: the
+  vectors, the run-id pattern), `test_results_persistence.py` (`postgres`, except the
+  vocabulary and finality tests that read the migration text: the
   eleven stage-6 finality triples in code and in the
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
   reason vocabularies, the status rules of both evaluation tables,
@@ -261,6 +262,49 @@ The files and what each pins (a file can appear under more than one bullet):
   (`test_replay.py`); and the 0006 refusal pinned to PostgreSQL's row
   validation (`test_results_persistence.py`). Expected values are hand
   instants and `sha256sum` results derived in the 2026-09-15 worklog entries.
+
+- Comparison edges: for every ordering comparison of `src/swing/calculation/`
+  and `src/swing/replay/` whose direction the design, the ADR, a docstring or
+  an error message fixes in words, one test puts a value exactly on the edge
+  and, where cheap, the nearest value on the other side:
+  - `test_daily_funnel_boundaries.py`, a hand universe of 200 daily bars per
+    instrument under the shipped setup file: raw close 5, median dollar volume
+    20,000,000 and 200 history sessions pass; a close equal to SMA50 is not
+    above it for breadth; RS20 0 fails and breadth 0.55 passes; an equality in
+    `C > SMA50 > SMA200` fails; width 0.12, ATR ratio 0.75, volume ratio 0.8,
+    accumulation 0.55 and pivot distance 0.03 pass; the setup's validity is
+    `[valid_from, valid_to)`; a membership known or valid from exactly `as_of`
+    counts; a session closing exactly at `as_of` is the cutoff session
+  - `test_daily_funnel_robustness.py` and `test_daily_funnel.py`: a split
+    known exactly at the cutoff, effective on the cutoff session or on the
+    first listed session, a difference equal to the tolerance, and a display
+    limit of 0
+  - `test_reclaim.py` and `test_sessions.py`: ABOVE at `P − ε` and LOST at
+    `P + ε` unchanged, a stage-6 cutoff equal to the snapshot's `as_of`, the
+    split window's three edges, the `intervals` block rendered with 5 expected
+    and 4 available, a zero interval length, a session closing at its open
+    and an interval ending exactly at the cutoff
+  - `test_core_contracts.py`, `test_setup_definition.py` and
+    `test_daily_features.py`: a zero volume, an action effective on its
+    announcement date, a zero dividend amount, a validity window ending at its
+    start, a run finishing at its start instant, a window of 1, a setup
+    validity ending at its start, and an ATR over two bars
+  - `test_session_calendar_v1_contract.py`, `test_revision_selection.py` and
+    `test_replay.py`: a one-day coverage, a listed day on either coverage
+    bound, a repeated session date, a session opening at the previous close,
+    a session closing at its open, a window of length 0, lists of different
+    length in `compare_documents`, and a run record finishing at its start
+  - `test_results_persistence.py`, without a database: every `IN (...)` CHECK
+    vocabulary of the migration files against the code vocabulary it mirrors,
+    and the finality CHECK of 0006 (and the superseded one of 0005) against
+    `stage6_finality`
+
+  Expected values are hand arithmetic and the quoted words, shown beside each
+  test; the edges were found by flipping each comparison in memory, and three
+  are not pinned (worklog 2026-09-27, comparison edges): a membership's
+  `valid_to` equal to `as_of` and a full tie of two revisions' order keys,
+  whose direction no text fixes, and the expiry guard of `_freeze`, which no
+  public input reaches.
 
 The daily stages and stage 6 are covered. The database-backed end-to-end
 acceptance runs in `test_mvp_acceptance.py` beside `test_cli_demo.py`. The

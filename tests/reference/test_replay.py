@@ -33,6 +33,7 @@ import swing.replay.original
 import swing.replay.record
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
+    CanonicalValue,
     ContractError,
     canonical_json_bytes,
     make_calculation_run_manifest,
@@ -365,6 +366,29 @@ def test_the_run_record_document_round_trips_and_rejects_tampering(
     other_feed = replace(_configuration(), feed="other-feed")
     with pytest.raises(RecordError, match="feed"):
         _record(dataset, configuration=other_feed)
+
+
+def test_a_run_that_finishes_at_its_start_instant_is_a_record(dataset: DatasetManifest) -> None:
+    # "finished_at must not precede started_at": an instant equal to the start does not precede
+    # it (the schema holds the same rule, `calculation_run_duration`: `finished_at >=
+    # started_at`). One microsecond earlier it does. The start is 2026-08-28T20:06:00Z.
+    record = _record(dataset)
+    started_at = datetime(2026, 8, 28, 20, 6, tzinfo=UTC)
+    assert record.execution.started_at == started_at
+
+    def finishing_at(finished_at: datetime) -> RunRecord:
+        return make_run_record(
+            manifest=record.manifest,
+            execution=replace(record.execution, finished_at=finished_at),
+            configuration=record.configuration,
+            dataset_manifest=record.dataset_manifest,
+            result_hash=None,
+        )
+
+    execution = finishing_at(started_at).execution
+    assert (execution.started_at, execution.finished_at) == (started_at, started_at)
+    with pytest.raises(RecordError, match="finished_at must not precede started_at"):
+        finishing_at(started_at - timedelta(microseconds=1))
 
 
 # --- original evaluation and replay -----------------------------------------------------
@@ -914,6 +938,26 @@ def test_compare_documents_reports_every_difference_by_path(original: Evaluation
     assert Difference(path="snapshot.beyond_limit", left=[], right=MISSING) in differences
     assert Difference(path="extra", left=MISSING, right=True) in differences
     assert len(differences) == 3
+
+
+def test_compare_documents_reports_each_index_one_list_lacks() -> None:
+    # Module docstring of comparison: "A key or index present on one side only is reported
+    # against `MISSING`", and `compare_documents` lists "every difference ..., in path order";
+    # `Difference.path` "uses dotted keys and `[index]` lists". The longer list has the indexes
+    # 2 and 3 alone, the first of them exactly at the shorter list's length; an empty list lacks
+    # the index 0.
+    shorter: dict[str, CanonicalValue] = {"rows": ["a", "b"], "none": []}
+    longer: dict[str, CanonicalValue] = {"rows": ["a", "b", "c", "d"], "none": [None]}
+    assert compare_documents(shorter, longer) == (
+        Difference(path="none[0]", left=MISSING, right=None),
+        Difference(path="rows[2]", left=MISSING, right="c"),
+        Difference(path="rows[3]", left=MISSING, right="d"),
+    )
+    assert compare_documents(longer, shorter) == (
+        Difference(path="none[0]", left=None, right=MISSING),
+        Difference(path="rows[2]", left="c", right=MISSING),
+        Difference(path="rows[3]", left="d", right=MISSING),
+    )
 
 
 # --- no network, process or model path ------------------------------------------------------

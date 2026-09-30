@@ -8,13 +8,21 @@ is the fixture at the documented cutoffs: its event key is the `sha256sum` liter
 `SYN-A1` 15:59Z raw minute, the stored document is re-hashed with the plain `json` module, and
 the canonical result hash equals the value measured on the unchanged tree `c8d0ed8` before any
 #5 code existed (worklog 2026-09-13), which pins that #5 changes no canonical byte.
+
+The vocabularies are also read from the migration files as text and compared with the code
+vocabularies they mirror; those tests need no database, so CI runs them (worklog 2026-09-27,
+after finding 9 of that day's assessment).
 """
 
+import contextlib
 import hashlib
+import itertools
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +35,23 @@ from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
     ContractError,
     make_calculation_run_manifest,
+    make_extraction_run,
+    make_ingestion_attempt,
     make_setup_version,
 )
 from swing.calculation.funnel import RunIdentity
-from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
+from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
 from swing.calculation.result import canonical_result_hash
 from swing.calculation.setup import SetupDefinition
-from swing.calculation.types import EvaluationResult, PriceBasis, RunMode, Timeframe
+from swing.calculation.types import (
+    EvaluationResult,
+    InputKind,
+    PriceBasis,
+    QualityStatus,
+    RunMode,
+    SessionKind,
+    Timeframe,
+)
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.database import StoredRecordConflict, connect, ensure_setup_version
 from swing.infrastructure.finality import stage6_finality
@@ -311,6 +329,182 @@ def test_the_stored_reason_vocabularies_follow_the_engine_reason_codes(
             else:
                 with pytest.raises(errors.CheckViolation), db_connection.transaction():
                     db_connection.execute(insert, row)
+
+
+# --- the same vocabularies read from the migration text, without a database -------------------
+
+# 0002 lists two vocabularies the code holds only inside a contract constructor; they are
+# written here by hand from its error texts ("status must be 'succeeded' or 'rejected'",
+# "extractor_type must be 'fixture' or 'llm'"). `claim.review_status` has no code vocabulary
+# and no constructor: `insert_claim` takes any text and the CHECK alone decides, so its list
+# is named here and its values are not pinned.
+ATTEMPT_STATUSES = ["succeeded", "rejected"]
+EXTRACTOR_TYPES = ["fixture", "llm"]
+UNMIRRORED = "claim.review_status"
+# 0005 created the finality CHECK with `interval_missing` still open; 0006 replaced it (#13)
+SUPERSEDED_FINAL_INVALID = FINAL_INVALID - {"interval_missing"}
+
+_TABLE_STATEMENT = re.compile(r"\s*(?:CREATE|ALTER) TABLE (\w+)")
+_IN_LIST = re.compile(r"\b(\w+) IN \(([^()]*)\)")
+_FINAL_BRANCH = re.compile(
+    r"state = '(\w+)'(?:\s+AND reason_code IS NOT NULL\s+AND reason_code"
+    r" (?:= '(\w+)'|IN \(([^()]*)\)))?"
+)
+_VALUE = re.compile(r"[^\s,']+")
+
+type Vocabularies = list[tuple[str, list[str] | None]]
+
+
+def _statements(sql: str) -> list[str]:
+    """The statements of a migration text without its `--` comments; no quoted literal of
+    0001-0006 holds `;`, `--`, a space or a comma (measured 2026-09-27)."""
+    return re.sub(r"--[^\n]*", "", sql).split(";")
+
+
+def _sql_vocabularies(sql: str) -> Vocabularies:
+    """Every `column IN (...)` list as ("table.column", sorted values), in file order; the
+    table is the one its CREATE or ALTER TABLE statement names, "?" outside such a statement."""
+    read: Vocabularies = []
+    for statement in _statements(sql):
+        table = _TABLE_STATEMENT.match(statement)
+        for column, body in _IN_LIST.findall(statement):
+            name = f"{'?' if table is None else table.group(1)}.{column}"
+            read.append((name, None if name == UNMIRRORED else sorted(_VALUE.findall(body))))
+    return read
+
+
+def _sql_final_outcomes(sql: str) -> set[tuple[str, str | None]]:
+    """The (state, reason) pairs the finality CHECK of a migration text calls final. Its
+    `reclaimed` branch names no reason: `reclaim_evaluation_pass` and
+    `reclaim_evaluation_reason` leave a reclaimed row only the NULL reason."""
+    [check] = [s.split("is_final = (")[1] for s in _statements(sql) if "is_final = (" in s]
+    outcomes: set[tuple[str, str | None]] = set()
+    for state, reason, reasons in _FINAL_BRANCH.findall(check):
+        named: list[str | None] = [reason] if reason else [*_VALUE.findall(reasons)]
+        outcomes.update((state, one) for one in named or [None])
+    return outcomes
+
+
+def _sorted_values(vocabulary: type[StrEnum]) -> list[str]:
+    return sorted(member.value for member in vocabulary)
+
+
+def _code_vocabularies() -> dict[str, Vocabularies]:
+    """What each migration must list: the code vocabulary each column mirrors. The funnel list
+    is every `ReasonCode` that is not stage-6-only, the stage-6 list the eight codes of the
+    hand-written finality triples."""
+    statuses = _sorted_values(StageStatus)
+    reasons = {code.value for code in ReasonCode}
+    return {
+        "0001_core.sql": [
+            ("market_session.session_kind", _sorted_values(SessionKind)),
+            ("bar_revision.timeframe", _sorted_values(Timeframe)),
+            ("bar_revision.price_basis", _sorted_values(PriceBasis)),
+            ("bar_revision.quality_status", _sorted_values(QualityStatus)),
+            ("calculation_run.run_mode", sorted(str(int(mode)) for mode in RunMode)),
+            # design 02, `feature_value`: `PASS`/`FAIL`/`UNKNOWN`
+            ("feature_value.status", statuses),
+        ],
+        "0002_ingestion_text.sql": [
+            ("ingestion_attempt.status", sorted(ATTEMPT_STATUSES)),
+            ("extraction_run.extractor_type", sorted(EXTRACTOR_TYPES)),
+            (UNMIRRORED, None),
+        ],
+        "0005_run_results.sql": [
+            ("funnel_evaluation.stage", _sorted_values(Stage)),
+            ("funnel_evaluation.status", statuses),
+            ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY)),
+            ("reclaim_evaluation.state", _sorted_values(ReclaimState)),
+            ("reclaim_evaluation.status", statuses),
+            ("reclaim_evaluation.reason_code", sorted(STAGE_6_CODES)),
+            ("reclaim_evaluation.reason_code", sorted(SUPERSEDED_FINAL_INVALID)),
+        ],
+        "0006_stage6_completeness.sql": [
+            ("reclaim_evaluation.reason_code", sorted(FINAL_INVALID)),
+        ],
+    }
+
+
+def _classified() -> dict[tuple[str, str, str | None], bool]:
+    """Every triple the public `stage6_finality` classifies, tried over the whole vocabulary."""
+    classified: dict[tuple[str, str, str | None], bool] = {}
+    for state, status, reason in itertools.product(ReclaimState, StageStatus, (None, *ReasonCode)):
+        with contextlib.suppress(ContractError):
+            triple = (state.value, status.value, None if reason is None else reason.value)
+            classified[triple] = stage6_finality(state, status, reason)
+    return classified
+
+
+def test_every_migration_vocabulary_is_the_code_vocabulary_it_mirrors() -> None:
+    """A code member without an SQL value and an SQL value without a code member both fail
+    here, and so does an `IN` list of a later migration that this table does not name."""
+    expected = _code_vocabularies()
+    names = [path.name for path in sorted(MIGRATIONS_DIR.glob("0*.sql"))]
+    assert set(expected) <= set(names)
+    # 6 + 3 + 7 + 1 lists, counted by hand in the four files
+    assert sum(len(lists) for lists in expected.values()) == 17
+    for name in names:
+        read = _sql_vocabularies((MIGRATIONS_DIR / name).read_text(encoding="utf-8"))
+        assert read == expected.get(name, []), name
+
+
+def test_the_code_classifies_the_eleven_hand_triples_and_no_other() -> None:
+    assert _classified() == {triple: triple in FINAL for triple in FINAL | OPEN}
+
+
+def test_the_finality_check_calls_final_what_the_code_calls_final() -> None:
+    """0006 against the six final rows; 0005 held the same rule without `interval_missing`."""
+    final = {(state, reason) for state, _, reason in FINAL}
+    assert final == {(s, r) for (s, _, r), is_final in _classified().items() if is_final}
+    current = _sql_final_outcomes(
+        (MIGRATIONS_DIR / "0006_stage6_completeness.sql").read_text(encoding="utf-8")
+    )
+    assert current == final
+    assert not current & {(state, reason) for state, _, reason in OPEN}
+    superseded = _sql_final_outcomes(
+        (MIGRATIONS_DIR / "0005_run_results.sql").read_text(encoding="utf-8")
+    )
+    assert superseded == final - {("invalid", "interval_missing")}
+
+
+def test_the_hand_listed_0002_vocabularies_are_what_the_constructors_accept() -> None:
+    instant = datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
+
+    def attempt(status: str) -> str:
+        return make_ingestion_attempt(
+            raw_object_hash=HEX,
+            input_kind=InputKind.BAR_FILE,
+            feed="fixture",
+            grammar_version="fixture-csv-v1",
+            started_at=instant,
+            finished_at=instant,
+            status=status,
+            rows_read=0,
+            revisions_inserted=0,
+            revisions_existing=0,
+            error="refused" if status == "rejected" else None,
+        ).status
+
+    def extraction(extractor_type: str) -> str:
+        named = None if extractor_type == "fixture" else "named"
+        return make_extraction_run(
+            extraction_run_id="run-hand",
+            extractor_type=extractor_type,
+            model_identity=named,
+            prompt_version=named,
+            schema_version="v1",
+            input_hash=HEX,
+            output_hash=HEX,
+            started_at=instant,
+            finished_at=instant,
+        ).extractor_type
+
+    assert [attempt(status) for status in ATTEMPT_STATUSES] == ATTEMPT_STATUSES
+    assert [extraction(kind) for kind in EXTRACTOR_TYPES] == EXTRACTOR_TYPES
+    with pytest.raises(ContractError, match="status must be 'succeeded' or 'rejected'"):
+        attempt("pending")
+    with pytest.raises(ContractError, match="extractor_type must be 'fixture' or 'llm'"):
+        extraction("human")
 
 
 @pytest.mark.postgres

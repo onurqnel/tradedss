@@ -5,6 +5,7 @@ plain offset arithmetic and `sha256sum` over hand-written bytes (recorded in the
 2026-09-10 worklog), never produced by running the module under test.
 """
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -23,11 +24,13 @@ from swing.calculation.contracts import (
     make_bar_revision,
     make_corporate_action_revision,
     make_dataset_manifest,
+    make_extraction_run,
     make_identifier_history,
     make_ingestion_attempt,
     make_instrument,
     make_market_session,
     make_raw_object_ref,
+    make_sector_membership,
     make_setup_instance,
     make_setup_version,
     make_source_record,
@@ -43,10 +46,14 @@ from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
     CorporateActionType,
+    ExtractionRun,
+    IdentifierHistory,
+    IngestionAttempt,
     InputKind,
     PriceBasis,
     QualityStatus,
     RunMode,
+    SectorMembership,
     SessionKind,
     Timeframe,
 )
@@ -153,12 +160,17 @@ def test_more_than_eight_decimals_is_a_contract_error() -> None:
         hand_bar_revision("12345678901234567890123.5")
 
 
-def _dividend(amount_text: str) -> CorporateActionRevision:
+def _dividend(
+    amount_text: str,
+    *,
+    announced_date: date = date(2026, 8, 21),
+    effective_date: date = date(2026, 8, 28),
+) -> CorporateActionRevision:
     return make_corporate_action_revision(
         instrument_id="AAPL-SYN",
         action_type=CorporateActionType.CASH_DIVIDEND,
-        announced_date=date(2026, 8, 21),
-        effective_date=date(2026, 8, 28),
+        announced_date=announced_date,
+        effective_date=effective_date,
         ratio_numerator=None,
         ratio_denominator=None,
         amount_text=MarketDecimalText(amount_text),
@@ -576,4 +588,136 @@ def test_an_ingestion_attempt_names_its_input_kind_from_the_vocabulary() -> None
             revisions_inserted=1,
             revisions_existing=0,
             error=None,
+        )
+
+
+# Comparison edges (worklog 2026-09-27, after finding 1 of that day's assessment). Each test
+# below puts a value exactly on one edge and the nearest value on its other side; the direction
+# is read from the quoted words, never from the constructor.
+
+
+def test_a_zero_volume_is_accepted_and_the_nearest_negative_one_refused() -> None:
+    """Edge `volume < 0` of `make_bar_revision`. Words: the error message "volume must not be
+    negative" and the `bar_revision_range` CHECK `volume >= 0` (migrations 0001 and 0003). Zero is
+    not negative, so a bar without a trade is valid; the nearest value below it that the
+    eight-decimal bound admits is -0.00000001."""
+    assert hand_bar_revision(volume_text="0").volume == Decimal("0")
+    with pytest.raises(ContractError, match="volume must not be negative"):
+        hand_bar_revision(volume_text="-0.00000001")
+
+
+def test_an_action_effective_on_its_announcement_date_is_accepted() -> None:
+    """Edge `effective_date < announced_date`. Words: the error message "effective_date must not
+    precede announced_date". A date does not precede itself, so 2026-08-21 announced and
+    effective is valid; 2026-08-20, one day earlier, precedes it."""
+    same_day = _dividend("0.25", announced_date=date(2026, 8, 21), effective_date=date(2026, 8, 21))
+    assert same_day.announced_date == date(2026, 8, 21)
+    assert same_day.effective_date == date(2026, 8, 21)
+    with pytest.raises(ContractError, match="effective_date must not precede announced_date"):
+        _dividend("0.25", announced_date=date(2026, 8, 21), effective_date=date(2026, 8, 20))
+
+
+def test_a_zero_dividend_amount_is_refused_and_the_smallest_positive_one_accepted() -> None:
+    """Edge `amount <= 0`. Words: the error message "a cash dividend amount must be positive".
+    Zero is not positive; the smallest positive amount of eight decimals is 0.00000001."""
+    with pytest.raises(ContractError, match="a cash dividend amount must be positive"):
+        _dividend("0")
+    assert _dividend("0.00000001").amount == Decimal("0.00000001")
+
+
+VALID_FROM = datetime(2026, 1, 2, 14, 30, tzinfo=UTC)
+
+
+def _identifier_history(valid_to: datetime) -> IdentifierHistory:
+    return make_identifier_history(
+        instrument_id="AAPL-SYN",
+        symbol="AAPL",
+        exchange="XNAS",
+        valid_from=VALID_FROM,
+        valid_to=valid_to,
+        known_at=VALID_FROM,
+        source="fixture",
+        mapping_version="test-mapping-v0",
+    )
+
+
+def _sector_membership(valid_to: datetime) -> SectorMembership:
+    return make_sector_membership(
+        instrument_id="AAPL-SYN",
+        sector="technology",
+        valid_from=VALID_FROM,
+        valid_to=valid_to,
+        known_at=VALID_FROM,
+        source="fixture",
+        mapping_version="test-mapping-v0",
+    )
+
+
+@pytest.mark.parametrize(
+    "build", [_identifier_history, _sector_membership], ids=["identifier", "sector"]
+)
+def test_a_validity_window_ending_at_its_start_is_refused(
+    build: Callable[[datetime], IdentifierHistory | SectorMembership],
+) -> None:
+    """Edge `end <= start` of the validity window both constructors share. Words: the error
+    message "valid_to must be after valid_from" and the CHECK `valid_to > valid_from` of
+    `identifier_history_validity` and `sector_membership_validity` (migration 0001). An instant
+    is not after itself; 14:30:00.000001Z, one microsecond later, is."""
+    with pytest.raises(ContractError, match="valid_to must be after valid_from"):
+        build(datetime(2026, 1, 2, 14, 30, tzinfo=UTC))
+    one_microsecond = build(datetime(2026, 1, 2, 14, 30, 0, 1, tzinfo=UTC))
+    assert one_microsecond.valid_from == datetime(2026, 1, 2, 14, 30, tzinfo=UTC)
+    assert one_microsecond.valid_to == datetime(2026, 1, 2, 14, 30, 0, 1, tzinfo=UTC)
+
+
+def _ingestion_attempt(started_at: datetime, finished_at: datetime) -> IngestionAttempt:
+    return make_ingestion_attempt(
+        raw_object_hash=HEX64_ZERO,
+        input_kind="bar_file",
+        feed="fixture",
+        grammar_version="fixture-csv-v1",
+        started_at=started_at,
+        finished_at=finished_at,
+        status="succeeded",
+        rows_read=1,
+        revisions_inserted=1,
+        revisions_existing=0,
+        error=None,
+    )
+
+
+def _extraction_run(started_at: datetime, finished_at: datetime) -> ExtractionRun:
+    return make_extraction_run(
+        extraction_run_id="xr-hand-0001",
+        extractor_type="fixture",
+        model_identity=None,
+        prompt_version=None,
+        schema_version="test-schema-v0",
+        input_hash=HEX64_ZERO,
+        output_hash=HEX64_ZERO,
+        started_at=started_at,
+        finished_at=finished_at,
+    )
+
+
+@pytest.mark.parametrize(
+    "build", [_ingestion_attempt, _extraction_run], ids=["ingestion_attempt", "extraction_run"]
+)
+def test_a_run_finishing_at_the_instant_it_started_is_accepted(
+    build: Callable[[datetime, datetime], IngestionAttempt | ExtractionRun],
+) -> None:
+    """Edge `end < start` of `make_ingestion_attempt` and of `make_extraction_run`. Words: the
+    error message "finished_at must not precede started_at" and the CHECK
+    `finished_at >= started_at` of `ingestion_attempt_duration` and `extraction_run_duration`
+    (migration 0002). An instant does not precede itself, so a run no clock tick long is valid;
+    20:00:04.999999Z, one microsecond before 20:00:05Z, precedes it."""
+    instant = build(
+        datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC), datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
+    )
+    assert instant.started_at == datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
+    assert instant.finished_at == datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
+    with pytest.raises(ContractError, match="finished_at must not precede started_at"):
+        build(
+            datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC),
+            datetime(2026, 9, 8, 20, 0, 4, 999999, tzinfo=UTC),
         )

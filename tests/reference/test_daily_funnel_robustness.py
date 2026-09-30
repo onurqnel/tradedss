@@ -36,6 +36,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.funnel import (
     DailyInputs,
+    SplitCheck,
     candidate_snapshot_document,
     candidate_snapshot_hash,
     corporate_action_status,
@@ -132,12 +133,12 @@ def test_one_missing_historical_bar_leaves_the_cut_band_unknown(
 # --- split resolution --------------------------------------------------------------------
 
 
-def _check(
+def _split_check(
     actions: list[CorporateActionRevision] | None,
     raw: list[BarRevision | None],
     adjusted: list[BarRevision | None],
-) -> tuple[StageStatus, ReasonCode | None]:
-    result = corporate_action_status(
+) -> SplitCheck:
+    return corporate_action_status(
         actions,
         instrument_id="SPLIT",
         as_of=SPLIT_AS_OF,
@@ -147,6 +148,14 @@ def _check(
         raw=raw,
         adjusted=adjusted,
     )
+
+
+def _check(
+    actions: list[CorporateActionRevision] | None,
+    raw: list[BarRevision | None],
+    adjusted: list[BarRevision | None],
+) -> tuple[StageStatus, ReasonCode | None]:
+    result = _split_check(actions, raw, adjusted)
     return result.status, result.reason_code
 
 
@@ -207,6 +216,102 @@ def test_a_split_before_the_session_list_does_not_gate() -> None:
     )
     assert (result.status, result.reason_code) == (StageStatus.PASS, None)
     assert (result.checked, result.before_window) == (0, 1)
+
+
+# --- split edges: a value exactly on each comparison, and its nearest neighbour ---------------
+# The six hand sessions are 2026-03-16 .. 2026-03-21 (index 0 .. 5, the cutoff session), the
+# next session is 2026-03-23 and the cutoff is SPLIT_AS_OF. An integer close has quantum 1.
+
+UNADJUSTED = ("10", "10", "11", "11", "12", "12")
+
+
+def test_a_split_known_exactly_at_the_cutoff_is_seen() -> None:
+    """Edge `known_at == as_of`. The `corporate_action_status` docstring checks "every split
+    known at `as_of`", ADR "Split status" starts "A split known at `as_of`", and the root
+    CLAUDE.md forbids only "data learned after the run's `as_of`"."""
+    # 2:1 effective on session index 2 over a series nobody adjusted: at index 1
+    # |10 x 1 - 10 x 2| = 10 > 1 x 2, so the split is unresolved whenever it is seen.
+    raw = _bars(UNADJUSTED, PriceBasis.RAW)
+    adjusted = _bars(UNADJUSTED, PriceBasis.SPLIT_ADJUSTED)
+    at_the_cutoff = _split(date(2026, 3, 18), SPLIT_AS_OF)
+    assert _split_check([at_the_cutoff], raw, adjusted) == SplitCheck(
+        StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED, 1, 0
+    )
+    # one microsecond later it is learned after the cutoff: not visible, nothing is checked
+    after = _split(date(2026, 3, 18), SPLIT_AS_OF + timedelta(microseconds=1))
+    assert _split_check([after], raw, adjusted) == SplitCheck(StageStatus.PASS, None, 0, 0)
+
+
+def test_a_split_effective_on_the_cutoff_session_is_checked_and_not_pending() -> None:
+    """Edge `effective_date == cutoff session date`. ADR "Split status": a split "with an
+    effective date on or before the cutoff session is resolved when" the closes agree,
+    "otherwise stage 5 is FAIL `split_unresolved`"; only one "effective after the cutoff but on
+    or before the next session is FAIL `split_pending`"."""
+    # 2:1 effective on 2026-03-21 (index 5): at index 4 raw 24 x 1 = adjusted 12 x 2, at index 5
+    # no later split is left, 12 = 12.
+    split = _split(date(2026, 3, 21), KNOWN)
+    adjusted = _bars(("10", "10", "11", "11", "12", "12"), PriceBasis.SPLIT_ADJUSTED)
+    raw = _bars(("20", "20", "22", "22", "24", "12"), PriceBasis.RAW)
+    assert _split_check([split], raw, adjusted) == SplitCheck(StageStatus.PASS, None, 1, 0)
+    # the same split over the unadjusted series: at index 4 |12 x 1 - 12 x 2| = 12 > 1 x 2
+    unadjusted = _bars(UNADJUSTED, PriceBasis.RAW)
+    assert _split_check([split], unadjusted, adjusted) == SplitCheck(
+        StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED, 1, 0
+    )
+    # 2026-03-22 is after the cutoff session and before the next one: pending, no bar checked
+    day_after = _split(date(2026, 3, 22), KNOWN)
+    assert _split_check([day_after], raw, adjusted) == SplitCheck(
+        StageStatus.FAIL, ReasonCode.SPLIT_PENDING, 0, 0
+    )
+
+
+def test_a_split_effective_on_the_first_listed_session_needs_no_bar() -> None:
+    """Edge `effective_date == first listed session date`. Docstring and ADR #10 "Split
+    resolution": "A split effective on or before the first listed session needs no bar" ("the
+    whole list is already in its unit") and is counted in `before_window`."""
+    # 2:1 effective on 2026-03-16 (index 0): every listed close is already in the new unit, so
+    # raw equals adjusted on all six sessions and no session before the split is listed.
+    adjusted = _bars(UNADJUSTED, PriceBasis.SPLIT_ADJUSTED)
+    raw = _bars(UNADJUSTED, PriceBasis.RAW)
+    on_the_first = _split(date(2026, 3, 16), KNOWN)
+    assert _split_check([on_the_first], raw, adjusted) == SplitCheck(StageStatus.PASS, None, 0, 1)
+    # effective one session later (index 1) the first session is before it and is checked:
+    # raw 20 x 1 = adjusted 10 x 2 resolves it, the unadjusted 10 does not (|10 - 20| = 10 > 2)
+    on_the_second = _split(date(2026, 3, 17), KNOWN)
+    raw_before = _bars(("20", "10", "11", "11", "12", "12"), PriceBasis.RAW)
+    assert _split_check([on_the_second], raw_before, adjusted) == SplitCheck(
+        StageStatus.PASS, None, 1, 0
+    )
+    assert _split_check([on_the_second], raw, adjusted) == SplitCheck(
+        StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED, 1, 0
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw_close", "expected"),
+    [
+        # |74.90 - 74.92| = 0.02 and |74.94 - 74.92| = 0.02: equal to the tolerance, resolved
+        ("74.90", (StageStatus.PASS, None)),
+        ("74.94", (StageStatus.PASS, None)),
+        # |74.89 - 74.92| = 0.03 and |74.95 - 74.92| = 0.03: one cent beyond it, unresolved
+        ("74.89", (StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED)),
+        ("74.95", (StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED)),
+    ],
+    ids=["equal-below", "equal-above", "beyond-below", "beyond-above"],
+)
+def test_a_difference_equal_to_the_tolerance_is_resolved(
+    raw_close: str, expected: tuple[StageStatus, ReasonCode | None]
+) -> None:
+    """Edge `difference == quantum(adjusted) x new`. Docstring and ADR #10 "Split resolution":
+    `|raw × Π old − adjusted × Π new| ≤ quantum(adjusted) × Π new`."""
+    # 2:1 effective on session index 2, adjusted close 37.46 before it: quantum 0.01, new 2,
+    # old 1, so adjusted x new = 74.92 and the tolerance is 0.01 x 2 = 0.02. At the effective
+    # session 37.50 = 37.50.
+    adjusted = _bars(
+        ("37.46", "37.46", "37.50", "37.50", "37.50", "37.50"), PriceBasis.SPLIT_ADJUSTED
+    )
+    raw = _bars((raw_close, raw_close, "37.50", "37.50", "37.50", "37.50"), PriceBasis.RAW)
+    assert _check([_split(date(2026, 3, 18), KNOWN)], raw, adjusted) == expected
 
 
 def test_the_fixture_split_stage_reports_the_split_counts(

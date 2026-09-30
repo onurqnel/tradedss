@@ -179,6 +179,15 @@ ATR20 1.70, ε 0.17; `SYN-A2` pivot 109.70, boundary 105.80, ATR20 2.05,
 - `SYN-A2`: 109.80, 110.00 (ABOVE), 110.20, 109.95, 110.10, 110.30, 110.40,
   110.35, 110.50, 110.45, 110.60, 110.55, 110.70: never below 109.495, no event.
 
+The two neutral closes of `SYN-A1` exercise no transition edge: 100.17 arrives
+while the state is ABOVE, which reacts only to a close below P − ε, and 99.83
+while it is LOST, which reacts only to a close above P + ε, so neither bar
+would move the state under a non-strict comparison either. The edge references
+are hand-built cases in `tests/reference/test_reclaim.py`:
+`test_closes_on_the_band_edges_never_move_the_state` (WAIT_ABOVE at P + ε) and
+`test_a_close_on_a_band_edge_leaves_above_and_lost_unchanged` (ABOVE at P − ε,
+LOST at P + ε, each with the nearest close outside the band).
+
 The 2025-11-28 early close has seven closed half hours: `SYN-A1` 58.40, 58.90,
 59.00, 58.20, 57.60, 58.00, 58.25 (daily 58.00/59.25/57.25/58.25,
 V 1,008,000).

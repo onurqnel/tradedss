@@ -11,27 +11,37 @@ snapshot: received and ready 19:59:30Z, volume 900, `is_closed=false`), the gene
 half hour of SYN-A2 (110.55/110.75/110.50/110.70, 30 x 2000) and shell `sha256sum` results
 over the two hand-written 98-byte content-hash documents (worklog 2026-09-13). Nothing here
 derives an expectation from the module under test.
+
+The last section pins the comparison edges of the other two public checks of `series.py`, each
+with a value exactly on the edge and the direction taken from the quoted words:
+`validate_sessions` refuses a repeated session date ("strictly ascending"), accepts a session
+that opens at the instant the previous one closes ("must not overlap"; a session is `[open,
+close)`) and refuses a session whose close equals its open ("an open strictly before its
+close", `contracts.make_market_session`); `window` refuses the length 0 ("a window needs a
+positive length").
 """
 
 import hashlib
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from swing.calculation.aggregation import derive_interval_bars
+from swing.calculation.contracts import ContractError
 from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
 from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
 from swing.calculation.reclaim import evaluate_reclaim
-from swing.calculation.series import select_bars
+from swing.calculation.series import select_bars, validate_sessions, window
 from swing.calculation.sessions import session_on
 from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
     PriceBasis,
     ReclaimInputs,
+    SessionWindow,
     Timeframe,
 )
 from swing.infrastructure.setups import load_setup_file
@@ -197,3 +207,61 @@ def test_the_open_snapshot_listed_last_never_beats_the_closed_revision(
     )
     assert (row.intervals_available, len(row.bars), row.events) == (13, 13, ())
     assert str(row.bars[12].close) == "110.70"
+
+
+# --- the session list and the window: the edges of `validate_sessions` and `window` ---------
+
+MICROSECOND = timedelta(microseconds=1)
+THURSDAY, FRIDAY = date(2026, 8, 27), date(2026, 8, 28)
+MIDNIGHT = datetime(2026, 8, 28, 0, 0, tzinfo=UTC)  # the instant between the two dates
+
+
+def test_a_repeated_session_date_is_refused() -> None:
+    # "sessions must be strictly ascending by session_date": a date equal to the previous one
+    # does not ascend. The two windows share the date and nothing else (13:30-16:00Z, then
+    # 17:00-20:00Z), so neither the overlap rule nor the open-before-close rule can refuse them.
+    morning = SessionWindow(
+        FRIDAY, datetime(2026, 8, 28, 13, 30, tzinfo=UTC), datetime(2026, 8, 28, 16, tzinfo=UTC)
+    )
+    afternoon = SessionWindow(
+        FRIDAY, datetime(2026, 8, 28, 17, tzinfo=UTC), datetime(2026, 8, 28, 20, tzinfo=UTC)
+    )
+    with pytest.raises(ContractError, match="strictly ascending by session_date"):
+        validate_sessions((morning, afternoon))
+
+
+def test_a_session_opening_at_the_previous_close_does_not_overlap_it() -> None:
+    # "sessions must not overlap": a session is `[open_at, close_at)` (`sessions.Interval` is
+    # "`[start, end)`" and a bar starting at `close_at` lies after the session), so the close
+    # instant belongs to no session and a session opening exactly there shares no instant with
+    # the previous one. One microsecond earlier it does.
+    thursday = SessionWindow(THURSDAY, MIDNIGHT - timedelta(days=1), MIDNIGHT)
+    friday = SessionWindow(FRIDAY, MIDNIGHT, MIDNIGHT + timedelta(days=1))
+    assert validate_sessions((thursday, friday)) == (thursday, friday)
+    early = SessionWindow(FRIDAY, MIDNIGHT - MICROSECOND, MIDNIGHT + timedelta(days=1))
+    with pytest.raises(ContractError, match="sessions must not overlap"):
+        validate_sessions((thursday, early))
+
+
+def test_a_session_closing_at_its_open_is_refused() -> None:
+    # The session contract (`contracts.make_market_session`): "every other kind has an open
+    # strictly before its close", refused as "close_at must be after open_at"; the schema holds
+    # the same rule (`market_session_shape`: `close_at > open_at`). A close equal to the open is
+    # not after it; one microsecond later it is.
+    opening = datetime(2026, 8, 28, 13, 30, tzinfo=UTC)
+    with pytest.raises(ContractError, match="session 2026-08-28 closes before it opens"):
+        validate_sessions((SessionWindow(FRIDAY, opening, opening),))
+    shortest = SessionWindow(FRIDAY, opening, opening + MICROSECOND)
+    assert validate_sessions((shortest,)) == (shortest,)
+
+
+def test_a_window_of_length_zero_is_refused() -> None:
+    # "a window needs a positive length": 0 is not positive. Read as a slice, `series[-0:]` is
+    # the whole series (measured 2026-09-27: `(1, 2)[-0:] == (1, 2)`), never "no bar", so the
+    # refusal is the only answer that invents nothing. Length 1 is the smallest window: the
+    # last bar.
+    bar = _snapshot()
+    for series in ((), (bar,)):
+        with pytest.raises(ContractError, match="a window needs a positive length"):
+            window(series, 0)
+    assert window((bar,), 1) == (bar,)

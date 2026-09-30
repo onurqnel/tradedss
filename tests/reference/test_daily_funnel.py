@@ -18,7 +18,12 @@ from pathlib import Path
 
 import pytest
 
-from swing.calculation.contracts import canonical_json_bytes, make_bar_key, make_bar_revision
+from swing.calculation.contracts import (
+    ContractError,
+    canonical_json_bytes,
+    make_bar_key,
+    make_bar_revision,
+)
 from swing.calculation.funnel import (
     DailyInputs,
     RankingRecord,
@@ -690,6 +695,17 @@ def test_ranking_order_and_the_display_limit() -> None:
     assert [r.instrument_id for r in ranked] == [f"M-{n:02d}" for n in range(1, 21)]
     assert [r.instrument_id for r in beyond] == ["M-21"]
     assert rank_candidates([], max_rows=20) == ((), ())
+
+
+def test_a_display_limit_of_zero_displays_nothing_and_a_negative_one_is_refused() -> None:
+    """Edge `max_rows == 0`. `rank_candidates` refuses with "max_rows must not be negative" and
+    returns "the displayed rows (at most `max_rows`) and the survivors beyond the limit": zero
+    is not negative, so no row is displayed and every record is beyond the limit, ranked."""
+    low = _record("Z-01", "0.01", "0.05", "0.10", "50000000")
+    high = _record("Z-02", "0.02", "0.01", "0.10", "50000000")  # higher sector RS ranks first
+    assert rank_candidates([low, high], max_rows=0) == ((), (high, low))
+    with pytest.raises(ContractError, match="max_rows must not be negative"):
+        rank_candidates([low, high], max_rows=-1)
 
 
 def _split_bar(
