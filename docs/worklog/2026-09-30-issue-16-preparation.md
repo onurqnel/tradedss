@@ -101,6 +101,15 @@
     name that run in advance.
   - When the sizing rule hits its upper bound, the trade count is below the minimum and D5's
     verdict is "inconclusive" whatever the result, so `delta` and the bound are one choice.
+- **Commit, push and CI, on the owner's ask the same day.** `fb7fb5f` holds the preparation
+  text, this entry and its index row. `3d8de6d..fb7fb5f` (four commits) was pushed to `main`, and
+  CI run 36709527831 on `fb7fb5f` finished success: `make check` clean and
+  `798 passed, 102 skipped`, the skips being the postgres tests, since CI has no database
+  service. The runs of the three earlier commits were not looked at.
+- **A brief for the next session** was written at the owner's ask, outside the repository:
+  `~/.claude/plans/pre-feed-engine-decisions-prompt.md`, the owner round on the four engine
+  decisions of the assessment's third work item. It asks for a decision round and documents
+  only, no code.
 - **ADR:** no section; no decision was taken, so none of the three triggers applies.
   **Issues:** none filed or edited.
 
@@ -132,13 +141,17 @@ threads) and `timeout`.
 | relative-link check over the two new files and `docs/worklog.md` (`check_links.py` in the scratchpad) | 0 | `71 relative links checked, 0 missing` |
 | `git diff HEAD \| grep -c 'ponytail:'`; `grep -c 'ponytail:'` on the two new files | 1 (count 0); 0 | no marker: 0 in the preparation text, 2 in this entry, both its own mentions of the word |
 | After this table: `make -C <repo> UV=… check`; `git diff --check`; the trailing-space grep; the relative-link check | 0; 0; 1; 0 | the same five lines with `179 files already formatted`; no whitespace error; no match; `71 relative links checked, 0 missing` |
+| `git commit` (the preparation text, this entry, the index row); `git push origin main` | 0; 0 | `fb7fb5f`; `3d8de6d..fb7fb5f  main -> main`, `HEAD` equal to `origin/main` |
+| `gh run watch 36709527831 --exit-status`; `gh run view 36709527831 --json status,conclusion,headSha` | 0; 0 | `completed success` on `fb7fb5f9274c1882bf6943b4125021afc3eaf707` |
+| `gh run view 36709527831 --log`, the result lines | 0 | Ruff `All checks passed!`, `179 files already formatted`, mypy `Success: no issues found in 87 source files`, the `Validated …` line, `All matched files use Prettier code style!`, `798 passed, 102 skipped in 50.37s` |
+| After these rows: `make -C <repo> UV=… check`; `git diff --check`; the trailing-space grep and the relative-link check on this entry | 0; 0; 1; 0 | the same five lines with `179 files already formatted`; no whitespace error; no match; `4 relative links checked, 0 missing` |
 
 ## Not done
 
-- **Push:** not asked. `main` is three commits ahead of `origin/main`, so CI has not run on
-  them.
-- **Today's two files and the index row are uncommitted.** The owner's yes covered the
-  2026-09-27 tree; this entry and the preparation text wait for their own ask.
+- **The commit that records the push and the CI run** is pushed without its own CI result
+  being recorded here.
+- **The brief for the next session is not versioned;** it lives under `~/.claude/plans/`, as
+  the earlier briefs do.
 - **`make test` with the database, `make web-build`, `make web-test`, `make compose-check`:**
   not run. No code, web or Compose file changed today, and the Compose database is stopped;
   the database run of this test tree is the one recorded on 2026-09-27 (`900 passed`).
