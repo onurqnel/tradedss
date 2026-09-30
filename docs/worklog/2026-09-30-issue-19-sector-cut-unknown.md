@@ -190,14 +190,20 @@ thread count plus 250) and `timeout`. Database output was read through `grep -iv
 | (owner's ask) `make … web-build`; `make … compose-check` | not run | the batch was refused by the same classifier; left to the owner, see Not done |
 | (owner's ask) `git fetch origin`; `git rev-list --left-right --count HEAD...origin/main` | 0; 0 | `0 0` before the commits |
 | (owner's ask) `git commit` ×3 in the planned split: the case-E hand values alone (the file rebuilt from HEAD plus that hunk, then the full file restored); the engine, the reason code, the sentence and the new funnel tests; 0007 with its README sentence, the pins and the storage tests | 0; 0; 0 | `a074841`; `571cc99`; `30e8988` |
+| (owner's ask) `git commit` (the records); `make … check` on the committed tree; `git push origin main`; `git rev-parse HEAD origin/main` | 0; 0; 0; 0 | `a657a99`; the same five check lines; `e2d0427..a657a99  main -> main`; both `a657a9965bc9ccb91ff606162a49950d06d24a71` |
+| (owner's ask) `gh run watch 36761089434 --exit-status`; `gh run view … --json status,conclusion,headSha`; `… --log`, the result lines | 0; 0; 0 | `completed success` on `a657a99…`; `All checks passed!`, `182 files already formatted`, `Success: no issues found in 87 source files`, the `Validated …` line, Prettier clean, `805 passed, 103 skipped in 50.32s` |
+| (owner's ask) `gh issue close 19 --reason completed --comment …`; `gh issue view 19 --json state,stateReason,closedAt` | 0; 0 | `Closed issue onurqnel/swing-trade#19`; `CLOSED COMPLETED 2026-09-30T18:49:32Z`; the work-order row M2-05 now reads `closed` |
+| `docker compose … stop db`; `… ps -a` (again) | 0; 0 | `db Exited (0)`, the state it was found in |
 
 ## Not done
 
 - **The owner's built-in `/code-review`** did not run before the commits: the owner asked to
-  finish the remaining items and move to the next issue; the pushed range is reviewable as it
-  stands. Committed on that ask in the planned split, `a074841` (the case-E hand values alone),
-  `571cc99` (the engine and its tests) and `30e8988` (0007 and its pins); the records follow in
-  their own commit, and the push, CI run and close of #19 in the last one.
+  finish the remaining items and move to the next issue; the pushed range `e2d0427..a657a99` is
+  reviewable as it stands. Committed on that ask in the planned split, `a074841` (the case-E
+  hand values alone), `571cc99` (the engine and its tests), `30e8988` (0007 and its pins) and
+  `a657a99` (the records), pushed with CI run 36761089434 green; #19 closed as completed and
+  the M2-05 row closed in the commit that holds these lines, whose own push and CI run are not
+  recorded here.
 - **The `test_cli.py` pin's red was not observed separately**: with a database and no pin the
   last applied line would have read `0007 sector_cut_unknown applied` against the expected 0006
   line; the same fact was observed red as the discovery pin (red 5), and the pin ran green with
