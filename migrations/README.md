@@ -89,8 +89,13 @@ model transmission stays a recorded decision (ADR "Review follow-up of #1 and
 `reclaim_evaluation_finality`: INVALID `interval_missing` is final, because stage 6
 produces it only from the session's completeness instant on, as
 `swing.infrastructure.finality` says. It validates the rows already stored, so a
-stored open `interval_missing` row stops it. Add another table of the data model
-only when an issue's work requires it, as a new numbered file.
+stored open `interval_missing` row stops it. `0007_sector_cut_unknown.sql`
+(issue #19) replaces the `funnel_evaluation` reason vocabulary CHECK, which 0005
+left unnamed and PostgreSQL named `funnel_evaluation_reason_code_check`, under
+that name with the stage-1 reason `sector_cut_unknown` added; the new list
+contains the old one, so its validation of the stored rows cannot fail. Add
+another table of the data model only when an issue's work requires it, as a new
+numbered file.
 
 Local setup commands are in [docs/development.md](../docs/development.md); the
 `tests/reference/test_migrations.py`, `test_core_storage.py`,

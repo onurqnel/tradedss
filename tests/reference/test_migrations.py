@@ -47,6 +47,9 @@ RUN_RESULTS_CHECKSUM = "b896bd467e71cdfb65a2e2db9a0ef8ff0d46b75c87b45467ab5adc4a
 # `sha256sum migrations/0006_stage6_completeness.sql`, worklog 2026-09-15 (issue #13): taken once
 # the SQL was final, in the same change as the file.
 STAGE6_COMPLETENESS_CHECKSUM = "d03fb1b50108eee26e1944752c753272db473f79de3759af0303e08babb933de"
+# `sha256sum migrations/0007_sector_cut_unknown.sql`, worklog 2026-09-30 (issue #19): taken once
+# the SQL was final, in the same change as the file.
+SECTOR_CUT_UNKNOWN_CHECKSUM = "31a0af3b70406479660fb32b38a87a837f46d58113cfd3b142a01193bdd6b62e"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -54,6 +57,7 @@ REPOSITORY_MIGRATIONS = [
     (4, "closed_bar_readiness", CLOSED_BAR_READINESS_CHECKSUM),
     (5, "run_results", RUN_RESULTS_CHECKSUM),
     (6, "stage6_completeness", STAGE6_COMPLETENESS_CHECKSUM),
+    (7, "sector_cut_unknown", SECTOR_CUT_UNKNOWN_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`

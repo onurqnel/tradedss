@@ -343,6 +343,9 @@ EXTRACTOR_TYPES = ["fixture", "llm"]
 UNMIRRORED = "claim.review_status"
 # 0005 created the finality CHECK with `interval_missing` still open; 0006 replaced it (#13)
 SUPERSEDED_FINAL_INVALID = FINAL_INVALID - {"interval_missing"}
+# 0005 listed the funnel reasons of #3 and #4; 0007 replaced that CHECK with the stage-1 cut
+# reason of #19 added, so 0005's immutable list is the superseded one
+ADDED_BY_0007 = {"sector_cut_unknown"}
 
 _TABLE_STATEMENT = re.compile(r"\s*(?:CREATE|ALTER) TABLE (\w+)")
 _IN_LIST = re.compile(r"\b(\w+) IN \(([^()]*)\)")
@@ -357,7 +360,7 @@ type Vocabularies = list[tuple[str, list[str] | None]]
 
 def _statements(sql: str) -> list[str]:
     """The statements of a migration text without its `--` comments; no quoted literal of
-    0001-0006 holds `;`, `--`, a space or a comma (measured 2026-09-27)."""
+    0001-0007 holds `;`, `--`, a space or a comma (measured 2026-09-27 and 2026-09-30)."""
     return re.sub(r"--[^\n]*", "", sql).split(";")
 
 
@@ -391,8 +394,8 @@ def _sorted_values(vocabulary: type[StrEnum]) -> list[str]:
 
 def _code_vocabularies() -> dict[str, Vocabularies]:
     """What each migration must list: the code vocabulary each column mirrors. The funnel list
-    is every `ReasonCode` that is not stage-6-only, the stage-6 list the eight codes of the
-    hand-written finality triples."""
+    is every `ReasonCode` that is not stage-6-only (0007; 0005 holds it without the #19 code),
+    the stage-6 list the eight codes of the hand-written finality triples."""
     statuses = _sorted_values(StageStatus)
     reasons = {code.value for code in ReasonCode}
     return {
@@ -413,7 +416,7 @@ def _code_vocabularies() -> dict[str, Vocabularies]:
         "0005_run_results.sql": [
             ("funnel_evaluation.stage", _sorted_values(Stage)),
             ("funnel_evaluation.status", statuses),
-            ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY)),
+            ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY - ADDED_BY_0007)),
             ("reclaim_evaluation.state", _sorted_values(ReclaimState)),
             ("reclaim_evaluation.status", statuses),
             ("reclaim_evaluation.reason_code", sorted(STAGE_6_CODES)),
@@ -421,6 +424,9 @@ def _code_vocabularies() -> dict[str, Vocabularies]:
         ],
         "0006_stage6_completeness.sql": [
             ("reclaim_evaluation.reason_code", sorted(FINAL_INVALID)),
+        ],
+        "0007_sector_cut_unknown.sql": [
+            ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY)),
         ],
     }
 
@@ -441,8 +447,8 @@ def test_every_migration_vocabulary_is_the_code_vocabulary_it_mirrors() -> None:
     expected = _code_vocabularies()
     names = [path.name for path in sorted(MIGRATIONS_DIR.glob("0*.sql"))]
     assert set(expected) <= set(names)
-    # 6 + 3 + 7 + 1 lists, counted by hand in the four files
-    assert sum(len(lists) for lists in expected.values()) == 17
+    # 6 + 3 + 7 + 1 + 1 lists, counted by hand in the five files
+    assert sum(len(lists) for lists in expected.values()) == 18
     for name in names:
         read = _sql_vocabularies((MIGRATIONS_DIR / name).read_text(encoding="utf-8"))
         assert read == expected.get(name, []), name
@@ -528,6 +534,35 @@ def test_0006_refuses_a_stored_open_interval_missing_row(
     with db_connection.transaction():
         versions = db_connection.execute("SELECT max(version) FROM schema_migration").fetchone()
     assert versions == (5,)
+
+
+@pytest.mark.postgres
+def test_0007_stores_the_stage_1_cut_unknown_row_the_0005_vocabulary_refuses(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    """Issue #19: a member of a sector whose cut is undecided is stage 1 UNKNOWN
+    `sector_cut_unknown` naming `sector_selection`. The 0005 vocabulary CHECK, which PostgreSQL
+    named `funnel_evaluation_reason_code_check` (measured 2026-09-30), refuses the row; 0007
+    replaces that CHECK on a database at 0006, and the row is stored."""
+    migrations = discover_migrations(MIGRATIONS_DIR)
+    apply_migrations(db_connection, [m for m in migrations if m.version <= 6])
+    _hand_run(db_connection)
+    row = ("sector", "unknown", "sector_cut_unknown", ["sector_selection"])
+    with pytest.raises(errors.CheckViolation, match="funnel_evaluation_reason_code_check"):
+        with db_connection.transaction():
+            db_connection.execute(_FUNNEL_INSERT, row)
+    outcomes = apply_migrations(db_connection, migrations)
+    assert [(o.version, o.name, o.status) for o in outcomes[5:]] == [
+        (6, "stage6_completeness", "skipped"),
+        (7, "sector_cut_unknown", "applied"),
+    ]
+    with db_connection.transaction():
+        db_connection.execute(_FUNNEL_INSERT, row)
+    with db_connection.transaction():
+        stored = db_connection.execute(
+            "SELECT status, reason_code, missing FROM funnel_evaluation WHERE stage = 'sector'"
+        ).fetchall()
+    assert stored == [("unknown", "sector_cut_unknown", ["sector_selection"])]
 
 
 @pytest.mark.postgres
