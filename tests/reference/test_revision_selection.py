@@ -12,17 +12,32 @@ half hour of SYN-A2 (110.55/110.75/110.50/110.70, 30 x 2000) and shell `sha256su
 over the two hand-written 98-byte content-hash documents (worklog 2026-09-13). Nothing here
 derives an expectation from the module under test.
 
-The last section pins the comparison edges of the other two public checks of `series.py`, each
+The next section pins the comparison edges of the other two public checks of `series.py`, each
 with a value exactly on the edge and the direction taken from the quoted words:
 `validate_sessions` refuses a repeated session date ("strictly ascending"), accepts a session
 that opens at the instant the previous one closes ("must not overlap"; a session is `[open,
 close)`) and refuses a session whose close equals its open ("an open strictly before its
 close", `contracts.make_market_session`); `window` refuses the length 0 ("a window needs a
 positive length").
+
+The last section pins the rule the ADR "Pre-feed decision round" (2026-09-30) fixed and issue
+#20 implements: two competing revisions of one logical key that are equal on `ready_at`,
+`received_at` and `content_hash` and differ in `interval_end`, the one field of a closed `ok`
+revision that the hash does not cover and the database compares on a re-delivery, are refused
+with a `ContractError` naming the key, in either list order and beside any third revision. An
+exact copy, or one differing only in the receipt metadata `raw_object_hash` and
+`provider_available_at`, is not refused and never replaces the revision already selected; a
+pair whose order keys differ is decided by them as before. The hand key is (`HAND`, `hand`,
+one minute, 2026-08-28T13:30Z, raw), every price 50.30 and the volume 100; the content hash is
+the shell `sha256sum` of the hand document written beside it (worklog 2026-09-30).
 """
 
 import hashlib
+import itertools
 import json
+import re
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -30,16 +45,24 @@ from pathlib import Path
 import pytest
 
 from swing.calculation.aggregation import derive_interval_bars
-from swing.calculation.contracts import ContractError
+from swing.calculation.contracts import ContractError, make_bar_key, make_bar_revision
 from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
+from swing.calculation.numeric import MarketDecimalText
 from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
 from swing.calculation.reclaim import evaluate_reclaim
-from swing.calculation.series import select_bars, validate_sessions, window
+from swing.calculation.series import (
+    SelectedBars,
+    select_bars,
+    select_daily_bars,
+    validate_sessions,
+    window,
+)
 from swing.calculation.sessions import session_on
 from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
     PriceBasis,
+    QualityStatus,
     ReclaimInputs,
     SessionWindow,
     Timeframe,
@@ -265,3 +288,193 @@ def test_a_window_of_length_zero_is_refused() -> None:
         with pytest.raises(ContractError, match="a window needs a positive length"):
             window(series, 0)
     assert window((bar,), 1) == (bar,)
+
+
+# --- the full tie: two revisions equal on the order keys that differ in interval_end ---------
+
+TIE_START = datetime(2026, 8, 28, 13, 30, tzinfo=UTC)
+TIE_RECEIVED = datetime(2026, 8, 28, 13, 31, 5, tzinfo=UTC)
+TIE_READY = datetime(2026, 8, 28, 13, 32, tzinfo=UTC)
+TIE_CUTOFF = datetime(2026, 8, 28, 16, 5, tzinfo=UTC)
+TIE_KEY = ("HAND", PriceBasis.RAW)
+TIE_KEY_TEXT = "HAND|hand|1m|2026-08-28T13:30:00.000000Z|raw"
+DAILY_TIE_KEY_TEXT = "HAND|hand|1d|2026-08-28T13:30:00.000000Z|raw"
+# sha256sum over {"close":"50.30","high":"50.30","is_closed":true,"low":"50.30","open":"50.30",
+# "volume":"100"}: the content hash covers no interval_end, so `a` and `b` below share it.
+TIE_HASH = "1c4c67514c71c38b42b4ab3096dd327bc632b9007b74957001afeabd333c88a6"
+ONE_MINUTE_END = TIE_START + timedelta(minutes=1)
+TWO_MINUTE_END = TIE_START + timedelta(minutes=2)
+
+
+def _tie_revision(
+    interval_end: datetime,
+    *,
+    timeframe: Timeframe = Timeframe.MINUTE,
+    feed: str = "hand",
+    is_closed: bool = True,
+    received_at: datetime = TIE_RECEIVED,
+    ready_at: datetime = TIE_READY,
+    close: str = "50.30",
+) -> BarRevision:
+    """One revision of the hand key; every price is the close and the volume is 100."""
+    key = make_bar_key(
+        instrument_id="HAND",
+        feed=feed,
+        timeframe=timeframe,
+        interval_start=TIE_START,
+        price_basis=PriceBasis.RAW,
+    )
+    return make_bar_revision(
+        key,
+        interval_end=interval_end,
+        open_text=MarketDecimalText(close),
+        high_text=MarketDecimalText(close),
+        low_text=MarketDecimalText(close),
+        close_text=MarketDecimalText(close),
+        volume_text=MarketDecimalText("100"),
+        is_closed=is_closed,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=received_at,
+        ready_at=ready_at,
+        raw_object_hash="0" * 64,
+    )
+
+
+def _select_tie(bars: Sequence[BarRevision], *, as_of: datetime = TIE_CUTOFF) -> SelectedBars:
+    return select_bars(bars, as_of=as_of, feed="hand", timeframe=Timeframe.MINUTE)
+
+
+def test_a_full_tie_of_two_revisions_that_differ_in_interval_end_is_refused() -> None:
+    # ADR "Pre-feed decision round", "A full tie of two revisions is refused": equal on
+    # ready_at, received_at and content_hash and different in interval_end, the pair is "a
+    # contract violation: `series.select_bars` raises a `ContractError` that names the key".
+    # Both ends satisfy the revision contract (ready 13:32:00Z is not before either end) and
+    # the hash covers no end, so nothing but the order keys could tell the two apart.
+    a, b = _tie_revision(ONE_MINUTE_END), _tie_revision(TWO_MINUTE_END)
+    assert a.content_hash == b.content_hash == TIE_HASH
+    assert (a.ready_at, a.received_at) == (b.ready_at, b.received_at)
+    for order in ((a, b), (b, a)):
+        with pytest.raises(ContractError, match=re.escape(TIE_KEY_TEXT)):
+            _select_tie(order)
+
+
+def test_an_exact_copy_of_a_revision_is_not_refused() -> None:
+    # The same bullet: "an exact copy is not refused". Design 02 "Bar identity and content
+    # hashes": re-receiving the same content creates no new revision, so the copy changes
+    # nothing about the selection.
+    a = _tie_revision(ONE_MINUTE_END)
+    assert _select_tie((a, a)) == _select_tie((a,)) == {TIE_KEY: {TIE_START: a}}
+
+
+def test_receipt_metadata_makes_no_conflict_and_never_replaces_the_selected_revision() -> None:
+    # The same bullet: "The receipt metadata (`raw_object_hash`, `provider_available_at`)
+    # makes no conflict, as in the database". `database.py` calls those columns
+    # first-observation metadata and leaves the stored row as it is on a re-delivery
+    # (`ON CONFLICT ... DO NOTHING`), so the revision selected first keeps its place and a
+    # copy is never promoted over it; the owner's decision 1 of issue #20 named this pin as
+    # its consequence, and it is the one case that kills the `>=` flip of the winner
+    # comparison, the 2026-09-27 survivor. No computed value reads either field; this pins
+    # which object the selection hands back.
+    a = _tie_revision(ONE_MINUTE_END)
+    for copy in (
+        replace(a, raw_object_hash="1" * 64),
+        replace(a, provider_available_at=TIE_START + timedelta(seconds=30)),
+    ):
+        assert copy.content_hash == a.content_hash and copy != a
+        for first, second in ((a, copy), (copy, a)):
+            assert _select_tie((first, second))[TIE_KEY][TIE_START] is first
+
+
+def test_a_revision_ready_later_with_another_interval_end_is_selected_not_refused() -> None:
+    # The order keys decide when they differ: "the latest `ready_at` not after `as_of` (ties
+    # by `received_at`, then `content_hash`)" (`series.py`). The decision covers the tie only
+    # and the round of issue #20 left this pair accepted (open point 2). One microsecond is
+    # the utc-v1 quantum, so this is the nearest pair that is no tie.
+    a = _tie_revision(ONE_MINUTE_END)
+    later = _tie_revision(TWO_MINUTE_END, ready_at=TIE_READY + MICROSECOND)
+    assert later.content_hash == a.content_hash
+    for order in ((a, later), (later, a)):
+        assert _select_tie(order) == {TIE_KEY: {TIE_START: later}}
+
+
+def test_the_daily_tie_is_refused_through_select_daily_bars() -> None:
+    # `select_daily_bars` is "`select_bars` with `Timeframe.DAY`" (#3), and the ADR bullet's
+    # consequence: "`select_bars` is the one place, because every daily and minute selection
+    # passes through it".
+    a = _tie_revision(ONE_MINUTE_END, timeframe=Timeframe.DAY)
+    b = _tie_revision(TWO_MINUTE_END, timeframe=Timeframe.DAY)
+    assert a.content_hash == b.content_hash == TIE_HASH
+    for order in ((a, b), (b, a)):
+        with pytest.raises(ContractError, match=re.escape(DAILY_TIE_KEY_TEXT)):
+            select_daily_bars(order, as_of=TIE_CUTOFF, feed="hand")
+
+
+def test_a_pair_that_never_competes_is_not_refused() -> None:
+    # `select_bars` selects "closed, `ok`, ready-at-or-before-`as_of` revisions of one feed
+    # and timeframe"; a pair outside that set competes for nothing, so its tie violates no
+    # contract (issue #20, R6): both ready after the cutoff, both of another feed, both open.
+    a, b = _tie_revision(ONE_MINUTE_END), _tie_revision(TWO_MINUTE_END)
+    assert _select_tie((a, b), as_of=TIE_READY - MICROSECOND) == {}
+    other = (
+        _tie_revision(ONE_MINUTE_END, feed="other"),
+        _tie_revision(TWO_MINUTE_END, feed="other"),
+    )
+    assert _select_tie(other) == {}
+    still_open = (
+        _tie_revision(ONE_MINUTE_END, is_closed=False),
+        _tie_revision(TWO_MINUTE_END, is_closed=False),
+    )
+    assert still_open[0].content_hash == still_open[1].content_hash
+    assert _select_tie(still_open) == {}
+
+
+def test_revisions_of_different_logical_keys_never_tie() -> None:
+    # The rule speaks of "two revisions of one logical key" (the ADR bullet). A revision of
+    # another instrument, price basis or interval start with the same order keys and another
+    # end is a different bar that competes with `a` for nothing, so both are selected and
+    # nothing is refused (the built-in review of 2026-09-30: the guard is scoped per key).
+    a = _tie_revision(ONE_MINUTE_END)
+    for other in (
+        replace(a, key=replace(a.key, instrument_id="OTHER"), interval_end=TWO_MINUTE_END),
+        replace(
+            a,
+            key=replace(a.key, price_basis=PriceBasis.SPLIT_ADJUSTED),
+            interval_end=TWO_MINUTE_END,
+        ),
+        replace(a, key=replace(a.key, interval_start=ONE_MINUTE_END), interval_end=TWO_MINUTE_END),
+    ):
+        assert (other.ready_at, other.received_at, other.content_hash) == (
+            a.ready_at,
+            a.received_at,
+            a.content_hash,
+        )
+        assert other.interval_end != a.interval_end
+        bucket = (other.key.instrument_id, other.key.price_basis)
+        for order in ((a, other), (other, a)):
+            selected = _select_tie(order)
+            assert selected[TIE_KEY][TIE_START] is a
+            assert selected[bucket][other.key.interval_start] is other
+
+
+def test_the_refusal_is_independent_of_list_order_and_of_a_third_revision() -> None:
+    # Owner round of issue #20, decision 1: every tied conflicting pair among the competing
+    # revisions is refused, whether or not a later revision inside the cutoff supersedes it,
+    # as the database would have refused the pair at ingestion. All six orders of `a`, `b` and
+    # a third revision raise, whether that revision wins (a corrected close 50.31, received
+    # 13:32:05Z, ready 13:33:00Z) or loses (ready 13:31:30Z); without the tie the third
+    # revision is selected or not by the order keys alone.
+    a, b = _tie_revision(ONE_MINUTE_END), _tie_revision(TWO_MINUTE_END)
+    wins = _tie_revision(
+        ONE_MINUTE_END,
+        close="50.31",
+        received_at=TIE_START + timedelta(minutes=2, seconds=5),
+        ready_at=TIE_START + timedelta(minutes=3),
+    )
+    loses = _tie_revision(ONE_MINUTE_END, ready_at=TIE_START + timedelta(minutes=1, seconds=30))
+    assert _select_tie((a, wins)) == {TIE_KEY: {TIE_START: wins}}
+    assert _select_tie((a, loses)) == {TIE_KEY: {TIE_START: a}}
+    for third in (wins, loses):
+        for order in itertools.permutations((a, b, third)):
+            with pytest.raises(ContractError, match=re.escape(TIE_KEY_TEXT)):
+                _select_tie(order)

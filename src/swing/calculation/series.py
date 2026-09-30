@@ -2,20 +2,23 @@
 
 The engine receives every bar revision it may consider and the ordered session list, and
 selects here what was closed and ready at the cutoff: per logical key the revision with the
-latest `ready_at` not after `as_of` (ties by `received_at`, then `content_hash`). Bars are
-then aligned to the sessions by their `interval_start`; a session without a bar is `None`,
-and a window that contains such a gap is unknown as a whole.
+latest `ready_at` not after `as_of` (ties by `received_at`, then `content_hash`); two competing
+revisions that tie on all three and differ in `interval_end` are refused as a contract violation
+(ADR "Revision tie refused and the membership `valid_to` pin", 2026-09-30, issue #20). Bars are
+then aligned to the sessions by their `interval_start`; a session without a bar is `None`, and a
+window that contains such a gap is unknown as a whole.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 
-from swing.calculation.contracts import ContractError
-from swing.calculation.timebase import to_utc_instant
-from swing.calculation.types import BarRevision, PriceBasis, SessionWindow, Timeframe
+from swing.calculation.contracts import ContractError, bar_logical_key_text
+from swing.calculation.timebase import canonical_instant_text, to_utc_instant
+from swing.calculation.types import BarKey, BarRevision, PriceBasis, SessionWindow, Timeframe
 
 type AlignedSeries = tuple[BarRevision | None, ...]
 type SelectedBars = dict[tuple[str, PriceBasis], dict[datetime, BarRevision]]
+type _RevisionOrder = tuple[datetime, datetime, str]
 
 
 def validate_sessions(sessions: Sequence[SessionWindow]) -> tuple[SessionWindow, ...]:
@@ -50,9 +53,16 @@ def select_bars(
     A bar of another feed is a different logical bar (the key includes the feed) and never
     competes as a revision; the run names its feed and sees only that (#10). #4 applies the
     same rule to minute revisions before aggregating them.
+
+    Two competing revisions of one key that are equal on `ready_at`, `received_at` and
+    `content_hash` and differ in `interval_end` raise a `ContractError` naming the key, in any
+    list order and whatever a third revision does (the ADR section of #20); the database refuses
+    the same pair on a re-delivery. `raw_object_hash` and `provider_available_at` make no
+    conflict, and such a copy never replaces the revision already selected.
     """
     cutoff = to_utc_instant(as_of)
     selected: SelectedBars = {}
+    end_by_order: dict[tuple[BarKey, _RevisionOrder], datetime] = {}
     for bar in bars:
         if bar.key.feed != feed:
             continue
@@ -60,9 +70,17 @@ def select_bars(
             continue
         if bar.quality_status.value != "ok" or bar.ready_at > cutoff:
             continue
+        order = _revision_order(bar)
+        stored = end_by_order.setdefault((bar.key, order), bar.interval_end)
+        if stored != bar.interval_end:
+            raise ContractError(
+                f"two revisions of {bar_logical_key_text(bar.key)} tie on ready_at, "
+                "received_at and content_hash but differ in interval_end: "
+                f"{canonical_instant_text(stored)} and {canonical_instant_text(bar.interval_end)}"
+            )
         by_start = selected.setdefault((bar.key.instrument_id, bar.key.price_basis), {})
         current = by_start.get(bar.key.interval_start)
-        if current is None or _revision_order(bar) > _revision_order(current):
+        if current is None or order > _revision_order(current):
             by_start[bar.key.interval_start] = bar
     return selected
 
@@ -93,5 +111,5 @@ def window(series: AlignedSeries, length: int) -> tuple[BarRevision, ...] | None
     return tuple(bar for bar in tail if bar is not None)
 
 
-def _revision_order(bar: BarRevision) -> tuple[datetime, datetime, str]:
+def _revision_order(bar: BarRevision) -> _RevisionOrder:
     return (bar.ready_at, bar.received_at, bar.content_hash)
