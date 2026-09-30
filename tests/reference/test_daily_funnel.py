@@ -644,8 +644,16 @@ def test_sector_selection_caps_at_three_and_breaks_ties_by_sector_id(
     ]
     evaluations = evaluate_sectors(values, setup)
     by = {e.sector: e for e in evaluations}
-    assert [e.sector for e in evaluations if e.selected] == ["S-A", "S-B", "S-D"]
-    assert [by[s].selection_rank for s in ("S-A", "S-B", "S-D")] == [1, 2, 3]
+    # Issue #19 (ADR "Pre-feed decision round", Sector cut): the passing order is S-A, S-B, S-D,
+    # S-E. S-I (RS20 unknown) could outrank every one of them and S-H (0.04) all but S-A, so
+    # S-A is 1 + 1 = 2 <= 3 and selected, S-B 2 + 2 and S-D 3 + 2 exceed the cap of 3 from a
+    # position inside it (UNKNOWN), and S-E at position 4 is beyond it whatever the unknowns.
+    assert [e.sector for e in evaluations if e.selected] == ["S-A"]
+    assert by["S-A"].selection_rank == 1
+    for sector in ("S-B", "S-D"):
+        assert by[sector].status is StageStatus.UNKNOWN, sector
+        assert by[sector].reason_code is ReasonCode.SECTOR_CUT_UNKNOWN, sector
+        assert not by[sector].selected and by[sector].selection_rank is None, sector
     assert (
         by["S-E"].status is StageStatus.FAIL
         and by["S-E"].reason_code is ReasonCode.SECTOR_BEYOND_CAP
