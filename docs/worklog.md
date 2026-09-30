@@ -70,3 +70,4 @@ run they belong to. The current setup guide is in
 | 2026-09-26 | [Issue #17: the golden-master result hash asserted without a database](worklog/2026-09-26-issue-17-golden-master.md) |
 | 2026-09-27 | [Project reassessment by a mixed Claude panel and the refreshed second-opinion prompt](worklog/2026-09-27-project-reassessment.md) |
 | 2026-09-27 | [Comparison edges pinned by hand-computed equality tests; the SQL vocabularies pinned without a database](worklog/2026-09-27-comparison-edges.md) |
+| 2026-09-30 | [The 2026-09-27 tree committed; the setup-independent preparation text for issue #16](worklog/2026-09-30-issue-16-preparation.md) |
