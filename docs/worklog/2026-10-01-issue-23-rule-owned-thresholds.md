@@ -260,9 +260,16 @@
   | M5: the sector-less stage 2 emits the rule's thresholds, not `()` | – | SURVIVED | KILLED by the sector-less case only |
   | M6: the unknown-membership stage 1 emits the rule's thresholds, not `()` | – | SURVIVED | KILLED by the sector-less case only |
 
-  A `–` in this table means the mutant was not run in that state. The HEAD column measures the
-  issue's Impact claim: a rename or unit slip was caught only by `BASELINE_RESULT_HASH`, which
-  does not say which key moved. A dropped quantize or a reorder was caught by nothing.
+  A `–` in this table means the mutant was not run in that state.
+
+  The HEAD column measures the issue's Impact claim for the four names it lists:
+  - Renaming `leader_share`, one of those four, was caught only by `BASELINE_RESULT_HASH`,
+    which does not say which key moved. So was reporting `max_width` in `price`.
+  - The universe names and five others had name pins, though none pinned a unit.
+  - A dropped quantize or a reorder was caught by nothing.
+
+  The `e980fcb` message's "a renamed key or a unit slip" means these two measured mutants
+  (corrected in the closing comment, after its accuracy check).
 - **Review 3, the built-in `/code-review max` (item 4).** It ran on the working tree, including
   this entry's first version, and compared HEAD's funnel with the tree's on three setups: no
   threshold tuple differed, and `candidate_snapshot_hash` was equal. It dropped three findings
@@ -409,6 +416,15 @@ is consistent with a successful exit.
 | final tree: `git diff --numstat` | 0 | `funnel.py` 13 added and 32 deleted; `setup.py` 51 and 0; `types.py` 12 and 2; `test_daily_funnel.py` 77 and 0; `test_setup_definition.py` 49 and 1 (the comment); `tests/reference/README.md` 12 and 2; `setups/README.md` 7 and 1; `docs/worklog.md` 1 and 0 |
 | final tree: `git diff HEAD \| grep -c 'ponytail:'`; `grep -n 'ponytail:'` on this entry | 1 (count 0); 0 | no marker in the tracked diff; five lines of this entry, each its own mention of the search or the marker, this row included |
 | after this entry's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; a trailing-space grep over the nine changed files | 0; 0; 1; 1 | the five check lines with `186 files already formatted`; no output; nothing printed (the sides differ); no match |
+| `git fetch origin`; `git rev-parse HEAD origin/main` (before the commits) | 0; 0 | both `6da39d1f8621b1163bbeb19680f58f152182dbe1` |
+| (owner's ask, item 6) `git commit` ×3: the characterisations; the code, the per-rule case and the READMEs; this entry and its index row | 0; 0; 0 | `c4f8b4c`; `e980fcb`; `e9d7b13` |
+| (owner's ask) `git push origin main`; `git rev-parse HEAD origin/main` | 0; – | `6da39d1..e9d7b13  main -> main`; both `e9d7b13ec9d6d475e6ee85b054fefc5ddc359886` |
+| `gh run list --branch main` (polled until the run appeared); `gh run watch 36908187524 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log`, the result lines | –; 0; 0; 0 | run 36908187524 on `e9d7b13`; `completed success e9d7b13ec9d6d475e6ee85b054fefc5ddc359886`; `All checks passed!`, `186 files already formatted`, `Success: no issues found in 87 source files`, the `Validated …` line, Prettier clean, `833 passed, 103 skipped in 36.98s` |
+| workflow `wf_846c1e19-192` (the closing comment checked for accuracy and hygiene before posting) | completed | 2 of 2 agents. Three accuracy defects, each fixed before posting: the `tests/reference/README.md` line, the characterisations' timing, the mutant generalisation. No hygiene defect |
+| a grep for `passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad` and agent ids over the comment | 1 | no match |
+| (owner's ask) `gh issue close 23 --reason completed --comment …`; `gh issue view 23 --json state,stateReason,closedAt,comments` | 0; 0 | `Closed issue onurqnel/swing-trade#23`; `CLOSED COMPLETED 2026-10-01T18:45:03Z`, the comment `issuecomment-5938209886` |
+| the M2-08 row of `docs/design/06-mvp-scope.md` set to `closed` (a `python3` edit) | 0 | M2-09 (#24) is the first open row |
+| after this record's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; a trailing-space grep over this entry and `docs/design/06-mvp-scope.md` | 0; 0; 1 | the five check lines with `186 files already formatted`; no output; no match |
 
 ## Not done
 
@@ -420,8 +436,15 @@ is consistent with a successful exit.
   - #15 bounded the decimal-text thresholds; the integer windows are unbounded.
   - It is a loader rule for its own issue (root `CLAUDE.md`: "Implement only what the assigned
     issue asks"). Whether to file one is the owner's call.
-- **Item 6, commit, push, CI, close #23 and the M2-08 row:** asked for. It is done after this
-  entry was written and recorded in the commit that follows it.
+- **Committed, pushed and closed on the owner's ask (item 6):**
+  - Three commits were pushed as `6da39d1..e9d7b13`, and CI run 36908187524 is green:
+    - `c4f8b4c`, the characterisations;
+    - `e980fcb`, the code, the per-rule case and the READMEs;
+    - `e9d7b13`, this entry and its index row.
+  - #23 is closed as completed with a summary comment, checked for accuracy and hygiene before
+    posting.
+  - The work-order row M2-08 reads closed in the commit that holds these lines. That commit's
+    own push and CI run are not recorded here.
 - **Review findings kept as they are:**
   - S2, the two prose copies of the renamed keys: the issue asks for both, in the `setup.py`
     docstring and in `setups/README.md`.
