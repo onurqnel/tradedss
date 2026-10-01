@@ -576,6 +576,83 @@ def test_syn_a1_records_its_values_in_insertion_order(
     assert evaluation.missing == ()
 
 
+# --- reported thresholds per stage (issue #23) --------------------------------------------
+
+# The (name, unit) list each stage reports, in report order: the lists of issue #23's acceptance
+# criteria, which give the names, units and order the funnel reported at HEAD (the setup file
+# carries no unit).
+STAGE_THRESHOLDS = {
+    Stage.UNIVERSE: [
+        ("min_raw_close", "price"),
+        ("min_median_dollar_volume", "usd"),
+        ("min_history_sessions", "sessions"),
+    ],
+    Stage.SECTOR: [("min_sector_relative_strength", "ratio"), ("min_breadth_share", "ratio")],
+    Stage.LEADER: [("leader_share", "ratio")],
+    Stage.CONSOLIDATION: [
+        ("max_width", "ratio"),
+        ("max_atr_ratio", "ratio"),
+        ("max_volume_ratio", "ratio"),
+    ],
+    Stage.ACCUMULATION: [("min_accumulation_ratio", "ratio")],
+    Stage.SETUP: [("max_pivot_distance", "ratio"), ("epsilon_atr_multiple", "ratio")],
+}
+
+
+def _assert_stage_thresholds(snapshot: CandidateSnapshot) -> None:
+    """Each evaluation carries its stage's (name, unit) list from STAGE_THRESHOLDS, or none exactly
+    where the issue's edge says: stage 1 or 2 with sector_membership_unknown. Every stage carries
+    its list somewhere, and every sector carries stage 1's."""
+    for evaluation in snapshot.evaluations:
+        without_sector = (
+            evaluation.stage in (Stage.SECTOR, Stage.LEADER)
+            and evaluation.reason_code is ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN
+        )
+        expected = [] if without_sector else STAGE_THRESHOLDS[evaluation.stage]
+        assert [(t.name, t.unit) for t in evaluation.thresholds] == expected, evaluation
+    assert {e.stage for e in snapshot.evaluations if e.thresholds} == set(Stage)
+    for sector in snapshot.sectors:
+        assert [(t.name, t.unit) for t in sector.thresholds] == STAGE_THRESHOLDS[Stage.SECTOR]
+
+
+def test_every_stage_reports_its_rule_thresholds_by_name_and_unit(
+    snapshot: CandidateSnapshot,
+) -> None:
+    # A characterisation (issue #23): current behaviour, green from the start. The owner tied the
+    # empty list to sector_membership_unknown on 2026-10-01; every fixture stock has a sector, so
+    # here no list is empty. The canonical document sorts thresholds by name, so the golden master
+    # cannot see their order; the report renders the tuple as it is.
+    _assert_stage_thresholds(snapshot)
+
+
+def test_a_stock_without_a_sector_reports_no_stage_1_or_2_thresholds(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # A characterisation of the issue's edge (issue #23), green from the start; the owner asked for
+    # it on 2026-10-01 after both reviewers found the edge's empty list asserted by no test. SYN-A1
+    # without its one membership has no sector at the cutoff, so stage 1 (`_evaluate_membership`)
+    # and stage 2 (the sector-less branch of `_evaluate_leaders`) are UNKNOWN
+    # sector_membership_unknown and emit no thresholds, while stage 5 inherits UNKNOWN
+    # prior_stage_unknown; the helper checks every other list, SYN-A1's included.
+    memberships = tuple(m for m in inputs.sector_memberships if m.instrument_id != "SYN-A1")
+    sectorless = evaluate_daily(
+        replace(inputs, sector_memberships=memberships), setup, as_of=AS_OF, run=RUN
+    )
+    _assert_stage_thresholds(sectorless)
+    for stage in (Stage.SECTOR, Stage.LEADER):
+        evaluation = _evaluation(sectorless, stage, "SYN-A1")
+        assert (evaluation.status, evaluation.reason_code) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN,
+        )
+        assert evaluation.thresholds == ()  # the acceptance criterion, stated literally
+    setup_stage = _evaluation(sectorless, Stage.SETUP, "SYN-A1")
+    assert (setup_stage.status, setup_stage.reason_code) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.PRIOR_STAGE_UNKNOWN,
+    )
+
+
 # --- canonical document and point-in-time ------------------------------------------------
 
 
