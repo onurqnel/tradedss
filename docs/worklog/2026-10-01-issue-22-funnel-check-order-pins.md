@@ -303,6 +303,15 @@ printed value is in the Result cell, and `$?` after a pipeline is its last comma
 | final tree, the same job: `docker compose … ps -a db`; `… up -d --wait --wait-timeout 60 db`; `SWING_REQUIRE_DATABASE=1 make … test`, `timeout 900`; the `swing_test_%` count; `… stop db`; `… ps -a db` | 0; 0; 0; 0; 0; 0 | `Exited (0) 32 minutes ago`; `Healthy`; `933 passed in 113.53s`; `0`; `Stopped`; `Exited (0)`, the state it was found in |
 | final tree, the same job: `uv --directory <repo> lock --check --offline`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; `git diff -- tests/reference/golden_master.py`; `git diff --stat -- src/`; `grep -rn "import _" tests --include='*.py'`; `check_test_bodies.py`; `git status --porcelain`; `grep -c 'ponytail:'` on `git diff HEAD` | 0; 0; 1; 0; 0; 1; 0; 0; 1 | `Resolved 34 packages in 0.45ms`; no whitespace error; nothing printed (the sides differ); empty (0 lines); empty (0 bytes); no match; 0 changed, 5, 2 and 1 added; the three test files, `tests/reference/README.md`, `docs/worklog.md` and this entry; count `0` |
 | after the entry's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; a trailing-space grep over the six changed files; `grep -c 'ponytail:'` on this entry | 0; 0; 1; 1; 0 | the five check lines with `185 files already formatted`; no whitespace error; nothing printed (the sides differ); no match; `8`, every line the entry's own mention of the search or the marker |
+| `git fetch origin`; `git rev-parse HEAD origin/main` (before the commits) | 0; – | both `c96a4295a4940f0b838cb70dd76ba10a48367ca1` |
+| (owner's ask) `git commit` ×2: the three test files and the README; this entry and its index row | 0; 0 | `aaf3fae`; `bec07f3` |
+| (owner's ask) `git push origin main`; `git rev-parse HEAD origin/main` | 0; – | `c96a429..bec07f3  main -> main`; both `bec07f32d280f84f54bfd3701f6f8368c3f8b02b` |
+| `gh run list --branch main`; `gh run watch 36886174835 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log`, the result lines | 0; 0; 0; 0 | run 36886174835 on `bec07f3`; `completed success bec07f32…`; `All checks passed!`, `185 files already formatted`, `Success: no issues found in 87 source files`, the `Validated …` line, Prettier clean, `830 passed, 103 skipped in 51.71s` |
+| workflow `wf_57b98b59-b72` (the closing comment checked for accuracy and hygiene before posting) | completed | one defect, found by both verifiers: the draft said all three review passes changed comments and the record only, while the review tightened the tests; corrected before posting |
+| grep for `passw`, `secret`, `token`, `api key`, `private`, local paths and the database port over the comment | 1 | no match |
+| (owner's ask) `gh issue close 22 --reason completed --comment …`; `gh issue view 22 --json state,stateReason,closedAt,comments` | 0; 0 | `Closed issue onurqnel/swing-trade#22`; `CLOSED COMPLETED 2026-10-01T15:47:00Z`, the comment `issuecomment-5935025755` |
+| the M2-07 row of `docs/design/06-mvp-scope.md` set to `closed` (a `python3` edit) | 0 | M2-08 (#23) is the first open row |
+| after this record's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; a trailing-space grep over this entry and `docs/design/06-mvp-scope.md`; `grep -c 'ponytail:'` on this entry | 0; 0; 1; 0 | the five check lines with `185 files already formatted`; no whitespace error; no match; `9`, every line the entry's own mention of the search or the marker |
 
 ## Not done
 
@@ -330,5 +339,11 @@ printed value is in the Result cell, and `$?` after a pipeline is its last comma
     FAIL names no `prior_stages`.
 - **The harness and probe scripts are not versioned.** They sit in the session scratchpad, and
   their output above is the record.
-- **No commit, push, issue comment or work-order row change**: none was asked.
+- **Committed, pushed and closed on the owner's ask** ("commit push and close 22",
+  2026-10-01): `aaf3fae` (the tests and the README) and `bec07f3` (this entry and its index row)
+  were pushed as `c96a429..bec07f3`, CI run 36886174835 green. #22 is closed as completed with a
+  summary comment, and the work-order row M2-07 reads closed in the commit that holds these
+  lines, whose own push and CI run are not recorded here. The next issue is M2-08 (#23).
+- **The built-in `/code-review`** was not run: the work-issue protocol leaves the correctness
+  review to the owner, who asked to commit, push and close without it.
 - **`ponytail:` markers:** none added.

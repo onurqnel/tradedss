@@ -65,7 +65,7 @@ The files to read per area are in the
 | M2-04 | [#17](https://github.com/onurqnel/swing-trade/issues/17) golden-master result hash in the database-free suite | closed | – |
 | M2-05 | [#19](https://github.com/onurqnel/swing-trade/issues/19) stage-1 sector cut UNKNOWN when an UNKNOWN sector could outrank a passing one | closed | – |
 | M2-06 | [#20](https://github.com/onurqnel/swing-trade/issues/20) a full tie of two bar revisions refused; a membership's `valid_to` edge pinned | closed | – |
-| M2-07 | [#22](https://github.com/onurqnel/swing-trade/issues/22) funnel check orders and the per-stage value and missing order pinned | open | – |
+| M2-07 | [#22](https://github.com/onurqnel/swing-trade/issues/22) funnel check orders and the per-stage value and missing order pinned | closed | – |
 | M2-08 | [#23](https://github.com/onurqnel/swing-trade/issues/23) each setup rule reports its own thresholds | open | – |
 | M2-09 | [#24](https://github.com/onurqnel/swing-trade/issues/24) a bound funnel value recorder; both evaluation invariants in the builder | open | #22, #23 |
 | M2-10 | [#25](https://github.com/onurqnel/swing-trade/issues/25) a value-level leader rule sharing the three-way cut with `evaluate_sectors` | open | #24 |
