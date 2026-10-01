@@ -63,6 +63,13 @@ from swing.calculation.timebase import (
     to_utc_instant,
 )
 from swing.calculation.types import (
+    UNIT_COUNT,
+    UNIT_FLAG,
+    UNIT_PRICE,
+    UNIT_RANK,
+    UNIT_RATIO,
+    UNIT_SESSIONS,
+    UNIT_USD,
     BarRevision,
     CandidateSnapshot,
     ComputedNumericResult,
@@ -79,14 +86,6 @@ from swing.calculation.types import (
     ThresholdValue,
     WatchlistRow,
 )
-
-UNIT_PRICE: Final = "price"
-UNIT_RATIO: Final = "ratio"
-UNIT_USD: Final = "usd"
-UNIT_SESSIONS: Final = "sessions"
-UNIT_COUNT: Final = "count"
-UNIT_FLAG: Final = "flag"
-UNIT_RANK: Final = "rank"
 
 _LEVELS: Final = PriceBasis.SPLIT_ADJUSTED
 _RETURNS: Final = PriceBasis.TOTAL_RETURN
@@ -398,11 +397,7 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluati
     if history < rule.min_history_sessions:
         fail = fail or ReasonCode.UNIVERSE_HISTORY_SHORT
 
-    thresholds = (
-        _threshold("min_raw_close", rule.min_raw_close, UNIT_PRICE),
-        _threshold("min_median_dollar_volume", rule.min_median_dollar_volume, UNIT_USD),
-        _threshold("min_history_sessions", Decimal(rule.min_history_sessions), UNIT_SESSIONS),
-    )
+    thresholds = rule.thresholds()
     unknown = ReasonCode.BARS_MISSING if missing else None
     evaluation = _evaluation(Stage.UNIVERSE, stock, fail, unknown, values, thresholds, missing)
     return evaluation, liquidity
@@ -468,10 +463,7 @@ def evaluate_sectors(
     own reason and is never selected.
     """
     rule = setup.sector
-    thresholds = (
-        _threshold("min_sector_relative_strength", rule.min_relative_strength, UNIT_RATIO),
-        _threshold("min_breadth_share", rule.min_breadth_share, UNIT_RATIO),
-    )
+    thresholds = rule.thresholds()
     evaluations: list[SectorEvaluation] = []
     for item in sorted(values, key=lambda v: v.sector):
         strength = (
@@ -595,7 +587,7 @@ def _evaluate_leaders(
             )
         else:
             groups.setdefault(stock.sector, []).append(stock)
-    thresholds = (_threshold("leader_share", rule.share, UNIT_RATIO),)
+    thresholds = rule.thresholds()
     return_name = f"return_{rule.return_window}"
     for sector, group in groups.items():
         sector_return = _window_return(proxy_returns.get(sector, ()), rule.return_window)
@@ -759,11 +751,7 @@ def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
     )
     if volume_ratio is not None and volume_ratio > rule.max_volume_ratio:
         fail = fail or ReasonCode.VOLUME_RATIO_ABOVE_MAX
-    thresholds = (
-        _threshold("max_width", rule.max_width, UNIT_RATIO),
-        _threshold("max_atr_ratio", rule.max_atr_ratio, UNIT_RATIO),
-        _threshold("max_volume_ratio", rule.max_volume_ratio, UNIT_RATIO),
-    )
+    thresholds = rule.thresholds()
     unknown = ReasonCode.BARS_MISSING if missing else None
     return _StageOutcome(
         _evaluation(Stage.CONSOLIDATION, stock, fail, unknown, values, thresholds, missing),
@@ -802,7 +790,7 @@ def _evaluate_accumulation(stock: _Stock, context: _Context) -> FunnelEvaluation
             share_q = _append(values, missing, names[2], share, UNIT_RATIO, stock, context)
             if share_q is not None and share_q < rule.min_ratio:
                 fail = ReasonCode.ACCUMULATION_BELOW_MIN
-    thresholds = (_threshold("min_accumulation_ratio", rule.min_ratio, UNIT_RATIO),)
+    thresholds = rule.thresholds()
     return _evaluation(Stage.ACCUMULATION, stock, fail, unknown, values, thresholds, missing)
 
 
@@ -983,10 +971,7 @@ def _evaluate_setup(
         unknown = unknown or ReasonCode.NEXT_SESSION_UNKNOWN
     if missing and unknown is None:
         unknown = ReasonCode.BARS_MISSING
-    thresholds = (
-        _threshold("max_pivot_distance", rule.max_pivot_distance, UNIT_RATIO),
-        _threshold("epsilon_atr_multiple", rule.epsilon_atr_multiple, UNIT_RATIO),
-    )
+    thresholds = rule.thresholds()
     evaluation = _evaluation(Stage.SETUP, stock, fail, unknown, values, thresholds, missing)
     frozen = None
     if (
@@ -1261,10 +1246,6 @@ def _append(
     result = _result(name, value, unit, stock, context)
     values.append(result)
     return result.value
-
-
-def _threshold(name: str, value: Decimal, unit: str) -> ThresholdValue:
-    return ThresholdValue(name=name, value=quantize_contract_value(value), unit=unit)
 
 
 def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, CanonicalValue]:

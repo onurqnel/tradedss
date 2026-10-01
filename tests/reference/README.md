@@ -77,7 +77,10 @@ The files and what each pins (a file can appear under more than one bullet):
   Decimal, rejections of a float, a malformed decimal, a zero window, an
   unknown key, a wrong hash, a file nested too deeply to decode and a
   threshold with more than eight decimals or too wide to render, the latter
-  also through the loader, with the shipped decimal texts checked by hand)
+  also through the loader, with the shipped decimal texts checked by hand;
+  since #23 each stage rule's reported thresholds by canonical name,
+  eight-decimal text (read by hand from the file) and unit in report order,
+  and none for the ranking rule)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -99,7 +102,14 @@ The files and what each pins (a file can appear under more than one bullet):
   the universe and every stage with `missing` empty, the tuple order the report
   takes as it is while the canonical document sorts it; the order inside a
   multi-name `missing`, which the stored `funnel_evaluation.missing` rows keep,
-  is asserted only as a set.
+  is asserted only as a set. Since #23 a characterisation pins every
+  evaluation's threshold (name, unit) list on the fixture: its stage's list
+  in report order, empty only at stages 1 and 2 with
+  `sector_membership_unknown`, every stage carrying its list and every sector
+  the stage-1 list; the canonical document sorts thresholds by name. A second
+  case reaches that edge, which the fixture does not: without SYN-A1's one
+  membership, its stages 1 and 2 are UNKNOWN `sector_membership_unknown` with
+  no thresholds and its stage 5 is UNKNOWN `prior_stage_unknown`.
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed

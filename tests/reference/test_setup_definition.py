@@ -100,6 +100,54 @@ def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition
         assert isinstance(value, Decimal)
 
 
+def test_each_rule_reports_its_thresholds_by_canonical_name_text_and_unit(
+    setup: SetupDefinition,
+) -> None:
+    """Issue #23: each stage rule reports its own thresholds in report order, under the name the
+    canonical document uses, with the value quantized to eight decimals (decimal-v1) and a unit.
+
+    Read by hand from the file's `definition` object; the raw text is in each comment. The text is
+    `format(value, "f")` of the reported value itself, not `canonical_numeric_text`, which
+    quantizes again: `Decimal("0.20") == Decimal("0.20000000")` and both hash alike (measured), so
+    neither `==`, `hash` nor `canonical_numeric_text` shows that the rule quantized; the value's own
+    text does. The ranking rule reports no threshold.
+    """
+    reported = {
+        section: [(t.name, format(t.value, "f"), t.unit) for t in thresholds()]
+        for section, thresholds in (
+            ("universe", setup.universe.thresholds),
+            ("sector", setup.sector.thresholds),
+            ("leader", setup.leader.thresholds),
+            ("consolidation", setup.consolidation.thresholds),
+            ("accumulation", setup.accumulation.thresholds),
+            ("setup", setup.setup.thresholds),
+        )
+    }
+    assert reported == {
+        "universe": [
+            ("min_raw_close", "5.00000000", "price"),  # "5"
+            ("min_median_dollar_volume", "20000000.00000000", "usd"),  # "20000000"
+            ("min_history_sessions", "200.00000000", "sessions"),  # the integer 200
+        ],
+        "sector": [
+            ("min_sector_relative_strength", "0.00000000", "ratio"),  # min_relative_strength "0"
+            ("min_breadth_share", "0.55000000", "ratio"),  # "0.55"
+        ],
+        "leader": [("leader_share", "0.20000000", "ratio")],  # share "0.20"
+        "consolidation": [
+            ("max_width", "0.12000000", "ratio"),  # "0.12"
+            ("max_atr_ratio", "0.75000000", "ratio"),  # "0.75"
+            ("max_volume_ratio", "0.80000000", "ratio"),  # "0.8"
+        ],
+        "accumulation": [("min_accumulation_ratio", "0.55000000", "ratio")],  # min_ratio "0.55"
+        "setup": [
+            ("max_pivot_distance", "0.03000000", "ratio"),  # "0.03"
+            ("epsilon_atr_multiple", "0.10000000", "ratio"),  # "0.1"
+        ],
+    }
+    assert not hasattr(setup.ranking, "thresholds")
+
+
 def test_the_hash_is_over_the_definition_only(document: dict[str, Any]) -> None:
     changed = json.loads(json.dumps(document))
     changed["approval"]["note"] = "a different note"
@@ -164,7 +212,7 @@ def _with_universe_threshold(
 @pytest.mark.parametrize(
     ("key", "value", "message"),
     [
-        # nine decimals: the engine would compare 5.000000001 while _threshold renders 5.00000000
+        # nine decimals: the engine would compare 5.000000001 while the rule reports 5.00000000
         ("min_raw_close", "5.000000001", r"universe\.min_raw_close 5\.000000001 .*eight decimals"),
         (
             "min_median_dollar_volume",

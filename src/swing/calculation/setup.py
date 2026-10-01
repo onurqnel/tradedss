@@ -10,6 +10,14 @@ cross-field rules the schema cannot express (a fast window is shorter than its s
 approval fields are paired, validity is ordered) and recomputes `definition_hash` as the
 sha256 of the canonical JSON of the `definition` object. Rules live in the file; this module
 holds no threshold of its own.
+
+It does name how each stage rule reports its thresholds (#23): `thresholds()` returns each
+one's name in the canonical document, its value quantized at the contract boundary (decimal-v1)
+and its unit, in report order. A reported name is output vocabulary, not a rule; it equals the
+file key except for `sector.min_relative_strength` (reported as `min_sector_relative_strength`),
+`leader.share` (`leader_share`) and `accumulation.min_ratio` (`min_accumulation_ratio`). One
+reported threshold, `universe.min_history_sessions`, is an integer window in the file, which the
+rule reports as a Decimal.
 """
 
 from collections.abc import Mapping
@@ -32,9 +40,11 @@ from swing.calculation.numeric import (
     NUMERIC_POLICY_VERSION,
     MarketDecimalText,
     NumericPolicyError,
+    quantize_contract_value,
     to_policy_decimal,
 )
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
+from swing.calculation.types import UNIT_PRICE, UNIT_RATIO, UNIT_SESSIONS, UNIT_USD, ThresholdValue
 
 
 class CountRounding(StrEnum):
@@ -53,6 +63,15 @@ class UniverseRule:
     min_median_dollar_volume: Decimal
     min_history_sessions: int
 
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (
+            _threshold_value("min_raw_close", self.min_raw_close, UNIT_PRICE),
+            _threshold_value("min_median_dollar_volume", self.min_median_dollar_volume, UNIT_USD),
+            _threshold_value(
+                "min_history_sessions", Decimal(self.min_history_sessions), UNIT_SESSIONS
+            ),
+        )
+
 
 @final
 @dataclass(frozen=True, slots=True)
@@ -63,6 +82,14 @@ class SectorRule:
     min_breadth_share: Decimal
     breadth_sma_window: int
 
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (
+            _threshold_value(
+                "min_sector_relative_strength", self.min_relative_strength, UNIT_RATIO
+            ),
+            _threshold_value("min_breadth_share", self.min_breadth_share, UNIT_RATIO),
+        )
+
 
 @final
 @dataclass(frozen=True, slots=True)
@@ -72,6 +99,9 @@ class LeaderRule:
     count_rounding: CountRounding
     sma_fast: int
     sma_slow: int
+
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (_threshold_value("leader_share", self.share, UNIT_RATIO),)
 
 
 @final
@@ -86,12 +116,22 @@ class ConsolidationRule:
     volume_slow: int
     max_volume_ratio: Decimal
 
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (
+            _threshold_value("max_width", self.max_width, UNIT_RATIO),
+            _threshold_value("max_atr_ratio", self.max_atr_ratio, UNIT_RATIO),
+            _threshold_value("max_volume_ratio", self.max_volume_ratio, UNIT_RATIO),
+        )
+
 
 @final
 @dataclass(frozen=True, slots=True)
 class AccumulationRule:
     window: int
     min_ratio: Decimal
+
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (_threshold_value("min_accumulation_ratio", self.min_ratio, UNIT_RATIO),)
 
 
 @final
@@ -101,6 +141,12 @@ class SetupRule:
     atr_window: int
     epsilon_atr_multiple: Decimal
     max_pivot_distance: Decimal
+
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (
+            _threshold_value("max_pivot_distance", self.max_pivot_distance, UNIT_RATIO),
+            _threshold_value("epsilon_atr_multiple", self.epsilon_atr_multiple, UNIT_RATIO),
+        )
 
 
 @final
@@ -411,3 +457,8 @@ def _window(name: str, value: object) -> int:
     if value < 1:
         raise ContractError(f"{name} must be at least 1, not {value}")
     return value
+
+
+def _threshold_value(name: str, value: Decimal, unit: str) -> ThresholdValue:
+    """A threshold as the canonical document reports it, quantized at the contract boundary."""
+    return ThresholdValue(name=name, value=quantize_contract_value(value), unit=unit)

@@ -1,16 +1,26 @@
 """Nominal data contracts only; no parsing, conversion, or numeric computation.
 
 Validated construction lives in `contracts.py`, which binds the decimal-v1 and utc-v1
-policy functions at the input boundary; these classes carry fields and nothing else.
+policy functions at the input boundary; these classes carry fields and nothing else. Beside
+them, the `UNIT_*` strings are the one unit vocabulary of `ComputedNumericResult.unit` and
+`ThresholdValue.unit`: plain constants without behaviour (#23).
 """
 
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import IntEnum, StrEnum
-from typing import final
+from typing import Final, final
 
 from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, Stage, StageStatus
+
+UNIT_PRICE: Final = "price"
+UNIT_RATIO: Final = "ratio"
+UNIT_USD: Final = "usd"
+UNIT_SESSIONS: Final = "sessions"
+UNIT_COUNT: Final = "count"
+UNIT_FLAG: Final = "flag"
+UNIT_RANK: Final = "rank"
 
 
 @final

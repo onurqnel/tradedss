@@ -45,7 +45,13 @@ decision 2).
   instrument types the universe admits (every other type fails with
   `universe_instrument_type_excluded`). The "positive RS20" rule is the
   threshold `sector.min_relative_strength` (strictly above it) and nothing
-  about the rules lives in code.
+  about the rules lives in code. Three thresholds are reported in the
+  canonical output under names other than their file keys:
+  `sector.min_relative_strength` as `min_sector_relative_strength`,
+  `leader.share` as `leader_share` and `accumulation.min_ratio` as
+  `min_accumulation_ratio` (each rule's `thresholds()` in
+  `swing.calculation.setup`). The reported names are output vocabulary, not a
+  rule: the file keys and `definition_hash` are unchanged.
 - `definition_hash`: sha256 of the canonical JSON (sorted keys, no whitespace,
   ASCII) of the `definition` object only. Metadata changes keep the hash; a
   changed threshold changes it and is a new definition, a changed rule a new
