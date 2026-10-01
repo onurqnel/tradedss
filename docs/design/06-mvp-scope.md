@@ -65,6 +65,18 @@ The files to read per area are in the
 | M2-04 | [#17](https://github.com/onurqnel/swing-trade/issues/17) golden-master result hash in the database-free suite | closed | – |
 | M2-05 | [#19](https://github.com/onurqnel/swing-trade/issues/19) stage-1 sector cut UNKNOWN when an UNKNOWN sector could outrank a passing one | closed | – |
 | M2-06 | [#20](https://github.com/onurqnel/swing-trade/issues/20) a full tie of two bar revisions refused; a membership's `valid_to` edge pinned | closed | – |
+| M2-07 | [#22](https://github.com/onurqnel/swing-trade/issues/22) funnel check orders and the per-stage value and missing order pinned | open | – |
+| M2-08 | [#23](https://github.com/onurqnel/swing-trade/issues/23) each setup rule reports its own thresholds | open | – |
+| M2-09 | [#24](https://github.com/onurqnel/swing-trade/issues/24) a bound funnel value recorder; both evaluation invariants in the builder | open | #22, #23 |
+| M2-10 | [#25](https://github.com/onurqnel/swing-trade/issues/25) a value-level leader rule sharing the three-way cut with `evaluate_sectors` | open | #24 |
+| M2-11 | [#26](https://github.com/onurqnel/swing-trade/issues/26) a value-level stage-5 verdict rule | open | #22, #24 |
+| M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | open | – |
+| M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | open | – |
+| M2-14 | [#29](https://github.com/onurqnel/swing-trade/issues/29) the loaded manifest passed into `ingest_dataset`; the note projection public | open | – |
+| M2-15 | [#30](https://github.com/onurqnel/swing-trade/issues/30) the result attached to its run record before `persist_run` | open | – |
+| M2-16 | [#31](https://github.com/onurqnel/swing-trade/issues/31) the run record started from its inputs in `replay/record.py` | open | #30 |
+| M2-17 | [#32](https://github.com/onurqnel/swing-trade/issues/32) `RunContext` as a seam with a fixed test adapter | open | – |
+| M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | open | #29 |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup". Before plan
 IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
