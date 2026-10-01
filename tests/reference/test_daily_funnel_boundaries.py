@@ -12,6 +12,13 @@ Every expected value is hand arithmetic shown beside its test and checked with p
 `Decimal` (28 digits, no `swing` import) before the engine ran; the edge quotients
 11.70/97.50, 7.20/9.60, 750000/937500, 11/20 and 3/100 are exact. Nothing is derived from the
 engine under test.
+
+The tests of the last section (issue #22) put two or more failing or unknown checks of one
+stage on one stock and pin which check the stage reports (ADR "Status precedence"); the
+stage-5 test's next-session-only case, with the expiry as its one unknown, is the baseline its
+other two cases add to. They pin current behaviour and were green from the start: their values
+are hand arithmetic re-checked with plain `Decimal` (the engine was observed at HEAD only as a
+control), and the quotients 12/97.5 and 6/103.5 are rounded half-even at the eighth decimal.
 """
 
 import functools
@@ -44,6 +51,7 @@ from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
+    CorporateActionRevision,
     FunnelEvaluation,
     PriceBasis,
     QualityStatus,
@@ -77,6 +85,7 @@ RUN = RunIdentity(
     dataset_manifest_hash="0" * 64,
     created_at=datetime(2026, 7, 23, 21, 6, tzinfo=UTC),
 )
+PRIOR_STAGES = (Stage.SECTOR, Stage.LEADER, Stage.CONSOLIDATION, Stage.ACCUMULATION)  # of stage 5
 
 type Row = tuple[str, str, str, str]
 """Close, high, low and volume of one session as source text; the open equals the close."""
@@ -99,11 +108,12 @@ def _stage_three(wide: Row, narrow: Row) -> tuple[Row, ...]:
 RISING = _line("50", "0.25", 179)  # index 0..178: close 50 + 0.25 n, 50.00 up to 94.50
 
 SERIES: dict[str, tuple[Row, ...]] = {
-    # benchmark flat at 100: R20 = 0; the three proxies 100 + 0.1 n: R20 = 119.9/117.9 - 1
+    # benchmark flat at 100: R20 = 0; the four proxies 100 + 0.1 n: R20 = 119.9/117.9 - 1
     "BM": _flat("100", "1000000", 200),
     "PX": _line("100", "0.1", 200),
     "PT": _line("100", "0.1", 200),
     "PV": _line("100", "0.1", 200),
+    "PW": _line("100", "0.1", 200),
     "U-PRICE": _flat("5.00", "5000000", 200),
     "U-LIQ": _flat("10.00", "2000000", 200),
     "T-CLOSE": _flat("8.00", "3000000", 150) + _flat("10.00", "3000000", 50),
@@ -135,15 +145,22 @@ SERIES: dict[str, tuple[Row, ...]] = {
         ("96", "97", "95", "500000"),
         ("97", "98", "96", "500000"),
     ),
+    # issue #22: two checks of one stage fail on one stock (the last section)
+    "T-FLAT": _flat("10.00", "3000000", 200),
+    "S3-ALL": _stage_three(
+        ("97.50", "103.50", "91.50", "1000000"), ("97.50", "103.50", "91.50", "1000000")
+    ),
 }
-ETFS = ("BM", "PX", "PT", "PV")
+# fails the universe on purpose, so it stays out of SERIES and STOCKS (issue #22)
+EXCLUDED: dict[str, tuple[Row, ...]] = {"U-BOTH": _flat("4.00", "1000000", 200)}
+ETFS = ("BM", "PX", "PT", "PV", "PW")
 STOCKS = tuple(name for name in SERIES if name not in ETFS)
-PROXIES = {"S": "PX", "T": "PT", "V": "PV"}
+PROXIES = {"S": "PX", "T": "PT", "V": "PV", "W": "PW"}
 
 
 @functools.cache
 def _bars(instrument_id: str) -> tuple[BarRevision, ...]:
-    rows = SERIES[instrument_id]
+    rows = (SERIES | EXCLUDED)[instrument_id]
     assert len(rows) == 200, (instrument_id, len(rows))
     bars: list[BarRevision] = []
     for basis in PriceBasis:
@@ -219,9 +236,9 @@ def _inputs(
     )
 
 
-def _pivot_only(membership: SectorMembership) -> DailyInputs:
-    """The benchmark, sector S's proxy and S5-PIVOT alone, under the given membership."""
-    return _inputs(("BM", "PX", "S5-PIVOT"), (membership,), {"S": "PX"})
+def _pivot_only(*memberships: SectorMembership) -> DailyInputs:
+    """The benchmark, sector S's proxy and S5-PIVOT alone, under the given memberships."""
+    return _inputs(("BM", "PX", "S5-PIVOT"), memberships, {"S": "PX"})
 
 
 @pytest.fixture(scope="module")
@@ -235,8 +252,10 @@ def snapshot(setup: SetupDefinition) -> CandidateSnapshot:
         _membership("S5-PIVOT", "S"),
         _membership("T-CLOSE", "T"),
         _membership("T-SMA", "V"),
+        _membership("T-FLAT", "W"),
     )
-    return evaluate_daily(_inputs(tuple(SERIES), memberships, PROXIES), setup, as_of=AS_OF, run=RUN)
+    inputs = _inputs((*SERIES, *EXCLUDED), memberships, PROXIES)
+    return evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
 
 
 def _evaluation(snapshot: CandidateSnapshot, stage: Stage, instrument_id: str) -> FunnelEvaluation:
@@ -705,3 +724,163 @@ def test_a_session_whose_close_equals_as_of_is_the_cutoff_session(
     result = evaluate_daily(_pivot_only(_membership("S5-PIVOT", "S")), setup, as_of=as_of, run=RUN)
     assert result.session_date == session_date
     assert result.next_session_date == next_session_date
+
+
+# --- check order inside one stage (issue #22) ---------------------------------------------
+# ADR "Status precedence": "the reason code is the first failing check in the stage's fixed
+# order, else the first unknown one". Each test below is a pin of that bullet: it puts two or
+# more failing or unknown checks of one stage on one stock and pins the reason reported (the
+# stage-5 test's next-session-only case is the one-unknown baseline). A pin of current
+# behaviour, green from the start; no red phase is claimed.
+
+
+def test_a_price_below_the_minimum_is_reported_before_the_dollar_volume(
+    snapshot: CandidateSnapshot,
+) -> None:
+    # A pin of "Status precedence", price before dollar volume. U-BOTH closes 4.00 on
+    # 1,000,000 shares for 200 sessions: raw close 4.00 < 5 fails the price check; every
+    # dollar volume, and so the 20-session median, is 4.00 x 1,000,000 = 4,000,000 <
+    # 20,000,000 and fails too; 200 sessions pass. The price is checked first.
+    universe = _evaluation(snapshot, Stage.UNIVERSE, "U-BOTH")
+    assert _value(universe, "raw_close") == "4.00000000"
+    assert _value(universe, "median_dollar_volume_20") == "4000000.00000000"
+    assert _value(universe, "history_sessions") == "200.00000000"
+    assert _outcome(universe) == (StageStatus.FAIL, ReasonCode.UNIVERSE_PRICE_BELOW_MIN)
+
+
+def test_a_close_not_above_sma50_is_reported_before_the_sma_chain(
+    snapshot: CandidateSnapshot,
+) -> None:
+    # A pin of "Status precedence", the close before the SMA chain. T-FLAT closes 10.00 on all
+    # 200 sessions at 3,000,000 shares (10.00 x 3,000,000 = 30,000,000 passes the universe),
+    # so close = SMA50 = SMA200 = 10.00 and both links of C > SMA50 > SMA200 fail; the close
+    # is checked first. It is the only member of sector W: count ceil(0.20 x 1) = 1, rank 1,
+    # so the leader cut passes.
+    leader = _evaluation(snapshot, Stage.LEADER, "T-FLAT")
+    assert _value(leader, "leader_rank") == "1.00000000"
+    assert _value(leader, "leader_count") == "1.00000000"
+    for name in ("close", "sma_50", "sma_200"):
+        assert _value(leader, name) == "10.00000000", name
+    assert _outcome(leader) == (StageStatus.FAIL, ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50)
+    # Sector W, as T-CLOSE's sector T: proxy PW 100 + 0.1 n against the flat benchmark, RS20 =
+    # 119.9/117.9 - 1 - 0 = 0.0169635284... > 0; breadth 0 of 1 (10.00 is not above SMA50
+    # 10.00) = 0 < 0.55, so W fails and T-FLAT's stage 1 is not selected.
+    sector = _sector(snapshot, "W")
+    assert sector.relative_strength is not None
+    assert canonical_numeric_text(sector.relative_strength) == "0.01696353"
+    assert (sector.member_count, sector.above_count) == (1, 0)
+    assert (sector.status, sector.reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.SECTOR_BREADTH_BELOW_MIN,
+    )
+    assert _outcome(_evaluation(snapshot, Stage.SECTOR, "T-FLAT")) == (
+        StageStatus.FAIL,
+        ReasonCode.SECTOR_NOT_SELECTED,
+    )
+
+
+# S3-ALL rises to index 178, is flat at 97.50 at index 179 and trades H 103.50 / L 91.50 /
+# C 97.50 on 1,000,000 shares on all twenty base sessions (index 180..199); no membership.
+
+
+def test_a_too_wide_base_is_reported_before_both_ratio_failures(
+    snapshot: CandidateSnapshot,
+) -> None:
+    # A pin of "Status precedence", the width before both ratios. Width (103.50 - 91.50)/97.50
+    # = 12/97.5 = 0.1230769230... > 0.12. Every true range is max(12.00, |103.50 - 97.50|,
+    # |91.50 - 97.50|) = 12.00 (the previous close, 97.50 from index 179 on, lies inside the
+    # range), so ATR5 = ATR20 = 12.00 and the ratio 1.00 > 0.75; V5 = V20 = 1,000,000, ratio
+    # 1.00 > 0.8. All three fail; the width is checked first.
+    stage = _evaluation(snapshot, Stage.CONSOLIDATION, "S3-ALL")
+    assert _value(stage, "base_width_20") == "0.12307692"
+    assert _value(stage, "atr_5") == "12.00000000"
+    assert _value(stage, "atr_20") == "12.00000000"
+    assert _value(stage, "atr_ratio_5_20") == "1.00000000"
+    assert _value(stage, "volume_ratio_5_20") == "1.00000000"
+    assert _outcome(stage) == (StageStatus.FAIL, ReasonCode.BASE_TOO_WIDE)
+
+
+def test_a_failed_prior_stage_is_reported_before_the_pivot_distance(
+    snapshot: CandidateSnapshot,
+) -> None:
+    # A pin of "Status precedence", a failed prior stage before the pivot distance. Stage 5
+    # of S3-ALL: pivot max H over index 180..199 = 103.50, close 97.50, distance
+    # (103.50 - 97.50)/103.50 = 6/103.5 = 0.0579710144... > 0.03, a failure on its own. The
+    # prior stages: 1 and 2 UNKNOWN (no membership), 3 FAIL (above), 4 UNKNOWN (the 21
+    # direction closes of index 179..199 are all 97.50: no up or down day, a zero
+    # denominator). A FAIL among them is reported first, and no "prior_stages" is named.
+    assert tuple(_outcome(_evaluation(snapshot, stage, "S3-ALL")) for stage in PRIOR_STAGES) == (
+        (StageStatus.UNKNOWN, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN),
+        (StageStatus.UNKNOWN, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN),
+        (StageStatus.FAIL, ReasonCode.BASE_TOO_WIDE),
+        (StageStatus.UNKNOWN, ReasonCode.ACCUMULATION_NO_DIRECTIONAL_VOLUME),
+    )
+    stage_five = _evaluation(snapshot, Stage.SETUP, "S3-ALL")
+    assert _value(stage_five, "pivot") == "103.50000000"
+    assert _value(stage_five, "close") == "97.50000000"
+    assert _value(stage_five, "pivot_distance") == "0.05797101"
+    assert _threshold(stage_five, "max_pivot_distance") == "0.03000000"
+    assert _outcome(stage_five) == (StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
+    assert stage_five.missing == ()
+
+
+@pytest.mark.parametrize(
+    ("memberships", "actions", "priors", "reason", "missing"),
+    [
+        # S5-PIVOT passes stages 1-4 as in the pivot-distance test, the empty corporate-action
+        # tuple resolves, and only the expiry is missing
+        pytest.param(
+            (_membership("S5-PIVOT", "S"),),
+            (),
+            ((StageStatus.PASS, None),) * 4,
+            ReasonCode.NEXT_SESSION_UNKNOWN,
+            {"expires_at"},
+            id="next-session-only",
+        ),
+        # no corporate-action source: the split status is unknown before the next session
+        pytest.param(
+            (_membership("S5-PIVOT", "S"),),
+            None,
+            ((StageStatus.PASS, None),) * 4,
+            ReasonCode.CORPORATE_ACTIONS_UNKNOWN,
+            {"split_resolved", "expires_at"},
+            id="no-corporate-action-source",
+        ),
+        # no membership: stages 1 and 2 UNKNOWN sector_membership_unknown, none FAILs, so the
+        # inherited unknown comes before the next session
+        pytest.param(
+            (),
+            (),
+            ((StageStatus.UNKNOWN, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN),) * 2
+            + ((StageStatus.PASS, None),) * 2,
+            ReasonCode.PRIOR_STAGE_UNKNOWN,
+            {"prior_stages", "expires_at"},
+            id="no-membership",
+        ),
+    ],
+)
+def test_stage_5_reports_prior_and_corporate_action_unknowns_before_the_next_session(
+    setup: SetupDefinition,
+    memberships: tuple[SectorMembership, ...],
+    actions: tuple[CorporateActionRevision, ...] | None,
+    priors: tuple[tuple[StageStatus, ReasonCode | None], ...],
+    reason: ReasonCode,
+    missing: set[str],
+) -> None:
+    # A pin of "Status precedence", the inherited and corporate-action unknowns before the missing
+    # next session. The session list cut to 200 entries ends at the cutoff session (index 199), so
+    # no next session exists and the expiry is unknown; the closed sessions and the bars are those
+    # of the full list, and the stage 1-4 outcomes are asserted. Stage 5 names the expiry missing in
+    # every case and reports the earlier unknown first. `missing` is asserted as a set under issue
+    # #20's rule (V1 above), which issue #22 makes binding: no design or ADR text fixes its order.
+    # Where `bars_missing` ranks among these is not pinned: issue #26 decides it (owner decision of
+    # 2026-10-01).
+    inputs = replace(_pivot_only(*memberships), sessions=SESSIONS[:200], corporate_actions=actions)
+    result = evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
+    assert result.next_session_date is None
+    outcomes = tuple(_outcome(_evaluation(result, stage, "S5-PIVOT")) for stage in PRIOR_STAGES)
+    assert outcomes == priors
+    stage_five = _evaluation(result, Stage.SETUP, "S5-PIVOT")
+    assert _outcome(stage_five) == (StageStatus.UNKNOWN, reason)
+    assert set(stage_five.missing) == missing
+    assert result.watchlist == ()

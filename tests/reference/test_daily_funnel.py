@@ -480,6 +480,102 @@ def test_ranking_keys_of_the_watchlist(snapshot: CandidateSnapshot) -> None:
     assert canonical_numeric_text(a2.median_dollar_volume) == "107000000.00000000"
 
 
+# --- evaluation invariants and the value insertion order (issue #22) ----------------------
+
+
+def test_a_pass_names_nothing_missing_and_an_unknown_names_something(
+    snapshot: CandidateSnapshot,
+) -> None:
+    # The code-side control (issue #22) of the two CHECKs of migrations/0005_run_results.sql,
+    # funnel_evaluation_pass (migrations/README.md: "a pass misses nothing") and
+    # funnel_evaluation_unknown: a PASS evaluation names nothing missing, an UNKNOWN one names
+    # something. The UNKNOWN half repeats
+    # test_every_value_carries_run_dataset_setup_and_cutoff_provenance on purpose. The fixture holds
+    # all three statuses (SYN-A8's universe evaluation is the one UNKNOWN), so neither half is
+    # vacuous. A pin of ADR "Status precedence" ("else UNKNOWN when a component is missing, else
+    # PASS"; "An UNKNOWN evaluation always names at least one missing feature"): current behaviour,
+    # green from the start.
+    assert {e.status for e in snapshot.evaluations} == set(StageStatus)
+    for evaluation in snapshot.evaluations:
+        if evaluation.status is StageStatus.PASS:
+            assert evaluation.missing == (), evaluation
+        if evaluation.status is StageStatus.UNKNOWN:
+            assert evaluation.missing != (), evaluation
+
+
+@pytest.mark.parametrize(
+    ("stage", "names"),
+    [
+        pytest.param(
+            Stage.UNIVERSE,
+            ["raw_close", "median_dollar_volume_20", "history_sessions"],
+            id="universe",
+        ),
+        pytest.param(
+            Stage.SECTOR, ["sector_relative_strength_20", "sector_breadth_50"], id="stage-1"
+        ),
+        pytest.param(
+            Stage.LEADER,
+            [
+                "return_60",
+                "sector_return_60",
+                "relative_return_60",
+                "leader_rank",
+                "leader_count",
+                "close",
+                "sma_50",
+                "sma_200",
+            ],
+            id="stage-2",
+        ),
+        pytest.param(
+            Stage.CONSOLIDATION,
+            ["base_width_20", "atr_5", "atr_20", "atr_ratio_5_20", "volume_ratio_5_20"],
+            id="stage-3",
+        ),
+        pytest.param(
+            Stage.ACCUMULATION,
+            ["up_dollar_volume_20", "down_dollar_volume_20", "accumulation_ratio_20"],
+            id="stage-4",
+        ),
+        pytest.param(
+            Stage.SETUP,
+            [
+                "pivot",
+                "invalidation_boundary",
+                "atr_20",
+                "epsilon",
+                "close",
+                "pivot_distance",
+                "split_resolved",
+                "splits_checked",
+                "splits_before_window",
+            ],
+            id="stage-5",
+        ),
+    ],
+)
+def test_syn_a1_records_its_values_in_insertion_order(
+    snapshot: CandidateSnapshot, stage: Stage, names: list[str]
+) -> None:
+    # A pin of the value and missing insertion order (issue #22), current behaviour, green from the
+    # start. report.json and report.html (reporting `_stage_cell`) and the funnel_evaluation.missing
+    # rows take the tuple order as it is, while the canonical document sorts the names, so the
+    # golden master cannot see a reordering. The expected names are the lists of issue #22's
+    # acceptance criteria (stages 2-5) and of issue #24's "must not change" insertion order
+    # (universe and stage 1), each the record order of the stage function with the setup file's
+    # windows: the universe dollar-volume window 20, the sector windows 20 and 50, the leader return
+    # window 60 and averages 50 and 200, consolidation 20 with ATR and volume 5 over 20,
+    # accumulation 20, and stage 5's base and ATR windows 20. Stage 5 records the two split counts
+    # because the fixture supplies a corporate-action file. SYN-A1 passes every stage, so nothing is
+    # missing. The universe and stage-1 cases extend the issue's stages 2-5 on the owner's decision
+    # of 2026-10-01.
+    evaluation = _evaluation(snapshot, stage, "SYN-A1")
+    assert evaluation.status is StageStatus.PASS
+    assert [v.feature_name for v in evaluation.values] == names
+    assert evaluation.missing == ()
+
+
 # --- canonical document and point-in-time ------------------------------------------------
 
 

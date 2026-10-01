@@ -193,6 +193,32 @@ def test_a_sector_an_unknown_sector_could_outrank_leaves_its_members_unknown_at_
     assert [r.instrument_id for r in two.watchlist] == ["SYN-A1", "SYN-A2"]
 
 
+# --- check order in the universe (issue #22) ----------------------------------------------
+
+
+def test_an_excluded_instrument_type_is_reported_before_the_price(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # A pin of ADR "Status precedence" ("the first failing check in the stage's fixed order";
+    # issue #22): current behaviour, green from the start, no red phase claimed. SYN-B1 typed
+    # as an ETF: its raw close 2.40 + 0.01 x 259 = 4.99 < 5 fails the price check on its own
+    # (pinned in test_universe_values_and_reasons), while its median dollar volume 48,950,000
+    # and its 260 sessions pass; the type is checked first. SYN-B1 already FAILs on the
+    # fixture, so the universe counts stay (9, 5, 1).
+    instruments = tuple(
+        replace(i, instrument_type="etf") if i.instrument_id == "SYN-B1" else i
+        for i in inputs.instruments
+    )
+    snapshot = evaluate_daily(replace(inputs, instruments=instruments), setup, as_of=AS_OF, run=RUN)
+    b1 = _evaluation(snapshot, Stage.UNIVERSE, "SYN-B1")
+    assert (b1.status, b1.reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED,
+    )
+    assert _value(b1, "raw_close") == "4.99000000"
+    assert _counts(snapshot, Stage.UNIVERSE) == (9, 5, 1)
+
+
 # --- split resolution --------------------------------------------------------------------
 
 

@@ -93,14 +93,21 @@ The files and what each pins (a file can appear under more than one bullet):
   `sector_cut_unknown` (cases A, C, D of the issue), selected when the UNKNOWN
   sector could not outrank it (B, the tie's other side), and a selected sector
   keeps its position as rank (F); the hand values of the eight-sector test
-  changed in their own change (E).
+  changed in their own change (E). Since #22 the file also holds the code-side
+  control of migration 0005's two missing-name CHECKs (a PASS names nothing
+  missing, an UNKNOWN names something) and SYN-A1's value insertion order in
+  the universe and every stage with `missing` empty, the tuple order the report
+  takes as it is while the canonical document sorts it; the order inside a
+  multi-name `missing`, which the stored `funnel_evaluation.missing` rows keep,
+  is asserted only as a set.
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed
   session rows, a sector without a proxy, three sectors whose proxies have no
   bars leaving SYN-A's cut and its members' stage 1 UNKNOWN with
   `sector_selection` missing, case G of #19) and the single-rounding rule for
-  derived values.
+  derived values; since #22, SYN-B1 typed as an ETF reports the excluded type
+  before its failing price.
 
 - Sessions, aggregation, reclaim and replay: `test_sessions.py` (13 / 7 / 0
   closed 30-minute intervals from the fixture's session bounds and from
@@ -300,7 +307,13 @@ The files and what each pins (a file can appear under more than one bullet):
     `[valid_from, valid_to)`; a membership known or valid from exactly `as_of`
     counts, one ending at `as_of` has ended and its successor starting there
     holds the sector (V1 and V2 of #20); a session closing exactly at `as_of`
-    is the cutoff session
+    is the cutoff session; since #22 the file also pins the check order inside
+    one stage (ADR "Status precedence"): price before dollar volume (U-BOTH,
+    kept out of the member list), close before the SMA chain (T-FLAT, the only
+    member of sector W), base width before both ratios and a failed prior
+    stage before the pivot distance (S3-ALL), and the inherited and
+    corporate-action unknowns before the missing next session (S5-PIVOT on a
+    session list ending at the cutoff)
   - `test_daily_funnel_robustness.py` and `test_daily_funnel.py`: a split
     known exactly at the cutoff, effective on the cutoff session or on the
     first listed session, a difference equal to the tolerance, and a display
