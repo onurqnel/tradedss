@@ -18,7 +18,7 @@ unquantized intermediate and rounded once (#10). Missing data never raises: ever
 evaluation names what could not be determined.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -97,6 +97,8 @@ MISSING_LEADER_STATUS: Final = "leader_status"
 """Named in `missing` when unknown members of the sector leave the cut band undecidable."""
 MISSING_SECTOR_SELECTION: Final = "sector_selection"
 """Named in `missing` when an UNKNOWN sector could still outrank the stock's sector at the cut."""
+MISSING_EXPIRES_AT: Final = "expires_at"
+"""Named in `missing` when no session follows the cutoff, so stage 5 has no expiry."""
 
 
 @final
@@ -248,11 +250,11 @@ def evaluate_daily(
     members: list[_Stock] = []
     liquidity_of: dict[str, Decimal] = {}
     for stock in stocks:
-        evaluation, liquidity = _evaluate_universe(stock, context)
-        evaluations.append(evaluation)
-        if evaluation.status is StageStatus.PASS and liquidity is not None:
+        universe = _evaluate_universe(stock, context)
+        evaluations.append(universe.evaluation)
+        if universe.evaluation.status is StageStatus.PASS:
             members.append(stock)
-            liquidity_of[stock.instrument_id] = liquidity
+            liquidity_of[stock.instrument_id] = _known(universe.ranking_key)
 
     # Every sector with a proxy and every sector a member names; a sector without proxy is
     # evaluated too, so its members see one reason in stages 1 and 2.
@@ -287,35 +289,27 @@ def evaluate_daily(
         stage_two = leaders[stock.instrument_id]
         stage_three = _evaluate_consolidation(stock, context)
         stage_four = _evaluate_accumulation(stock, context)
+        prior = (stage_one.evaluation, stage_two.evaluation, stage_three.evaluation, stage_four)
         stage_five, frozen = _evaluate_setup(
             stock,
-            (stage_one, stage_two.evaluation, stage_three.evaluation, stage_four),
+            prior,
             inputs.corporate_actions,
             closed_sessions,
             index,
             next_session,
             context,
         )
-        evaluations.extend(
-            (stage_one, stage_two.evaluation, stage_three.evaluation, stage_four, stage_five)
-        )
-        if stage_five.status is not StageStatus.PASS or frozen is None or stock.sector is None:
+        evaluations.extend((*prior, stage_five))
+        if stage_five.status is not StageStatus.PASS:
             continue
-        sector = sector_by_name[stock.sector]
-        if (
-            sector.relative_strength is None
-            or stage_two.ranking_key is None
-            or stage_three.ranking_key is None
-        ):
-            continue
-        setup_values[stock.instrument_id] = frozen
+        setup_values[stock.instrument_id] = _known(frozen)
         records.append(
             RankingRecord(
                 instrument_id=stock.instrument_id,
-                sector=stock.sector,
-                sector_relative_strength=sector.relative_strength,
-                relative_return=stage_two.ranking_key,
-                base_width=stage_three.ranking_key,
+                sector=_known(stock.sector),
+                sector_relative_strength=_known(stage_one.ranking_key),
+                relative_return=_known(stage_two.ranking_key),
+                base_width=_known(stage_three.ranking_key),
                 median_dollar_volume=liquidity_of[stock.instrument_id],
             )
         )
@@ -361,29 +355,22 @@ def evaluate_daily(
 # --- initial universe --------------------------------------------------------------------------
 
 
-def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluation, Decimal | None]:
+def _evaluate_universe(stock: _Stock, context: _Context) -> _StageOutcome:
     rule = context.setup.universe
-    values: list[ComputedNumericResult] = []
-    missing: list[str] = []
+    values, missing, record = _recorder(stock, context)
     fail: ReasonCode | None = None
     if stock.instrument_type not in rule.instrument_types:
         fail = ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
 
-    raw_close = _append(
-        values, missing, "raw_close", _last_close(stock.dollar), UNIT_PRICE, stock, context
-    )
+    raw_close = record("raw_close", _last_close(stock.dollar), UNIT_PRICE)
     if raw_close is not None and raw_close < rule.min_raw_close:
         fail = fail or ReasonCode.UNIVERSE_PRICE_BELOW_MIN
 
     bars = window(stock.dollar, rule.dollar_volume_window)
-    liquidity = _append(
-        values,
-        missing,
+    liquidity = record(
         f"median_dollar_volume_{rule.dollar_volume_window}",
         None if bars is None else median(dollar_volumes(bars)),
         UNIT_USD,
-        stock,
-        context,
     )
     if liquidity is not None and liquidity < rule.min_median_dollar_volume:
         fail = fail or ReasonCode.UNIVERSE_DOLLAR_VOLUME_BELOW_MIN
@@ -393,14 +380,16 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> tuple[FunnelEvaluati
         for slots in zip(stock.levels, stock.returns, stock.dollar, strict=True)
         if all(bar is not None for bar in slots)
     )
-    _append(values, missing, "history_sessions", Decimal(history), UNIT_SESSIONS, stock, context)
+    record("history_sessions", Decimal(history), UNIT_SESSIONS)
     if history < rule.min_history_sessions:
         fail = fail or ReasonCode.UNIVERSE_HISTORY_SHORT
 
     thresholds = rule.thresholds()
     unknown = ReasonCode.BARS_MISSING if missing else None
-    evaluation = _evaluation(Stage.UNIVERSE, stock, fail, unknown, values, thresholds, missing)
-    return evaluation, liquidity
+    evaluation = _evaluation(
+        Stage.UNIVERSE, stock, _status(fail, unknown), values, thresholds, missing
+    )
+    return _StageOutcome(evaluation, liquidity)
 
 
 # --- stage 1: sector ---------------------------------------------------------------------------
@@ -537,20 +526,26 @@ def _could_outrank(unknown: SectorEvaluation, passing: SectorEvaluation) -> bool
 
 def _evaluate_membership(
     stock: _Stock, sectors: Mapping[str, SectorEvaluation], context: _Context
-) -> FunnelEvaluation:
+) -> _StageOutcome:
     rule = context.setup.sector
-    values: list[ComputedNumericResult] = []
-    missing: list[str] = []
+    values, missing, record = _recorder(stock, context)
     strength_name = f"sector_relative_strength_{rule.return_window}"
     breadth_name = f"sector_breadth_{rule.breadth_sma_window}"
     sector = None if stock.sector is None else sectors.get(stock.sector)
     if sector is None:
         missing.extend((strength_name, breadth_name))
-        return _evaluation(
-            Stage.SECTOR, stock, None, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN, values, (), missing
+        return _StageOutcome(
+            _evaluation(
+                Stage.SECTOR,
+                stock,
+                _status(None, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN),
+                values,
+                (),
+                missing,
+            )
         )
-    _append(values, missing, strength_name, sector.relative_strength, UNIT_RATIO, stock, context)
-    _append(values, missing, breadth_name, sector.breadth, UNIT_RATIO, stock, context)
+    strength = record(strength_name, sector.relative_strength, UNIT_RATIO)
+    record(breadth_name, sector.breadth, UNIT_RATIO)
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
     if sector.status is StageStatus.FAIL:
@@ -560,7 +555,12 @@ def _evaluate_membership(
         if unknown is ReasonCode.SECTOR_CUT_UNKNOWN:
             # both sector values are known; what is missing is the sector's place at the cut
             missing.append(MISSING_SECTOR_SELECTION)
-    return _evaluation(Stage.SECTOR, stock, fail, unknown, values, sector.thresholds, missing)
+    return _StageOutcome(
+        _evaluation(
+            Stage.SECTOR, stock, _status(fail, unknown), values, sector.thresholds, missing
+        ),
+        strength,
+    )
 
 
 # --- stage 2: leader ---------------------------------------------------------------------------
@@ -570,25 +570,27 @@ def _evaluate_leaders(
     members: Sequence[_Stock], proxy_returns: Mapping[str, AlignedSeries], context: _Context
 ) -> dict[str, _StageOutcome]:
     rule = context.setup.leader
+    return_name = f"return_{rule.return_window}"
+    relative_name = f"relative_{return_name}"
     results: dict[str, _StageOutcome] = {}
     groups: dict[str, list[_Stock]] = {}
     for stock in members:
         if stock.sector is None:
+            values, missing, record = _recorder(stock, context)
+            record(relative_name, None, UNIT_RATIO)
             results[stock.instrument_id] = _StageOutcome(
                 _evaluation(
                     Stage.LEADER,
                     stock,
-                    None,
-                    ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN,
-                    [],
+                    _status(None, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN),
+                    values,
                     (),
-                    [f"relative_return_{rule.return_window}"],
+                    missing,
                 )
             )
         else:
             groups.setdefault(stock.sector, []).append(stock)
     thresholds = rule.thresholds()
-    return_name = f"return_{rule.return_window}"
     for sector, group in groups.items():
         sector_return = _window_return(proxy_returns.get(sector, ()), rule.return_window)
         relatives: dict[str, Decimal | None] = {}
@@ -609,73 +611,27 @@ def _evaluate_leaders(
         count = _leader_count(rule.share, len(group), rule.count_rounding)
         positions = {stock_id: position for position, stock_id in enumerate(known, start=1)}
         for stock in group:
-            values: list[ComputedNumericResult] = []
-            missing: list[str] = []
+            values, missing, record = _recorder(stock, context)
             fail: ReasonCode | None = None
             unknown: ReasonCode | None = None
-            _append(
-                values,
-                missing,
-                return_name,
-                returns[stock.instrument_id],
-                UNIT_RATIO,
-                stock,
-                context,
-            )
-            if (
-                _append(
-                    values,
-                    missing,
-                    f"sector_{return_name}",
-                    sector_return,
-                    UNIT_RATIO,
-                    stock,
-                    context,
-                )
-                is None
-            ):
+            record(return_name, returns[stock.instrument_id], UNIT_RATIO)
+            if record(f"sector_{return_name}", sector_return, UNIT_RATIO) is None:
                 unknown = ReasonCode.SECTOR_PROXY_MISSING
-            relative = _append(
-                values,
-                missing,
-                f"relative_{return_name}",
-                relatives[stock.instrument_id],
-                UNIT_RATIO,
-                stock,
-                context,
-            )
+            relative = record(relative_name, relatives[stock.instrument_id], UNIT_RATIO)
             if relative is None:
                 unknown = unknown or ReasonCode.BARS_MISSING
             else:
                 position = positions[stock.instrument_id]
-                values.append(_result("leader_rank", Decimal(position), UNIT_RANK, stock, context))
+                record("leader_rank", Decimal(position), UNIT_RANK)
                 if position > count:
                     fail = ReasonCode.LEADER_BELOW_CUT
                 elif position > count - unknown_count:
                     missing.append(MISSING_LEADER_STATUS)
                     unknown = unknown or ReasonCode.LEADER_CUT_UNKNOWN
-            values.append(_result("leader_count", Decimal(count), UNIT_COUNT, stock, context))
-            close = _append(
-                values, missing, "close", _last_close(stock.levels), UNIT_PRICE, stock, context
-            )
-            sma_fast = _append(
-                values,
-                missing,
-                f"sma_{rule.sma_fast}",
-                _sma(stock.levels, rule.sma_fast),
-                UNIT_PRICE,
-                stock,
-                context,
-            )
-            sma_slow = _append(
-                values,
-                missing,
-                f"sma_{rule.sma_slow}",
-                _sma(stock.levels, rule.sma_slow),
-                UNIT_PRICE,
-                stock,
-                context,
-            )
+            record("leader_count", Decimal(count), UNIT_COUNT)
+            close = record("close", _last_close(stock.levels), UNIT_PRICE)
+            sma_fast = record(f"sma_{rule.sma_fast}", _sma(stock.levels, rule.sma_fast), UNIT_PRICE)
+            sma_slow = record(f"sma_{rule.sma_slow}", _sma(stock.levels, rule.sma_slow), UNIT_PRICE)
             if close is not None and sma_fast is not None and close <= sma_fast:
                 fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50
             if sma_fast is not None and sma_slow is not None and sma_fast <= sma_slow:
@@ -683,7 +639,9 @@ def _evaluate_leaders(
             if close is None or sma_fast is None or sma_slow is None:
                 unknown = unknown or ReasonCode.BARS_MISSING
             results[stock.instrument_id] = _StageOutcome(
-                _evaluation(Stage.LEADER, stock, fail, unknown, values, thresholds, missing),
+                _evaluation(
+                    Stage.LEADER, stock, _status(fail, unknown), values, thresholds, missing
+                ),
                 relative,
             )
     return results
@@ -701,34 +659,25 @@ def _leader_count(share: Decimal, member_count: int, rounding: CountRounding) ->
 
 def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
     rule = context.setup.consolidation
-    values: list[ComputedNumericResult] = []
-    missing: list[str] = []
+    values, missing, record = _recorder(stock, context)
     fail: ReasonCode | None = None
     base = window(stock.levels, rule.window)
     close = _last_close(stock.levels)
-    width = _append(
-        values,
-        missing,
+    width = record(
         f"base_width_{rule.window}",
         None if base is None or close is None else base_width(base, close),
         UNIT_RATIO,
-        stock,
-        context,
     )
     if width is not None and width > rule.max_width:
         fail = fail or ReasonCode.BASE_TOO_WIDE
     atr_fast = _atr(stock.levels, rule.atr_fast)
     atr_slow = _atr(stock.levels, rule.atr_slow)
-    _append(values, missing, f"atr_{rule.atr_fast}", atr_fast, UNIT_PRICE, stock, context)
-    _append(values, missing, f"atr_{rule.atr_slow}", atr_slow, UNIT_PRICE, stock, context)
-    atr_ratio = _append(
-        values,
-        missing,
+    record(f"atr_{rule.atr_fast}", atr_fast, UNIT_PRICE)
+    record(f"atr_{rule.atr_slow}", atr_slow, UNIT_PRICE)
+    atr_ratio = record(
         f"atr_ratio_{rule.atr_fast}_{rule.atr_slow}",
         None if atr_fast is None or atr_slow is None else ratio(atr_fast, atr_slow),
         UNIT_RATIO,
-        stock,
-        context,
     )
     if atr_ratio is not None and atr_ratio > rule.max_atr_ratio:
         fail = fail or ReasonCode.ATR_RATIO_ABOVE_MAX
@@ -740,21 +689,19 @@ def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
     volume_slow = (
         None if slow_bars is None else simple_moving_average([b.volume for b in slow_bars])
     )
-    volume_ratio = _append(
-        values,
-        missing,
+    volume_ratio = record(
         f"volume_ratio_{rule.volume_fast}_{rule.volume_slow}",
         None if volume_fast is None or volume_slow is None else ratio(volume_fast, volume_slow),
         UNIT_RATIO,
-        stock,
-        context,
     )
     if volume_ratio is not None and volume_ratio > rule.max_volume_ratio:
         fail = fail or ReasonCode.VOLUME_RATIO_ABOVE_MAX
     thresholds = rule.thresholds()
     unknown = ReasonCode.BARS_MISSING if missing else None
     return _StageOutcome(
-        _evaluation(Stage.CONSOLIDATION, stock, fail, unknown, values, thresholds, missing),
+        _evaluation(
+            Stage.CONSOLIDATION, stock, _status(fail, unknown), values, thresholds, missing
+        ),
         width,
     )
 
@@ -764,8 +711,7 @@ def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
 
 def _evaluate_accumulation(stock: _Stock, context: _Context) -> FunnelEvaluation:
     rule = context.setup.accumulation
-    values: list[ComputedNumericResult] = []
-    missing: list[str] = []
+    values, missing, record = _recorder(stock, context)
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
     direction = window(stock.levels, rule.window + 1)
@@ -785,13 +731,15 @@ def _evaluate_accumulation(stock: _Stock, context: _Context) -> FunnelEvaluation
             unknown = ReasonCode.ACCUMULATION_NO_DIRECTIONAL_VOLUME
         else:
             up, down, share = outcome
-            values.append(_result(names[0], up, UNIT_USD, stock, context))
-            values.append(_result(names[1], down, UNIT_USD, stock, context))
-            share_q = _append(values, missing, names[2], share, UNIT_RATIO, stock, context)
+            record(names[0], up, UNIT_USD)
+            record(names[1], down, UNIT_USD)
+            share_q = record(names[2], share, UNIT_RATIO)
             if share_q is not None and share_q < rule.min_ratio:
                 fail = ReasonCode.ACCUMULATION_BELOW_MIN
     thresholds = rule.thresholds()
-    return _evaluation(Stage.ACCUMULATION, stock, fail, unknown, values, thresholds, missing)
+    return _evaluation(
+        Stage.ACCUMULATION, stock, _status(fail, unknown), values, thresholds, missing
+    )
 
 
 # --- stage 5: setup qualification and the frozen instance ---------------------------------------
@@ -894,8 +842,7 @@ def _evaluate_setup(
     context: _Context,
 ) -> tuple[FunnelEvaluation, _SetupValues | None]:
     rule = context.setup.setup
-    values: list[ComputedNumericResult] = []
-    missing: list[str] = []
+    values, missing, record = _recorder(stock, context)
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
     if any(e.status is StageStatus.FAIL for e in prior):
@@ -905,39 +852,23 @@ def _evaluate_setup(
         unknown = ReasonCode.PRIOR_STAGE_UNKNOWN
 
     base = window(stock.levels, rule.base_window)
-    pivot = _append(
-        values,
-        missing,
-        "pivot",
-        None if base is None else max(b.high for b in base),
-        UNIT_PRICE,
-        stock,
-        context,
-    )
-    boundary = _append(
-        values,
-        missing,
-        "invalidation_boundary",
-        None if base is None else min(b.low for b in base),
-        UNIT_PRICE,
-        stock,
-        context,
+    pivot = record("pivot", None if base is None else max(b.high for b in base), UNIT_PRICE)
+    boundary = record(
+        "invalidation_boundary", None if base is None else min(b.low for b in base), UNIT_PRICE
     )
     atr = _atr(stock.levels, rule.atr_window)
-    _append(values, missing, f"atr_{rule.atr_window}", atr, UNIT_PRICE, stock, context)
+    record(f"atr_{rule.atr_window}", atr, UNIT_PRICE)
     epsilon_value = None
     if atr is not None:
         with numeric_localcontext():
             epsilon_value = rule.epsilon_atr_multiple * atr
-    epsilon = _append(values, missing, "epsilon", epsilon_value, UNIT_PRICE, stock, context)
-    close = _append(values, missing, "close", _last_close(stock.levels), UNIT_PRICE, stock, context)
+    epsilon = record("epsilon", epsilon_value, UNIT_PRICE)
+    close = record("close", _last_close(stock.levels), UNIT_PRICE)
     distance_value = None
     if pivot is not None and close is not None and pivot != 0:
         with numeric_localcontext():
             distance_value = (pivot - close) / pivot
-    distance = _append(
-        values, missing, "pivot_distance", distance_value, UNIT_RATIO, stock, context
-    )
+    distance = record("pivot_distance", distance_value, UNIT_RATIO)
     if distance is not None and distance > rule.max_pivot_distance:
         fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
 
@@ -951,28 +882,26 @@ def _evaluate_setup(
         raw=stock.dollar,
         adjusted=stock.levels,
     )
-    if check.status is StageStatus.UNKNOWN:
-        missing.append("split_resolved")
-        unknown = unknown or check.reason_code
-    else:
+    resolved = None
+    if check.status is not StageStatus.UNKNOWN:
         resolved = Decimal(1 if check.status is StageStatus.PASS else 0)
-        values.append(_result("split_resolved", resolved, UNIT_FLAG, stock, context))
-        if check.status is StageStatus.FAIL:
-            fail = fail or check.reason_code
+    record("split_resolved", resolved, UNIT_FLAG)
+    if check.status is StageStatus.UNKNOWN:
+        unknown = unknown or check.reason_code
+    elif check.status is StageStatus.FAIL:
+        fail = fail or check.reason_code
     if actions is not None:
-        values.append(_result("splits_checked", Decimal(check.checked), UNIT_COUNT, stock, context))
-        values.append(
-            _result(
-                "splits_before_window", Decimal(check.before_window), UNIT_COUNT, stock, context
-            )
-        )
+        record("splits_checked", Decimal(check.checked), UNIT_COUNT)
+        record("splits_before_window", Decimal(check.before_window), UNIT_COUNT)
     if next_session is None:
-        missing.append("expires_at")
+        missing.append(MISSING_EXPIRES_AT)
         unknown = unknown or ReasonCode.NEXT_SESSION_UNKNOWN
     if missing and unknown is None:
         unknown = ReasonCode.BARS_MISSING
     thresholds = rule.thresholds()
-    evaluation = _evaluation(Stage.SETUP, stock, fail, unknown, values, thresholds, missing)
+    evaluation = _evaluation(
+        Stage.SETUP, stock, _status(fail, unknown), values, thresholds, missing
+    )
     frozen = None
     if (
         evaluation.status is StageStatus.PASS
@@ -1193,16 +1122,27 @@ def _status(
 def _evaluation(
     stage: Stage,
     stock: _Stock,
-    fail: ReasonCode | None,
-    unknown: ReasonCode | None,
+    decided: tuple[StageStatus, ReasonCode | None],
     values: Sequence[ComputedNumericResult],
     thresholds: Sequence[ThresholdValue],
     missing: Sequence[str],
 ) -> FunnelEvaluation:
-    status, reason = _status(fail, unknown)
+    """One stage's evaluation from the (status, reason) pair `_status` decided.
+
+    Both missing-name invariants hold here, the code mirror of `funnel_evaluation_unknown` and
+    `funnel_evaluation_pass` in migration 0005: an UNKNOWN names at least one missing feature, a
+    PASS names none. The third, `funnel_evaluation_reason` (a PASS has no reason, every other
+    status one), holds because `_status` decides the pair.
+    """
+    status, reason = decided
     if status is StageStatus.UNKNOWN and not missing:
         raise ContractError(
             f"{stage.value} of {stock.instrument_id} is UNKNOWN without a missing feature"
+        )
+    if status is StageStatus.PASS and missing:
+        raise ContractError(
+            f"{stage.value} of {stock.instrument_id} is PASS with a missing feature: "
+            f"{', '.join(missing)}"
         )
     return FunnelEvaluation(
         stage=stage,
@@ -1215,37 +1155,39 @@ def _evaluation(
     )
 
 
-def _result(
-    name: str, value: Decimal, unit: str, stock: _Stock, context: _Context
-) -> ComputedNumericResult:
-    return ComputedNumericResult(
-        feature_name=name,
-        value=quantize_contract_value(value),
-        unit=unit,
-        instrument_id=stock.instrument_id,
-        calculation_run_id=context.run.calculation_run_id,
-        dataset_manifest_id=context.run.dataset_manifest_hash,
-        setup_version=context.setup.setup_version,
-        as_of=context.as_of,
-    )
+type _Recorder = Callable[[str, Decimal | None, str], Decimal | None]
 
 
-def _append(
-    values: list[ComputedNumericResult],
-    missing: list[str],
-    name: str,
-    value: Decimal | None,
-    unit: str,
-    stock: _Stock,
-    context: _Context,
-) -> Decimal | None:
-    """Record a computed value, or its name as missing; returns the quantized value."""
-    if value is None:
-        missing.append(name)
-        return None
-    result = _result(name, value, unit, stock, context)
-    values.append(result)
-    return result.value
+def _recorder(
+    stock: _Stock, context: _Context
+) -> tuple[list[ComputedNumericResult], list[str], _Recorder]:
+    """A stage's value and missing lists and the recorder bound to them, `stock` and `context`.
+
+    `record(name, value, unit)` stamps a computed value with its run, dataset, setup and cutoff
+    provenance and quantizes it once, or names it in `missing` when it is None; it returns the
+    quantized value.
+    """
+    values: list[ComputedNumericResult] = []
+    missing: list[str] = []
+
+    def record(name: str, value: Decimal | None, unit: str) -> Decimal | None:
+        if value is None:
+            missing.append(name)
+            return None
+        result = ComputedNumericResult(
+            feature_name=name,
+            value=quantize_contract_value(value),
+            unit=unit,
+            instrument_id=stock.instrument_id,
+            calculation_run_id=context.run.calculation_run_id,
+            dataset_manifest_id=context.run.dataset_manifest_hash,
+            setup_version=context.setup.setup_version,
+            as_of=context.as_of,
+        )
+        values.append(result)
+        return result.value
+
+    return values, missing, record
 
 
 def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, CanonicalValue]:
@@ -1273,7 +1215,7 @@ def _optional_text(value: Decimal | None) -> str | None:
     return None if value is None else canonical_numeric_text(value)
 
 
-def _known(value: Decimal | None) -> Decimal:
+def _known[T](value: T | None) -> T:
     if value is None:
         raise ContractError("a ranked value cannot be unknown")
     return value

@@ -398,7 +398,8 @@ class FunnelEvaluation:
     """One stage of one instrument: status, reason, computed values and applied thresholds.
 
     `values` carry only what could be computed; the names of what could not are in
-    `missing`. An UNKNOWN status always names at least one missing feature.
+    `missing`. An UNKNOWN status always names at least one missing feature, and a PASS
+    status names nothing missing.
     """
 
     stage: Stage
