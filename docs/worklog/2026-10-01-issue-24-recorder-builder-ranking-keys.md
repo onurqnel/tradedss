@@ -393,6 +393,16 @@ session did not capture.
 | after Review 2's fixes: `make … check`, `timeout 900`; `make … LOAD_ENV=: test`, `timeout 600` | 0; 0 | `All checks passed!`, `187 files already formatted`, `Success: no issues found in 87 source files`, the web check; `833 passed, 103 skipped in 56.10s` |
 | after Review 2's fixes: `uv --directory <repo> lock --check --offline`; `git diff --check`; `git diff --exit-code -- tests/reference/golden_master.py`; `git diff --stat` | 0; 0; 0; 0 | `Resolved 34 packages in 0.91ms`; no output; no output; `docs/worklog.md`, `funnel.py` and `types.py` only |
 | after Review 2's fixes: `docker compose … ps -a db`; `… up -d --wait --wait-timeout 60 db`; the count; `SWING_REQUIRE_DATABASE=1 make … test` (background), `timeout 900`; the count; `docker compose … stop db`; `… ps -a db` | 0; 0; 0; 0; 0; 0; 0 | `Exited (0) 35 minutes ago`; `Healthy`; `0`; `936 passed in 225.62s`; `0`; `Stopped`; `Exited (0)`, the state it was found in |
+| after Review 2's last edit of this entry, before the commits: `make … check`, `timeout 900`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; a trailing-space grep over the four changed files | 0; 0; 1; 1 | `All checks passed!`, `187 files already formatted`, `Success: no issues found in 87 source files`; no output; nothing printed (the sides differ); no match |
+| `git worktree remove --force <scratchpad>/wt-head`; `git worktree prune` | 0; 0 | the repository is the only worktree |
+| `git fetch origin`; `git rev-parse HEAD origin/main` (before the commits) | 0; 0 | both `38f6d20fdae812ab608a8449656bdac7b6a58744` |
+| (owner's ask) `git commit` ×2: the code (`funnel.py`, `types.py`); this entry and its index row | 0; 0 | `d05c1da`; `8199a86` |
+| (owner's ask) `git push origin main` | 0 | `38f6d20..8199a86  main -> main` |
+| `gh run list --branch main` (polled until the run appeared); `gh run watch 36938691509 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log`, the result lines | 0; 0; 0; 0 | run 36938691509 on `8199a86`; `completed success 8199a861315382d4005a3a232e76ede6d477ed6d`; `All checks passed!`, `187 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `833 passed, 103 skipped in 52.55s` |
+| the closing comment: a scan for `passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad` and agent ids, before and after the corrections; an accuracy verifier and a hygiene verifier, two agents in parallel | 0; 0; completed; completed | no hit, twice; every count, commit and CI claim held, and its corrections were made before posting: `38f6d20` for "HEAD" three times, the HEAD twins stated per behaviour, "Review 2" and the fallback's dropped bar, "No ADR section" moved out of the owner decisions, "reachable", the fallback gap and CR5 added to Left open, and four optional wordings; clean |
+| (owner's ask) `gh issue close 24 --reason completed --comment …`; `gh issue view 24 --json state,stateReason,closedAt,comments`; the posted body against the checked draft | 0; 0; 0 | `Closed issue onurqnel/swing-trade#24`; `CLOSED COMPLETED 2026-10-01T23:16:05Z`, the comment `issuecomment-5942519565`; equal |
+| the M2-09 row of `docs/design/06-mvp-scope.md` set to `closed` (an editor edit), its Blocked-by cell `#22, #23` kept | – | M2-10 (#25) is the first open row |
+| after this record's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; a trailing-space grep over this entry and `docs/design/06-mvp-scope.md` | 0; 0; 1 | the five check lines with `187 files already formatted`; no output; no match |
 
 ## Not done
 
@@ -446,8 +456,14 @@ session did not capture.
   file changed.
 - **`docs/agents/issue-tracker.md`,** the setup file the code-review skill expects: not created.
   The tracker is GitHub through `gh`, and adding the file is a tooling decision outside #24.
-- **Commit, push, closing #24 and flipping the M2-09 row:** not done. Each happens only on the
-  owner's ask.
+- **Committed, pushed and closed on the owner's ask (part B of Review 2's prompt):**
+  - Two commits were pushed as `38f6d20..8199a86`, and CI run 36938691509 is green:
+    - `d05c1da`, the code;
+    - `8199a86`, this entry and its index row.
+  - #24 is closed as completed with a summary comment, checked for accuracy and hygiene before
+    posting.
+  - The work-order row M2-09 reads closed in the commit that holds these lines. That commit's
+    own push and CI run are not recorded here.
 - **The shell's `VIRTUAL_ENV`:** not changed. `uv` ignores it with a warning, and the shell profile
   is the owner's.
 - **`ponytail:` markers:** none added. The tracked diff counts 0, and this entry's matches are its

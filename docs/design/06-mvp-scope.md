@@ -67,7 +67,7 @@ The files to read per area are in the
 | M2-06 | [#20](https://github.com/onurqnel/swing-trade/issues/20) a full tie of two bar revisions refused; a membership's `valid_to` edge pinned | closed | – |
 | M2-07 | [#22](https://github.com/onurqnel/swing-trade/issues/22) funnel check orders and the per-stage value and missing order pinned | closed | – |
 | M2-08 | [#23](https://github.com/onurqnel/swing-trade/issues/23) each setup rule reports its own thresholds | closed | – |
-| M2-09 | [#24](https://github.com/onurqnel/swing-trade/issues/24) a bound funnel value recorder; both evaluation invariants in the builder | open | #22, #23 |
+| M2-09 | [#24](https://github.com/onurqnel/swing-trade/issues/24) a bound funnel value recorder; both evaluation invariants in the builder | closed | #22, #23 |
 | M2-10 | [#25](https://github.com/onurqnel/swing-trade/issues/25) a value-level leader rule sharing the three-way cut with `evaluate_sectors` | open | #24 |
 | M2-11 | [#26](https://github.com/onurqnel/swing-trade/issues/26) a value-level stage-5 verdict rule | open | #22, #24 |
 | M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | open | – |
