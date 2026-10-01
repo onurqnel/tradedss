@@ -76,3 +76,4 @@ run they belong to. The current setup guide is in
 | 2026-09-30 | [Issue #19: the stage-1 sector cut UNKNOWN (`sector_cut_unknown`) and migration 0007](worklog/2026-09-30-issue-19-sector-cut-unknown.md) |
 | 2026-09-30 | [Issue #20: the full revision tie refused in `select_bars` and the membership `valid_to` edge pinned](worklog/2026-09-30-issue-20-revision-tie-and-valid-to.md) |
 | 2026-10-01 | [Issues #22–#33 placed in the work order as M2-07 to M2-18, milestone M2, priority tags and native blocked-by links](worklog/2026-10-01-arch-issues-placed.md) |
+| 2026-10-01 | [Issue #22: the funnel's unpinned check orders and the value insertion order pinned](worklog/2026-10-01-issue-22-funnel-check-order-pins.md); `make check` 0, `make LOAD_ENV=: test` 0 (830 passed, 103 skipped), `SWING_REQUIRE_DATABASE=1 make test` 0 (933 passed), `uv lock --check --offline` 0, `git diff --check` 0 |
