@@ -364,6 +364,13 @@ in the Exit column marks a status the session did not capture.
 | Review 2: `git worktree remove --force <scratchpad>/wt-head`; `git worktree prune`; `git worktree list` | 0; 0; 0 | –; –; only `/home/onur/git/swing-trade e748e84 [main]` |
 | Review 2: `git diff -- tests/reference/golden_master.py`; `git status --porcelain`; `git fetch origin`; `git rev-parse HEAD origin/main` | 0; 0; 0; 0 | empty; the five #25 files; up to date; both `e748e8484b74a6a0656a4df76cbc323114f10da2` |
 | after this entry's last edit of Review 2, this row included: `make … check`, `timeout 900`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; a trailing-space grep over the five changed files; `grep -c 'ponytail:'` on this entry | 0; 0; 1; 1; 0 | `All checks passed!`, `188 files already formatted`, `Success: no issues found in 87 source files`, the web check; no output; nothing printed (the two sides differ); no match; `4`, each the entry's own mention of the search or the marker |
+| (owner's ask, part B) `git add` and `git commit -F` ×2: the code, its tests and the README; this entry and its index row | 0; 0; 0; 0 | `4f63aad`; `1b9e2bb` |
+| (owner's ask) `git push origin main`; `git rev-parse HEAD origin/main` | 0; 0 | `e748e84..1b9e2bb  main -> main`; both `1b9e2bbdf8ab6fe445fadab4e6e72e4bd75080cb` |
+| `gh run list --branch main` (polled twice until the run appeared); `gh run watch 37060784904 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log`, the result lines | 0; 0; 0; 0 | run 37060784904 on `1b9e2bb`; `completed success 1b9e2bbdf8ab6fe445fadab4e6e72e4bd75080cb`; `All checks passed!`, `188 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `849 passed, 103 skipped in 29.53s` |
+| the closing comment: a grep for `passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad` and agent ids, before and after the corrections; an accuracy verifier and a hygiene verifier (workflow `wf_89aef1c0-6dd`, two agents in parallel) | 1; 1; completed; completed | no hit, twice; one must-fix taken (L10's mutant had been killed by L6 alone, not a suite survivor) and three precision items taken (the model's sources and two seeds, the control's 38 of 116 after L10 and L11, the sweep's three targeted variants and the grid); no hygiene defect |
+| (owner's ask) `gh issue close 25 --reason completed --comment …`; `gh issue view 25 --json state,stateReason,closedAt,comments`; the posted body against the checked draft | 0; 0; 0 | `Closed issue onurqnel/swing-trade#25`; `CLOSED COMPLETED 2026-10-02T20:33:01Z`, one comment; equal |
+| the M2-10 row of `docs/design/06-mvp-scope.md` set to `closed` (an editor edit), its Blocked-by cell `#24` kept | – | M2-11 (#26) is the first open row |
+| after this record's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; a trailing-space grep over this entry and `docs/design/06-mvp-scope.md` | 0; 0; 1 | the five check lines with `188 files already formatted`; no output; no match |
 
 ## Not done
 
@@ -437,8 +444,14 @@ in the Exit column marks a status the session did not capture.
   the protocol's order cannot be restored.
 - **`docs/agents/issue-tracker.md`,** the setup file the code-review skill expects: not created.
   The tracker is GitHub through `gh`, and adding the file is a tooling decision outside #25.
-- **Commit, push, closing #25 and the M2-10 work-order row:** not done, because each runs only on
-  the owner's ask.
+- **Committed, pushed and closed on the owner's ask (part B of Review 2's prompt):**
+  - Two commits were pushed as `e748e84..1b9e2bb`, and CI run 37060784904 is green:
+    - `4f63aad`, the code, its tests and the README;
+    - `1b9e2bb`, this entry and its index row.
+  - #25 is closed as completed with a summary comment, checked for accuracy and hygiene before
+    posting.
+  - The work-order row M2-10 reads closed in the commit that holds these lines. That commit's
+    own push and CI run are not recorded here.
 - **The shell's `VIRTUAL_ENV`:** not changed. `uv` ignores it with a warning, and the shell profile
   is the owner's.
 - **`ponytail:` markers:** none added. `git diff HEAD` counts 0. This entry's own matches are its
