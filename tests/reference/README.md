@@ -109,7 +109,21 @@ The files and what each pins (a file can appear under more than one bullet):
   the stage-1 list; the canonical document sorts thresholds by name. A second
   case reaches that edge, which the fixture does not: without SYN-A1's one
   membership, its stages 1 and 2 are UNKNOWN `sector_membership_unknown` with
-  no thresholds and its stage 5 is UNKNOWN `prior_stage_unknown`.
+  no thresholds and its stage 5 is UNKNOWN `prior_stage_unknown`. Since #25
+  the hand-built cases reach stage 2 on values alone (`evaluate_leaders` over
+  `LeaderValues`, with no bars or sessions; L1 to L8 of the issue, the
+  owner's L9 and the review's L10 and L11): the strict leader count, where
+  the member at position `count` leads, under the shipped `ceil` and a
+  `floor` variant; the undecided band with one and with two unknown relative
+  returns; the instrument-id tie, with the verdicts in input order; a missing
+  proxy against missing bars; the cut checked before the trend chain, with a
+  known failure winning over an unknown; the trend-chain equalities; the
+  eight-decimal quantize of the compared values; the count taken over every
+  member, known or not; and a known relative return under a missing proxy
+  return, never PASS. Their expected values are hand arithmetic from ADR
+  "Leader cut" and "Status precedence", design 03 stage 2 (the strict
+  `C > SMA50 > SMA200`) and decimal-v1 (the eight-decimal quantize) on the
+  issue's cases, the owner's L9 and the review's L10 and L11.
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed
@@ -327,7 +341,9 @@ The files and what each pins (a file can appear under more than one bullet):
   - `test_daily_funnel_robustness.py` and `test_daily_funnel.py`: a split
     known exactly at the cutoff, effective on the cutoff session or on the
     first listed session, a difference equal to the tolerance, and a display
-    limit of 0
+    limit of 0; since #25, on values alone at `evaluate_leaders`, the leader
+    count's edge (position `count` leads, `count + 1` does not) and the
+    equalities `C = SMA50` and `SMA50 = SMA200`, which fail the trend chain
   - `test_reclaim.py` and `test_sessions.py`: ABOVE at `P − ε` and LOST at
     `P + ε` unchanged, a stage-6 cutoff equal to the snapshot's `as_of`, the
     split window's three edges, the `intervals` block rendered with 5 expected

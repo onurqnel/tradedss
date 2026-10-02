@@ -26,6 +26,8 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.funnel import (
     DailyInputs,
+    LeaderValues,
+    LeaderVerdict,
     RankingRecord,
     RunIdentity,
     SectorValues,
@@ -33,12 +35,13 @@ from swing.calculation.funnel import (
     candidate_snapshot_hash,
     corporate_action_status,
     evaluate_daily,
+    evaluate_leaders,
     evaluate_sectors,
     rank_candidates,
 )
 from swing.calculation.numeric import MarketDecimalText, canonical_numeric_text
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
-from swing.calculation.setup import SetupDefinition
+from swing.calculation.setup import CountRounding, SetupDefinition
 from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
@@ -932,6 +935,303 @@ def test_unknown_sectors_take_the_slots_after_a_passing_sector_not_its_rank(
     assert _cut(with_b["S-A"]) == _selected(1)
     assert _cut(with_b["S-B"]) == CUT_UNKNOWN
     assert {_cut(with_b[s]) for s in ("S-U1", "S-U2")} == {PROXY_MISSING}
+
+
+# Stage 2 on values alone (issue #25): `evaluate_leaders` decides the leader cut and the trend
+# chain from one sector's computed member values, with no bars or sessions. Every expected value
+# is hand arithmetic from ADR "Leader cut" (count = ceil(0.20 x n) over the sector's members,
+# ranked by relative return descending, then instrument_id; with u unknown members, positions
+# at most count - u lead, positions beyond count do not, and those between are UNKNOWN
+# leader_cut_unknown), the shipped share 0.20, ceil and SMA windows 50 and 200, ADR "Status
+# precedence" (FAIL over UNKNOWN; check order cut, close vs SMA50, SMA50 vs SMA200), design 03
+# stage 2 (C > SMA50 > SMA200, both strict) and ADR decimal-v1 (the eight-decimal quantize, L9).
+
+
+def _leader(
+    instrument_id: str,
+    relative: str | None,
+    *,
+    close: str = "11",
+    sma_fast: str = "10",
+    sma_slow: str | None = "9",
+) -> LeaderValues:
+    """One member's stage-2 values; unstated ones pass the trend chain, 11 > 10 > 9 (issue #25)."""
+    return LeaderValues(
+        instrument_id=instrument_id,
+        relative_return=None if relative is None else Decimal(relative),
+        close=Decimal(close),
+        sma_fast=Decimal(sma_fast),
+        sma_slow=None if sma_slow is None else Decimal(sma_slow),
+    )
+
+
+def _nine_members(*unknown: str) -> list[LeaderValues]:
+    """M-1 .. M-9 with relative returns 0.09 down to 0.01; the named members' are unknown."""
+    return [
+        _leader(f"M-{n}", None if f"M-{n}" in unknown else f"0.0{10 - n}") for n in range(1, 10)
+    ]
+
+
+def _leads(position: int, count: int) -> LeaderVerdict:
+    return LeaderVerdict(
+        status=StageStatus.PASS, reason_code=None, position=position, count=count, in_band=False
+    )
+
+
+def _below(position: int, count: int) -> LeaderVerdict:
+    return LeaderVerdict(
+        status=StageStatus.FAIL,
+        reason_code=ReasonCode.LEADER_BELOW_CUT,
+        position=position,
+        count=count,
+        in_band=False,
+    )
+
+
+def _band(position: int, count: int) -> LeaderVerdict:
+    return LeaderVerdict(
+        status=StageStatus.UNKNOWN,
+        reason_code=ReasonCode.LEADER_CUT_UNKNOWN,
+        position=position,
+        count=count,
+        in_band=True,
+    )
+
+
+def _unranked(reason: ReasonCode, count: int) -> LeaderVerdict:
+    return LeaderVerdict(
+        status=StageStatus.UNKNOWN, reason_code=reason, position=None, count=count, in_band=False
+    )
+
+
+def test_the_leader_count_is_strict_and_position_count_leads(setup: SetupDefinition) -> None:
+    """L1: nine members, 0.20 x 9 = 1.80, ceil 2. M-1 and M-2 at positions 1 and 2 lead, M-3 ..
+    M-9 at 3 .. 9 are below the cut, and none lies in the band: position 2 = count leads, so the
+    cut is `position > count`, not `>=`."""
+    assert evaluate_leaders(_nine_members(), setup) == (
+        _leads(1, 2),
+        _leads(2, 2),
+        *(_below(position, 2) for position in range(3, 10)),
+    )
+
+
+def test_one_unknown_relative_return_leaves_the_last_slot_undecided(
+    setup: SetupDefinition,
+) -> None:
+    """L2: M-2 unknown. Known 8, u 1, and the count stays ceil(0.20 x 9) = 2, since every member
+    counts. M-1 at 1: 1 + 1 <= 2 leads. M-3 at 2: 2 <= 2 < 2 + 1 is UNKNOWN leader_cut_unknown in
+    the band. M-4 .. M-9 at 3 .. 8 are below the cut. M-2 is UNKNOWN bars_missing, with no
+    position and outside the band."""
+    assert evaluate_leaders(_nine_members("M-2"), setup) == (
+        _leads(1, 2),
+        _unranked(ReasonCode.BARS_MISSING, 2),
+        _band(2, 2),
+        *(_below(position, 2) for position in range(3, 9)),
+    )
+
+
+def test_two_unknown_relative_returns_leave_no_decided_leader(setup: SetupDefinition) -> None:
+    """L3: M-2 and M-3 unknown, u 2, so count - u is 0. M-1 at 1 and M-4 at 2 are UNKNOWN
+    leader_cut_unknown; M-5 .. M-9 at 3 .. 7 are below the cut."""
+    assert evaluate_leaders(_nine_members("M-2", "M-3"), setup) == (
+        _band(1, 2),
+        _unranked(ReasonCode.BARS_MISSING, 2),
+        _unranked(ReasonCode.BARS_MISSING, 2),
+        _band(2, 2),
+        *(_below(position, 2) for position in range(3, 8)),
+    )
+
+
+def test_a_tie_goes_to_the_smaller_instrument_id_and_verdicts_keep_the_input_order(
+    setup: SetupDefinition,
+) -> None:
+    """L4: B-2 and A-9 both 0.05; 0.20 x 2 = 0.40, ceil 1. A-9 sorts first by instrument_id and
+    leads at position 1, B-2 at position 2 is below the cut; the verdicts come back in input
+    order, B-2's first."""
+    assert evaluate_leaders([_leader("B-2", "0.05"), _leader("A-9", "0.05")], setup) == (
+        _below(2, 1),
+        _leads(1, 1),
+    )
+
+
+@pytest.mark.parametrize(
+    ("members", "rounding", "count"),
+    [
+        pytest.param(5, CountRounding.CEIL, 1, id="5-members-1.00"),
+        pytest.param(6, CountRounding.CEIL, 2, id="6-members-1.20-ceil"),
+        pytest.param(6, CountRounding.FLOOR, 1, id="6-members-1.20-floor"),
+        pytest.param(11, CountRounding.CEIL, 3, id="11-members-2.20"),
+    ],
+)
+def test_the_leader_count_rounds_share_times_members_as_the_rule_names(
+    setup: SetupDefinition, members: int, rounding: CountRounding, count: int
+) -> None:
+    """L5: n members with relative returns from n hundredths down to 0.01. 0.20 x 5 = 1.00 is 1;
+    0.20 x 6 = 1.20 is 2 under the shipped ceil and 1 under a leader rule naming floor;
+    0.20 x 11 = 2.20 is 3. The member at position count leads, the one at count + 1 is below the
+    cut."""
+    variant = replace(setup, leader=replace(setup.leader, count_rounding=rounding))
+    values = [_leader(f"M-{n}", f"0.{members + 1 - n:02d}") for n in range(1, members + 1)]
+    verdicts = evaluate_leaders(values, variant)
+    assert {verdict.count for verdict in verdicts} == {count}
+    assert verdicts[count - 1] == _leads(count, count)
+    assert verdicts[count] == _below(count + 1, count)
+
+
+def test_an_unknown_relative_return_names_the_missing_proxy_or_the_missing_bars(
+    setup: SetupDefinition,
+) -> None:
+    """L6: three members without a relative return; 0.20 x 3 = 0.60, ceil 1. With the sector's
+    proxy return unknown each is UNKNOWN sector_proxy_missing, otherwise bars_missing; none has a
+    position or lies in the band."""
+    values = [_leader(f"P-{n}", None) for n in range(1, 4)]
+    proxy_missing = evaluate_leaders(values, setup, sector_return_missing=True)
+    assert proxy_missing == (_unranked(ReasonCode.SECTOR_PROXY_MISSING, 1),) * 3
+    assert evaluate_leaders(values, setup) == (_unranked(ReasonCode.BARS_MISSING, 1),) * 3
+
+
+def test_the_cut_is_checked_before_the_trend_chain_and_a_known_failure_wins(
+    setup: SetupDefinition,
+) -> None:
+    """L7: the check order is the cut, close vs SMA50, SMA50 vs SMA200; FAIL wins over UNKNOWN."""
+    # L2's M-3 in the band with close 10 = SMA fast 10: the trend fails and the band stays (the
+    # producer still names leader_status)
+    banded = _nine_members("M-2")
+    banded[2] = _leader("M-3", "0.07", close="10")
+    assert evaluate_leaders(banded, setup)[2] == LeaderVerdict(
+        status=StageStatus.FAIL,
+        reason_code=ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50,
+        position=2,
+        count=2,
+        in_band=True,
+    )
+    # L1's M-3 below the cut with close 9 < SMA fast 10: the cut is the first check, as fixture
+    # SYN-A5 pins through evaluate_daily
+    falling = _nine_members()
+    falling[2] = _leader("M-3", "0.07", close="9")
+    assert evaluate_leaders(falling, setup)[2] == _below(3, 2)
+    # a sector's only member, at position 1 of ceil(0.20 x 1) = 1, with SMA slow unknown
+    assert evaluate_leaders([_leader("S-1", "0.05", sma_slow=None)], setup) == (
+        LeaderVerdict(
+            status=StageStatus.UNKNOWN,
+            reason_code=ReasonCode.BARS_MISSING,
+            position=1,
+            count=1,
+            in_band=False,
+        ),
+    )
+    # L1's M-3 below the cut with SMA slow unknown: the known failure outranks the unknown
+    partial = _nine_members()
+    partial[2] = _leader("M-3", "0.07", sma_slow=None)
+    assert evaluate_leaders(partial, setup)[2] == _below(3, 2)
+
+
+@pytest.mark.parametrize(
+    ("close", "sma_fast", "sma_slow", "status", "reason"),
+    [
+        pytest.param(
+            "10.00",
+            "10.00",
+            "8.50",
+            StageStatus.FAIL,
+            ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50,
+            id="close-equals-sma50",
+        ),
+        pytest.param(
+            "11",
+            "10",
+            "10",
+            StageStatus.FAIL,
+            ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200,
+            id="sma50-equals-sma200",
+        ),
+        pytest.param(
+            "10.00000001", "10", "9.99999999", StageStatus.PASS, None, id="one-quantum-above-each"
+        ),
+    ],
+)
+def test_the_trend_chain_is_strict_on_values_alone(
+    setup: SetupDefinition,
+    close: str,
+    sma_fast: str,
+    sma_slow: str,
+    status: StageStatus,
+    reason: ReasonCode | None,
+) -> None:
+    """L8: design 03 stage 2 "with C > SMA50 > SMA200", both strict. One member: count
+    ceil(0.20 x 1) = 1, position 1, relative 0.05, so the cut passes and the chain decides. These
+    are the T-CLOSE and T-SMA cases of the boundaries file on values alone; eight decimals
+    survive the quantize."""
+    member = _leader("T-1", "0.05", close=close, sma_fast=sma_fast, sma_slow=sma_slow)
+    assert evaluate_leaders([member], setup) == (
+        LeaderVerdict(status=status, reason_code=reason, position=1, count=1, in_band=False),
+    )
+
+
+def test_the_rule_compares_eight_decimal_contract_values(setup: SetupDefinition) -> None:
+    """L9 (owner decision of 2026-10-02): the rule quantizes the values it is given (issue #25 In
+    scope; ADR decimal-v1: filtering and ranking use the eight-decimal values). A close of
+    10.000000004 is 10.00000000 = SMA fast 10, so the trend fails. Relative returns 0.050000004
+    (B-1) and 0.050000001 (A-1) are both 0.05000000 and tie, so A-1 leads by instrument_id
+    (0.20 x 2 = 0.40, ceil 1). Compared unquantized, both outcomes would flip."""
+    assert evaluate_leaders([_leader("Q-1", "0.05", close="10.000000004")], setup) == (
+        LeaderVerdict(
+            status=StageStatus.FAIL,
+            reason_code=ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50,
+            position=1,
+            count=1,
+            in_band=False,
+        ),
+    )
+    tied = [_leader("B-1", "0.050000004"), _leader("A-1", "0.050000001")]
+    assert evaluate_leaders(tied, setup) == (_below(2, 1), _leads(1, 1))
+
+
+def test_the_leader_count_is_taken_over_every_member_known_or_not(
+    setup: SetupDefinition,
+) -> None:
+    """L10 (review 2 of 2026-10-02): six members, M-2 and M-3 unknown. The count is
+    ceil(0.20 x 6) = ceil(1.20) = 2 over all six members, not ceil(0.20 x 4) = 1 over the four
+    known. M-1 at 1 and M-4 at 2: 1 + 2 and 2 + 2 exceed 2, so both lie in the band; M-5 at 3 and
+    M-6 at 4 are below the cut. Over the known members alone M-4 would be below a cut of 1."""
+    six = [_leader(f"M-{n}", None if n in (2, 3) else f"0.0{7 - n}") for n in range(1, 7)]
+    assert evaluate_leaders(six, setup) == (
+        _band(1, 2),
+        _unranked(ReasonCode.BARS_MISSING, 2),
+        _unranked(ReasonCode.BARS_MISSING, 2),
+        _band(2, 2),
+        _below(3, 2),
+        _below(4, 2),
+    )
+
+
+def test_a_known_relative_return_under_a_missing_proxy_return_is_never_pass(
+    setup: SetupDefinition,
+) -> None:
+    """L11 (owner decision 5 of 2026-10-02): the public rule can receive known relative returns
+    with the sector's proxy return unknown, which evaluate_daily never produces. The members are
+    ranked and cut as in L2, but sector_proxy_missing is set first: M-1 at position 1 and M-3 in
+    the band are UNKNOWN sector_proxy_missing, never PASS, and M-3 keeps in_band; M-4 .. M-9 at
+    3 .. 8 are below the cut, a known failure winning over the unknown."""
+    flagged = evaluate_leaders(_nine_members("M-2"), setup, sector_return_missing=True)
+    assert flagged == (
+        LeaderVerdict(
+            status=StageStatus.UNKNOWN,
+            reason_code=ReasonCode.SECTOR_PROXY_MISSING,
+            position=1,
+            count=2,
+            in_band=False,
+        ),
+        _unranked(ReasonCode.SECTOR_PROXY_MISSING, 2),
+        LeaderVerdict(
+            status=StageStatus.UNKNOWN,
+            reason_code=ReasonCode.SECTOR_PROXY_MISSING,
+            position=2,
+            count=2,
+            in_band=True,
+        ),
+        *(_below(position, 2) for position in range(3, 9)),
+    )
 
 
 def _record(instrument_id: str, rs: str, rel: str, width: str, liquidity: str) -> RankingRecord:

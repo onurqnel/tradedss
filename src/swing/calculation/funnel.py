@@ -155,6 +155,41 @@ class SectorValues:
 
 @final
 @dataclass(frozen=True, slots=True)
+class LeaderValues:
+    """Computed stage-2 inputs of one sector member before the leader rule is applied.
+
+    `relative_return` is the member's return minus its sector proxy's over the rule's return
+    window, None when either is unknown; `sma_fast` and `sma_slow` are the averages of the rule's
+    two windows. Values may be unquantized: the rule quantizes them (decimal-v1).
+    """
+
+    instrument_id: str
+    relative_return: Decimal | None
+    close: Decimal | None
+    sma_fast: Decimal | None
+    sma_slow: Decimal | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class LeaderVerdict:
+    """The stage-2 outcome of one member, with what the producer records beside it.
+
+    `position` is the member's place among those with a known relative return (None without
+    one) and `count` the sector's leader count. `in_band` is whether the member lies in the
+    undecided band `count - u < position <= count`; it stays True when the trend chain then fails
+    the member.
+    """
+
+    status: StageStatus
+    reason_code: ReasonCode | None
+    position: int | None
+    count: int
+    in_band: bool
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class RankingRecord:
     """A stage-5 survivor with its four ranking keys (design 01), all contract values."""
 
@@ -446,7 +481,8 @@ def evaluate_sectors(
     still qualify and could outrank it when its RS20 is unknown, greater, or equal with a
     smaller sector id; with `u` such sectors the passing sector is selected when
     `p + u <= max_sectors`, UNKNOWN `SECTOR_CUT_UNKNOWN` when `p <= max_sectors < p + u`, and
-    FAIL `SECTOR_BEYOND_CAP` when `p > max_sectors` (#19, ADR "Pre-feed decision round").
+    FAIL `SECTOR_BEYOND_CAP` when `p > max_sectors` (#19, ADR "Pre-feed decision round"): the
+    three-way cut `_cut_status`, shared with `evaluate_leaders`, which counts its own `u` (#25).
     `selection_rank` is `p`, the position among the sectors passing at the cutoff; an UNKNOWN
     sector that could outrank a selected one does not lower it. An UNKNOWN sector keeps its
     own reason and is never selected.
@@ -499,9 +535,10 @@ def evaluate_sectors(
     decided: dict[str, SectorEvaluation] = {}
     for position, evaluation in enumerate(qualified, start=1):
         ahead = sum(1 for other in undecided if _could_outrank(other, evaluation))
-        if position + ahead <= rule.max_sectors:
+        cut = _cut_status(position, ahead, rule.max_sectors)
+        if cut is StageStatus.PASS:
             decided[evaluation.sector] = replace(evaluation, selected=True, selection_rank=position)
-        elif position <= rule.max_sectors:
+        elif cut is StageStatus.UNKNOWN:
             decided[evaluation.sector] = replace(
                 evaluation, status=StageStatus.UNKNOWN, reason_code=ReasonCode.SECTOR_CUT_UNKNOWN
             )
@@ -566,6 +603,73 @@ def _evaluate_membership(
 # --- stage 2: leader ---------------------------------------------------------------------------
 
 
+def evaluate_leaders(
+    values: Iterable[LeaderValues], setup: SetupDefinition, *, sector_return_missing: bool = False
+) -> tuple[LeaderVerdict, ...]:
+    """Apply the stage-2 rule to one sector's members; one verdict per member, in input order.
+
+    A leader is in the top `share` by relative return, with close > SMA fast > SMA slow.
+    `count = share × n` over all n members, rounded as the rule names (`ceil` in the shipped
+    file); the members with a known relative return are ranked by it descending, then instrument
+    id (position `p`). With `u` members whose relative return is unknown, `p` leads when
+    `p + u <= count`, is UNKNOWN `LEADER_CUT_UNKNOWN` in the band when `p <= count < p + u`, and
+    FAIL `LEADER_BELOW_CUT` when `p > count`: the three-way cut `evaluate_sectors` shares (ADR
+    "Leader cut"). The trend comparisons are strict. A known failure wins over an unknown one,
+    and the reason is the first failing check in the order cut, close vs SMA fast, SMA fast vs
+    SMA slow, else the first unknown one: `SECTOR_PROXY_MISSING` when `sector_return_missing`
+    (set first, as the producer finds it, so a member is never PASS then), `BARS_MISSING` for an
+    unknown relative return, `LEADER_CUT_UNKNOWN`, `BARS_MISSING` for an unknown close or SMA
+    (ADR "Status precedence"). The cut, the tie-break and the trend comparisons are exact on the
+    eight-decimal contract values (decimal-v1); the ranking key negates the quantized relative
+    return under the caller's context, as `evaluate_sectors` and `rank_candidates` do (#25
+    decision 2, inherited unchanged).
+    """
+    rule = setup.leader
+    members = tuple(values)
+    relatives = {
+        member.instrument_id: _optional_contract_value(member.relative_return) for member in members
+    }
+    known = sorted(
+        (instrument_id for instrument_id, value in relatives.items() if value is not None),
+        key=lambda instrument_id: (-_known(relatives[instrument_id]), instrument_id),
+    )
+    unknown_count = len(members) - len(known)
+    count = _leader_count(rule.share, len(members), rule.count_rounding)
+    positions = {instrument_id: position for position, instrument_id in enumerate(known, start=1)}
+    verdicts: list[LeaderVerdict] = []
+    for member in members:
+        fail: ReasonCode | None = None
+        unknown = ReasonCode.SECTOR_PROXY_MISSING if sector_return_missing else None
+        position: int | None = None
+        in_band = False
+        if relatives[member.instrument_id] is None:
+            unknown = unknown or ReasonCode.BARS_MISSING
+        else:
+            position = positions[member.instrument_id]
+            cut = _cut_status(position, unknown_count, count)
+            if cut is StageStatus.FAIL:
+                fail = ReasonCode.LEADER_BELOW_CUT
+            elif cut is StageStatus.UNKNOWN:
+                in_band = True
+                unknown = unknown or ReasonCode.LEADER_CUT_UNKNOWN
+        close = _optional_contract_value(member.close)
+        sma_fast = _optional_contract_value(member.sma_fast)
+        sma_slow = _optional_contract_value(member.sma_slow)
+        if close is not None and sma_fast is not None and close <= sma_fast:
+            fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50
+        if sma_fast is not None and sma_slow is not None and sma_fast <= sma_slow:
+            fail = fail or ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200
+        if close is None or sma_fast is None or sma_slow is None:
+            unknown = unknown or ReasonCode.BARS_MISSING
+        status, reason = _status(fail, unknown)
+        verdicts.append(
+            LeaderVerdict(
+                status=status, reason_code=reason, position=position, count=count, in_band=in_band
+            )
+        )
+    return tuple(verdicts)
+
+
 def _evaluate_leaders(
     members: Sequence[_Stock], proxy_returns: Mapping[str, AlignedSeries], context: _Context
 ) -> dict[str, _StageOutcome]:
@@ -593,54 +697,48 @@ def _evaluate_leaders(
     thresholds = rule.thresholds()
     for sector, group in groups.items():
         sector_return = _window_return(proxy_returns.get(sector, ()), rule.return_window)
-        relatives: dict[str, Decimal | None] = {}
-        returns: dict[str, Decimal | None] = {}
+        returns: list[Decimal | None] = []
+        computed: list[LeaderValues] = []
         for stock in group:
             own = _window_return(stock.returns, rule.return_window)
-            returns[stock.instrument_id] = own
-            if own is None or sector_return is None:
-                relatives[stock.instrument_id] = None
-            else:
+            returns.append(own)
+            relative_return = None
+            if own is not None and sector_return is not None:
                 with numeric_localcontext():
-                    relatives[stock.instrument_id] = quantize_contract_value(own - sector_return)
-        known = sorted(
-            (stock_id for stock_id, value in relatives.items() if value is not None),
-            key=lambda stock_id: (-_known(relatives[stock_id]), stock_id),
+                    relative_return = own - sector_return
+            computed.append(
+                LeaderValues(
+                    instrument_id=stock.instrument_id,
+                    relative_return=relative_return,
+                    close=_last_close(stock.levels),
+                    sma_fast=_sma(stock.levels, rule.sma_fast),
+                    sma_slow=_sma(stock.levels, rule.sma_slow),
+                )
+            )
+        verdicts = evaluate_leaders(
+            computed, context.setup, sector_return_missing=sector_return is None
         )
-        unknown_count = len(group) - len(known)
-        count = _leader_count(rule.share, len(group), rule.count_rounding)
-        positions = {stock_id: position for position, stock_id in enumerate(known, start=1)}
-        for stock in group:
+        for stock, own, item, verdict in zip(group, returns, computed, verdicts, strict=True):
             values, missing, record = _recorder(stock, context)
-            fail: ReasonCode | None = None
-            unknown: ReasonCode | None = None
-            record(return_name, returns[stock.instrument_id], UNIT_RATIO)
-            if record(f"sector_{return_name}", sector_return, UNIT_RATIO) is None:
-                unknown = ReasonCode.SECTOR_PROXY_MISSING
-            relative = record(relative_name, relatives[stock.instrument_id], UNIT_RATIO)
-            if relative is None:
-                unknown = unknown or ReasonCode.BARS_MISSING
-            else:
-                position = positions[stock.instrument_id]
-                record("leader_rank", Decimal(position), UNIT_RANK)
-                if position > count:
-                    fail = ReasonCode.LEADER_BELOW_CUT
-                elif position > count - unknown_count:
-                    missing.append(MISSING_LEADER_STATUS)
-                    unknown = unknown or ReasonCode.LEADER_CUT_UNKNOWN
-            record("leader_count", Decimal(count), UNIT_COUNT)
-            close = record("close", _last_close(stock.levels), UNIT_PRICE)
-            sma_fast = record(f"sma_{rule.sma_fast}", _sma(stock.levels, rule.sma_fast), UNIT_PRICE)
-            sma_slow = record(f"sma_{rule.sma_slow}", _sma(stock.levels, rule.sma_slow), UNIT_PRICE)
-            if close is not None and sma_fast is not None and close <= sma_fast:
-                fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50
-            if sma_fast is not None and sma_slow is not None and sma_fast <= sma_slow:
-                fail = fail or ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200
-            if close is None or sma_fast is None or sma_slow is None:
-                unknown = unknown or ReasonCode.BARS_MISSING
+            record(return_name, own, UNIT_RATIO)
+            record(f"sector_{return_name}", sector_return, UNIT_RATIO)
+            relative = record(relative_name, item.relative_return, UNIT_RATIO)
+            if verdict.position is not None:
+                record("leader_rank", Decimal(verdict.position), UNIT_RANK)
+            if verdict.in_band:
+                missing.append(MISSING_LEADER_STATUS)
+            record("leader_count", Decimal(verdict.count), UNIT_COUNT)
+            record("close", item.close, UNIT_PRICE)
+            record(f"sma_{rule.sma_fast}", item.sma_fast, UNIT_PRICE)
+            record(f"sma_{rule.sma_slow}", item.sma_slow, UNIT_PRICE)
             results[stock.instrument_id] = _StageOutcome(
                 _evaluation(
-                    Stage.LEADER, stock, _status(fail, unknown), values, thresholds, missing
+                    Stage.LEADER,
+                    stock,
+                    (verdict.status, verdict.reason_code),
+                    values,
+                    thresholds,
+                    missing,
                 ),
                 relative,
             )
@@ -1119,6 +1217,18 @@ def _status(
     return StageStatus.PASS, None
 
 
+def _cut_status(position: int, unknown_ahead: int, cap: int) -> StageStatus:
+    """The three-way cut of stages 1 and 2 at a cap counted strictly: PASS when
+    `position + unknown_ahead <= cap`, UNKNOWN when `position <= cap < position + unknown_ahead`,
+    FAIL when `position > cap`. Each caller counts its own `unknown_ahead` and maps the outcome to
+    its own reason codes (ADR "Leader cut"; "Stage-1 sector cut UNKNOWN")."""
+    if position > cap:
+        return StageStatus.FAIL
+    if position + unknown_ahead > cap:
+        return StageStatus.UNKNOWN
+    return StageStatus.PASS
+
+
 def _evaluation(
     stage: Stage,
     stock: _Stock,
@@ -1213,6 +1323,10 @@ def _text_list(values: Iterable[str]) -> list[CanonicalValue]:
 
 def _optional_text(value: Decimal | None) -> str | None:
     return None if value is None else canonical_numeric_text(value)
+
+
+def _optional_contract_value(value: Decimal | None) -> Decimal | None:
+    return None if value is None else quantize_contract_value(value)
 
 
 def _known[T](value: T | None) -> T:
