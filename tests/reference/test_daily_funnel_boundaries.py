@@ -873,8 +873,8 @@ def test_stage_5_reports_prior_and_corporate_action_unknowns_before_the_next_ses
     # of the full list, and the stage 1-4 outcomes are asserted. Stage 5 names the expiry missing in
     # every case and reports the earlier unknown first. `missing` is asserted as a set under issue
     # #20's rule (V1 above), which issue #22 makes binding: no design or ADR text fixes its order.
-    # Where `bars_missing` ranks among these is not pinned: issue #26 decides it (owner decision of
-    # 2026-10-01).
+    # A missing stage-5 feature (`bars_missing`) ranks after these unknowns: S6 of
+    # `test_daily_funnel.py` pins that on values (issue #26, owner decision 1 of 2026-10-02).
     inputs = replace(_pivot_only(*memberships), sessions=SESSIONS[:200], corporate_actions=actions)
     result = evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
     assert result.next_session_date is None
