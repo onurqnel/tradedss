@@ -123,7 +123,29 @@ The files and what each pins (a file can appear under more than one bullet):
   return, never PASS. Their expected values are hand arithmetic from ADR
   "Leader cut" and "Status precedence", design 03 stage 2 (the strict
   `C > SMA50 > SMA200`) and decimal-v1 (the eight-decimal quantize) on the
-  issue's cases, the owner's L9 and the review's L10 and L11.
+  issue's cases, the owner's L9 and the review's L10 and L11. Since #26 they
+  reach stage 5 on values alone too (`setup_verdict` over the statuses of
+  stages 1-4, the pivot distance, whether a feature was recorded missing, the
+  `SplitCheck` and whether a next session is listed; S1 to S6 of the issue, the
+  owner's S7 and S8 and the asserts its second review added to S1 to S6): pivot
+  distance 0.03 passes and 0.03000001 fails, at the eight-decimal value, with
+  the half-even tie 0.030000005 passing, 0.030000006 failing and a distance of
+  0 passing; the maximum taken from the setup (0.04 passes under a maximum of
+  0.05); the stage's check order, with each of stages 1 to 4 counting, a known
+  failure winning over every unknown and a missing feature as the last unknown;
+  a split check whose status and reason disagree refused; and an unknown
+  distance never PASS. Four fixture cases pin stage 5 through `evaluate_daily`:
+  SYN-A1 with a split pending for the next session is FAIL `split_pending` and
+  off the watchlist; SYN-A1 under an ATR window of 249 with one old
+  split-adjusted bar dropped is UNKNOWN `bars_missing` with only `atr_249` and
+  `epsilon` missing; under a maximum pivot distance of 0.0045 SYN-A2 is FAIL
+  `close_too_far_below_pivot` while SYN-A1 still qualifies; and under an
+  accumulation minimum of 0.60 SYN-A1 fails stage 4 alone and is FAIL
+  `prior_stage_failed`. Their expected values are hand arithmetic from ADR
+  "Status precedence", "Split status", "Cutoff and expiry" and "Gap rule",
+  design 03 stages 4 and 5 and decimal-v1, on the check order issue #26 states
+  and the owner's decisions 1 and 3; the two variant-threshold cases start from
+  the distances and accumulation ratios the fixture tests already pin by hand.
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed
@@ -337,7 +359,10 @@ The files and what each pins (a file can appear under more than one bullet):
     member of sector W), base width before both ratios and a failed prior
     stage before the pivot distance (S3-ALL), and the inherited and
     corporate-action unknowns before the missing next session (S5-PIVOT on a
-    session list ending at the cutoff)
+    session list ending at the cutoff); since #26 pivot distance 0.03 and the
+    stage-5 precedence are also pinned on values alone at `setup_verdict` in
+    `test_daily_funnel.py`, with the nearest value on the other side (0.03000001
+    fails)
   - `test_daily_funnel_robustness.py` and `test_daily_funnel.py`: a split
     known exactly at the cutoff, effective on the cutoff session or on the
     first listed session, a difference equal to the tolerance, and a display
@@ -391,7 +416,7 @@ it checks.
 | Check | Tests |
 |---|---|
 | Return, ATR and dollar volume against hand-computed OHLCV examples | `test_daily_features.py`, `test_daily_funnel.py`; the independently documented examples: `test_fixture_reference_examples.py` |
-| Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | Daily rules: `test_daily_funnel.py` (total-return R60 of SYN-A7, the resolved SYN-A6 split, unresolved and pending split cases) on the demo fixtures; intraday veto: `test_reclaim.py` (a split learned late invalidates the frozen setup, a dividend never gates) |
+| Price-basis consistency on split and dividend examples: split-adjusted, total-return and raw dollar volume stay distinct, and an unresolved split cannot trigger | Daily rules: `test_daily_funnel.py` (total-return R60 of SYN-A7, the resolved SYN-A6 split, unresolved and pending split cases, and since #26 a split pending for the next session that keeps SYN-A1 off the watchlist through `evaluate_daily`) on the demo fixtures; intraday veto: `test_reclaim.py` (a split learned late invalidates the frozen setup, a dividend never gates) |
 | Holiday, early close (13:00), DST and open-bar behaviour: 13 / 7 / 0 closed 30-minute intervals derived from the versioned calendar | The calendar, the DST boundaries and the rejected ambiguous and non-existent local times: `test_session_calendar_v1_contract.py`; the counts from the session bounds, the DST rows of the fixture list, the open snapshot and delayed data: `test_sessions.py`, `test_aggregation.py`, `test_reclaim.py`; a holiday on the expiry date and minutes outside the listed session, none of which triggers: `test_reclaim.py` |
 | Appending future data never changes a past result | Pinned daily evaluation: `test_daily_funnel.py` (next-session bars and the SYN-B1 correction leave the canonical document byte-identical); end to end: `test_mvp_acceptance.py` (the correction appended after the record); the counter-check that only a later cutoff sees the 5.01 bar: `test_daily_funnel.py`, `test_mvp_acceptance.py` |
 | A later correction never changes a replay under the old manifest | Replay contract: `test_replay.py` (the correction stored after the record is not in it); end to end: `test_mvp_acceptance.py` (the correction in the database and the archive; original evidence removed is `non_reproducible`) |

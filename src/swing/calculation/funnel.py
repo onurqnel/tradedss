@@ -4,7 +4,10 @@
 it receives every bar revision it may consider, the ordered session list, point-in-time
 sector memberships, the corporate actions known so far, the typed setup definition, the
 information cutoff `as_of` and the run identity, and returns an immutable
-`CandidateSnapshot`. It reads no clock, file, database or network.
+`CandidateSnapshot`. It reads no clock, file, database or network. Beside it, the rules a
+stage applies to its inputs are public and testable without the engine: `evaluate_sectors`
+(stage 1), `evaluate_leaders` (stage 2), `corporate_action_status` and `setup_verdict`
+(stage 5) and `rank_candidates` (the watchlist order).
 
 Rules implemented (docs/design/03-funnel-and-reclaim.md; owner decisions of 2026-09-11 in
 the ADR): windows are the last n sessions of the session list and a missing session bar
@@ -930,6 +933,55 @@ def corporate_action_status(
     return SplitCheck(status, reason, len(in_window), before_window)
 
 
+def setup_verdict(
+    prior: Sequence[StageStatus],
+    distance: Decimal | None,
+    *,
+    feature_missing: bool,
+    split: SplitCheck,
+    next_session_known: bool,
+    setup: SetupDefinition,
+) -> tuple[StageStatus, ReasonCode | None]:
+    """Apply the stage-5 rule to computed values; the (status, reason) pair of one stock.
+
+    `prior` holds the statuses of stages 1-4, `distance` the pivot distance `(P - C) / P` or None,
+    `feature_missing` whether the stage recorded one of its features missing, and `split` the
+    result of `corporate_action_status`. The checks run in the stage's fixed order, the one issue
+    #26 states: a FAIL among the prior stages (`PRIOR_STAGE_FAILED`), else an UNKNOWN one
+    (`PRIOR_STAGE_UNKNOWN`); a distance above `max_pivot_distance` (`CLOSE_TOO_FAR_BELOW_PIVOT`,
+    design 03 "at most 3% below the top of the base"), compared at its eight-decimal contract
+    value (decimal-v1); the split check's FAIL or UNKNOWN reason; no next session
+    (`NEXT_SESSION_UNKNOWN`); last, a missing feature (`BARS_MISSING`, #26 decision 1). A known
+    failure wins over every unknown, and the first of each kind is reported (ADR "Status
+    precedence"). Two inputs `evaluate_daily` never produces (#26 decision 3): a split check whose
+    status and reason disagree raises `ContractError`, and an unknown distance with no feature
+    recorded missing still counts as a missing feature, so it is never PASS.
+    """
+    if (split.status is StageStatus.PASS) != (split.reason_code is None):
+        raise ContractError(
+            f"split check {split.status} with reason {split.reason_code}: "
+            "a PASS carries no reason, a FAIL or UNKNOWN one"
+        )
+    fail: ReasonCode | None = None
+    unknown: ReasonCode | None = None
+    if any(status is StageStatus.FAIL for status in prior):
+        fail = ReasonCode.PRIOR_STAGE_FAILED
+    elif any(status is StageStatus.UNKNOWN for status in prior):
+        unknown = ReasonCode.PRIOR_STAGE_UNKNOWN
+    quantized = _optional_contract_value(distance)
+    if quantized is not None and quantized > setup.setup.max_pivot_distance:
+        fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
+    if split.status is StageStatus.UNKNOWN:
+        unknown = unknown or split.reason_code
+    elif split.status is StageStatus.FAIL:
+        fail = fail or split.reason_code
+    if not next_session_known:
+        unknown = unknown or ReasonCode.NEXT_SESSION_UNKNOWN
+    if feature_missing or quantized is None:
+        unknown = unknown or ReasonCode.BARS_MISSING
+    return _status(fail, unknown)
+
+
 def _evaluate_setup(
     stock: _Stock,
     prior: Sequence[FunnelEvaluation],
@@ -941,14 +993,11 @@ def _evaluate_setup(
 ) -> tuple[FunnelEvaluation, _SetupValues | None]:
     rule = context.setup.setup
     values, missing, record = _recorder(stock, context)
-    fail: ReasonCode | None = None
-    unknown: ReasonCode | None = None
-    if any(e.status is StageStatus.FAIL for e in prior):
-        fail = ReasonCode.PRIOR_STAGE_FAILED
-    elif any(e.status is StageStatus.UNKNOWN for e in prior):
+    statuses = tuple(e.status for e in prior)
+    if StageStatus.UNKNOWN in statuses and StageStatus.FAIL not in statuses:
         missing.append(MISSING_PRIOR_STAGES)
-        unknown = ReasonCode.PRIOR_STAGE_UNKNOWN
 
+    missing_before_features = len(missing)
     base = window(stock.levels, rule.base_window)
     pivot = record("pivot", None if base is None else max(b.high for b in base), UNIT_PRICE)
     boundary = record(
@@ -967,8 +1016,7 @@ def _evaluate_setup(
         with numeric_localcontext():
             distance_value = (pivot - close) / pivot
     distance = record("pivot_distance", distance_value, UNIT_RATIO)
-    if distance is not None and distance > rule.max_pivot_distance:
-        fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
+    feature_missing = len(missing) > missing_before_features
 
     check = corporate_action_status(
         actions,
@@ -984,22 +1032,21 @@ def _evaluate_setup(
     if check.status is not StageStatus.UNKNOWN:
         resolved = Decimal(1 if check.status is StageStatus.PASS else 0)
     record("split_resolved", resolved, UNIT_FLAG)
-    if check.status is StageStatus.UNKNOWN:
-        unknown = unknown or check.reason_code
-    elif check.status is StageStatus.FAIL:
-        fail = fail or check.reason_code
     if actions is not None:
         record("splits_checked", Decimal(check.checked), UNIT_COUNT)
         record("splits_before_window", Decimal(check.before_window), UNIT_COUNT)
     if next_session is None:
         missing.append(MISSING_EXPIRES_AT)
-        unknown = unknown or ReasonCode.NEXT_SESSION_UNKNOWN
-    if missing and unknown is None:
-        unknown = ReasonCode.BARS_MISSING
-    thresholds = rule.thresholds()
-    evaluation = _evaluation(
-        Stage.SETUP, stock, _status(fail, unknown), values, thresholds, missing
+    decided = setup_verdict(
+        statuses,
+        distance,
+        feature_missing=feature_missing,
+        split=check,
+        next_session_known=next_session is not None,
+        setup=context.setup,
     )
+    thresholds = rule.thresholds()
+    evaluation = _evaluation(Stage.SETUP, stock, decided, values, thresholds, missing)
     frozen = None
     if (
         evaluation.status is StageStatus.PASS

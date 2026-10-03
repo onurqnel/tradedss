@@ -31,6 +31,7 @@ from swing.calculation.funnel import (
     RankingRecord,
     RunIdentity,
     SectorValues,
+    SplitCheck,
     candidate_snapshot_document,
     candidate_snapshot_hash,
     corporate_action_status,
@@ -38,6 +39,7 @@ from swing.calculation.funnel import (
     evaluate_leaders,
     evaluate_sectors,
     rank_candidates,
+    setup_verdict,
 )
 from swing.calculation.numeric import MarketDecimalText, canonical_numeric_text
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
@@ -792,6 +794,139 @@ def test_no_corporate_action_input_makes_stage_5_unknown(
     assert _counts(blind, Stage.SETUP) == (0, 7, 2)
 
 
+def test_a_split_pending_for_the_next_session_keeps_the_stock_off_the_watchlist(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # Stage 5's split FAIL gate through evaluate_daily (R1 of issue #24's review, placed in #26 by
+    # the owner on 2026-10-02). SYN-A1 passes every stage at the documented cutoff
+    # (test_setup_stage_and_frozen_setups) and here gets a 2-for-1 split known on 2026-08-21,
+    # before the cutoff, and effective on 2026-08-28: after the cutoff session 2026-08-27 and on
+    # the next session (test_the_cutoff_session_and_the_next_session_follow_the_session_list).
+    # ADR "Split status": such a split is FAIL split_pending, and a FAIL is reported (ADR "Status
+    # precedence"). split_resolved is a flag (ADR "Daily funnel", unit flag) whose 1 for a
+    # resolved split test_setup_stage_and_frozen_setups pins on SYN-A6 (its inline hand check of
+    # the two closes); a pending split is not resolved, so it records 0, the value owner decision
+    # 4 of issue #26 names for this pin and that #24's review (R1) found unpinned. Nothing is
+    # missing, and the pinned watchlist [SYN-A1, SYN-A2] loses SYN-A1. A pin of current behaviour,
+    # green from the start.
+    assert inputs.corporate_actions is not None
+    pending = replace(
+        _split(date(2026, 8, 28), datetime(2026, 8, 21, 21, 0, tzinfo=UTC)), instrument_id="SYN-A1"
+    )
+    snapshot = evaluate_daily(
+        replace(inputs, corporate_actions=(*inputs.corporate_actions, pending)),
+        setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1.status, a1.reason_code) == (StageStatus.FAIL, ReasonCode.SPLIT_PENDING)
+    assert _value(a1, "split_resolved") == "0.00000000"
+    assert a1.missing == ()
+    assert [row.instrument_id for row in snapshot.watchlist] == ["SYN-A2"]
+
+
+def test_a_missing_stage_5_feature_alone_makes_stage_5_unknown_bars_missing(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # The stage-5 fallback through evaluate_daily, with a missing stage-5 feature as the only
+    # unknown (owner decision 5 of issue #26, 2026-10-02). Under the shipped windows a missing
+    # stage-5 feature leaves stage 3 unknown or failed first (issue #24's worklog), so the case
+    # widens the setup's ATR window to 249, as the leader-count case varies the leader rule, and
+    # drops SYN-A1's split-adjusted bar of session index 39, 220 sessions before the cutoff at
+    # index 259 (2025-10-10 in fixtures/demo/sessions.csv). By hand: ATR249 takes the last 249
+    # true ranges, the bars of index 10..259, so the gap makes atr_249 and the epsilon derived
+    # from it UNKNOWN (ADR "Gap rule"); pivot, boundary, close and pivot distance use the
+    # 20-session base. Stages 1-4 use windows of at most 200 sessions (SMA200: index 60..259) and
+    # 259 history sessions are at least 200, so SYN-A1 passes them as at the documented cutoff; it
+    # has no split, and the next session is listed. The missing features are stage 5's only
+    # unknown: UNKNOWN bars_missing (ADR "Status precedence"; the last unknown, #26 decision 1),
+    # naming atr_249 and epsilon, asserted as a set under issue #20's rule, which issue #22 makes
+    # binding (#26 decision 6), and the watchlist keeps SYN-A2 alone. A pin of current behaviour,
+    # green from the start.
+    dropped = inputs.sessions[259 - 220]
+    assert dropped.session_date == date(2025, 10, 10)
+    bars = tuple(
+        bar
+        for bar in inputs.bars
+        if not (
+            bar.key.instrument_id == "SYN-A1"
+            and bar.key.price_basis is PriceBasis.SPLIT_ADJUSTED
+            and bar.key.interval_start == dropped.open_at
+        )
+    )
+    wide_atr = replace(setup, setup=replace(setup.setup, atr_window=249))
+    snapshot = evaluate_daily(replace(inputs, bars=bars), wide_atr, as_of=AS_OF, run=RUN)
+    for stage in (
+        Stage.UNIVERSE,
+        Stage.SECTOR,
+        Stage.LEADER,
+        Stage.CONSOLIDATION,
+        Stage.ACCUMULATION,
+    ):
+        assert _evaluation(snapshot, stage, "SYN-A1").status is StageStatus.PASS, stage
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1.status, a1.reason_code) == (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING)
+    assert set(a1.missing) == {"atr_249", "epsilon"}
+    assert [row.instrument_id for row in snapshot.watchlist] == ["SYN-A2"]
+
+
+def test_a_close_too_far_below_the_pivot_fails_stage_5_and_leaves_the_watchlist(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # Stage 5's distance failure through evaluate_daily (F-1 of issue #26's Review 2, placed here
+    # by the owner on 2026-10-03): until now no test made the engine report
+    # close_too_far_below_pivot, so the distance and the setup that the stage-5 body hands the
+    # rule were pinned on the passing side only. The case lowers the setup's maximum pivot
+    # distance to 0.0045, as the fallback case above widens the ATR window. By hand, from the
+    # distances test_setup_stage_and_frozen_setups pins at the documented cutoff: SYN-A1's
+    # 0.00400000 is at most 0.0045 and still qualifies; SYN-A2's 0.00455789 is above it and fails
+    # stage 5 close_too_far_below_pivot (design 03 stage 5, "close at most ... below the top of
+    # the base"). Both pass stages 1-4 as before, nothing is missing, and the pinned watchlist
+    # [SYN-A1, SYN-A2] loses SYN-A2. A pin of current behaviour, green from the start.
+    tight = replace(setup, setup=replace(setup.setup, max_pivot_distance=Decimal("0.0045")))
+    snapshot = evaluate_daily(inputs, tight, as_of=AS_OF, run=RUN)
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert _value(a1, "pivot_distance") == "0.00400000"
+    assert (a1.status, a1.reason_code) == (StageStatus.PASS, None)
+    a2 = _evaluation(snapshot, Stage.SETUP, "SYN-A2")
+    assert _value(a2, "pivot_distance") == "0.00455789"
+    assert (a2.status, a2.reason_code) == (StageStatus.FAIL, ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT)
+    assert a2.missing == ()
+    assert [row.instrument_id for row in snapshot.watchlist] == ["SYN-A1"]
+
+
+def test_a_failed_stage_4_alone_fails_stage_5_and_leaves_the_watchlist(
+    inputs: DailyInputs, setup: SetupDefinition
+) -> None:
+    # Stage 4 as a gate of stage 5 through evaluate_daily (F-2 of issue #26's Review 2, placed here
+    # by the owner on 2026-10-03): no fixture stock fails stage 4 alone, so until now stage 4 could
+    # drop out of the statuses stage 5 reads with every test green. The case raises the
+    # accumulation minimum to 0.60. By hand, from the ratios test_accumulation_values pins:
+    # SYN-A1's 0.57007503 is below 0.60 and fails stage 4 accumulation_below_min, while SYN-A2's
+    # 0.61379808 still passes (design 03 stage 4, U/(U+D) at least the minimum). SYN-A1 passes the
+    # universe and stages 1-3 as at the documented cutoff, and its pivot distance 0.00400000 is
+    # within 3%, so the failed prior stage is stage 5's only failing check: FAIL prior_stage_failed
+    # with nothing missing (ADR "Status precedence": stage 5 requires stages 1-4 PASS), and the
+    # pinned watchlist [SYN-A1, SYN-A2] loses SYN-A1. A pin of current behaviour, green from the
+    # start.
+    strict = replace(setup, accumulation=replace(setup.accumulation, min_ratio=Decimal("0.60")))
+    snapshot = evaluate_daily(inputs, strict, as_of=AS_OF, run=RUN)
+    for stage in (Stage.UNIVERSE, Stage.SECTOR, Stage.LEADER, Stage.CONSOLIDATION):
+        assert _evaluation(snapshot, stage, "SYN-A1").status is StageStatus.PASS, stage
+    stage_four = _evaluation(snapshot, Stage.ACCUMULATION, "SYN-A1")
+    assert _value(stage_four, "accumulation_ratio_20") == "0.57007503"
+    assert (stage_four.status, stage_four.reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.ACCUMULATION_BELOW_MIN,
+    )
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1.status, a1.reason_code) == (StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
+    assert a1.missing == ()
+    assert _evaluation(snapshot, Stage.SETUP, "SYN-A2").status is StageStatus.PASS
+    assert [row.instrument_id for row in snapshot.watchlist] == ["SYN-A2"]
+
+
 # --- hand-built unit cases ---------------------------------------------------------------
 
 
@@ -1384,3 +1519,233 @@ def test_split_resolution_pending_and_unknown_cases() -> None:
     # no input at all
     status, reason = check(None, resolved_raw, adjusted)
     assert (status, reason) == (StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN)
+
+
+# Stage 5 on values alone (issue #26): `setup_verdict` decides the stage from the statuses of
+# stages 1-4, the pivot distance, whether a stage-5 feature was recorded missing, the split check
+# and whether a next session is listed, with no bars or sessions. Every expected value is hand
+# arithmetic from ADR "Status precedence" (a known failure wins over an unknown; within each, the
+# first check in the stage's fixed order) on the order issue #26 states (In scope: the prior
+# stages, the pivot distance, the split check, the next session, and a missing feature last, owner
+# decision 1 of 2026-10-02), design 03 stage 5 ("close at most 3% below the top of the base", the
+# shipped max_pivot_distance 0.03), ADR "Split status" and "Cutoff and expiry", and ADR decimal-v1
+# (the eight-decimal quantize, S1). Each case starts from one passing base and changes only what
+# it names.
+
+PRIOR_PASS = (StageStatus.PASS,) * 4
+STAGE_1_FAILS = (StageStatus.FAIL, StageStatus.PASS, StageStatus.PASS, StageStatus.PASS)
+STAGE_2_FAILS = (StageStatus.PASS, StageStatus.FAIL, StageStatus.PASS, StageStatus.PASS)
+STAGE_2_UNKNOWN = (StageStatus.PASS, StageStatus.UNKNOWN, StageStatus.PASS, StageStatus.PASS)
+STAGE_3_UNKNOWN = (StageStatus.PASS, StageStatus.PASS, StageStatus.UNKNOWN, StageStatus.PASS)
+STAGE_4_FAILS = (StageStatus.PASS, StageStatus.PASS, StageStatus.PASS, StageStatus.FAIL)
+STAGE_4_UNKNOWN = (StageStatus.PASS, StageStatus.PASS, StageStatus.PASS, StageStatus.UNKNOWN)
+STAGE_1_FAILS_STAGE_2_UNKNOWN = (
+    StageStatus.FAIL,
+    StageStatus.UNKNOWN,
+    StageStatus.PASS,
+    StageStatus.PASS,
+)
+SPLIT_RESOLVED = SplitCheck(StageStatus.PASS, None, 0, 0)
+PASSED = (StageStatus.PASS, None)
+TOO_FAR = (StageStatus.FAIL, ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT)
+UNKNOWN_BARS = (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING)
+
+
+def _verdict(
+    setup: SetupDefinition,
+    *,
+    prior: tuple[StageStatus, ...] = PRIOR_PASS,
+    distance: str | None = "0.01",
+    feature_missing: bool = False,
+    split: SplitCheck = SPLIT_RESOLVED,
+    next_session_known: bool = True,
+) -> tuple[StageStatus, ReasonCode | None]:
+    """Stage 5 from the passing base of issue #26: stages 1-4 PASS, distance 0.01, no feature
+    recorded missing, a resolved split check and a listed next session."""
+    return setup_verdict(
+        prior,
+        None if distance is None else Decimal(distance),
+        feature_missing=feature_missing,
+        split=split,
+        next_session_known=next_session_known,
+        setup=setup,
+    )
+
+
+def test_a_pivot_distance_of_exactly_three_percent_qualifies_on_values_alone(
+    setup: SetupDefinition,
+) -> None:
+    """S1: "close at most 3% below the top of the base" with the maximum 0.03. A distance of 0.03
+    is not above it and passes; 0.03000001, one eight-decimal unit above, fails
+    close_too_far_below_pivot; 0.030000004 is 0.03000000 at eight decimals (its ninth digit 4 is
+    below half under ROUND_HALF_EVEN) and passes. An unknown distance with a missing feature is
+    UNKNOWN bars_missing. Added by the review of 2026-10-03: the tie 0.030000005 rounds to the
+    even 0.03000000 and passes, and 0.030000006 is 0.03000001 and fails (decimal-v1,
+    ROUND_HALF_EVEN); a close at the pivot, distance 0, passes; and the maximum is the setup's own,
+    so under a maximum of 0.05 a distance of 0.04 passes and 0.05000001 fails."""
+    assert _verdict(setup, distance="0.03") == PASSED
+    assert _verdict(setup, distance="0.03000001") == TOO_FAR
+    assert _verdict(setup, distance="0.030000004") == PASSED
+    assert _verdict(setup, distance=None, feature_missing=True) == UNKNOWN_BARS
+    assert _verdict(setup, distance="0.030000005") == PASSED
+    assert _verdict(setup, distance="0.030000006") == TOO_FAR
+    assert _verdict(setup, distance="0") == PASSED
+    wider = replace(setup, setup=replace(setup.setup, max_pivot_distance=Decimal("0.05")))
+    assert _verdict(wider, distance="0.04") == PASSED
+    assert _verdict(wider, distance="0.05000001") == TOO_FAR
+
+
+def test_a_failed_prior_stage_comes_first_and_a_known_failure_outranks_an_unknown_one(
+    setup: SetupDefinition,
+) -> None:
+    """S2: stage 5 requires stages 1-4 PASS, its first check. Stage 2 FAIL with distance 0.05 >
+    0.03 is FAIL prior_stage_failed, reported before the distance. Stage 2 UNKNOWN with distance
+    0.05 is FAIL close_too_far_below_pivot: a known failure outranks the unknown prior stage. Stage
+    2 UNKNOWN with the base's 0.01 is UNKNOWN prior_stage_unknown. Added by the review of
+    2026-10-03: the later stages count the same way, stage 4 FAIL with distance 0.05 being
+    prior_stage_failed and stage 3 or stage 4 UNKNOWN prior_stage_unknown; and stage 1 FAIL beside
+    stage 2 UNKNOWN is FAIL prior_stage_failed, the known failure outranking the unknown stage."""
+    assert _verdict(setup, prior=STAGE_2_FAILS, distance="0.05") == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+    assert _verdict(setup, prior=STAGE_2_UNKNOWN, distance="0.05") == TOO_FAR
+    assert _verdict(setup, prior=STAGE_2_UNKNOWN) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.PRIOR_STAGE_UNKNOWN,
+    )
+    assert _verdict(setup, prior=STAGE_4_FAILS, distance="0.05") == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+    for later_unknown in (STAGE_3_UNKNOWN, STAGE_4_UNKNOWN):
+        assert _verdict(setup, prior=later_unknown) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.PRIOR_STAGE_UNKNOWN,
+        ), later_unknown
+    assert _verdict(setup, prior=STAGE_1_FAILS_STAGE_2_UNKNOWN) == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+
+
+def test_a_failed_split_check_fails_stage_5_after_the_pivot_distance(
+    setup: SetupDefinition,
+) -> None:
+    """S3: ADR "Split status": an unresolved split fails stage 5 split_unresolved and a split
+    pending for the next session split_pending. The split check follows the pivot distance, so
+    with distance 0.05 as well the distance's failure is the one reported. Added by the review of
+    2026-10-03: the split's failure is a known failure too, so it outranks an unknown prior stage,
+    a missing next session and a missing feature (ADR "Status precedence")."""
+    unresolved = SplitCheck(StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED, 1, 0)
+    assert _verdict(setup, split=unresolved) == (StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED)
+    assert _verdict(setup, split=unresolved, distance="0.05") == TOO_FAR
+    pending = SplitCheck(StageStatus.FAIL, ReasonCode.SPLIT_PENDING, 0, 0)
+    assert _verdict(setup, split=pending) == (StageStatus.FAIL, ReasonCode.SPLIT_PENDING)
+    split_fails = (StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED)
+    assert _verdict(setup, split=unresolved, prior=STAGE_2_UNKNOWN) == split_fails
+    assert _verdict(setup, split=unresolved, next_session_known=False) == split_fails
+    assert _verdict(setup, split=unresolved, feature_missing=True) == split_fails
+
+
+def test_an_unknown_split_check_follows_the_prior_stages_and_yields_to_a_failure(
+    setup: SetupDefinition,
+) -> None:
+    """S4: without a corporate-action source the split check is UNKNOWN corporate_actions_unknown
+    (ADR "Split status"). With stage 2 UNKNOWN as well, the prior stages come first and
+    prior_stage_unknown is reported; with distance 0.05 as well, the known failure outranks the
+    unknown split. Added by the review of 2026-10-03: with stage 1 FAIL as well, the failed prior
+    stage outranks the unknown split too."""
+    blind = SplitCheck(StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN, 0, 0)
+    assert _verdict(setup, split=blind) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.CORPORATE_ACTIONS_UNKNOWN,
+    )
+    assert _verdict(setup, split=blind, prior=STAGE_2_UNKNOWN) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.PRIOR_STAGE_UNKNOWN,
+    )
+    assert _verdict(setup, split=blind, distance="0.05") == TOO_FAR
+    assert _verdict(setup, split=blind, prior=STAGE_1_FAILS) == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+
+
+def test_the_split_check_comes_before_the_next_session(setup: SetupDefinition) -> None:
+    """S5: without a next listed session stage 5 has no expiry and is UNKNOWN
+    next_session_unknown (ADR "Cutoff and expiry"). A split check that could not run for lack of
+    bars, UNKNOWN bars_missing, precedes the next-session check and is the one reported. Added by
+    the review of 2026-10-03: a known failure outranks the missing next session, distance 0.05
+    giving FAIL close_too_far_below_pivot and stage 1 FAIL prior_stage_failed (ADR "Status
+    precedence")."""
+    assert _verdict(setup, next_session_known=False) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.NEXT_SESSION_UNKNOWN,
+    )
+    unchecked = SplitCheck(StageStatus.UNKNOWN, ReasonCode.BARS_MISSING, 1, 0)
+    assert _verdict(setup, next_session_known=False, split=unchecked) == UNKNOWN_BARS
+    assert _verdict(setup, next_session_known=False, distance="0.05") == TOO_FAR
+    assert _verdict(setup, next_session_known=False, prior=STAGE_1_FAILS) == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+
+
+def test_a_missing_feature_is_the_last_unknown_and_never_outranks_a_failure(
+    setup: SetupDefinition,
+) -> None:
+    """S6: a stage-5 feature recorded missing makes the stage UNKNOWN bars_missing, whether the
+    distance is unknown or known (a missing epsilon, say). It is the last check (owner decision
+    1), so a missing next session is reported first, with the distance known or, as for a missing
+    pivot behind a missing expiry (the issue's open point 1), unknown; and a known failure, stage
+    1 FAIL or the distance 0.05, outranks it. Added by the review of 2026-10-03: stage 1 FAIL
+    outranks it with the distance unknown as well."""
+    assert _verdict(setup, feature_missing=True, distance=None) == UNKNOWN_BARS
+    assert _verdict(setup, feature_missing=True) == UNKNOWN_BARS
+    assert _verdict(setup, feature_missing=True, next_session_known=False) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.NEXT_SESSION_UNKNOWN,
+    )
+    assert _verdict(setup, feature_missing=True, distance=None, next_session_known=False) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.NEXT_SESSION_UNKNOWN,
+    )
+    assert _verdict(setup, feature_missing=True, prior=STAGE_1_FAILS) == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+    assert _verdict(setup, feature_missing=True, distance="0.05") == TOO_FAR
+    assert _verdict(setup, feature_missing=True, distance=None, prior=STAGE_1_FAILS) == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+
+
+@pytest.mark.parametrize(
+    "split",
+    [
+        pytest.param(SplitCheck(StageStatus.FAIL, None, 0, 0), id="fail-without-reason"),
+        pytest.param(SplitCheck(StageStatus.UNKNOWN, None, 0, 0), id="unknown-without-reason"),
+        pytest.param(
+            SplitCheck(StageStatus.PASS, ReasonCode.SPLIT_PENDING, 0, 0), id="pass-with-reason"
+        ),
+    ],
+)
+def test_a_split_check_whose_status_and_reason_disagree_is_refused(
+    setup: SetupDefinition, split: SplitCheck
+) -> None:
+    """S7 (owner decision 3 of issue #26, 2026-10-02): the public rule can receive a split check
+    that evaluate_daily never produces. A FAIL or UNKNOWN check without a reason would leave stage
+    5 PASS on a failed or undetermined split, and a PASS check with a reason contradicts itself;
+    each is refused."""
+    with pytest.raises(ContractError, match="split check"):
+        _verdict(setup, split=split)
+
+
+def test_an_unknown_pivot_distance_is_never_pass(setup: SetupDefinition) -> None:
+    """S8 (owner decision 3 of issue #26, 2026-10-02): an unknown distance with no feature recorded
+    missing, which evaluate_daily never produces (a None distance always names pivot_distance), is
+    still a missing component: UNKNOWN bars_missing, never PASS (ADR "Status precedence"; design
+    03, "Neither missing data nor an unvalidated LLM claim can produce a passing result")."""
+    assert _verdict(setup, distance=None) == UNKNOWN_BARS
