@@ -69,7 +69,7 @@ The files to read per area are in the
 | M2-08 | [#23](https://github.com/onurqnel/swing-trade/issues/23) each setup rule reports its own thresholds | closed | – |
 | M2-09 | [#24](https://github.com/onurqnel/swing-trade/issues/24) a bound funnel value recorder; both evaluation invariants in the builder | closed | #22, #23 |
 | M2-10 | [#25](https://github.com/onurqnel/swing-trade/issues/25) a value-level leader rule sharing the three-way cut with `evaluate_sectors` | closed | #24 |
-| M2-11 | [#26](https://github.com/onurqnel/swing-trade/issues/26) a value-level stage-5 verdict rule | open | #22, #24 |
+| M2-11 | [#26](https://github.com/onurqnel/swing-trade/issues/26) a value-level stage-5 verdict rule | closed | #22, #24 |
 | M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | open | – |
 | M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | open | – |
 | M2-14 | [#29](https://github.com/onurqnel/swing-trade/issues/29) the loaded manifest passed into `ingest_dataset`; the note projection public | open | – |

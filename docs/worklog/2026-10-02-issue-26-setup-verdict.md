@@ -291,9 +291,9 @@
     `base_window`, `atr_window` and `max_pivot_distance` values, dropped memberships, proxy bars
     and the benchmark, and a zero pivot. Plain random variants never made the flag the only
     unknown: the control with the flag forced False showed 0 mismatches of 600. A third run of
-    1,500 trials therefore put about half of its fixture variants on the wide-window recipe: 0
-    mismatches, 214 stage-5 `bars_missing` evaluations, and the same control then showed 96. Four
-    other mutants as controls gave 40 to 223 mismatches of 600.
+    1,500 trials, 300 of them under precision 3, therefore put about half of its fixture variants
+    on the wide-window recipe: 0 mismatches, 214 stage-5 `bars_missing` evaluations, and the same
+    control then showed 96. Four other mutants as controls gave 40 to 223 mismatches of 600.
   - **An independent model** of stage 5, written by an agent from ADR "Status precedence", the
     issue's In scope and decisions 1 and 3, with no repository file read: 963,688 generated cases
     (the 81 prior tuples, 22 distances, the flag, all 111 status and reason pairs of a split check,
@@ -470,6 +470,13 @@ the result recorded, but its status was never echoed.
 | Review 2: `git worktree remove --force` on each of the two scratch worktrees; `git worktree prune` after each; `git worktree list` | 0, 0; 0, 0; 0 | –; –; only the main checkout, at `530c506` |
 | Review 2, the gate of part B: `git diff --exit-code --quiet -- tests/reference/golden_master.py`; `git status --porcelain`; `git fetch origin`; `git rev-parse HEAD origin/main` | 0; 0; 0; 0 | no diff; the five #26 files; nothing fetched; both `530c50698a89e1b43059736cfb1a6a29e8c0f249` |
 | after this entry's last edit of Review 2, this row included: `make … check`, `timeout 900`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; a trailing-space grep over the five changed files; `git diff HEAD \| grep -c 'ponytail:'`; `grep -c 'ponytail:'` on this entry; `uv run … pytest --collect-only -q` on `test_daily_funnel.py` | 0; 0; 1; 1; 1; 0; 0 | `All checks passed!`, `189 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ); no match; `0`; `6`, each the entry's own mention of the search or the marker; `69 tests collected` |
+| (owner's ask, part B) `git fetch origin`; `git rev-parse HEAD origin/main`; `git add` and `git commit -F` ×2: the code, its tests and the README; this entry and its index row | 0; 0; 0; 0; 0; 0 | nothing fetched; both `530c50698a89e1b43059736cfb1a6a29e8c0f249`; `ae1e81e`; `15d6b6a` |
+| (owner's ask) `git push origin main`; `git rev-parse HEAD origin/main` | 0; 0 | `530c506..15d6b6a  main -> main`; both `15d6b6a8f696abd46015a45f0a81966c82a12214` |
+| `gh run list --branch main` (the run was listed at once); `gh run watch 37137428360 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log`, the result lines | 0; 0; 0; 0 | run 37137428360 on `15d6b6a`; `completed success 15d6b6a8f696abd46015a45f0a81966c82a12214`; `All checks passed!`, `189 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `863 passed, 103 skipped in 52.99s` |
+| the closing comment: a grep for `passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad` and agent ids, before and after the corrections; an accuracy reader and a hygiene reader (two plain subagents in parallel, no workflow) | 1; 1; completed; completed | no hit, twice; one must-fix taken (the two pins close gaps older than this issue, the sixteen cases do not, and the owner chose while Review 2 added) and six precision items taken (the mutant counts, the non-database suite, the public rule's unchecked inputs, four omitted Not done items, who led the built-in review, when the web checks ran); no hygiene defect |
+| (owner's ask) `gh issue close 26 --reason completed --comment …`; `gh issue view 26 --json state,stateReason,closedAt,comments`; the posted body against the checked draft | 0; 0; 0 | `Closed issue onurqnel/swing-trade#26`; `CLOSED COMPLETED 2026-10-03T16:47:35Z`, one comment; equal |
+| the M2-11 row of `docs/design/06-mvp-scope.md` set to `closed` (an editor edit), its Blocked-by cell `#22, #24` kept | – | M2-12 (#27) is the first open row |
+| after this record's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; a trailing-space grep over this entry and `docs/design/06-mvp-scope.md` | 0; 0; 1 | the four check lines with `189 files already formatted`; no output; no match |
 
 ## Not done
 
@@ -534,8 +541,17 @@ the result recorded, but its status was never echoed.
 - **`docs/agents/issue-tracker.md`,** the setup file the code-review skill expects: not created.
   The tracker is GitHub through `gh`, and adding the file is a tooling decision outside #26. The
   owner did not choose it on 2026-10-03.
-- **Commit, push, closing #26 and the work-order row M2-11:** not done. Each waits for the
-  owner's ask.
+- **Committed, pushed and closed on the owner's ask (part B of Review 2's prompt):**
+  - Two commits were pushed as `530c506..15d6b6a`, and CI run 37137428360 is green:
+    - `ae1e81e`, the code, its tests and the README;
+    - `15d6b6a`, this entry and its index row.
+  - #26 is closed as completed with a summary comment, checked for accuracy and hygiene before
+    posting.
+  - The work-order row M2-11 reads closed in the commit that holds these lines. That commit's
+    own push and CI run are not recorded here.
+- **Part C of the prompt**, chosen by the owner on 2026-10-03, is outside this entry: the reword
+  of the stale boundaries comment has its own entry, and the four issue drafts are written
+  outside the repository and filed only on the owner's ask.
 - **The shell's `VIRTUAL_ENV`:** not changed. `uv` ignores it with a warning, and the shell profile
   is the owner's.
 - **`ponytail:` markers:** none added. This entry's matches are its own mentions of the search.
