@@ -22,7 +22,7 @@ acting on it.
 
 | Area | Choice and rationale | Alternative and switching condition |
 |---|---|---|
-| Market | **Assumption:** NYSE + NASDAQ, liquid US common stocks, so that sector comparison is not compressed into a technology-heavy universe. | NASDAQ only, if studying that universe alone is a deliberate strategy decision. |
+| Market | **Assumption:** NYSE + NASDAQ, liquid US common stocks, so that sector comparison is not compressed into a technology-heavy universe. | NASDAQ only, if studying that universe alone is a deliberate strategy decision. Taken for the main setup `leader_reclaim`, as the Nasdaq-100 ([07](07-leader-reclaim.md)); `base_reclaim_v1` keeps NYSE + NASDAQ. |
 | Application | Python + FastAPI + React/TypeScript; one numeric package serves live evaluation and historical replay. | Full TypeScript only if team skill requires it AND equivalent independent numeric reference checks can be built; TypeScript is not the engine language (ADR). |
 | Database | PostgreSQL, with time partitioning on the large bar tables (not built at fixture scale). Relations, revisions and run provenance in one database; raw objects on disk, referenced by hash. | A separate time-series/analytics database, if measured query and storage limits require it. |
 | Historical files | Design recommendation: compressed raw responses + Parquet, DuckDB for research; the run manifest carries the file hashes ([02](02-data-model.md)). The MVP starts with the local raw-file archive (`SWING_RAW_DIR`) plus PostgreSQL and defers the recommendation. | PostgreSQL only, enough for the fixture slice; Parquet, DuckDB and object storage wait for real data volume (ADR). |

@@ -2177,3 +2177,121 @@ holds no tied pair and no membership ending at its cutoff.
 Status: implemented and verified on 2026-09-30
 ([worklog entry](worklog/2026-09-30-issue-20-revision-tie-and-valid-to.md)); the fixture's
 canonical document, `BASELINE_RESULT_HASH` and `canonical-output-v1` are unchanged.
+
+## Fuat's setup `leader_reclaim`: gates, zero-weight context and stop reference levels (2026-10-07)
+
+**Decision:** Fuat answered the 2026-10-06 setup questionnaire on 2026-10-07
+([record](meetings/2026-10-07-fuat-answer.md), clauses F1–F19). In the planning
+session of the same day (several decision rounds), the owner made it the
+project's main setup and took the decisions below. The rules and their numbers
+are in [`design/07-leader-reclaim.md`](design/07-leader-reclaim.md). Triggers:
+decisions the design leaves open are taken (a second setup id, a market gate,
+code-computed context with zero weight, the EMA definition, a second output
+version, displayed stop reference levels and a dated index membership); fixed
+decisions change, for `leader_reclaim` only, in the stage-5 prerequisites, the
+leader cut and the ranking, and for every run in the run-configuration field
+set (two optional ids, present only when set); and a parameter of the
+2026-09-14 work-order decision changes (the closed rows). No scope enters or
+leaves Deferred. No code changed: each change arrives with its M3 issue, and
+until that issue lands the code follows the older sentences.
+
+- **Consent and visibility.** The owner records Fuat's closing sentence ("bizim
+  detaylarımız bunlar, bunlara göre devam edelim") as the consent #16 asked
+  for. The record, the rules and the issues enter git and GitHub only while the
+  repository is private. It measured `PUBLIC` on 2026-10-07; on the owner's
+  decision the agent switched it to private (`gh repo edit`, exit 0) and
+  measured `PRIVATE` before anything with his rules was filed or pushed. No
+  trade record was shared, and none enters the repository.
+- **Main setup.** `leader_reclaim` is the project's main setup; its v1 file
+  arrives with M3-09. #16 tests it once the owner has re-scoped #16.
+  `base_reclaim_v1` stays byte-identical (`definition_hash` `ffaaf7a9…ca61`,
+  file sha256 `1c08062f…9e81`) for the demo and the golden master. `canonical-output-v1`, `BASELINE_RESULT_HASH`
+  (`aafd5feb…eaca5`) and `fixtures/demo` do not move.
+- **Gates and context.** Fuat asked that the rules be fifty percent firm and
+  fifty percent personal preference (F7). So only his clear numeric rules gate:
+  - raw close at least $5 (v1's inclusive edge kept, a 07 Assumption; Fuat's
+    wording is strict);
+  - Nasdaq-100 member;
+  - top 3 per sector;
+  - close above EMA50;
+  - QQQ above its EMA50;
+  - VIX below 17;
+  - the 30-minute pivot reclaim.
+
+  Design 07 labels E each engine number that a named gate cannot be computed
+  without, and keeps four v1 engine checks as E gates: the common-stock type,
+  250 sessions of history, the base-low invalidation and the split and
+  next-session checks; its Gates table is the full list. Everything else is
+  context:
+  - computed in code where a definition exists, never by an LLM;
+  - never filtering, never ranking, never frozen into a setup instance;
+  - missing values shown as missing;
+  - never called "money flow".
+
+  The $20M liquidity floor becomes `0`. Brent (F11) stays context until a
+  series is defined: the lead's choice, after the owner left it open (07
+  "Clarifications").
+- **EMA.** `EMAn` reads the last `5n` split-adjusted closes and is seeded with
+  the SMA of the first `n`. Each step applies
+  `E_t = (2·C_t + (n−1)·E_{t−1}) / (n+1)`, unquantised under one decimal-v1
+  context, and the result is quantised once. A gap or a short window is
+  UNKNOWN. No library default applies, and a different factor or form is a new
+  definition.
+- **Market gate.**
+  - Evaluated once per run, on session `d`, at stage 5 after the prior-stage
+    check, for every stock.
+  - Reads only `d`'s bars that are ready at `as_of`.
+  - A missing value makes every stock UNKNOWN, and a known failure wins.
+  - No new `Stage` member is added.
+  - The index and volatility ids are hashed run-configuration values, present
+    only when set. The 406-byte v1 configuration document (`b8f4452e…c156`)
+    and `run-record-v3` therefore stay as they are.
+- **Universe.** A dated Nasdaq-100 membership gates the universe, using the
+  sector-membership predicate. It is a new input kind, which gets its own dated
+  section with M3-07. Design 05's "NASDAQ only" alternative is taken for
+  `leader_reclaim` only; `base_reclaim_v1` keeps NYSE + NASDAQ.
+- **Output contract.** `leader_reclaim` results are `canonical-output-v2`.
+  `base_reclaim_v1` results stay `canonical-output-v1`, byte-identical. Replay
+  and verify accept each version against its own setup.
+- **Stop reference levels.** Two values are shown beside each `leader_reclaim`
+  reclaim event: the lowest raw minute low through the triggering interval, and
+  `d`'s low, frozen at stage 5. They are shown only: no entry, stop, exit or
+  P&L is simulated. Design 03's "Exit and position rules are out of scope"
+  stands, and #16's D1 stays open.
+- **Blocked on Fuat.** The market-cap figure (F3) and "2 kez reclaim" (F16)
+  went back to him, with no default. Design 07 lists the other open points.
+  Only issues that can start now are filed.
+- **Work order.** Milestone `M3 leader_reclaim`, with rows M3-01…M3-09
+  (#34–#42) after M2-18 and native blocked-by links for code dependencies
+  (M3-07 ← M3-06 is a file sequence, so row order only; owner decision of
+  2026-10-08). To keep 06 within
+  15,000 characters, the closed rows M1-01…M2-11 collapse into one line, in
+  order and with their plan IDs.
+- **Replaced sentences.**
+  - #3 section, "Status precedence": "stage 5 requires stages 1–4 PASS" now
+    holds for `base_reclaim_v1` only. For `leader_reclaim`, stage 5 requires
+    stage 2 PASS and the market gate.
+  - #3 section, "Leader cut": "`floor` is the other value the file may name".
+    A file may instead name a fixed count, cut by the same three-way rule.
+  - #3 section, "Ranking": the sentence now holds for `base_reclaim_v1` only.
+    `leader_reclaim` ranks by relative return descending, then
+    `instrument_id`, with `max_rows` 33.
+  - #3 section, "Price bases": "split-adjusted for close, SMA, ATR, …" now
+    reads "split-adjusted for close, SMA, EMA, ATR, …".
+  - #4 section, "Run record", as the #7 and #13 sections amended it
+    (`run-record-v3`, 406 bytes): the `record.RunConfiguration` field list
+    gains the market instrument ids, present only when set.
+  - Pre-feed section: "The version is a field of the canonical document, so a
+    new version would move every result hash." A new version would move every
+    result hash only if it were written for `base_reclaim_v1` runs.
+    `canonical-output-v2` is written only for `leader_reclaim`, so it moves
+    none of them.
+  - Documentation refresh (2026-09-24): "#16 waits on the owner's input."
+    Fuat has answered; #16 now waits on the owner's re-scope to
+    `leader_reclaim`.
+  - Work order (2026-09-14): "the issues closed before the scheme keep one
+    line". The closed rows M1-01…M2-11 now keep one line too.
+
+Status: recorded on 2026-10-07; audited, filed (#34–#42) and committed on
+2026-10-08 ([worklog entry](worklog/2026-10-07-leader-reclaim-spec.md)); no
+code changed.

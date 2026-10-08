@@ -36,9 +36,11 @@ section 1 adds:
 ## Scope assumptions
 
 **Assumption:** the universe is liquid US common stocks listed on NYSE and
-NASDAQ; only long-only setups; only the regular session (RTH). The first pilot
-runs with a single user; the target is a private team of 2–5 people, and
-multi-user access is deferred ([ADR](../architecture-decisions.md#deferred)).
+NASDAQ; only long-only setups; only the regular session (RTH). The main setup
+`leader_reclaim` narrows the universe to the Nasdaq-100
+([07](07-leader-reclaim.md)). The first pilot runs with a single user; the
+target is a private team of 2–5 people, and multi-user access is deferred
+([ADR](../architecture-decisions.md#deferred)).
 The fixture-backed MVP slice (12 synthetic stocks, two sector proxies, one
 benchmark) is defined in [06-mvp-scope.md](06-mvp-scope.md#deliverable).
 
@@ -126,7 +128,8 @@ consolidation width and liquidity. Higher strength and higher liquidity rank
 first; a narrower consolidation width (a tighter base) ranks first. Break ties
 with the stable `instrument_id`. Show at most 20 rows initially; when the
 conditions are not met the list stays empty, and an empty list is a valid
-result, not a failure.
+result, not a failure. This is the order of `base_reclaim_v1`;
+`leader_reclaim` ranks as [07](07-leader-reclaim.md) states.
 
 ## The "why here" explanation and social content
 

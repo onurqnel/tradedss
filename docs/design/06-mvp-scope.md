@@ -28,9 +28,10 @@ Fixed scope:
   thresholds in [03](03-funnel-and-reclaim.md).
 - Small minute fixtures for one regular session and one 13:00 early-close
   session only; no full-universe minute history.
-- Exactly one `base_reclaim_v1`; all six funnel stages in the same Python
-  package, `src/swing/calculation/`. Stages 1–5 are daily (built in #3), stage
-  6 is the intraday 30-minute reclaim (#4).
+- Exactly one `base_reclaim_v1` in the core MVP (the main setup
+  `leader_reclaim` arrives with M3, [07](07-leader-reclaim.md)); all six funnel
+  stages in the same Python package, `src/swing/calculation/`. Stages 1–5 are
+  daily (built in #3), stage 6 is the intraday 30-minute reclaim (#4).
 - One original note and one prepared raw-claim example validated against
   `schemas/extraction.schema.json`; `extractor_type=fixture` is recorded in
   the extraction-run and manifest metadata, outside that strict payload, and
@@ -48,28 +49,15 @@ never reused or renumbered; the row order is the order, and the next issue is
 the first open row. GitHub milestones hold the phases and GitHub's blocked-by
 links the edges
 ([ADR](../architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14)).
-With no open row, the owner names the next issue; #16 waits on the owner's
-input ([ADR](../architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24)).
+With no open row, the owner names the next issue
+([ADR](../architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24)),
+and #16 waits on the owner's re-scope to `leader_reclaim`
+([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
 The files to read per area are in the
 [per-area table](README.md#which-files-to-read-per-area).
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M1-01 | [#6](https://github.com/onurqnel/swing-trade/issues/6) point-in-time replay and the offline acceptance suite | closed | – |
-| M1-02 | [#7](https://github.com/onurqnel/swing-trade/issues/7) session calendar and time-zone data | closed | – |
-| M1-03 | [#13](https://github.com/onurqnel/swing-trade/issues/13) stage-6 completeness from the calendar close | closed | #7 |
-| M1-04 | [#8](https://github.com/onurqnel/swing-trade/issues/8) browser scenarios | closed | – |
-| M2-01 | [#14](https://github.com/onurqnel/swing-trade/issues/14) one InputKind vocabulary | closed | – |
-| M2-02 | [#15](https://github.com/onurqnel/swing-trade/issues/15) eight-decimal bound for thresholds and amounts | closed | – |
-| M2-03 | [#18](https://github.com/onurqnel/swing-trade/issues/18) auto-allowed git rules: paths to `.env` and file writes | closed | – |
-| M2-04 | [#17](https://github.com/onurqnel/swing-trade/issues/17) golden-master result hash in the database-free suite | closed | – |
-| M2-05 | [#19](https://github.com/onurqnel/swing-trade/issues/19) stage-1 sector cut UNKNOWN when an UNKNOWN sector could outrank a passing one | closed | – |
-| M2-06 | [#20](https://github.com/onurqnel/swing-trade/issues/20) a full tie of two bar revisions refused; a membership's `valid_to` edge pinned | closed | – |
-| M2-07 | [#22](https://github.com/onurqnel/swing-trade/issues/22) funnel check orders and the per-stage value and missing order pinned | closed | – |
-| M2-08 | [#23](https://github.com/onurqnel/swing-trade/issues/23) each setup rule reports its own thresholds | closed | – |
-| M2-09 | [#24](https://github.com/onurqnel/swing-trade/issues/24) a bound funnel value recorder; both evaluation invariants in the builder | closed | #22, #23 |
-| M2-10 | [#25](https://github.com/onurqnel/swing-trade/issues/25) a value-level leader rule sharing the three-way cut with `evaluate_sectors` | closed | #24 |
-| M2-11 | [#26](https://github.com/onurqnel/swing-trade/issues/26) a value-level stage-5 verdict rule | closed | #22, #24 |
 | M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | open | – |
 | M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | open | – |
 | M2-14 | [#29](https://github.com/onurqnel/swing-trade/issues/29) the loaded manifest passed into `ingest_dataset`; the note projection public | open | – |
@@ -77,9 +65,22 @@ The files to read per area are in the
 | M2-16 | [#31](https://github.com/onurqnel/swing-trade/issues/31) the run record started from its inputs in `replay/record.py` | open | #30 |
 | M2-17 | [#32](https://github.com/onurqnel/swing-trade/issues/32) `RunContext` as a seam with a fixed test adapter | open | – |
 | M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | open | #29 |
+| M3-01 | [#34](https://github.com/onurqnel/swing-trade/issues/34) the design-07 EMA as a feature; a fixed leader count of 3 and the `C > EMA50` trend leg | open | – |
+| M3-02 | [#35](https://github.com/onurqnel/swing-trade/issues/35) the market gate at stage 5: index above its EMA50, volatility below 17 | open | #34 |
+| M3-03 | [#36](https://github.com/onurqnel/swing-trade/issues/36) stage 5 gated by stage 2 and the market; ranking by relative return; `canonical-output-v2` | open | #35 |
+| M3-04 | [#37](https://github.com/onurqnel/swing-trade/issues/37) zero-weight context values on each watchlist row | open | #34, #35, #36 |
+| M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | open | #36 |
+| M3-06 | [#39](https://github.com/onurqnel/swing-trade/issues/39) market ids in the run configuration, fixture block and replay; v2 accepted by replay and verify | open | #35, #36 |
+| M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | open | – |
+| M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | open | #36, #37, #38 |
+| M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | open | #39, #40, #41 |
 
-`M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup". Before plan
-IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
+`M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
+"M3 leader_reclaim". Closed rows keep one line, in order: M1-01 #6, M1-02 #7,
+M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19,
+M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
+([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
+Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
 
 ## Target layout
