@@ -59,14 +59,14 @@ The files to read per area are in the
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
 | M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | open | – |
+| M3-01 | [#34](https://github.com/onurqnel/swing-trade/issues/34) the design-07 EMA as a feature; a fixed leader count of 3 and the `C > EMA50` trend leg | open | – |
+| M3-02 | [#35](https://github.com/onurqnel/swing-trade/issues/35) the market gate at stage 5: index above its EMA50, volatility below 17 | open | #34 |
 | M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | open | – |
 | M2-14 | [#29](https://github.com/onurqnel/swing-trade/issues/29) the loaded manifest passed into `ingest_dataset`; the note projection public | open | – |
 | M2-15 | [#30](https://github.com/onurqnel/swing-trade/issues/30) the result attached to its run record before `persist_run` | open | – |
 | M2-16 | [#31](https://github.com/onurqnel/swing-trade/issues/31) the run record started from its inputs in `replay/record.py` | open | #30 |
 | M2-17 | [#32](https://github.com/onurqnel/swing-trade/issues/32) `RunContext` as a seam with a fixed test adapter | open | – |
 | M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | open | #29 |
-| M3-01 | [#34](https://github.com/onurqnel/swing-trade/issues/34) the design-07 EMA as a feature; a fixed leader count of 3 and the `C > EMA50` trend leg | open | – |
-| M3-02 | [#35](https://github.com/onurqnel/swing-trade/issues/35) the market gate at stage 5: index above its EMA50, volatility below 17 | open | #34 |
 | M3-03 | [#36](https://github.com/onurqnel/swing-trade/issues/36) stage 5 gated by stage 2 and the market; ranking by relative return; `canonical-output-v2` | open | #35 |
 | M3-04 | [#37](https://github.com/onurqnel/swing-trade/issues/37) zero-weight context values on each watchlist row | open | #34, #35, #36 |
 | M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | open | #36 |
@@ -76,7 +76,9 @@ The files to read per area are in the
 | M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | open | #39, #40, #41 |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
-"M3 leader_reclaim". Closed rows keep one line, in order: M1-01 #6, M1-02 #7,
+"M3 leader_reclaim". The owner set the row order on 2026-10-08: M3-01 and
+M3-02 before the remaining M2 cleanup, which M3-03 to M3-07 build on. Closed
+rows keep one line, in order: M1-01 #6, M1-02 #7,
 M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19,
 M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
 ([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).

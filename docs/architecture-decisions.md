@@ -2262,9 +2262,11 @@ until that issue lands the code follows the older sentences.
   went back to him, with no default. Design 07 lists the other open points.
   Only issues that can start now are filed.
 - **Work order.** Milestone `M3 leader_reclaim`, with rows M3-01…M3-09
-  (#34–#42) after M2-18 and native blocked-by links for code dependencies
-  (M3-07 ← M3-06 is a file sequence, so row order only; owner decision of
-  2026-10-08). To keep 06 within
+  (#34–#42) and native blocked-by links for code dependencies (M3-07 ← M3-06
+  is a file sequence, so row order only; owner decision of 2026-10-08). Row
+  order, set by the owner on 2026-10-08: M3-01 and M3-02 right after M2-12,
+  then the remaining M2 cleanup (M2-13…M2-18), then M3-03…M3-09, because
+  M3-03 to M3-07 build on the files that cleanup changes. To keep 06 within
   15,000 characters, the closed rows M1-01…M2-11 collapse into one line, in
   order and with their plan IDs.
 - **Replaced sentences.**
