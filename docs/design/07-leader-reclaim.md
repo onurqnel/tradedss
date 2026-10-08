@@ -30,8 +30,9 @@ keeps, the contracts every M3 issue keeps, and what waits on Fuat.
 
 ## Notation
 
-`d`, `P`, `ε`, `Rn`, `ATRn` and the price bases are as in
-[03 "Notation"](03-funnel-and-reclaim.md#notation).
+`d`, `Rn`, `ATRn` and the price bases are as in
+[03 "Notation"](03-funnel-and-reclaim.md#notation); `P` and `ε` as in its
+stage-5 and stage-6 sections.
 
 - `EMAn` at `d` reads the last `5n` split-adjusted closes ending at `d`. It
   is seeded with the SMA of the first `n`; each of the remaining `4n` closes
@@ -84,7 +85,7 @@ Blocked: market cap (F3) and "2 kez" (F16); see "Waiting on Fuat or on data".
 - **Growth and technology.** **Assumption:** F1 adds no rule; the index is the
   growth and technology universe (item 11). Each row shows its sector.
 - **ADS listings.** **Assumption:** members typed other than `common_stock`
-  (ADS rows, if the dataset types them so) fail that gate until Fuat answers.
+  (ADS rows, if typed so) fail the common-stock gate until Fuat answers.
 
 ## Leaders and trend (stage 2)
 
@@ -194,7 +195,7 @@ stays open, and Fuat left exits blank (F19).
 ## Waiting on Fuat or on data
 
 **Decision needed:** most blocking first; each becomes an issue once answered.
-Items 1 and 2 are already asked (O2).
+Items 1 and 2 the owner has already asked Fuat.
 
 1. L-CAP (F3): "300bin dolar": thousand, million or billion; market cap or
    volume?
@@ -211,23 +212,23 @@ Items 1 and 2 are already asked (O2).
    (F5): own pullbacks or market declines, closes or lows, one session or more.
 6. Sectors and themes (F9): the period, the count, the benchmark (QQQ or SPY)
    and which ETFs.
-7. L-MACRO (F11): the Brent quote and its edge; numbers for "dengeli" yields;
-   which VIX value (`d`'s close, `d − 1`'s or the live value); are exactly
-   5.00 and 17.00 a pass or a fail?
+7. L-MACRO (F2, F11): the Brent quote and its edge; numbers for "dengeli"
+   yields; which VIX value (`d`'s close, `d − 1`'s or the live value); are
+   exactly 5.00 and 17.00 a pass or a fail?
 8. The setup's validity in days, and the pivot: the base high, the last swing
    high, or the high after the post-news pullback.
-9. Numbers for tightening, dry-up and relative volume (F14); the numbers,
-   formula and role of ADR and ATR (F11): filter, timeframe choice, extension
-   or stop size.
+9. Numbers for tightening, dry-up and relative volume (F10, F14); the
+   numbers, formula and role of ADR and ATR (F11): filter, timeframe choice,
+   extension or stop size.
 10. L-PATTERN (F12, F13): 5–10 labelled charts per pattern, for higher highs
     and higher lows and for EMA/VWAP "respect"; does "geniş" mean longer or
     deeper; any minimum or maximum base length or depth (Q9)?
-11. Q1 reached him garbled in the PDF, so: the setup's name; whether
+11. Q1 reached him garbled in the PDF, so: the setup's name; whether ETFs or
     ADS-listed members count; what "büyüme" (F1) means (the index itself, a
     growth style index, earnings or sales growth (Q7), or momentum). Also Q25
-    (before earnings), Q28 (several same-day signals), Q32 (platform and price
-    adjustment), Q29 (signals per month, holding days); 5–10 recent real
-    trades, kept outside the repository (#16).
+    (before earnings), Q28 (several same-day signals), Q32 (programs and data;
+    split-adjusted charts?), Q29 (signals per month, holding days); 5–10 recent
+    real trades, kept outside the repository (#16).
 
 ## Clarifications
 

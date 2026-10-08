@@ -4,8 +4,8 @@
 
 - **Trigger.** Fuat answered the 2026-10-06 setup questionnaire on 2026-10-07.
   The owner asked, in plan mode with Ultracode, to "update our setup based on
-  his insights". The approved plan is `~/.claude/plans/dapper-hatching-mochi.md`,
-  outside the repository. That session wrote the documents below and ran out of
+  his insights". The approved plan is
+  `~/.claude/plans/dapper-hatching-mochi.md`, outside the repository. That session wrote the documents below and ran out of
   room; a second session on 2026-10-08, from the owner's handoff
   (`~/.claude/plans/leader-reclaim-handoff-prompt.md`, plan
   `claude-plans-leader-reclaim-handoff-pro-async-candle.md`), audited everything
@@ -119,7 +119,8 @@
   handoff names; a byte comparison of the recorded verbatim block with the
   owner's message in the first session's transcript (an exact substring, two
   tab characters); the Decimal recomputation above; a link and anchor script
-  over the changed files (216 targets, none broken); and a read-only Ultracode
+  over the changed files (216 targets at the audit, 236 after the edits, none
+  broken); and a read-only Ultracode
   workflow `wf_98fdf1cf-c97` (nine lenses: Fuat fidelity, owner decisions,
   ADR, documents, consistency, code facts, numbers, issue shape, completeness
   critic; a dedup; two adversarial refuters per high or medium finding and one
@@ -139,8 +140,8 @@
     "2 kez" readings, "büyüme", the exact edges, the ADR/ATR role and Q25, Q28,
     Q32 added to the Waiting list; the glossary; the marker forms; the approval
     wording; "never a status" narrowed; the ADS and "growth" sentences marked as
-    assumptions; "VIX or VXN" dropped; the file compressed to 247 lines and
-    13,864 characters.
+    assumptions; "VIX or VXN" dropped; the file compressed to 249 lines and
+    13,987 characters (after the fixes of the 2026-10-08 entry).
   - The record: "LİDER HİSSE OLACAK" restored; the normalisation header made
     exact; the editorial sentences bracketed; the garbled Q1 noted.
   - 06, 03 and 01: the two pointers of decision 2 and a re-wrapped paragraph.
@@ -153,10 +154,11 @@
     verification set; seventeen possessive link tokens; the hash labels; the
     design-07 and ADR line citations re-derived after the edits.
 
-  Left open: the optional items under Not done; the approved plan's M3-07 row said
+  Left open: the optional items under Not done; the approved plan's M3-07 row
+  said
   "synthetic fixtures" while the body tests on in-memory rows and gives the
   dataset's membership file to M3-09 (kept as the bodies have it); the
-  refuters' verdicts (a further commit when the pass ends).
+  landing check's outcome (the 2026-10-08 entry).
 - **Files.**
   - `docs/meetings/2026-10-07-fuat-answer.md` (new): the verbatim answer with
     its two tab characters, a normalised form and clauses F1–F19 in English.
@@ -167,8 +169,9 @@
     one line, the M3 milestone, rows M3-01…M3-09, the #16 sentence and the
     qualified MVP deliverable.
   - `docs/design/README.md`: the 07 row, the per-area `[lr]` links, the
-    former sections as one paragraph, the Files table, the conventions example
-    and two phase-table cells shortened (from 15,534 to 14,993 characters).
+    former sections as one paragraph, the Files table, the conventions example,
+    the phase-table intro and one phase cell shortened (from 15,534 to 14,993
+    characters).
   - `docs/design/05-technology-and-risks.md`: one pointer (the Market row);
     `docs/design/01-architecture.md`: two (the scope assumption, the ranking);
     `docs/design/03-funnel-and-reclaim.md`: one (the stage-5 row).
@@ -176,7 +179,19 @@
   session drafted and verified the bodies (`wf_a9ae57b1-045`: three drafters,
   three adversarial verifiers that recomputed every hand case); the second
   session recovered them from its journal, corrected them as above and read
-  every body before filing. Issues and blocked-by links: [#34](https://github.com/onurqnel/swing-trade/issues/34) M3-01, [#35](https://github.com/onurqnel/swing-trade/issues/35) M3-02 (blocked by #34), [#36](https://github.com/onurqnel/swing-trade/issues/36) M3-03 (#35), [#37](https://github.com/onurqnel/swing-trade/issues/37) M3-04 (#34, #35, #36), [#38](https://github.com/onurqnel/swing-trade/issues/38) M3-05 (#36), [#39](https://github.com/onurqnel/swing-trade/issues/39) M3-06 (#35, #36), [#40](https://github.com/onurqnel/swing-trade/issues/40) M3-07 (no native link; file sequence after #39), [#41](https://github.com/onurqnel/swing-trade/issues/41) M3-08 (#36, #37, #38), [#42](https://github.com/onurqnel/swing-trade/issues/42) M3-09 (#39, #40, #41); milestone `M3 leader_reclaim` (number 3); titles `[leader_reclaim P1 0N] …`; the plan-ID tokens of the bodies were rewritten to `#NN (M3-0N)` after filing. The #16
+  every body before filing. Issues and blocked-by links:
+  [#34](https://github.com/onurqnel/swing-trade/issues/34) M3-01,
+  [#35](https://github.com/onurqnel/swing-trade/issues/35) M3-02 (blocked by
+  #34), [#36](https://github.com/onurqnel/swing-trade/issues/36) M3-03 (#35),
+  [#37](https://github.com/onurqnel/swing-trade/issues/37) M3-04 (#34, #35,
+  #36), [#38](https://github.com/onurqnel/swing-trade/issues/38) M3-05 (#36),
+  [#39](https://github.com/onurqnel/swing-trade/issues/39) M3-06 (#35, #36),
+  [#40](https://github.com/onurqnel/swing-trade/issues/40) M3-07 (no native
+  link; file sequence after #39),
+  [#41](https://github.com/onurqnel/swing-trade/issues/41) M3-08 (#36, #37,
+  #38), [#42](https://github.com/onurqnel/swing-trade/issues/42) M3-09 (#39,
+  #40, #41); titles `[leader_reclaim P1 0N] …`; the plan-ID tokens of the bodies
+  were rewritten to `#NN (M3-0N)` after filing. The #16
   comment: [issuecomment-6053730515](https://github.com/onurqnel/swing-trade/issues/16#issuecomment-6053730515),
   posted after the push; the body is unchanged (20,596 characters).
 
@@ -191,16 +206,16 @@ itself.
 
 | Command | Exit | Result |
 |---|---|---|
-| `gh repo view onurqnel/swing-trade --json visibility` (twice, first session, before) | 0 | `PUBLIC` |
+| `gh repo view onurqnel/swing-trade --json visibility` (twice, first session, before; exit codes from its transcript) | 0 | `PUBLIC` |
 | `gh repo edit onurqnel/swing-trade --visibility private --accept-visibility-change-consequences`; then `gh repo view … --json visibility` (first session; exit codes from its transcript) | 0; 0 | `PRIVATE` |
-| `gh repo view onurqnel/swing-trade --json visibility --jq .visibility` (second session; before the milestone, before the push) | 0; 0 | `PRIVATE` |
+| `gh repo view onurqnel/swing-trade --json visibility --jq .visibility` (second session; before the milestone, logged; before the push, printed) | 0; 0 | `PRIVATE` |
 | `uv run --frozen --offline python -I <scratch>/hand_cases.py` (stdlib `Decimal`, no repository import) | 0 | 74 of 74 values match (listed above) |
-| the link and anchor script over the eight changed documents (07, the record, the ADR, 06, README, 05, 01, 03), after every edit | 0 | 236 targets, none broken |
+| the link and anchor script over the eight changed documents (07, the record, the ADR, 06, README, 05, 01, 03), after every edit (printed; the logged run is in the 2026-10-08 entry) | 0 | 236 targets, none broken |
 | `gh api 'repos/onurqnel/swing-trade/milestones?state=all'` (before) | 0 | `1 M1 Core MVP open=0 closed=4`, `2 M2 Post-MVP cleanup open=7 closed=11` |
 | `gh issue list --state all --limit 5 --json number --jq 'map(.number) \| max'` (before) | 0 | `33` |
 | `gh api --method POST repos/onurqnel/swing-trade/milestones -f title='M3 leader_reclaim'` | 0 | `3 M3 leader_reclaim open` |
 | `gh issue create --milestone 'M3 leader_reclaim' --title '[leader_reclaim P1 0N] …' --body-file …`, nine times in order | 0 each | #34–#42 |
-| `gh issue edit NN --body-file …` with `{{M3-0N}}` rewritten to `#NN (M3-0N)`, nine times; again for the re-derived ADR citations (#34, #35, #36, #39) and the late audit fixes (#35, #36, #38–#42); each followed by `gh issue view NN --json body` diffed against the file | 0 each; 0 each | no content difference (GitHub adds the final newline) |
+| `gh issue edit NN --body-file …` with `{{M3-0N}}` rewritten to `#NN (M3-0N)`, nine times; again for the re-derived ADR citations (#34, #35, #36, #39) and the late audit fixes (#35, #36, #38–#42); each followed by `gh issue view NN --json body` diffed against the file | 0 each; 0 each | no content difference in the final read of each body (GitHub adds the final newline; one intermediate re-read of #39 diffed by the two lines of a citation replaced in the next round) |
 | `gh api repos/onurqnel/swing-trade/issues/NN/dependencies/blocked_by` for 34–42 (before) | 0 | all `[]` |
 | `gh issue edit 35 --add-blocked-by 34`; 36 `35`; 37 `34,35,36`; 38 `36`; 39 `35,36`; 41 `36,37,38`; 42 `39,40,41` | 0 each | – |
 | `gh api …/dependencies/blocked_by` for 34–42 (after) | 0 | #35 `[34]`, #36 `[35]`, #37 `[34,35,36]`, #38 `[36]`, #39 `[36,35]`, #41 `[37,38,36]`, #42 `[41,39,40]`; #34 and #40 `[]` |
@@ -215,6 +230,7 @@ itself.
 | Commit `2c78c97` (ten files, 780 insertions, 64 deletions; `docs/worklog.md` staged from HEAD plus the new row through `git hash-object -w` and `git update-index --cacheinfo`, so #27's row stayed out); `gh repo view … --json visibility`; `git push origin main` | 0; 0 (`PRIVATE`); 0 | `8c2b648..2c78c97 main -> main`; the tree then held only #27's files and its row |
 | `gh issue comment 16 --body-file …` (after the push); `gh api repos/onurqnel/swing-trade/issues/16 --jq '{body_len}'` | 0; 0 | `issuecomment-6053730515`; body 20,596 characters, unchanged |
 | `gh run watch 37737038114 --exit-status`; `gh run view 37737038114` | 0; 0 | CI of `2c78c97`: `completed success`, [run 37737038114](https://github.com/onurqnel/swing-trade/actions/runs/37737038114) |
+| `gh run watch 37737238039 --exit-status` (the second commit, `2d3043b`) | 0 | `completed success`, [run 37737238039](https://github.com/onurqnel/swing-trade/actions/runs/37737238039) |
 
 ## Not done
 
@@ -234,8 +250,9 @@ itself.
   M3-07 instead).
 - **Design 06's "After the core MVP" list** has no M3 bullet (an optional
   suggestion of the audit's critic; the work-order table carries M3).
-- **The adversarial pass** of the audit workflow (the dedup and the refuters) had
-  not finished at the first two commits; every applied fix was checked by the
-  lead against the cited evidence, and the pass's outcome is recorded in a
-  further small commit when it ends.
+- **The adversarial pass** of the audit workflow (the dedup and the refuters)
+  had not finished at the first two commits and was stopped on 2026-10-08 when
+  its dedup step stalled; every applied fix was checked by the lead against the
+  cited evidence, and a landing check replaced the pass (the
+  [2026-10-08 entry](2026-10-08-work-order-reordered.md)).
 - **`ponytail:` markers:** none added.

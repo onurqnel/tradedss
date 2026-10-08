@@ -2205,8 +2205,9 @@ until that issue lands the code follows the older sentences.
 - **Main setup.** `leader_reclaim` is the project's main setup; its v1 file
   arrives with M3-09. #16 tests it once the owner has re-scoped #16.
   `base_reclaim_v1` stays byte-identical (`definition_hash` `ffaaf7a9…ca61`,
-  file sha256 `1c08062f…9e81`) for the demo and the golden master. `canonical-output-v1`, `BASELINE_RESULT_HASH`
-  (`aafd5feb…eaca5`) and `fixtures/demo` do not move.
+  file sha256 `1c08062f…9e81`) for the demo and the golden master.
+  `canonical-output-v1`, `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`) and
+  `fixtures/demo` do not move.
 - **Gates and context.** Fuat asked that the rules be fifty percent firm and
   fifty percent personal preference (F7). So only his clear numeric rules gate:
   - raw close at least $5 (v1's inclusive edge kept, a 07 Assumption; Fuat's

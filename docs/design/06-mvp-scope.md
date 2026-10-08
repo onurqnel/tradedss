@@ -78,9 +78,9 @@ The files to read per area are in the
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
 "M3 leader_reclaim". The owner set the row order on 2026-10-08: M3-01 and
 M3-02 before the remaining M2 cleanup, which M3-03 to M3-07 build on. Closed
-rows keep one line, in order: M1-01 #6, M1-02 #7,
-M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19,
-M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
+rows keep one line, in order: M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8,
+M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22,
+M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
 ([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
