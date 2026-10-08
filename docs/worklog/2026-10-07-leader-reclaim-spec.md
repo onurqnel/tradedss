@@ -156,7 +156,7 @@
   Left open: the optional items under Not done; the approved plan's M3-07 row said
   "synthetic fixtures" while the body tests on in-memory rows and gives the
   dataset's membership file to M3-09 (kept as the bodies have it); the
-  refuters' verdicts (second commit).
+  refuters' verdicts (a further commit when the pass ends).
 - **Files.**
   - `docs/meetings/2026-10-07-fuat-answer.md` (new): the verbatim answer with
     its two tab characters, a normalised form and clauses F1–F19 in English.
@@ -177,7 +177,8 @@
   three adversarial verifiers that recomputed every hand case); the second
   session recovered them from its journal, corrected them as above and read
   every body before filing. Issues and blocked-by links: [#34](https://github.com/onurqnel/swing-trade/issues/34) M3-01, [#35](https://github.com/onurqnel/swing-trade/issues/35) M3-02 (blocked by #34), [#36](https://github.com/onurqnel/swing-trade/issues/36) M3-03 (#35), [#37](https://github.com/onurqnel/swing-trade/issues/37) M3-04 (#34, #35, #36), [#38](https://github.com/onurqnel/swing-trade/issues/38) M3-05 (#36), [#39](https://github.com/onurqnel/swing-trade/issues/39) M3-06 (#35, #36), [#40](https://github.com/onurqnel/swing-trade/issues/40) M3-07 (no native link; file sequence after #39), [#41](https://github.com/onurqnel/swing-trade/issues/41) M3-08 (#36, #37, #38), [#42](https://github.com/onurqnel/swing-trade/issues/42) M3-09 (#39, #40, #41); milestone `M3 leader_reclaim` (number 3); titles `[leader_reclaim P1 0N] …`; the plan-ID tokens of the bodies were rewritten to `#NN (M3-0N)` after filing. The #16
-  comment: posted after the push; its URL is recorded in the second commit.
+  comment: [issuecomment-6053730515](https://github.com/onurqnel/swing-trade/issues/16#issuecomment-6053730515),
+  posted after the push; the body is unchanged (20,596 characters).
 
 ## Verification (with exit codes)
 
@@ -211,6 +212,9 @@ itself.
 | `uv --directory <repo> lock --check --offline` | 0 | `Resolved 34 packages in 6ms` |
 | After this table: `git diff --check`; `git diff --stat -- src tests setups migrations schemas fixtures scripts`; `git diff --cached -- . ':!docs/worklog/2026-10-07-leader-reclaim-spec.md' \| grep -c '^+.*ponytail:'` (this entry names the marker); grep for `Dr.` over the new files and the bodies | 0; 0; 1 (count 0); 1 | no whitespace error; only #27's four files; no new marker; no match |
 | grep for `passw`, `secret`, `token`, `api key`, `PRIVATE` over the #16 comment text | 1 | no match |
+| Commit `2c78c97` (ten files, 780 insertions, 64 deletions; `docs/worklog.md` staged from HEAD plus the new row through `git hash-object -w` and `git update-index --cacheinfo`, so #27's row stayed out); `gh repo view … --json visibility`; `git push origin main` | 0; 0 (`PRIVATE`); 0 | `8c2b648..2c78c97 main -> main`; the tree then held only #27's files and its row |
+| `gh issue comment 16 --body-file …` (after the push); `gh api repos/onurqnel/swing-trade/issues/16 --jq '{body_len}'` | 0; 0 | `issuecomment-6053730515`; body 20,596 characters, unchanged |
+| `gh run watch 37737038114 --exit-status`; `gh run view 37737038114` | 0; 0 | CI of `2c78c97`: `completed success`, [run 37737038114](https://github.com/onurqnel/swing-trade/actions/runs/37737038114) |
 
 ## Not done
 
@@ -231,6 +235,7 @@ itself.
 - **Design 06's "After the core MVP" list** has no M3 bullet (an optional
   suggestion of the audit's critic; the work-order table carries M3).
 - **The adversarial pass** of the audit workflow (the dedup and the refuters) had
-  not finished at the first commit; its outcome, the CI run and the #16 comment
-  URL are recorded in the second commit.
+  not finished at the first two commits; every applied fix was checked by the
+  lead against the cited evidence, and the pass's outcome is recorded in a
+  further small commit when it ends.
 - **`ponytail:` markers:** none added.
