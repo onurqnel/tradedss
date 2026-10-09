@@ -272,10 +272,23 @@ count (1,617 to 1,885) plus 1,000; scratch paths are `<scratch>`, and `make` ran
 | `swing_test_%` counted; `docker compose … stop db`; `… ps -a db` (C3) | 0; 0; 0 | `0`; `Container swing-trade-db-1 Stopped`; `Exited (0)` |
 | after this entry's last edit before the commits, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry and on 0009; `git diff HEAD \| grep -c 'ponytail:'` | 0; 0; 1; 1; 1 | `All checks passed!`, `201 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed for either file (the two sides differ); `0` |
 
+The close-out (part B of the review prompt, on the owner's yes):
+
+| Command | Exit | Result |
+|---|---|---|
+| `git fetch origin`; `git rev-parse HEAD origin/main`; `git log --oneline origin/main..HEAD`; `gh repo view onurqnel/swing-trade --json visibility` | 0; 0; –; 0 | both `3bb6a3e`, nothing pending (the log's exit not captured); `PRIVATE` |
+| `git add` of the fifteen files; `git commit -F …` | 0; 0 | `59a01c5` the code, contracts, tests and READMEs (15 files, 1,015 insertions, 37 deletions) |
+| `git add` of the three record files; `git commit -F …` | 0; 0 | `3f1f24b` this entry, its row and `docs/current-decisions.md` |
+| `git push origin main` | 0 | `3bb6a3e..3f1f24b` |
+| `gh run list --branch main`; `gh run watch 37994754217 --exit-status`; `gh run view 37994754217 --json status,conclusion,headSha`; `gh run view 37994754217 --log` | 0; 0; 0; 0 | the run for `3f1f24b`; `completed`, `success`, `3f1f24bd…`; its log: `All checks passed!`, `201 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `All matched files use Prettier code style!`, `917 passed, 105 skipped in 52.66s` (no database in CI) |
+| the closing comment checked against this entry (one point taken: three record points, not four); its hygiene grep (`passw`, `secret`, `token`, `api key`, `private`, local paths, the port, `.env`, `scratchpad`, agent ids); `gh repo view … --json visibility`; `gh issue close 35 --reason completed --comment …`; `gh issue view 35 --json state,stateReason,closedAt,comments` | –; 1 each; 0; 0; 0 | nothing found; `PRIVATE`; `CLOSED`, `COMPLETED`, `2026-10-09T21:41:19Z`, `issuecomment-6089727387`, the posted body equal to the checked draft |
+| `docs/design/06-mvp-scope.md`: M3-02 `open` → `closed`, its Blocked-by cell `–` | – | the next open row is M2-13 (#28); 14,549 characters |
+| after this entry's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | `All checks passed!`, `201 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output |
+
 ## Not done
 
-- **Commit, push, closing #35 and flipping M3-02:** approved in Review 2's round; they run after
-  this edit, as part B of the review prompt.
+- **The CI run of the commit recording the close-out** (this entry's last rows and the M3-02
+  row): it starts after this edit, so it is reported in the session's report, not here.
 - **The market ids in the run configuration, the manifest, replay and `swing demo`** (#39, M3-06,
   out of scope): `replay/original.py` builds `DailyInputs` without them, so until #39 a run or a
   replay under a market section reaches the market check with neither id, and stage 5 is UNKNOWN
