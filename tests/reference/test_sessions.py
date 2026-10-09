@@ -1,9 +1,10 @@
 """Independent references for the closed 30-minute intervals of stage 6 (issue #4).
 
-The 13 / 7 / 0 counts come from the session contract's UTC bounds, never from a constant:
-the fixture's hand-listed sessions (`fixtures/demo/sessions.csv`, offsets written by hand
-from the US daylight-saving rule) and hand-built #1 `MarketSession` values. Every expected
-instant below is written out by hand; nothing is read from the module under test.
+The 13 / 7 counts come from the session window's UTC bounds, never from a constant: the
+fixture's hand-listed sessions (`fixtures/demo/sessions.csv`, offsets written by hand from the
+US daylight-saving rule); a holiday's 0 is its absent window (issue #28). Hand-built
+`SessionWindow` values cover other spans and the refusals. Every expected instant below is
+written out by hand; nothing is read from the module under test.
 """
 
 from datetime import UTC, date, datetime, time, timedelta, timezone
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from swing.calculation.contracts import ContractError, make_market_session
+from swing.calculation.contracts import ContractError
 from swing.calculation.sessions import (
     INTERVAL_LENGTH,
     Interval,
@@ -21,7 +22,7 @@ from swing.calculation.sessions import (
     session_on,
     starts_between_sessions,
 )
-from swing.calculation.types import SessionKind, SessionWindow
+from swing.calculation.types import SessionWindow
 from swing.ingestion.market_data import parse_session_file
 
 FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "demo"
@@ -82,33 +83,6 @@ def test_the_thirteen_hundred_early_close_yields_seven() -> None:
 def test_a_holiday_yields_no_interval() -> None:
     # Thanksgiving 2025 has no row in the fixture list: no window, nothing to aggregate.
     assert session_on(SESSIONS, date(2025, 11, 27)) is None
-    # The #1 contract's holiday shape (a kind without bounds) yields none as well.
-    holiday = make_market_session(
-        exchange="XNYS",
-        session_date=date(2025, 11, 27),
-        session_kind=SessionKind.HOLIDAY,
-        open_at=None,
-        close_at=None,
-        calendar_version="hand",
-        tzdata_version="hand",
-    )
-    assert closed_intervals(holiday) == ()
-
-
-def test_a_market_session_early_close_from_the_contract_yields_seven() -> None:
-    session = make_market_session(
-        exchange="XNYS",
-        session_date=date(2025, 11, 28),
-        session_kind=SessionKind.EARLY_CLOSE,
-        open_at=datetime(2025, 11, 28, 14, 30, tzinfo=UTC),
-        close_at=datetime(2025, 11, 28, 18, 0, tzinfo=UTC),
-        calendar_version="hand",
-        tzdata_version="hand",
-    )
-    intervals = closed_intervals(session)
-    assert len(intervals) == 7
-    assert intervals[0].start == datetime(2025, 11, 28, 14, 30, tzinfo=UTC)
-    assert intervals[-1].end == datetime(2025, 11, 28, 18, 0, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -166,8 +140,9 @@ def test_a_zero_interval_length_is_refused() -> None:
 def test_a_session_closing_at_its_open_is_refused() -> None:
     # The session contract: "every other kind has an open strictly before its close"
     # (`make_market_session`), "a non-holiday session needs a non-NULL close after its open"
-    # (ADR, `market_session_shape`); `closed_intervals` yields none for a holiday only. A
-    # window whose close equals its open is no session, not a session of zero intervals.
+    # (ADR, `market_session_shape`); a holiday has no window, so it never reaches
+    # `closed_intervals`. A window whose close equals its open is no session, not a session
+    # of zero intervals.
     instant = datetime(2026, 9, 1, 13, 30, tzinfo=UTC)
     empty = SessionWindow(session_date=date(2026, 9, 1), open_at=instant, close_at=instant)
     with pytest.raises(ContractError, match="session 2026-09-01"):

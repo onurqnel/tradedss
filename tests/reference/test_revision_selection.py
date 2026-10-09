@@ -44,7 +44,7 @@ from pathlib import Path
 
 import pytest
 
-from swing.calculation.aggregation import derive_interval_bars
+from swing.calculation.aggregation import interval_bars_from_minutes
 from swing.calculation.contracts import ContractError, make_bar_key, make_bar_revision
 from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
 from swing.calculation.numeric import MarketDecimalText
@@ -57,7 +57,7 @@ from swing.calculation.series import (
     validate_sessions,
     window,
 )
-from swing.calculation.sessions import session_on
+from swing.calculation.sessions import closed_intervals, session_on
 from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
@@ -170,24 +170,15 @@ def test_the_open_snapshot_listed_last_never_beats_the_closed_revision(
     # Aggregation: the last half hour exists only from the closed revision's readiness on.
     session = session_on(SESSIONS, date(2026, 8, 28))
     assert session is not None
+    intervals = closed_intervals(session)
     for minutes in (closed_minutes + (snapshot,), (snapshot, *closed_minutes)):
-        pending = derive_interval_bars(
-            minutes,
-            session,
-            instrument_id="SYN-A2",
-            feed=FEED,
-            price_basis=PriceBasis.RAW,
-            as_of=BEFORE_READY,
-        )
+        # the composition `reclaim.evaluate_reclaim` performs for each row, here at the given
+        # cutoff where reclaim uses the row's `known_at` (issue #28)
+        early = select_bars(minutes, as_of=BEFORE_READY, feed=FEED, timeframe=Timeframe.MINUTE)
+        pending = interval_bars_from_minutes(early.get(KEY, {}), intervals, as_of=BEFORE_READY)
         assert pending[12] is None and pending[11] is not None
-        ready = derive_interval_bars(
-            minutes,
-            session,
-            instrument_id="SYN-A2",
-            feed=FEED,
-            price_basis=PriceBasis.RAW,
-            as_of=AFTER_SESSION,
-        )
+        late = select_bars(minutes, as_of=AFTER_SESSION, feed=FEED, timeframe=Timeframe.MINUTE)
+        ready = interval_bars_from_minutes(late.get(KEY, {}), intervals, as_of=AFTER_SESSION)
         last = ready[12]
         assert last is not None
         assert (str(last.open), str(last.high), str(last.low), str(last.close)) == (

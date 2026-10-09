@@ -1,11 +1,11 @@
 """Closed intraday intervals of a trading session (stage 6, issue #4).
 
-The count is derived from the session contract's UTC bounds, never from a constant: a regular
+The count is derived from the session window's UTC bounds, never from a constant: a regular
 NYSE session (09:30-16:00 America/New_York, 13:30-20:00Z in EDT and 14:30-21:00Z in EST) has
-thirteen 30-minute intervals, a 13:00 early close seven and a holiday none. The bounds come
-from `SessionWindow` values (a run's from the versioned calendar of #7, the engine tests' also
-from the fixture's hand-listed sessions) or from the #1 `MarketSession` contract, whose holiday
-carries no bounds. Pure: no clock, no time-zone data; the DST shift is already inside the
+thirteen 30-minute intervals and a 13:00 early close seven. The `SessionWindow` values come
+from the versioned calendar of #7 (`session_calendar.session_windows`) in a run, and also from
+the fixture's hand-listed sessions in the engine tests; a holiday has no window, so it yields no
+interval (issue #28). Pure: no clock, no time-zone data; the DST shift is already inside the
 bounds.
 """
 
@@ -16,7 +16,7 @@ from typing import Final, final
 
 from swing.calculation.contracts import ContractError
 from swing.calculation.timebase import to_utc_instant
-from swing.calculation.types import MarketSession, SessionKind, SessionWindow
+from swing.calculation.types import SessionWindow
 
 INTERVAL_LENGTH: Final = timedelta(minutes=30)
 """The stage-6 bar length of design 03; a different length is a new setup version, not a knob."""
@@ -32,19 +32,18 @@ class Interval:
 
 
 def closed_intervals(
-    session: SessionWindow | MarketSession, *, length: timedelta = INTERVAL_LENGTH
+    session: SessionWindow, *, length: timedelta = INTERVAL_LENGTH
 ) -> tuple[Interval, ...]:
-    """The consecutive intervals from the open to the close; a holiday yields none.
+    """The consecutive intervals from the window's open to its close.
 
-    The session span must be a whole number of intervals; anything else is a contract error,
-    never a truncated or padded last interval.
+    A run's windows are those `session_calendar.session_windows` projects, none for a holiday,
+    so a holiday yields no intervals because it has no window. The session span must be a whole
+    number of intervals; anything else is a contract error, never a truncated or padded last
+    interval.
     """
     if length <= timedelta(0):
         raise ContractError("an interval length must be positive")
-    bounds = _bounds(session)
-    if bounds is None:
-        return ()
-    open_at, close_at = bounds
+    open_at, close_at = to_utc_instant(session.open_at), to_utc_instant(session.close_at)
     span = close_at - open_at
     if span <= timedelta(0):
         raise ContractError(f"session {session.session_date} closes before it opens")
@@ -104,13 +103,3 @@ def starts_between_sessions(
         if start >= session.close_at and (before_next is None or start < before_next):
             return True
     return False
-
-
-def _bounds(session: SessionWindow | MarketSession) -> tuple[datetime, datetime] | None:
-    if isinstance(session, MarketSession):
-        if session.session_kind is SessionKind.HOLIDAY:
-            return None
-        if session.open_at is None or session.close_at is None:
-            raise ContractError(f"session {session.session_date} lacks its open or close")
-        return to_utc_instant(session.open_at), to_utc_instant(session.close_at)
-    return to_utc_instant(session.open_at), to_utc_instant(session.close_at)

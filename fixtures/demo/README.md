@@ -130,8 +130,8 @@ generator-side reference.
   high is touched at minute 10 and the low at minute 20, every minute opens at
   the previous close. The daily bars of those sessions are the aggregates of
   the minutes (first open, max high, min low, last close, summed volume), so
-  the engine's daily/30-minute consistency check (`derive_session_bar`,
-  asserted in `test_aggregation.py`) has something to compare.
+  the daily/30-minute consistency check of `test_aggregation.py` has
+  something to compare.
 - `bars/minute/SYN-A2.2026-08-28.open-snapshot.csv`: the 19:59Z minute bar as
   first observed while open (`is_closed=false`, received 19:59:30Z); the closed
   bar in the minute file is the second revision of the same logical key.

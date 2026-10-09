@@ -225,16 +225,23 @@ def test_a_trading_day_has_the_hand_written_utc_bounds(
         "nyse-v1",
         TZDATA_RELEASE,
     )
-    assert len(closed_intervals(session)) == intervals
+    [window] = session_windows(calendar, day, day)
+    assert (window.session_date, window.open_at, window.close_at) == (
+        day,
+        _utc(day, *open_hour),
+        _utc(day, *close_hour),
+    )
+    assert len(closed_intervals(window)) == intervals
 
 
 def test_a_holiday_has_no_bounds_and_no_interval(calendar: SessionCalendar) -> None:
-    # Thanksgiving 2025, Independence Day observed 2026, Christmas observed 2027
+    # Thanksgiving 2025, Independence Day observed 2026, Christmas observed 2027: no window is
+    # projected, so stage 6 derives no interval (issue #28)
     for day in (date(2025, 11, 27), date(2026, 7, 3), date(2027, 12, 24)):
         session = market_session(calendar, day)
         assert session is not None and session.session_kind is HOLIDAY
         assert (session.open_at, session.close_at) == (None, None)
-        assert closed_intervals(session) == ()
+        assert session_windows(calendar, day, day) == ()
 
 
 def test_a_weekend_is_no_session(calendar: SessionCalendar) -> None:

@@ -204,8 +204,8 @@ The files and what each pins (a file can appear under more than one bullet):
   before its failing price.
 
 - Sessions, aggregation, reclaim and replay: `test_sessions.py` (13 / 7 / 0
-  closed 30-minute intervals from the fixture's session bounds and from
-  hand-built `MarketSession` values, the four DST-boundary rows with the local
+  closed 30-minute intervals from the fixture's session windows, a holiday's
+  0 being its absent window (#28), the four DST-boundary rows with the local
   09:30 open recovered by hand from the listed offset, a five-interval session
   and a span that is not a whole number of intervals), `test_aggregation.py`
   (the thirteen and seven 30-minute bars of both minute stocks against the
