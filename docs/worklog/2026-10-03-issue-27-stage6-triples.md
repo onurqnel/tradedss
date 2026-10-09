@@ -457,6 +457,14 @@ project's environment, does not match `.venv` and is ignored. Database output wa
 | Review 2, after the fixes, which touch this entry only (the `src` and `tests` diff hash stays `2b6fb019…`): `make … check`, `timeout 900`; `make … LOAD_ENV=: test`, `timeout 600`; `uv --directory <repo> lock --check --offline`; `git diff --check`; `git diff HEAD \| grep -c 'ponytail:'` | 0; 0; 0; 0; 1 | the four check lines with `195 files already formatted`; `864 passed, 103 skipped in 30.60s`; `Resolved 34 packages in 0.45ms`; no output; `0` |
 | Review 2, after the fixes: `docker compose … ps -a db`; `… up -d --wait --wait-timeout 60 db`; the `swing_test_%` count; `SWING_REQUIRE_DATABASE=1 make … test` (in the background), `timeout 900`; the count; `docker compose … stop db`; `… ps -a db` | 0; 0; 0; 0; 0; 0; 0 | `Exited (0) 14 minutes ago`; `Healthy`; `0`; `967 passed in 118.86s (0:01:58)`; `0`; `Stopped`; `Exited (0)`, the state it was found in |
 | Review 2, after this entry's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; the trailing-space grep over this entry and the five changed files; `git diff HEAD \| grep -c 'ponytail:'`; `grep -c 'ponytail:'` on this entry | 0; 0; 1; 1; 1; 0 | the four check lines with `195 files already formatted`; no output; nothing printed (the two sides differ); no match; `0`; `7`, each this entry's own mention of the search or the marker |
+| (owner's ask, part B) the gate: `git diff -- tests/reference/golden_master.py`; `git status --porcelain`; the two diff hashes; `git fetch origin`; `git rev-parse HEAD origin/main`; `gh repo view --json visibility` | –; –; –; 0; –; 0 | no diff; the six #27 paths; `9d9dae49…` and `2b6fb019…`, as at step 0; nothing fetched; both `e318c7fb6d82cc27bde93b2c94e0271be04be317`; `PRIVATE` |
+| (owner's ask) `git add` and `git commit -F` ×2: the code, its test and the README; this entry and its index row | –; 0; –; 0 | `d650ddf` (4 files, 52 insertions, 4 deletions); `bb3fa66` (2 files) |
+| (owner's ask) `git push origin main`; `git rev-parse HEAD origin/main` | 0; – | `e318c7f..bb3fa66  main -> main`; both `bb3fa66048445ab1d611360a04e75a228325607c` |
+| `gh run list --branch main`, until the run of `bb3fa66` was listed; `gh run watch 37946764262 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log`, the result lines | 0; 0; 0; 0 | run 37946764262 on `bb3fa66`; success; `completed success bb3fa66048445ab1d611360a04e75a228325607c`; `All checks passed!`, `195 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`, `864 passed, 103 skipped in 38.58s` |
+| the closing comment: a grep for `passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad` and agent ids, before and after the corrections; an accuracy reader (one read-only subagent, no workflow) | 0; 0; completed | two hits each time, both `private` in the issue's sense (a private import, a private engine name); six precision items taken (the `_transition` probe's scope, the replay's discarded set, the mutant list, the non-database suite, decision 1's wording, the open points the decisions answer) plus its note on a direct constructor; its doubt about the CI run id refuted by `gh run view` above. The reader saved one scratch file, the issue body, in the session scratchpad; nothing reached the repository |
+| (owner's ask) `gh issue close 27 --reason completed --comment …`; `gh issue view 27 --json state,stateReason,closedAt,comments`; the posted body against the checked draft | 0; 0; 0 | `Closed issue onurqnel/swing-trade#27`; `CLOSED COMPLETED 2026-10-09T14:54:51Z`, one comment (`issuecomment-6083390430`); equal |
+| the M2-12 row of `docs/design/06-mvp-scope.md` set to `closed` (an editor edit), its Blocked-by cell `–` kept | – | M3-01 (#34) is the first open row |
+| after this record's last edit, this row included: `make … check`, `timeout 900`; `git diff --check`; a trailing-space grep over this entry and `docs/design/06-mvp-scope.md` | 0; 0; 1 | `All checks passed!`, `195 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; no match |
 
 ## Not done
 
@@ -492,6 +500,13 @@ project's environment, does not match `.venv` and is ignored. Database output wa
   because no web or Compose file changed. Review 2 ran them (the table above).
 - **`docs/agents/issue-tracker.md`**, the setup file the code-review skill expects: not created.
   The tracker is GitHub through `gh`, as in #24 and #26.
-- **The commit, the push, CI, closing #27 and the M2-12 row:** not done by the building session,
-  which stopped before any commit (decision 5). The owner's review is Review 2 above.
+- **Committed, pushed and closed on the owner's ask (part B of Review 2's prompt),** after the
+  building session stopped before any commit (decision 5):
+  - Two commits were pushed as `e318c7f..bb3fa66`, and CI run 37946764262 is green:
+    - `d650ddf`, the code, its test and the README;
+    - `bb3fa66`, this entry and its index row.
+  - #27 is closed as completed with a summary comment, checked for accuracy and hygiene before
+    posting.
+  - The work-order row M2-12 reads closed in the commit that holds these lines. That commit's
+    own push and CI run are not recorded here.
 - **`ponytail:` markers:** none added.

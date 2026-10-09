@@ -58,7 +58,7 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | open | – |
+| M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | closed | – |
 | M3-01 | [#34](https://github.com/onurqnel/swing-trade/issues/34) the design-07 EMA as a feature; a fixed leader count of 3 and the `C > EMA50` trend leg | open | – |
 | M3-02 | [#35](https://github.com/onurqnel/swing-trade/issues/35) the market gate at stage 5: index above its EMA50, volatility below 17 | open | #34 |
 | M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | open | – |
