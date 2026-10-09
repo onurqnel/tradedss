@@ -2257,3 +2257,53 @@ scope enters or leaves Deferred.
 
 Status: configured on 2026-10-09
 ([worklog entry](worklog/2026-10-09-current-decisions-view.md)).
+
+## `closed_intervals` takes a `SessionWindow` only; test-only aggregation helpers removed (2026-10-09, issue #28)
+
+**Decision:** issue #28, ticket 05 of the 2026-09-30 architecture review, narrows the stage-6
+session interface to the engine's session type. Its two open points and the test seams were
+put to the owner on 2026-10-09 in one round, each taken as the recommended option: decision 1
+records the narrowing in this dated section rather than a one-line note (open point 1), and
+decisions 2 and 3 are below. Trigger: a parameter of a fixed decision changes (the session
+types of the #4 `closed_intervals` sentence). No scope enters or leaves Deferred; no computed
+value changes, `canonical-output-v1` gains no field and `BASELINE_RESULT_HASH` stays
+`aafd5feb…eaca5`.
+
+- **`SessionWindow` only.** `sessions.closed_intervals` takes a `SessionWindow`, the type #7
+  decision 1 keeps as the engine's; the `MarketSession` branch and its "lacks its open or
+  close" raise, which no value built through `make_market_session` could reach, are gone. No
+  production caller passed a `MarketSession`: `replay/original.py` builds every session list
+  through `session_calendar.session_windows`, and `reclaim._evaluate_row` passes the window
+  `session_closing_at` finds. The 13 / 7 / 0 rule stands with a holiday as the absent date:
+  `session_windows` projects no window for one (measured for 2025-11-27, 2026-07-03 and
+  2027-12-24), and a row whose expiry date is a holiday stays UNKNOWN `session_unknown` with no
+  interval expected. The positive-length, span and whole-number checks and their error texts
+  are unchanged.
+- **The test-only producers removed (decision 2, open point 2).**
+  `aggregation.derive_interval_bars`, `derive_session_bar` and `_selected_minutes` had no caller
+  under `src/` and leave it. Their tests compose the public `select_bars`, `closed_intervals` and
+  `interval_bars_from_minutes` as `reclaim.evaluate_reclaim` does for each row, at the test's
+  cutoff where reclaim uses the row's own (the cutoff, capped at the session's close plus
+  `RECLAIM_COMPLETION_WAIT`), and `aggregate_interval` for the session bar, with every expected
+  value unchanged.
+  `interval_bars_from_minutes` alone holds the rule that no bar exists for an interval not
+  ended at the cutoff; the tests' session bar exists only once it yields the last interval, so
+  the tests hold no copy of the rule (decision 3, the seams).
+- **Unchanged.** #7 decision 1 (`market_session` returns the #1 `MarketSession` with both
+  versions, `session_windows` projects the trading days), the #12 bullet "Session list
+  validated, one selection per run" with `validate_sessions` in both engines, and the
+  `MarketSession` contract with `make_market_session`.
+- **Replaced sentences.** The #4 sentence "`sessions.closed_intervals` derives the closed
+  30-minute intervals from a session's UTC bounds (`SessionWindow`, or the #1 `MarketSession`,
+  whose holiday carries no bounds and yields none): 13 for a regular session, 7 for a 13:00
+  early close, 0 for a holiday or an absent date; a span that is not a whole number of
+  intervals is a contract error." now reads: it derives them from a `SessionWindow`'s UTC
+  bounds, 13 for a regular session and 7 for a 13:00 early close; a holiday has no window, so
+  it yields none, as any absent date does; a span that is not a whole number of intervals is a
+  contract error. The #12 sentence "No derived bar exists for an interval whose end lies after
+  the stage-6 cutoff (`aggregation.interval_bars_from_minutes`, also the rule of
+  `derive_session_bar`), whatever a minute revision's `ready_at` claims" loses "also the rule
+  of `derive_session_bar`".
+
+Status: implemented and verified on 2026-10-09
+([worklog entry](worklog/2026-10-09-issue-28-session-window-only.md)).

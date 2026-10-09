@@ -281,8 +281,11 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   is a `ContractError`, never guessed. Zone data comes from the locked `tzdata` package
   (`timebase.packaged_zone`, never `TZPATH`), the one file read inside `calculation/`;
   `timebase.local_instant` is the one wall-clock entry.
-- **Bars** ([#4][s4], [#12][r12]). A 30-minute bar exists only when every minute has a closed
-  revision and the interval ends by the cutoff; no partial bar. `RECLAIM_TIMEFRAME`,
+- **Bars** ([#4][s4], [#12][r12], [#28][w28]). Intervals come from a `SessionWindow`: 13 for a
+  regular session, 7 for a 13:00 early close, none for a holiday, which has no window; a span
+  that is not a whole number of them is a `ContractError`. A 30-minute bar exists only when
+  every minute has a closed revision and the interval ends by the cutoff
+  (`interval_bars_from_minutes`); no partial bar. `RECLAIM_TIMEFRAME`,
   `RECLAIM_PRICE_BASIS` (`raw`) and `RECLAIM_COMPLETION_WAIT` (60 s) are contract constants
   ([#13][c13]).
 - **State machine** ([#4][s4]). Strict inequalities: above P + ε, below P − ε, then above P + ε
@@ -441,3 +444,4 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [t20]: architecture-decisions.md#revision-tie-refused-and-the-membership-valid_to-pin-2026-09-30-issue-20
 [lr]: architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07
 [cv]: architecture-decisions.md#current-decisions-view-2026-10-09
+[w28]: architecture-decisions.md#closed_intervals-takes-a-sessionwindow-only-test-only-aggregation-helpers-removed-2026-10-09-issue-28
