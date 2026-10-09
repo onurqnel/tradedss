@@ -230,7 +230,7 @@ count (2,100 to 2,157) plus 1,000, not the prompt's plus 500; scratch paths are 
 | `uv run python <scratch>/migration34.py` | 0 | 0007: 31 literals; 0008: 32, the one added in `ReasonCode` order |
 | `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`); `swing_test_%` counted before and after | 0; 0; 0 | `988 passed in 128.08s`; `0`; `0` |
 | the 0008 test and `test_cli.py`'s pin against HEAD's migrations (worktree copies through `make test` and `PYTEST_ADDOPTS`) | 2 | `2 failed` (K4) |
-| a count-form demo set through `make test` and `PYTEST_ADDOPTS` (throwaway database, `swing db upgrade`, `swing demo --setup <scratch count form>`); `swing replay`; `swing verify` | 0; 0; 0 | `1 passed`: upgrade ends at 0008, 3 PASS and 6 `leader_below_cut` stored; `reproduced`; `equal: canonical-output-v1 eb7eaa9f…` |
+| a count-form demo set through `make test` and `PYTEST_ADDOPTS` (throwaway database, `swing db upgrade`, `swing demo --setup <scratch>`, the shipped file with its leader section in the count form); `swing replay`; `swing verify` | 0; 0; 0 | `1 passed`: upgrade ends at 0008, 3 PASS and 6 `leader_below_cut` stored; `reproduced`; `equal: canonical-output-v1 eb7eaa9f…` |
 | `uv run python artifacts/sunum/rapor_tr.py --kontrol`, before and after C2 | 1; 0 | `AssertionError: {'trend_close_not_above_ema'}`; `kontrol tamam` |
 | `make … web-build`; `make … web-test`; `make … compose-check` | 0; 0; 0 | `built in 329ms`; `12 passed (12.3s)`; no output |
 | the 0007 and 0008 database tests beside a no-op 0009 in the worktree, before and after B | 2; 0 | `1 failed, 1 passed`; `2 passed` |
@@ -239,20 +239,33 @@ count (2,100 to 2,157) plus 1,000, not the prompt's plus 500; scratch paths are 
 | after the fixes: `make … check`; `make … LOAD_ENV=: test`; `SWING_REQUIRE_DATABASE=1 make … test`; `uv --directory <repo> lock --check --offline`; `git diff --check` | 0; 0; 0; 0; 0 | `200 files already formatted`, `Success: no issues found in 87 source files`; `890 passed, 104 skipped in 33.78s`; `994 passed in 119.84s`, `swing_test_%` `0`; `Resolved 34 packages in 0.56ms`; no output |
 | after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry, on 0008 and on the #16 entry; `git diff HEAD -- src tests schemas migrations \| grep -c 'ponytail:'` | 0; 0; 1; 1; 1; 1 | `All checks passed!`, `200 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed for the three files (the two sides differ); `0` |
 
+The close-out (part B of the review prompt, on the owner's yes):
+
+| Command | Exit | Result |
+|---|---|---|
+| `git fetch origin`; `git rev-parse HEAD origin/main`; `git log --oneline origin/main..HEAD`; `gh repo view onurqnel/swing-trade --json visibility` | 0; 0; 0; 0 | both `4130d37` and nothing pending: another session had pushed the docs commits `8205ad2` and `4130d37` at 18:16Z on the owner's ask (CI 37972080291 green), so this push carried three commits, not the prompt's five; `PRIVATE` |
+| `git commit -F …` three times | 0; 0; 0 | `f30bf3c` the #16 records (its entry, `docs/worklog.md` as HEAD plus the #16 row, the `06-mvp-scope.md` sentence; the subject names that sentence, since the ADR status line was dropped); `82a96be` the code, contracts, tests and READMEs (17 files); `ac06a01` this entry, its row and `docs/current-decisions.md` |
+| `git push origin main` | 0 | `4130d37..ac06a01` |
+| `gh run watch 37974112045 --exit-status`; `gh run view 37974112045 --json status,conclusion,headSha` | 0; 0 | `completed`, `success`, `ac06a013…`; its log: `All checks passed!`, `200 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`, `890 passed, 104 skipped in 53.89s` (no database in CI) |
+| the closing comment's hygiene grep (`passw`, `secret`, `token`, `api key`, `private`, local paths, the port, `.env`, `scratchpad`, agent ids), after one accuracy reader's ten precision items were taken; `gh issue close 34 --reason completed --comment …`; `gh issue view 34 --json state,stateReason,closedAt,comments` | 1; 0; 0 | nothing found; `CLOSED`, `COMPLETED`, `2026-10-09T18:44:21Z`, `issuecomment-6087113419`, the posted text equal to the checked draft |
+| `docs/design/06-mvp-scope.md`: M3-01 `open` → `closed`, its Blocked-by cell `–` | – | the next open row is M3-02 (#35), blocked by #34; 14,549 characters |
+| after this entry's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | `All checks passed!`, `200 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output |
+
 ## Not done
 
-- **Commit, push, CI, closing #34 and flipping M3-01:** part B of the review prompt, on the
-  owner's yes; this item is rewritten when it lands.
+- **The CI run of the commit recording the close-out** (this entry's last rows and the M3-01
+  row): it starts after this edit, so it is reported in the session's report, not here.
 - **D1, the schema's message for a leader section:** kept, as the owner decided (`oneOf`).
-  Through `load_setup_file` every leader-section fault, a share-form one included, is reported
-  for the whole section, not by field. An `if`/`then`/`else` keyed on `count` or `ema_window`
+  Through `load_setup_file` every leader-section fault the schema catches, a share-form one
+  included, is reported for the whole section, not by field; only `count: 3.0` and the SMA
+  pair's fast-before-slow rule still reach the builder's named message. An `if`/`then`/`else` keyed on `count` or `ema_window`
   would accept and refuse the same sections and name the field; not taken on 2026-10-09.
 - **A count of 10^20 or more** passes the schema and the builder, then fails every evaluation
   with `NumericPolicyError` naming no field (`thresholds()` quantizes it): the class of #23's
   open CR6 (`universe.min_history_sessions`), for an issue with it.
-- **Pre-existing, HEAD too:** a window written as text, or a decimal threshold written as a whole
-  JSON number, in a document built in code ends in `KeyError` rather than a `ContractError`
-  naming the field; the schema refuses both in a file.
+- **Pre-existing, HEAD too:** a window other than `count` and `ema_window` written as text, or a
+  decimal threshold written as a whole JSON number, in a document built in code ends in
+  `KeyError` rather than a `ContractError` naming the field; the schema refuses both in a file.
 - **Wording not changed (owner):** `_window`'s "(thresholds are decimal text, never a JSON
   number)" in the message for a text `count` or `ema_window` and for `count: 3.0`; the `setup.py`
   module docstring's list of renamed thresholds, which leaves out the `leader.count` →
