@@ -15,10 +15,10 @@ checkout. Finish each step before starting the next.
 1. The `CLAUDE.md` of every directory the change will touch
    (`git ls-files '*CLAUDE.md'` lists them).
 2. The issue, body and every comment, as the root "Read first" says.
-3. `docs/architecture-decisions.md`: the Deferred list, then the `decimal-v1`
-   and `utc-v1` sections.
+3. `docs/current-decisions.md`: the Deferred list and the section of each
+   area the change touches; then the ADR `decimal-v1` and `utc-v1` sections.
 4. The row of each area the change touches in the per-area table in
-   `docs/design/README.md` (every column), plus any file the issue's
+   `docs/design/README.md`, as its head says, plus any file the issue's
    "Design coverage" line names.
 5. The last two worklog entries, as the root "Read first" says.
 
@@ -67,9 +67,9 @@ says. Its Not done lists each `ponytail:` marker the change adds: search
 `git diff HEAD` and the untracked files for `ponytail:`.
 
 With a plan, carry its measured probes, decisions and open items into the
-worklog and the ADR, then delete its `.planning/<date>-issue-$ARGUMENTS/`
-directory: a second plan directory stops the planning hooks from injecting
-either plan.
+worklog, the ADR and `docs/current-decisions.md`, then delete its
+`.planning/<date>-issue-$ARGUMENTS/` directory: a second plan directory stops
+the planning hooks from injecting either plan.
 
 ## 7. Report
 

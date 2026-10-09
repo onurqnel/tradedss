@@ -8,9 +8,9 @@ its source and a "Read this for" line, and ends with the clarifications it
 added, so every addition can be reviewed.
 
 Target flow: Python computes → PostgreSQL stores → FastAPI serves → React
-displays. Implementation state is recorded in the
-[architecture decisions](../architecture-decisions.md) and the
-[worklog](../worklog.md), never in these files; the order of issues is the
+displays. Implementation state is in the
+[current decisions](../current-decisions.md) and the [worklog](../worklog.md),
+never in these files; the order of issues is the
 [work order](06-mvp-scope.md#work-order), and the phases after the MVP are in
 06 [After the core MVP](06-mvp-scope.md#after-the-core-mvp).
 
@@ -42,11 +42,12 @@ numeric checks of 8.7 in
 
 ## Which files to read per area
 
-Before changing code in an area, read its row, every column. The ADR column
-lists the area's sections oldest to newest and a later section's "Replaced
-sentences" win, so the column is the index of current decisions. Which
-directory holds what: ADR [Directory mapping][dm]. Code paths without a
-top-level directory are under `src/swing/`; tests are in `tests/reference/`.
+Before changing code in an area, read its row, every column, with the area's
+section in the [current decisions](../current-decisions.md) in place of the ADR
+column, which indexes the dated records, oldest first, to open where the section
+cites one. Which directory holds what: [Directory mapping][dm]. Code paths
+without a top-level directory are under `src/swing/`; tests are in
+`tests/reference/`.
 
 | Area | Code | Design | ADR sections | Directory `CLAUDE.md` | README | Reference tests |
 |---|---|---|---|---|---|---|
@@ -67,7 +68,7 @@ top-level directory are under `src/swing/`; tests are in `tests/reference/`.
 ### Post-MVP phases
 
 One row per phase of 06 "After the core MVP". The
-Deferred items come from the ADR [Deferred][def] list; licence and rights are
+Deferred items come from the [Deferred][def] list; licence and rights are
 in 06 [Open decisions](06-mvp-scope.md#open-decisions), the code homes in 01
 [Component boundaries](01-architecture.md#component-boundaries).
 
@@ -79,12 +80,12 @@ in 06 [Open decisions](06-mvp-scope.md#open-decisions), the code homes in 01
 | 3. Real-time observation without orders; closing defects | Stage 6, sessions and calendar; CLI, runs and result persistence | "Live feeds", "systemd/VPS deployment", "queue workers", "notifications"; live latency targets; "leased job locks"; off-host backup | **Decision needed**: the module that runs a live observer (01, Job scheduler); the worker and job table (05 "Job execution") have no Directory mapping row |
 | 4. Team access after usage rights and cost | HTTP API; Web app | "multi-user access"; "Licensing and provider choices" | Licence and team budget (06). **Decision needed**: identity and authentication, which the design gives no home |
 
-[tb]: ../architecture-decisions.md#type-boundary
-[tc]: ../architecture-decisions.md#tool-choices-left-open-by-the-design
-[dm]: ../architecture-decisions.md#directory-mapping
-[li]: ../architecture-decisions.md#local-infrastructure-and-agent-tooling
-[fd]: ../architecture-decisions.md#fixed-by-the-design
-[def]: ../architecture-decisions.md#deferred
+[tb]: ../current-decisions.md#type-boundary
+[tc]: ../current-decisions.md#tool-choices-left-open-by-the-design
+[dm]: ../current-decisions.md#directory-mapping
+[li]: ../current-decisions.md#local-infrastructure-and-agent-tooling
+[fd]: ../current-decisions.md#fixed-by-the-design
+[def]: ../current-decisions.md#deferred
 [ps]: ../architecture-decisions.md#presentation-skeleton-2026-09-07
 [dec]: ../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08
 [utc]: ../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08

@@ -3,7 +3,7 @@
 *Formerly sections 5 and 7 of the Turkish design document (git history
 `7f767f1:swingtrade-system-design.md`); translated and condensed 2026-09-09.
 Target design, not implementation status — see
-[architecture decisions](../architecture-decisions.md) and the
+[current decisions](../current-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for: one database and no vector database; the provider-neutral
@@ -15,7 +15,7 @@ without data; the 2-vCPU/4-GB timing target; calendar-based checks.
 
 Each row records the design's choice, its rationale and the condition under
 which the project switches away from it. Pinned versions live in the
-[tool choices](../architecture-decisions.md#tool-choices-left-open-by-the-design)
+[tool choices](../current-decisions.md#tool-choices-left-open-by-the-design)
 table of the ADR and are not repeated here. A cited price, tier or model id
 records what was true on its access date, not today: re-verify it before
 acting on it.
@@ -126,7 +126,7 @@ per-stage counts exist:
 
 Observability, cost guards, off-host backup and restore drills, leased job
 locks and the human-review queue are on the ADR
-[Deferred](../architecture-decisions.md#deferred) list.
+[Deferred](../current-decisions.md#deferred) list.
 
 ## Clarifications added in the English edition
 

@@ -1,7 +1,7 @@
 # Calculation constraints
 
 - Add no converting constructor or conversion function between the raw and
-  computed dataclasses ([Type boundary](../../../docs/architecture-decisions.md#type-boundary)).
+  computed dataclasses ([Type boundary](../../../docs/current-decisions.md#type-boundary)).
 - Keep calculation independent of network, database, file system, and implicit
   clock I/O; its one file read is `timebase.py` loading zones from the locked
   `tzdata` package (ADR "Session calendar `nyse-v1` and packaged tzdata").

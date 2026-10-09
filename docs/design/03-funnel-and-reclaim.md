@@ -3,7 +3,7 @@
 *Formerly section 3 of the Turkish design document (git history
 `7f767f1:swingtrade-system-design.md`); translated and condensed 2026-09-09.
 Target design, not implementation status — see
-[architecture decisions](../architecture-decisions.md) and the
+[current decisions](../current-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for the initial universe, stages 1–5 with thresholds and reason
@@ -41,7 +41,7 @@ Active common stocks as of the evaluation date, raw close >= $5, 20-session
 median dollar volume >= $20 million, and at least 200 sessions of the required
 history. Each run's `universe` stage fixes membership as of that date; the
 `universe_snapshot` of [02-data-model.md](02-data-model.md) is
-[Deferred](../architecture-decisions.md#deferred). The demo fixture generator
+[Deferred](../current-decisions.md#deferred). The demo fixture generator
 must satisfy these limits in its 260 daily sessions.
 
 ## The six stages
@@ -117,7 +117,7 @@ split fails (`split_unresolved`); one effective after the cutoff session and
 by the next session fails (`split_pending`). Without a corporate-action source
 the status is `UNKNOWN` (`corporate_actions_unknown`), never resolved. The
 `corporate_action_revision` table is
-[Deferred](../architecture-decisions.md#deferred).
+[Deferred](../current-decisions.md#deferred).
 
 ## Stage 6: the 30-minute reclaim state machine
 

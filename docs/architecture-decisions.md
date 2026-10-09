@@ -3,91 +3,43 @@
 Source: the English design set under [`design/`](design/README.md),
 translated and condensed on 2026-09-09 from the Turkish design document kept
 in git history (`git show 7f767f1:swingtrade-system-design.md`). This file
-records what the design fixes, which tools were chosen, and what is
-deliberately deferred. The MVP of
-[`design/06-mvp-scope.md`](design/06-mvp-scope.md) is delivered within the
-limits the dated sections below record; the order of issues is the
+is the dated record of the decisions taken on top of the design: each dated
+section is written once, with its reasons and evidence, and never edited. The
+MVP of [`design/06-mvp-scope.md`](design/06-mvp-scope.md) is delivered within
+the limits the dated sections below record; the order of issues is the
 [work-order table](design/06-mvp-scope.md#work-order) there, and real
 verification runs are in the [worklog](worklog.md).
 
-Current decisions by area are the ADR column of the
-[per-area table](design/README.md#which-files-to-read-per-area), oldest to
-newest; a later section's "Replaced sentences" win.
+The decisions in force, area by area with every replacement applied, are in
+[`current-decisions.md`](current-decisions.md); the six standing sections
+that opened this file moved there on 2026-10-09.
 
 ## Fixed by the design
 
-- **The calculation engine is Python.**
-  [`design/01-architecture.md`](design/01-architecture.md) and
-  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md)
-  define one Python numeric package shared by live evaluation and historical
-  replay; [`design/06-mvp-scope.md`](design/06-mvp-scope.md) specifies a
-  Python CLI. The design pins neither the Python implementation nor the
-  minor version.
-- Keep the modular application, PostgreSQL, versioned raw data, run manifests
-  and deterministic HTML/JSON explanations.
-- LLMs extract untrusted claims only. They never compute indicators or make
-  trade decisions. Source commentary starts with a ranking weight of zero, and
-  the trade decision stays with the human user. The LLM watchlist grade of
-  2026-09-09 below is a displayed column with the same zero weight.
-- FastAPI and React/TypeScript are the presentation layer proposed in
-  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md).
-  The design deferred them; at the user's explicit request only the
-  presentation skeleton was brought forward (2026-09-07 below). Real result
-  endpoints stay on the [Deferred](#deferred) list ("real result APIs");
-  wiring stored results into this skeleton is a post-MVP phase in
-  [design 06](design/06-mvp-scope.md#after-the-core-mvp). TypeScript is not
-  the engine language.
+Moved on 2026-10-09 to
+[current decisions](current-decisions.md#fixed-by-the-design).
 
 ## Tool choices left open by the design
 
-| Choice | Reason and limit |
-|---|---|
-| CPython 3.14 | Matches the local runtime; the minor version is an implementation choice. |
-| uv (version pinned by `[tool.uv] required-version` in `pyproject.toml`) and Hatchling | The design already asks for `pyproject.toml` and `uv.lock`; a small installable `src/` package with locked dependencies. |
-| PostgreSQL 17 and psycopg 3 | One database, plain SQL adapters and numbered SQL migrations; no ORM or migration framework at this stage. |
-| Standard-library `Decimal` | Context and quantize policy fixed by `decimal-v1` below. No array library chosen. |
-| jsonschema | Runtime validation of the manifest, claim, setup and calendar files against the checked-in Draft 2020-12 schemas under `schemas/`, through the one loader `swing.infrastructure.schemas`; `$schema` URLs are never fetched ("Synthetic fixtures and file-only ingestion" and "Daily funnel review follow-up" below). |
-| tzdata (packaged) | IANA zone data read from the locked package through `timebase.packaged_zone`, never from `TZPATH`; each run's manifest records `tzdata_version()` ("Session calendar `nyse-v1` and packaged tzdata" below). |
-| Ruff and strict mypy | Static verification only. The `DTZ` rules flag naive datetime construction; `tests/typecheck/trust_boundary.py` is the negative fixture for the raw/computed type boundary. |
-| FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
-| React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
-| Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
-| Playwright | Desktop and mobile configuration against the real local API/proxy; the suite, its scenarios and how to run it: [`development.md`](development.md#browser-tests); its decisions: "Browser scenarios" (2026-09-16) below. `make web-test` stays outside CI. |
-| Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
-| Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
+Moved on 2026-10-09 to
+[current decisions](current-decisions.md#tool-choices-left-open-by-the-design).
 
 ## Type boundary
 
-`LLMExtractedRawData` and `ComputedNumericResult` in
-`src/swing/calculation/types.py` are separate, final, frozen dataclasses. A raw
-numeric claim stays text: no conversion function, arithmetic method or shared
-numeric base class. These are static contracts, not a runtime safety boundary;
-runtime validation of external values is the `contracts.py` module of the
-2026-09-10 section below, which reads market numbers only as
-`MarketDecimalText`.
+Moved on 2026-10-09 to
+[current decisions](current-decisions.md#type-boundary).
 
 ## Directory mapping
 
-| Design responsibility | Path |
-|---|---|
-| Market and licensed text collection | `src/swing/ingestion/` |
-| The single pure numeric package | `src/swing/calculation/` |
-| Historical replay with the same engine | `src/swing/replay/` |
-| Explanations and HTML/JSON reports | `src/swing/reporting/` |
-| Command orchestration: demo, replay, verify | `src/swing/runs.py` |
-| PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
-| HTTP presentation layer | `src/swing/api/` |
-| React/TypeScript interface | `web/` |
-| Versioned database, extraction, setup and calendar contracts | `migrations/`, `schemas/`, `setups/`, `calendars/` |
-| Synthetic demo and independent expected results | `fixtures/demo/`, `tests/reference/` |
-
-Every module under `src/swing/` outside `api/` holds working code; the
-package `__init__.py` files hold docstrings only. `api/` is still the
-presentation skeleton: its only route is `/api/health` (2026-09-07 below).
-The demo runs on synthetic fixture data only; the ingestion path loads local
-files only, and no module calls a provider or a model.
+Moved on 2026-10-09 to
+[current decisions](current-decisions.md#directory-mapping).
 
 ## Local infrastructure and agent tooling
+
+Moved on 2026-10-09 to
+[current decisions](current-decisions.md#local-infrastructure-and-agent-tooling),
+shortened there. The text below is this section as it stood that day, kept
+as the record of the settings decisions that have no dated section here.
 
 - `compose.yaml`: PostgreSQL only, a named local volume, a project network,
   a loopback-bound published port and a locally supplied password. The
@@ -138,54 +90,8 @@ files only, and no module calls a provider or a model.
 
 ## Deferred
 
-- GitHub Actions beyond the minimum CI below and every hosted or scheduled
-  agent automation: scheduled reviews, review actions, Dependabot, production
-  jobs. Claude Code hooks defined in the project settings (2026-09-09 below);
-  plugin hooks that only add context and read-only subagents started by
-  skills left this list on 2026-09-14 (below).
-- Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS
-  deployment, queue workers, notifications, multi-user access and provider
-  SDKs. Items that left this list are named in the dated sections below
-  ("Scope leaving Deferred"). Broker orders are outside the product scope.
-- The `universe_snapshot` and `corporate_action_revision` tables and the
-  as-of read adapters for bars and memberships (decision 8 of "Demo CLI, run
-  persistence and reports", 2026-09-13, below): the stored canonical document
-  holds the universe evaluations, the raw archive pinned by the run
-  configuration holds the corporate actions, and the original run reads the
-  archive, not the database.
-- A point-in-time review skill (the design's `point-in-time-replay-review`),
-  until real verification scripts exist for it to run. The `/work-issue`
-  skill added on 2026-09-09 is a working protocol for one issue, not a
-  review tool; the `CLAUDE.md` files carry the concrete rules.
-- Observability and cost guards: live bar age, close-to-evaluation and
-  notification latency, the data-quality and ingestion-quality counters, the
-  budget warning and controlled stop, and retention-job latency. Their
-  targets and rules are in design 05
-  [Observability (post-MVP)](design/05-technology-and-risks.md#observability-post-mvp).
-  They start with the first real data integration.
-- Off-host backup and restore drills against the recovery objectives of
-  design 05
-  [Measurement, gap risk and recovery (post-MVP)](design/05-technology-and-risks.md#measurement-gap-risk-and-recovery-post-mvp);
-  leased job locks and queue workers for the future job table; the
-  human-review queue of the ingestion pipeline.
-- The earnings- and news-driven gap risk as an open field requiring user
-  review (never an emitted "no risk"), and the measurement of symbol
-  precision and extraction quality on human-labelled held-out samples. Both
-  are design requirements.
-- The LLM watchlist grade column (2026-09-09 below): a post-MVP grade per
-  watchlist row, stored as proposal data and shown beside the deterministic
-  rank, never a ranking input.
-- Licensing and provider choices: the licence and budget decision under
-  [Open decisions](design/06-mvp-scope.md#open-decisions); the provider
-  choice in the "Market-data provider" row of
-  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md#technology-choices).
-- Nothing from the removed `.codex/` directory is carried forward
-  (2026-09-09 below).
-
-Working boundary (root `CLAUDE.md`, "Architecture and scope": no live market
-or LLM calls): dependency downloads and explicitly requested GitHub issue
-operations are setup activities, and HTTP checks against the local
-presentation skeleton are inside the boundary.
+Moved on 2026-10-09 to
+[current decisions](current-decisions.md#deferred).
 
 ## Presentation skeleton (2026-09-07)
 
@@ -2298,3 +2204,56 @@ until that issue lands the code follows the older sentences.
 Status: recorded on 2026-10-07; audited, filed (#34–#42) and committed on
 2026-10-08 ([worklog entry](worklog/2026-10-07-leader-reclaim-spec.md)); no
 code changed.
+
+## Current-decisions view (2026-10-09)
+
+**Decision:** the decisions in force get one living view,
+[`current-decisions.md`](current-decisions.md), and this file stays the dated
+record. On 2026-10-08 the owner asked whether every Markdown file should be
+rewritten from the code; the answer was a targeted change here instead. The
+owner took four decisions on 2026-10-08 and two on 2026-10-09 (the working
+tree and the line budget), each the recommended option. Triggers: a fixed decision changes (the
+"ADR shape" bullet of "Post-MVP documentation refresh (2026-09-24)"), and
+parameters of fixed decisions change (the per-area reading list, and the
+reading and recording steps of the root `CLAUDE.md` and `/work-issue`). No
+scope enters or leaves Deferred.
+
+- **One view, by area.** `current-decisions.md` states every decision in
+  force under the thirteen areas of the per-area table, with every later
+  replacement applied, and each rule cites the dated section that holds its
+  current wording. The six standing sections that opened this file (Fixed by
+  the design, Tool choices left open by the design, Type boundary, Directory
+  mapping, Local infrastructure and agent tooling, Deferred) moved there under
+  the same headings, so every existing link still resolves. Five keep a
+  one-line pointer here; Local infrastructure and agent tooling, shortened in
+  the view, keeps its 2026-10-09 text here under the pointer, because the
+  settings decisions it records (issue #9 among them) have no dated section.
+  No dated section was edited.
+- **Scope and precedence.** The view restates the decisions recorded here and
+  nothing else: decisions recorded only in worklog entries (#15, #17 and
+  #22–#26) stay there. Where the view and this file disagree, this file wins and the
+  view is corrected.
+- **Pending and Open (owner decision).** A decision taken but not yet in code
+  (the 2026-10-07 `leader_reclaim` decisions) stands under its area as
+  "Pending (M3-xx)", naming its work-order row; the code follows the line
+  above it until that row closes. A decision left for later stands as "Open",
+  with what it waits on.
+- **One read (owner decision).** The view stays within 450 lines and 35,000
+  characters. The owner set 400 lines on 2026-10-08 and raised the limit on
+  2026-10-09, once an independent review had found rules in force that 400
+  lines left out. Measurements, test counts, commits and review accounts stay
+  here.
+- **Maintenance.** A change that adds a dated section here updates the view in
+  the same change (root `CLAUDE.md`, "Working protocol"; `/work-issue` step 6).
+  The per-area table keeps its ADR column as each area's index of records; its
+  head sends a reader to the area's section of the view instead, and its links
+  to the moved sections point there.
+- **Replaced sentences.** The 2026-09-24 "ADR shape" bullet ("No separate
+  index: the ADR column of the per-area table … is the index of current
+  decisions, and a later section's 'Replaced sentences' win") is replaced by
+  this section; its rule that a note inside a dated section counts as editing
+  the record stands. The head of this file points to the view instead of the
+  per-area table.
+
+Status: configured on 2026-10-09
+([worklog entry](worklog/2026-10-09-current-decisions-view.md)).

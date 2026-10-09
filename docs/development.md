@@ -2,8 +2,9 @@
 
 Setting up the repository, running the checks, and driving the local database,
 the demo dataset and the two presentation servers. What the product does is in
-the [README](../README.md); the fixed decisions are in the
-[architecture decisions](architecture-decisions.md) and the real verification
+the [README](../README.md); the decisions in force are in the
+[current decisions](current-decisions.md), dated in the
+[architecture decisions](architecture-decisions.md), and the real verification
 runs in the [worklog](worklog.md).
 
 ## Toolchain

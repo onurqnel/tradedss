@@ -1,0 +1,440 @@
+# Current decisions
+
+The decisions of the ADR in force, area by area, with every later replacement applied. The record is
+the [ADR](architecture-decisions.md): dated sections, written once and never edited, which hold the
+reasons, the evidence and the details; where the two disagree, the ADR wins and this file is
+corrected. Each rule cites the record that holds its current wording, by issue (`#N`) or by 2026
+date (`MM-DD`). The target design's numbers and rules are in [`design/`](design/README.md); which
+source governs what is in the root [`CLAUDE.md`](../CLAUDE.md#read-first).
+
+- **Pending (M3-xx)**: decided in [10-07][lr], not yet in code; the code follows the line above it
+  until that [work-order](design/06-mvp-scope.md#work-order) row closes. **Open**: left for later on
+  purpose, with what it waits on.
+- A change that adds a dated ADR section updates this file in the same change, within 450 lines and
+  35,000 characters ([10-09][cv]).
+
+## Fixed by the design
+
+- **The calculation engine is Python.** Design [01](design/01-architecture.md) and
+  [05](design/05-technology-and-risks.md) define one Python numeric package shared by live
+  evaluation and historical replay; [06](design/06-mvp-scope.md) specifies a Python CLI. The design
+  pins neither the Python implementation nor the minor version.
+- Keep the modular application, PostgreSQL, versioned raw data, run manifests and deterministic
+  HTML/JSON explanations.
+- LLMs extract untrusted claims only. They never compute indicators or make trade decisions. Source
+  commentary starts with a ranking weight of zero, and the trade decision stays with the human user.
+  The LLM watchlist grade ([Untrusted text and claims](#untrusted-text-and-claims)) is a displayed
+  column with the same zero weight.
+- FastAPI and React/TypeScript are the presentation layer proposed in design 05. The design deferred
+  them; at the user's explicit request only the presentation skeleton was brought forward
+  ([HTTP API](#http-api)). Real result endpoints stay [Deferred](#deferred) ("real result APIs");
+  wiring stored results into this skeleton is a post-MVP phase in
+  [design 06](design/06-mvp-scope.md#after-the-core-mvp). TypeScript is not the engine language.
+
+## Tool choices left open by the design
+
+| Choice | Reason and limit |
+|---|---|
+| CPython 3.14 | Matches the local runtime; the minor version is an implementation choice. |
+| uv (version pinned by `[tool.uv] required-version` in `pyproject.toml`) and Hatchling | The design already asks for `pyproject.toml` and `uv.lock`; a small installable `src/` package with locked dependencies. |
+| PostgreSQL 17 and psycopg 3 | One database, plain SQL adapters and numbered SQL migrations; no ORM or migration framework at this stage. |
+| Standard-library `Decimal` | Context and quantize policy fixed by `decimal-v1` ([Contracts](#contracts-decimal-v1-and-utc-v1)). No array library chosen. |
+| jsonschema | Runtime validation of the manifest, claim, setup and calendar files against the checked-in Draft 2020-12 schemas under `schemas/`, through the one loader `swing.infrastructure.schemas`; `$schema` URLs are never fetched ([#2][fix], [#10][r10]). |
+| tzdata (packaged) | IANA zone data read from the locked package through `timebase.packaged_zone`, never from `TZPATH`; each run's manifest records `tzdata_version()` ([#7][c7]). |
+| Ruff and strict mypy | Static verification only. The `DTZ` rules flag naive datetime construction; `tests/typecheck/trust_boundary.py` is the negative fixture for the raw/computed type boundary. |
+| FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
+| React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
+| Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
+| Playwright | Desktop and mobile configuration against the real local API/proxy; the suite, its scenarios and how to run it: [`development.md`](development.md#browser-tests); its decisions: [Web app](#web-app). `make web-test` stays outside CI. |
+| Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
+| Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
+
+## Directory mapping
+
+| Design responsibility | Path |
+|---|---|
+| Market and licensed text collection | `src/swing/ingestion/` |
+| The single pure numeric package | `src/swing/calculation/` |
+| Historical replay with the same engine | `src/swing/replay/` |
+| Explanations and HTML/JSON reports | `src/swing/reporting/` |
+| Command orchestration: demo, replay, verify | `src/swing/runs.py` |
+| PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
+| HTTP presentation layer | `src/swing/api/` |
+| React/TypeScript interface | `web/` |
+| Versioned database, extraction, setup and calendar contracts | `migrations/`, `schemas/`, `setups/`, `calendars/` |
+| Synthetic demo and independent expected results | `fixtures/demo/`, `tests/reference/` |
+
+Every module under `src/swing/` outside `api/` holds working code; the package `__init__.py` files
+hold docstrings only. `api/` is still the presentation skeleton: its only route is `/api/health`
+([HTTP API](#http-api)). The demo runs on synthetic fixture data only; the ingestion path loads
+local files only, and no module calls a provider or a model.
+
+## Deferred
+
+- GitHub Actions beyond the minimum CI ([Agent tooling](#agent-tooling-docs-ci-and-checks)) and
+  every hosted or scheduled agent automation: scheduled reviews, review actions, Dependabot,
+  production jobs. Claude Code hooks defined in the project settings ([2026-09-09][cc]); plugin
+  hooks that only add context and read-only subagents started by skills left this list on 2026-09-14
+  ([Plugin skills][pl]).
+- Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS deployment, queue workers,
+  notifications, multi-user access and provider SDKs. Items that left this list are named in the
+  dated ADR sections ("Scope leaving Deferred"). Broker orders are outside the product scope.
+- The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for
+  bars and memberships (decision 8 of [#5][d5]): the stored canonical document holds the universe
+  evaluations, the raw archive pinned by the run configuration holds the corporate actions, and the
+  original run reads the archive, not the database.
+- A point-in-time review skill (the design's `point-in-time-replay-review`), until real verification
+  scripts exist for it to run. The `/work-issue` skill added on 2026-09-09 is a working protocol for
+  one issue, not a review tool; the `CLAUDE.md` files carry the concrete rules.
+- Observability and cost guards: live bar age, close-to-evaluation and notification latency, the
+  data-quality and ingestion-quality counters, the budget warning and controlled stop, and
+  retention-job latency. Their targets and rules are in design 05
+  [Observability (post-MVP)](design/05-technology-and-risks.md#observability-post-mvp). They start
+  with the first real data integration.
+- Off-host backup and restore drills against the recovery objectives of design 05 [Measurement, gap
+  risk and recovery
+  (post-MVP)](design/05-technology-and-risks.md#measurement-gap-risk-and-recovery-post-mvp); leased
+  job locks and queue workers for the future job table; the human-review queue of the ingestion
+  pipeline.
+- The earnings- and news-driven gap risk as an open field requiring user review (never an emitted
+  "no risk"), and the measurement of symbol precision and extraction quality on human-labelled
+  held-out samples. Both are design requirements.
+- The LLM watchlist grade column ([Untrusted text and claims](#untrusted-text-and-claims)): a
+  post-MVP grade per watchlist row, stored as proposal data and shown beside the deterministic rank,
+  never a ranking input.
+- Licensing and provider choices: the licence and budget decision under
+  [Open decisions](design/06-mvp-scope.md#open-decisions); the provider choice in the "Market-data
+  provider" row of
+  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md#technology-choices).
+- Nothing from the removed `.codex/` directory is carried forward ([2026-09-09][cc]).
+
+Working boundary (root `CLAUDE.md`, "Architecture and scope": no live market or LLM calls):
+dependency downloads and explicitly requested GitHub issue operations are setup activities, and HTTP
+checks against the local presentation skeleton are inside the boundary.
+
+## Contracts, decimal-v1 and utc-v1
+
+### Type boundary
+
+`LLMExtractedRawData` and `ComputedNumericResult` in `src/swing/calculation/types.py` are separate,
+final, frozen dataclasses. A raw numeric claim stays text: no conversion function, arithmetic method
+or shared numeric base class. These are static contracts, not a runtime safety boundary; runtime
+validation of external values is `contracts.py` ([#1][core]), which reads market numbers only as
+`MarketDecimalText`.
+
+- **decimal-v1** ([contract][dec]). `Decimal` from validated text or `int`, never `float`; each
+  calculation under a fresh `localcontext` of the fixed context; values quantized once, at the
+  contract boundary, to eight decimals (`ROUND_HALF_EVEN`), written as `format(value, "f")`, and
+  every filter, rank and carried pivot or ε compares those values; NaN and infinity refused; missing
+  data stays UNKNOWN or `None`, never 0. Another precision, quantum or rounding is a new
+  `numeric_policy_version`.
+- **utc-v1** ([contract][utc]). Every instant is tz-aware and normalised to UTC at the input
+  boundary; a naive one is refused, never completed with a zone. Text enters only through
+  `parse_instant_text()`, canonically `YYYY-MM-DDTHH:MM:SS.ffffffZ`. Adapters read
+  `datetime.now(UTC)`; the engine reads no clock and takes `as_of`.
+- **Hashes** ([#1][core], [#11][r11]). Canonical JSON (sorted keys, no whitespace, ASCII escapes)
+  under sha256; `canonical_numeric_text` is the one numeric form; a bar revision hashes its six
+  source texts as received. The dataset manifest hash includes the `feed`; the run manifest hash
+  never includes the run id, the clock times or the result hash; a dirty tree is recorded, never
+  presented as the commit; a run record requires the calendar and tzdata versions ([#7][c7]).
+- **Constructors** ([#11][r11], [#12][r12]). Every vocabulary maps an unknown value to
+  `ContractError`; bar values carry at most eight decimals within 28 digits; instrument ids and
+  feeds refuse `|`; a run id (`run-` plus a uuid4 hex) refuses `:`, so `<run id>:<instrument id>` is
+  injective ([#5][d5]). The schema owns NULL-ness, vocabularies, ordering and ranges; the
+  constructors own non-empty text, the decimal-v1 quantum and the hash texts.
+- **Input kinds** ([#14][ik]). `types.InputKind` owns the six kinds; every dispatch over it is an
+  exhaustive `match` ending in `assert_never`, with mypy's `exhaustive-match` on.
+
+## Storage, settings and migrations
+
+- **Settings** ([#1][core], [#11][r11], [#5][d5]). The five `POSTGRES_*` names come from the process
+  environment only; an empty value is unset and the password stays out of every text. Only the
+  `test`, `db-upgrade` and `demo` recipes source `.env`, each in its own shell.
+- **Database** ([#1][core], [#11][r11]). Compose PostgreSQL 17 on loopback, on a network that is not
+  `internal`. Every connection sets and checks `TimeZone=UTC`; every instant passes `to_utc_instant`
+  before it is bound. A refused session raises `DatabaseSessionError` without a chained cause and
+  pytest runs with `--tb=short`, so no traceback prints the password. Each `postgres` test gets a
+  throwaway database and skips without the variables; a skip is not evidence, and
+  `SWING_REQUIRE_DATABASE=1` turns it into a failure.
+- **Migrations** ([#1][core], [#11][r11]). Contiguous `NNNN_name.sql` files under a sha256 checksum;
+  an applied file is immutable, so a constraint changes through a new file. A run holds the session
+  advisory lock `7233001` throughout, checks the recorded history before any file runs, and applies
+  each file with its record in one transaction; `swing db upgrade` is the only caller.
+- **One idempotency policy per addressing scheme** ([#11][r11]). `database.ENSURED` names each
+  table's identity, compared columns and first-observation metadata; `_ensure` inserts
+  `ON CONFLICT DO NOTHING`, raising `StoredRecordConflict` if the stored row differs. `raw_object`
+  compares size and media type, `bar_revision` its `interval_end`, `quality_status` and values,
+  never receipt metadata; `claim` and `signal_event` compare nothing; identity rows compare every
+  non-key column, `setup_version` only `definition_hash` ([#5][d5]). A dataset identity known under
+  another hash is refused before writing. Revisions are selected by `series.select_bars`'s rule,
+  never by id.
+- **Results** ([#5][d5]). `0005` adds the result and evaluation tables; `persist_run` writes one run
+  in one transaction and re-hashes the stored document, which holds values and thresholds. CHECKs
+  hold the status rules, the finality (0006, [#13][c13]) and the funnel reasons (0007, [#19][s19]);
+  `feature_value` and `market_session` stay unwritten ([#7][c7]).
+- **Raw archive** ([#2][fix]). `SWING_RAW_DIR/<hh>/<sha256>`, written once and re-hashed on store
+  and on read; a mismatch is an error, never a replacement.
+
+## Market-data ingestion (file-only boundary)
+
+- **File-only** ([#2][fix], [#11][r11]). `swing ingest` and `ingest_dataset` call no provider,
+  model, network or subprocess. Every file's bytes are checked against the manifest before the first
+  write; inputs load kind by kind, one transaction each; bars load under the manifest's `feed`.
+- **Bar files** ([#2][fix]). `fixture-csv-v1`: header-matched columns, decimal text with at most
+  eight decimals, instants through `parse_instant_text`. Any malformed part rejects the whole file,
+  which keeps its `raw_object` and a `rejected` attempt; so does a row received or ready after its
+  raw object ([#11][r11]). A missing session is absent, never a zero bar.
+- **Errors** ([#11][r11]). Manifest, schema and infrastructure failures are an `IngestionError`
+  naming the input; only a file's own faults become its `rejected` attempt.
+- **One feed per run** ([#10][r10]): a bar of another feed is never a revision of the same bar.
+- **Pending (M3-07):** the dated Nasdaq-100 membership, a new input kind with its own ADR section.
+
+## Untrusted text and claims
+
+- **Claims** ([#2][fix]). Schema first, then code: instants through `parse_instant_text`, the
+  evidence a non-empty span of the note. The result is `LLMExtractedRawData` only
+  ([Type boundary](#type-boundary)); the note is archived byte-identical.
+- **Rights** ([#2][fix], [#11][r11]). A source whose collection or storage right is false is refused
+  before any write; the display right gates the reports; model transmission stays false.
+- **LLM watchlist grade** ([09-09][llm]), post-MVP. A tool-free call may grade each row, fed only
+  its computed values, reason codes and the dated context at `as_of`, under design 04's five
+  injection controls; the grade is stored as proposal data on an `extraction_run` and shown as its
+  own zero-weight column, apart from the computed reasons and escaped. Replay never calls the model;
+  a missing grade shows as missing; a ranking weight needs its own dated decision after time-ordered
+  validation. **Decision needed:** the grade scale and field set, once a real extraction run exists.
+
+## Synthetic demo dataset
+
+- **Generator** ([#2][fix], [#14][ik]). `scripts/generate_demo_fixtures.py` reproduces
+  `fixtures/demo/` byte for byte: arithmetic price series, `raw`, `split_adjusted` and
+  `total_return` files, a 2-for-1 split (`SYN-A6`), a 0.50 dividend (`SYN-A7`), 260 NYSE sessions
+  plus 2026-08-28 ([#7][c7]).
+- **Receipt and traps** ([#2][fix]). `ready_at` is the bar end + 60 s; data after the cutoff
+  `2026-08-27T20:05:00Z` is ready only later. `SYN-B1` closes at 4.99, 5.01, then 5.02 in a
+  correction under `fixture.later_revisions`, so a leak flips it into the universe; `SYN-A2`'s last
+  minute ships open, then closed. Sector `SYN-A` has ten members, nine in the engine's universe.
+- **Manifest** ([#11][r11]). Hash `de0b542f…50b8`; the `fixture` block outside the hash carries the
+  cutoffs and the data-only `corporate_actions_file` ([#5][d5]). It stays frozen for
+  `leader_reclaim` ([10-07][lr]).
+
+## Daily funnel and versioned setups
+
+- **Engine and status** ([#3][fun], [#10][r10]). `evaluate_daily` writes nothing; missing data makes
+  the affected evaluations UNKNOWN, never an aborted run. Every stage runs for every universe
+  member: FAIL on a known failure, else UNKNOWN on a missing input (named), else PASS, the first
+  failing, else unknown, check being its reason; a zero denominator is UNKNOWN. For
+  `base_reclaim_v1`, stage 5 requires stages 1–4 PASS ([10-07][lr]).
+  - **Pending (M3-03):** for `leader_reclaim`, stage 5 requires stage 2 PASS and the market gate.
+- **Universe gate and gap rule** ([#10][r10]). A stock whose universe evaluation is FAIL or UNKNOWN
+  is outside every sector population, so one stock's missing data can move another's status. A
+  missing session bar inside a window makes that feature UNKNOWN ([#3][fun]).
+  - **Open** ([09-30][pf]): both reopen with #16's D6.
+  - **Pending (M3-07):** a dated Nasdaq-100 gate for `leader_reclaim`; v1 keeps NYSE + NASDAQ.
+- **Price bases** ([#3][fun]). Raw for the universe close and dollar volume; split-adjusted for
+  close, SMA, ATR, base, pivot, boundary, width, volume ratio and direction; total-return for
+  R20/R60 and the relative-strength differences. Derived ratios are quantized once ([#10][r10]).
+  - **Pending (M3-01):** EMA joins the split-adjusted list.
+- **Sector selection** ([#3][fun], [#10][r10], [#19][s19]). Qualify: RS20 > 0 and breadth ≥ 55%;
+  order: RS20, then sector id. A passing sector at position `p`, with `u` UNKNOWN sectors that could
+  outrank it, is selected with `selection_rank = p` when `p + u ≤ max_sectors`, UNKNOWN
+  `sector_cut_unknown` when `p ≤ max_sectors < p + u`, else FAIL `sector_beyond_cap`. A membership
+  is valid on `[valid_from, valid_to)` ([09-30][pf]).
+- **Leader cut** ([#3][fun], [#10][r10]). `ceil(0.20 × n)` (or `floor`) by
+  `R60(stock) − R60(proxy)`, then id; with `u` unknown, positions between `count − u` and `count`
+  are UNKNOWN `leader_cut_unknown`.
+  - **Pending (M3-01):** a file may name a fixed count, cut by the same three-way rule.
+- **Splits** ([#3][fun], [#10][r10]). A split by the cutoff session must reconcile raw and adjusted
+  closes through the cumulative factor within the adjusted close's quantum, else FAIL
+  `split_unresolved`; one due by the next session is FAIL `split_pending`; no source makes stage 5
+  UNKNOWN for all; dividends never gate.
+- **Ranking and cutoff** ([#3][fun]). `base_reclaim_v1` ranks by design 01
+  [Deterministic ranking](design/01-architecture.md#deterministic-ranking); its first 20 rows freeze
+  a `SetupInstance`. `d` is the last session closed by `as_of`; the next listed close is the expiry,
+  and without one stage 5 is UNKNOWN `next_session_unknown`. The setup's validity bounds apply to
+  `as_of`.
+  - **Pending (M3-03):** `leader_reclaim` ranks by relative return, then id, `max_rows` 33.
+- **Revision selection** ([#3][fun], [#20][t20]). `series.select_bars` takes closed `ok` revisions
+  ready by the cutoff, then the greatest `ready_at`, `received_at` and `content_hash`; two revisions
+  equal on all three but differing in `interval_end` are refused, naming the key.
+- **Setup file** ([#3][fun], [#10][r10]). Validated by schema and in code: decimal-text thresholds,
+  field orders, the re-derived hash. A `hypothesis` file is recorded as such, never refused, until
+  the owner approves it. `base_reclaim_v1` stays byte-identical (`definition_hash` `ffaaf7a9…ca61`)
+  for the demo and the golden master ([10-07][lr]).
+- **`leader_reclaim`** is the project's main setup ([10-07][lr]); its rules are in
+  [design 07](design/07-leader-reclaim.md), whose Gates table names each gate's row. Pending: raw
+  close at least $5, common stock and 250 sessions, the $20M floor at 0, in
+  `setups/leader_reclaim_v1.json` (M3-09); a Nasdaq-100 member (M3-07); top 3 per sector and close
+  above EMA50, the EMA as design 07 defines it (M3-01); the market gate, QQQ above its EMA50 and VIX
+  below 17, once per run on `d` at stage 5, a missing value making every stock UNKNOWN (M3-02);
+  everything else zero-weight context, computed in code where a definition exists, never filtering,
+  ranking or frozen (M3-04, M3-05). The 30-minute reclaim, the base-low invalidation and the split
+  and next-session checks stay as in v1. **Open:** the market-cap figure and "2 kez reclaim" wait on
+  Fuat; Brent stays context until a series is defined; design 07 lists the rest.
+
+## Stage 6, sessions and calendar
+
+- **Calendar and zones** ([#7][c7]). A run derives its sessions from `calendars/nyse-v1.json`
+  (parsed strictly: UTF-8, no repeated key) over the dataset's coverage; a date outside the calendar
+  is a `ContractError`, never guessed. Zone data comes from the locked `tzdata` package
+  (`timebase.packaged_zone`, never `TZPATH`), the one file read inside `calculation/`;
+  `timebase.local_instant` is the one wall-clock entry.
+- **Bars** ([#4][s4], [#12][r12]). A 30-minute bar exists only when every minute has a closed
+  revision and the interval ends by the cutoff; no partial bar. `RECLAIM_TIMEFRAME`,
+  `RECLAIM_PRICE_BASIS` (`raw`) and `RECLAIM_COMPLETION_WAIT` (60 s) are contract constants
+  ([#13][c13]).
+- **State machine** ([#4][s4]). Strict inequalities: above P + ε, below P − ε, then above P + ε
+  again is RECLAIMED with one event; a close below the invalidation boundary is INVALID
+  `base_broken`; RECLAIMED and INVALID are terminal; no event in the walk is EXPIRED.
+- **Completeness** ([#13][c13]). A session is complete at `close_at` plus the wait. Before that
+  instant an unavailable interval is UNKNOWN `interval_pending`, from it INVALID `interval_missing`,
+  and every input is read as of the instant, so later data changes nothing. A row whose setup
+  expires by the snapshot's `as_of` is refused.
+- **Guard and splits** ([#13][c13], [#6][a6], [#4][s4]). A minute between listed sessions (as of the
+  instant) makes the row UNKNOWN `session_unknown`; minutes ready later go unseen, and
+  extended-hours minutes make rows unknown until an adapter filters them (`ponytail:` in
+  `sessions.py`). Without a corporate-action source no row triggers; a split due by the reclaim
+  session is INVALID `split_pending`, one by `d` learned after the daily cutoff INVALID
+  `split_unresolved`; dividends never gate.
+- **Event and finality** ([#5][d5], [#13][c13]). The event key hashes the nine identity fields only,
+  so a corrected revision cannot add a second event ([#4][s4]). Final: RECLAIMED, INVALID
+  (`base_broken`, `split_pending`, `split_unresolved`, `interval_missing`) and EXPIRED; every
+  UNKNOWN is open; any other triple is a `ContractError` (`finality.py`, CHECK 0006).
+  - **Open** ([09-30][pf]): the no-trade minute and pre-instant finality wait for #16.
+- **Data-quality failures** ([#6][a6]): design 03's trigger list, design 06 criterion 4, a holiday
+  and a wrong session or zone, each mapped to a test.
+- **No exits** ([10-07][lr]): no entry, stop, exit or P&L is simulated; #16's D1 stays open.
+- **Pending (M3-05):** two stop reference levels shown beside each `leader_reclaim` event: the
+  lowest minute low through the trigger and `d`'s low.
+
+## Replay and verify
+
+- **Result** ([#4][s4], [09-30][pf]). `canonical-output-v1` wraps the snapshot and the `reclaim`
+  part; its sha256 is the result hash, and execution identity (run id, instance ids, clock times)
+  never enters it. A rule change that adds no field keeps the version; a stored run reaching the
+  changed case then replays as `diverged`.
+  - **Pending:** `leader_reclaim` results are `canonical-output-v2` (M3-03), and replay and verify
+    accept each version against its own setup (M3-06); v1 results stay byte-identical.
+- **Run record** ([#4][s4], [#7][c7], [#13][c13]). `run-record-v3`, refusing v1 and v2 by name.
+  `RunConfiguration` (`snapshot_as_of`, feed, benchmark, proxies, `calendar_hash`, the
+  corporate-action hash, the stage-6 constants) gives the `configuration_hash` (fixture: 406 bytes,
+  `b8f4452e…c156`). The manifest's `as_of`, the stage-6 cutoff when stage 6 ran, is the run's whole
+  information boundary. Every recorded hash is recomputed on load; a configuration feed other than
+  the dataset's is refused ([#11][r11]).
+  - **Pending (M3-06):** the index and volatility ids, present only when set, so v3 and its
+    configuration hold.
+- **Outcomes** ([#4][s4], [#7][c7]). `incompatible`, `non_reproducible` (a missing or damaged
+  object, a parse or contract error, another calendar or tzdata release; nothing substituted),
+  `reproduced`, `diverged`, `unverified`. A dirty tree matches no revision ([#12][r12]).
+- **Golden master** ([09-30][pf]). `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`) is an engine-produced
+  pin: a new value comes only in its own change, after the owner has reviewed the
+  `compare_documents` difference.
+
+## CLI, runs and result persistence
+
+- **Commands** ([#1][core], [#11][r11], [#5][d5]).
+  `swing db upgrade | ingest | demo | replay | verify`: exit 2 for usage or a bad `POSTGRES_*`
+  setting, 1 for any other failure, never a traceback.
+- **Runs** ([#5][d5]). `runs.py` builds the original run through the replay's own calls, refuses a
+  stage-6 cutoff before the daily one, checks the output before any database work, stores the run,
+  then swaps the artifact set in whole. `swing replay` reads no database (`run.json`, the frozen
+  `setup.json`, the archive) and exits 0 only for `reproduced`. A signal event keeps its first run's
+  row, with the run's clock as `created_at`. Provenance reads HEAD and the dirty state with git, the
+  only spawned process, and never makes up a revision.
+- **Artifacts** ([#5][d5], [#13][c13], [#7][c7]). Code contracts: `run-record-v3`,
+  `canonical-output-v1`, `replay-v1`, `report-v2` ([`development.md`](development.md) "Artifact
+  contract"). An output directory holds one set of one kind; `verify` reads only canonical bytes
+  that hash to the record. The demo's ≤ 10 s target is measured under emulation ([#6][a6]).
+- **Pending (M3-06):** the index and volatility ids in the run configuration and the fixture block.
+
+## Reporting and artifacts
+
+- **Boundary** ([#5][d5]). `reporting/` renders what the engine computed and storage returned and
+  imports neither; a computed cell is `ComputedText`, minted from computed values only. Every row
+  carries its run's identifiers, both cutoffs and its raw inputs; a replay row adds `computed_by`.
+- **HTML** ([#5][d5]). One escaping builder; no script, link, image or external asset. The outcome
+  separates candidates, a valid empty result, insufficient data and a data failure. A replay is
+  "Replay observation of run R — not a live entry signal" and shows no source notes; elsewhere they
+  are a separate zero-weight section, shown only with the display right and when ready at `as_of`.
+  One fixed sentence per reason code, never "money flow" or an institution's name. The version is
+  `report-v2` ([#7][c7]).
+- **Pending (M3-04, M3-05, M3-08):** context values, stop reference levels and the report for
+  `canonical-output-v2` results.
+
+## HTTP API
+
+`create_app` touches no external system; the only route is `/api/health` (`status=ok`, `scope=api`,
+`mode=scaffold`), API liveness only: no business endpoint, no fake watchlist, no calculation or
+ingestion module ([09-07][ps]).
+
+## Web app
+
+The client calls relative `/api` through the development proxy (no broad CORS; Vite reads only
+`web/`, and `SWING_API_PROXY_TARGET` never reaches the browser) and shows a healthy state only after
+Zod validation, with a retry after an error or the 5-second timeout ([09-07][ps]).
+`web/tests/health.spec.ts` asserts in every state, desktop and mobile, no horizontal overflow, the
+static no-data strings and no digit in `#root`, an assertion that changes when real results arrive
+([#8][b8]).
+
+## Agent tooling, docs, CI and checks
+
+- **Tooling and CI** ([09-08][ci]). Claude Code is the only agent tooling ([09-09][cc]). CI runs
+  `make install`, `make check` and `make test` on push and pull request, read-only, SHA-pinned,
+  without services or browser tests; a green run is not numeric correctness.
+- **Docs** ([09-24][doc], [10-09][cv]). The English design set replaced the Turkish document
+  (`git show 7f767f1:swingtrade-system-design.md`, [09-09][en]); the per-area table in
+  [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list and
+  each area's index of records.
+- **Work order** ([09-14][wo]). [The table](design/06-mvp-scope.md#work-order) is the only copy: IDs
+  are never reused, the row order is the order, blocked-by links carry real dependencies, the closed
+  rows up to M2-11 keep one line ([10-07][lr]), and an issue that must be split stays open as the
+  parent; with none open, the owner picks the next ([09-24][doc]).
+- **Skills** ([09-14][pl], [09-14][ca]). One skill per job (root `CLAUDE.md`). Deferred:
+  project-settings hooks, planning-with-files' autonomous and gated modes, writing skill subagents.
+- **Visibility** ([10-07][lr]): Fuat's rules need a private repository; no trade record enters it.
+
+### Local infrastructure and agent tooling
+
+- `compose.yaml`: PostgreSQL only, a named volume, a loopback port and a locally supplied password;
+  `make check` never touches the database, the `postgres` tests of `make test` do.
+- `.claude/settings.json` (committed, secret-free) is the list: verification commands and read-only
+  `gh` queries allowed; `.env` files, secrets and keys, the claude.ai connectors and the MCP tools
+  of synced plugins and of Gmail, Google and GitHub plugin servers denied; unused plugins disabled
+  ([09-25][sp]). `git diff`, `log` and `show` have no allow rule and their `--output` forms are
+  denied; `scripts/check_scaffold.py` fails on a wildcard allow rule for them or a missing
+  `--output` deny. `.env` stays unread only because Claude Code applies `Read(.env)` denies to git's
+  path arguments, which the #18 probe re-checks; a new file's whitespace check is
+  `git diff --no-index --check /dev/null <file>` ([#18][gr]).
+- `/work-issue` is the only project skill: user-triggered, with two read-only review subagents and
+  no hooks. There is no database, market-data or GitHub MCP server; `gh` is used directly.
+
+[ps]: architecture-decisions.md#presentation-skeleton-2026-09-07
+[dec]: architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08
+[utc]: architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08
+[ci]: architecture-decisions.md#minimum-ci-2026-09-08
+[cc]: architecture-decisions.md#claude-code-replaces-codex-2026-09-09
+[en]: architecture-decisions.md#english-design-set-2026-09-09
+[llm]: architecture-decisions.md#llm-watchlist-grade-2026-09-09
+[core]: architecture-decisions.md#core-contracts-schema-migration-runner-and-the-swing-cli-2026-09-10
+[fix]: architecture-decisions.md#synthetic-fixtures-and-file-only-ingestion-2026-09-10
+[fun]: architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11
+[r10]: architecture-decisions.md#daily-funnel-review-follow-up-2026-09-11-issue-10
+[s4]: architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4
+[r11]: architecture-decisions.md#review-follow-up-of-1-and-2-2026-09-13-issue-11
+[r12]: architecture-decisions.md#stage-6-and-replay-review-follow-up-2026-09-13-issue-12
+[d5]: architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5
+[pl]: architecture-decisions.md#plugin-skills-planning-with-files-ponytail-and-mattpocock-skills-2026-09-14
+[ca]: architecture-decisions.md#context-audit-plugin-guard-hosted-runner-scope-and-six-plugins-disabled-2026-09-14
+[wo]: architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14
+[a6]: architecture-decisions.md#offline-acceptance-suite-the-stage-6-session-guard-and-the-demo-timing-2026-09-14-issue-6
+[c7]: architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7
+[c13]: architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13
+[b8]: architecture-decisions.md#browser-scenarios-2026-09-16-issue-8
+[ik]: architecture-decisions.md#one-inputkind-vocabulary-2026-09-22-issue-14
+[doc]: architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24
+[sp]: architecture-decisions.md#synced-plugins-disabled-2026-09-25
+[gr]: architecture-decisions.md#git-allow-rules-2026-09-25-issue-18
+[pf]: architecture-decisions.md#pre-feed-decision-round-the-sector-cut-two-comparison-edges-and-the-golden-master-re-pin-2026-09-30
+[s19]: architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19
+[t20]: architecture-decisions.md#revision-tie-refused-and-the-membership-valid_to-pin-2026-09-30-issue-20
+[lr]: architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07
+[cv]: architecture-decisions.md#current-decisions-view-2026-10-09

@@ -3,7 +3,7 @@
 *Formerly section 9 of the Turkish design document, plus the licence and budget
 items of section 6 (git history `7f767f1:swingtrade-system-design.md`);
 translated and condensed 2026-09-09. Target design, not implementation status —
-see [architecture decisions](../architecture-decisions.md) and the
+see [current decisions](../current-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for: the deliverable, the fixed scope, the work order and the nine
@@ -89,7 +89,7 @@ Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 
 Every path the MVP layout named exists since 2026-09-16. The
 responsibility-to-path map is the ADR
-[Directory mapping](../architecture-decisions.md#directory-mapping); run
+[Directory mapping](../current-decisions.md#directory-mapping); run
 artifacts go under the ignored `artifacts/`.
 
 ## Acceptance criteria
@@ -174,11 +174,11 @@ Each phase's code seam, ADR sections, Deferred items and open decisions are in
 the [post-MVP phases table](README.md#post-mvp-phases).
 
 Deferred work is listed in the
-[ADR Deferred section](../architecture-decisions.md#deferred). The design also
+[ADR Deferred section](../current-decisions.md#deferred). The design also
 defers vector search ([05 Notes](05-technology-and-risks.md#notes), the
 vector-database bullet), MCP enablement (the MCP rule in the root
 [CLAUDE.md](../../CLAUDE.md) and the ADR
-[tooling section](../architecture-decisions.md#local-infrastructure-and-agent-tooling)),
+[tooling section](../current-decisions.md#local-infrastructure-and-agent-tooling)),
 13F data ([03](03-funnel-and-reclaim.md#sector-proxies-and-13f)) and automatic
 X/YouTube content processing ([04](04-source-ingestion.md), "Sources and
 platform access"). Nothing in this file authorises automation beyond the

@@ -144,7 +144,7 @@ generator-side reference.
   for the engine's stage-5 split check and the stage-6 veto. No table loads it:
   `swing demo` stores it in the raw archive and the run configuration pins its
   hash, and a `corporate_action_revision` table is on the ADR
-  [Deferred](../../docs/architecture-decisions.md#deferred) list.
+  [Deferred](../../docs/current-decisions.md#deferred) list.
 - `text/note-0001.md` and `text/note-0001.claim.json`: the original note and
   the prepared seven-field claim (`raw_value_text` "about 3%", evidence code
   points 113–121). The note contains a shell line, a `curl … | sh` line, an

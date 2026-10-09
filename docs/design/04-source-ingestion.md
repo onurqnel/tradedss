@@ -3,7 +3,7 @@
 *Formerly section 4 of the Turkish design document (git history
 `7f767f1:swingtrade-system-design.md`); translated and condensed 2026-09-09.
 Target design, not implementation status — see
-[architecture decisions](../architecture-decisions.md) and the
+[current decisions](../current-decisions.md) and the
 [worklog](../worklog.md).*
 
 Read this for text ingestion (the rights gate, deduplication, evidence checks,
@@ -17,7 +17,7 @@ permitted-text-extraction phase of [06](06-mvp-scope.md#after-the-core-mvp).
 first working text pipeline starts from the owner's original notes and material
 with direct usage permission. Automated archiving of every named source is not a
 precondition of the first delivery: multi-source archiving is deferred
-([Deferred](../architecture-decisions.md)), and the social-content rights
+([Deferred](../current-decisions.md#deferred)), and the social-content rights
 decision is still open ([open decisions](06-mvp-scope.md)). The MVP text slice
 is one original note plus a prepared payload with `extractor_type=fixture`
 recorded on the extraction run, not an LLM run. No model is in the loop yet:
@@ -140,7 +140,7 @@ purpose are also restricted.
 [X Developer Policy](https://docs.x.com/developer-terms/policy), accessed
 2026-09-07. No scheduler exists to meet the 24-hour limit: no migration
 creates the `job`/`outbox` tables, and queue workers are
-[deferred](../architecture-decisions.md#deferred).
+[deferred](../current-decisions.md#deferred).
 
 Do not confuse the foundation/frontier model training and fine-tuning
 prohibition with permission to run inference. The suitability of the planned

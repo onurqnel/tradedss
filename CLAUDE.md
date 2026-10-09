@@ -4,9 +4,9 @@
 
 - Before changing code, read the row of each area it touches in the
   [per-area table](docs/design/README.md#which-files-to-read-per-area); before
-  changing architecture, the
-  [architecture decisions](docs/architecture-decisions.md); before scope work,
-  at least their [Deferred](docs/architecture-decisions.md#deferred) list.
+  changing architecture, the [current decisions](docs/current-decisions.md),
+  dated in the [ADR](docs/architecture-decisions.md); before scope work, at
+  least their [Deferred](docs/current-decisions.md#deferred) list.
   Preserve unrelated edits.
 - Next issue: the first open row of the
   [work-order table](docs/design/06-mvp-scope.md#work-order); with none open,
@@ -110,9 +110,10 @@
   reason), and add its row to `docs/worklog.md`.
 - Add a dated section to the ADR only on three triggers: a decision the design
   leaves open is taken; a fixed decision or one of its parameters changes;
-  scope enters or leaves the Deferred list. Decisions, commits, manifests and
-  the checks actually run live in the ADR and the worklog; a session summary
-  is never the source of truth.
+  scope enters or leaves the Deferred list. The same change updates
+  [`docs/current-decisions.md`](docs/current-decisions.md). Decisions, commits,
+  manifests and the checks actually run live in the ADR and the worklog; a
+  session summary is never the source of truth.
 - Report Done and Not done with the evidence: each command with the exit code
   it returned; a command not run goes under Not done. Commit, push or edit an
   issue only when the owner asks.
