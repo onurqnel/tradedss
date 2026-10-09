@@ -111,24 +111,40 @@
           }
         },
         "leader": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "return_window",
-            "share",
-            "count_rounding",
-            "sma_fast",
-            "sma_slow",
-            "tie_breaker"
-          ],
-          "properties": {
-            "return_window": {"$ref": "#/$defs/window"},
-            "share": {"$ref": "#/$defs/decimal"},
-            "count_rounding": {"type": "string", "enum": ["ceil", "floor"]},
-            "sma_fast": {"$ref": "#/$defs/window"},
-            "sma_slow": {"$ref": "#/$defs/window"},
-            "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
-          }
+          "description": "Exactly one of two forms (issue #34): a share of the sector's members with the SMA trend chain, or a fixed count with the EMA trend leg of design 07.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "return_window",
+                "share",
+                "count_rounding",
+                "sma_fast",
+                "sma_slow",
+                "tie_breaker"
+              ],
+              "properties": {
+                "return_window": {"$ref": "#/$defs/window"},
+                "share": {"$ref": "#/$defs/decimal"},
+                "count_rounding": {"type": "string", "enum": ["ceil", "floor"]},
+                "sma_fast": {"$ref": "#/$defs/window"},
+                "sma_slow": {"$ref": "#/$defs/window"},
+                "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["return_window", "count", "ema_window", "tie_breaker"],
+              "properties": {
+                "return_window": {"$ref": "#/$defs/window"},
+                "count": {"$ref": "#/$defs/window"},
+                "ema_window": {"$ref": "#/$defs/window"},
+                "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
+              }
+            }
+          ]
         },
         "consolidation": {
           "type": "object",

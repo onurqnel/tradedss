@@ -93,9 +93,12 @@ stored open `interval_missing` row stops it. `0007_sector_cut_unknown.sql`
 (issue #19) replaces the `funnel_evaluation` reason vocabulary CHECK, which 0005
 left unnamed and PostgreSQL named `funnel_evaluation_reason_code_check`, under
 that name with the stage-1 reason `sector_cut_unknown` added; the new list
-contains the old one, so its validation of the stored rows cannot fail. Add
-another table of the data model only when an issue's work requires it, as a new
-numbered file.
+contains the old one, so its validation of the stored rows cannot fail.
+`0008_trend_close_not_above_ema.sql` (issue #34) replaces that CHECK again under
+the same name with the stage-2 reason `trend_close_not_above_ema` of the count
+form's EMA trend leg added; the new list contains 0007's, so its validation of
+the stored rows cannot fail either. Add another table of the data model only
+when an issue's work requires it, as a new numbered file.
 
 Local setup commands are in [docs/development.md](../docs/development.md); the
 `tests/reference/test_migrations.py`, `test_core_storage.py`,

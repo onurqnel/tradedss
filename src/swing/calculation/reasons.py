@@ -50,6 +50,8 @@ class ReasonCode(StrEnum):
     LEADER_CUT_UNKNOWN = "leader_cut_unknown"
     TREND_CLOSE_NOT_ABOVE_SMA50 = "trend_close_not_above_sma50"
     TREND_SMA50_NOT_ABOVE_SMA200 = "trend_sma50_not_above_sma200"
+    # The count form's one trend leg, `C > EMA_n` (#34, design 07 "Leaders and trend").
+    TREND_CLOSE_NOT_ABOVE_EMA = "trend_close_not_above_ema"
     # Stage 3, consolidation.
     BASE_TOO_WIDE = "base_too_wide"
     ATR_RATIO_ABOVE_MAX = "atr_ratio_above_max"

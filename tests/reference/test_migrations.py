@@ -50,6 +50,11 @@ STAGE6_COMPLETENESS_CHECKSUM = "d03fb1b50108eee26e1944752c753272db473f79de3759af
 # `sha256sum migrations/0007_sector_cut_unknown.sql`, worklog 2026-09-30 (issue #19): taken once
 # the SQL was final, in the same change as the file.
 SECTOR_CUT_UNKNOWN_CHECKSUM = "31a0af3b70406479660fb32b38a87a837f46d58113cfd3b142a01193bdd6b62e"
+# `sha256sum migrations/0008_trend_close_not_above_ema.sql`, worklog 2026-10-09 (issue #34): taken
+# once the SQL was final, in the same change as the file.
+TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM = (
+    "68dad8cb27ac7110a8bf06daf8f5d9d559020f62446d8c601c5e8c2b98ceb23e"
+)
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -58,6 +63,7 @@ REPOSITORY_MIGRATIONS = [
     (5, "run_results", RUN_RESULTS_CHECKSUM),
     (6, "stage6_completeness", STAGE6_COMPLETENESS_CHECKSUM),
     (7, "sector_cut_unknown", SECTOR_CUT_UNKNOWN_CHECKSUM),
+    (8, "trend_close_not_above_ema", TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`

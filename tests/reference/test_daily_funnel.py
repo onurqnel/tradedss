@@ -10,7 +10,7 @@ ingestion parsers only; nothing here derives an expectation from the engine unde
 import functools
 import hashlib
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -23,6 +23,9 @@ from swing.calculation.contracts import (
     canonical_json_bytes,
     make_bar_key,
     make_bar_revision,
+    make_instrument,
+    make_sector_membership,
+    sha256_hex,
 )
 from swing.calculation.funnel import (
     DailyInputs,
@@ -43,7 +46,12 @@ from swing.calculation.funnel import (
 )
 from swing.calculation.numeric import MarketDecimalText, canonical_numeric_text
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
-from swing.calculation.setup import CountRounding, SetupDefinition
+from swing.calculation.setup import (
+    CountRounding,
+    LeaderRule,
+    SetupDefinition,
+    setup_definition_from_document,
+)
 from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
@@ -318,6 +326,8 @@ def test_leader_statuses_and_trend(snapshot: CandidateSnapshot) -> None:
     # declining: below the cut and 64.10 < SMA50 66.55 < SMA200 74.05; the cut is reported first
     assert a5.reason_code is ReasonCode.LEADER_BELOW_CUT
     assert _value(a5, "sma_50") == "66.55000000" and _value(a5, "sma_200") == "74.05000000"
+    # the share form records no EMA value (issue #34's invariant; the count form's is ema_<n>)
+    assert [v.feature_name for v in a1.values if v.feature_name.startswith("ema_")] == []
 
 
 # --- stage 3: consolidation ---------------------------------------------------------------
@@ -1205,6 +1215,7 @@ def test_the_leader_count_rounds_share_times_members_as_the_rule_names(
     0.20 x 6 = 1.20 is 2 under the shipped ceil and 1 under a leader rule naming floor;
     0.20 x 11 = 2.20 is 3. The member at position count leads, the one at count + 1 is below the
     cut."""
+    assert isinstance(setup.leader, LeaderRule)  # the share form names a rounding (#34)
     variant = replace(setup, leader=replace(setup.leader, count_rounding=rounding))
     values = [_leader(f"M-{n}", f"0.{members + 1 - n:02d}") for n in range(1, members + 1)]
     verdicts = evaluate_leaders(values, variant)
@@ -1367,6 +1378,384 @@ def test_a_known_relative_return_under_a_missing_proxy_return_is_never_pass(
         ),
         *(_below(position, 2) for position in range(3, 9)),
     )
+
+
+# --- stage 2 under the count form (issue #34) -------------------------------------------------
+# Owner decisions of 2026-10-09 on the issue's open points: keys `count` and `ema_window`, the
+# recorded value `ema_<n>`, the code `trend_close_not_above_ema`, the threshold `max_leaders`.
+# Rules: design 07 "Leaders and trend" (a fixed 3 per sector through the three-way cut; the one
+# strict leg `C_d > EMA50_d`; members ranked before the trend check), design 07 "Notation" and
+# ADR 2026-10-07 "EMA" (`5n` closes, the SMA seed, one quantize), ADR "Status precedence".
+
+
+@pytest.fixture(scope="module")
+def count_setup() -> SetupDefinition:
+    """The count form on the shipped document: count 3, EMA50, return window 60."""
+    return _count_form(ema_window=50)
+
+
+def _count_form(*, ema_window: int) -> SetupDefinition:
+    """The shipped document with the leader section in the count form. The hash is recomputed
+    because it is structural, not an expected value (as the robustness tests do)."""
+    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
+    document["definition"]["leader"] = {
+        "return_window": 60,
+        "count": 3,
+        "ema_window": ema_window,
+        "tie_breaker": "instrument_id",
+    }
+    document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
+    return setup_definition_from_document(document)
+
+
+def _count_leader(
+    instrument_id: str, relative: str | None, *, close: str | None = "11", ema: str | None = "10"
+) -> LeaderValues:
+    """One member's stage-2 values under the count form; unstated ones pass the leg, 11 > 10."""
+    return LeaderValues(
+        instrument_id=instrument_id,
+        relative_return=None if relative is None else Decimal(relative),
+        close=None if close is None else Decimal(close),
+        ema=None if ema is None else Decimal(ema),
+    )
+
+
+def _seven_members(*unknown: str) -> list[LeaderValues]:
+    """C-1 .. C-7 with relative returns 0.30, 0.20, 0.10, 0.05, 0.00, -0.05, -0.10; the named
+    members' are unknown."""
+    relatives = ("0.30", "0.20", "0.10", "0.05", "0.00", "-0.05", "-0.10")
+    return [
+        _count_leader(f"C-{n}", None if f"C-{n}" in unknown else relative)
+        for n, relative in enumerate(relatives, start=1)
+    ]
+
+
+def test_a_fixed_count_leads_the_first_three_and_cuts_the_rest(
+    count_setup: SetupDefinition, setup: SetupDefinition
+) -> None:
+    """L1 of issue #34: seven members above their EMA and count 3. Positions 1 to 3 lead, 4 to
+    7 are below the cut, and `count` is 3 on every verdict; v1's share 0.20 `ceil` would give
+    ceil(1.4) = 2 on the same sector."""
+    assert evaluate_leaders(_seven_members(), count_setup) == (
+        _leads(1, 3),
+        _leads(2, 3),
+        _leads(3, 3),
+        *(_below(position, 3) for position in range(4, 8)),
+    )
+    assert {verdict.count for verdict in evaluate_leaders(_seven_members(), setup)} == {2}
+
+
+def test_an_unknown_member_leaves_the_third_slot_of_the_fixed_count_undecided(
+    count_setup: SetupDefinition,
+) -> None:
+    """L2: C-2 (0.20) unknown, u = 1. C-1 at 1: 1 + 1 <= 3 leads; C-3 at 2: 2 + 1 <= 3 leads;
+    C-4 at 3: 3 <= 3 < 4 is UNKNOWN leader_cut_unknown in the band (the producer names
+    `leader_status`); C-5 .. C-7 at 4 .. 6 are below the cut; C-2 is UNKNOWN bars_missing with no
+    position."""
+    assert evaluate_leaders(_seven_members("C-2"), count_setup) == (
+        _leads(1, 3),
+        _unranked(ReasonCode.BARS_MISSING, 3),
+        _leads(2, 3),
+        _band(3, 3),
+        _below(4, 3),
+        _below(5, 3),
+        _below(6, 3),
+    )
+
+
+def test_a_sector_smaller_than_the_count_leads_every_member(count_setup: SetupDefinition) -> None:
+    """L3: two members above their EMA and count 3: both lead (positions 1 and 2 are at most 3)."""
+    two = [_count_leader("C-1", "0.30"), _count_leader("C-2", "0.20")]
+    assert evaluate_leaders(two, count_setup) == (_leads(1, 3), _leads(2, 3))
+
+
+def test_a_leader_failing_the_ema_leg_is_not_replaced_by_the_fourth(
+    count_setup: SetupDefinition,
+) -> None:
+    """L4: L1's position-2 member on T1's 98.00 series (EMA50 5096/51 = 99.92156863): FAIL on
+    the new code at position 2, and position 4 stays below the cut. The position-4 member on the
+    same values reports leader_below_cut: the cut is checked first."""
+    members = _seven_members()
+    members[1] = _count_leader("C-2", "0.20", close="98.00", ema="99.92156863")
+    verdicts = evaluate_leaders(members, count_setup)
+    assert verdicts[1] == LeaderVerdict(
+        status=StageStatus.FAIL,
+        reason_code=ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA,
+        position=2,
+        count=3,
+        in_band=False,
+    )
+    assert verdicts[3] == _below(4, 3)
+    falling = _seven_members()
+    falling[3] = _count_leader("C-4", "0.05", close="98.00", ema="99.92156863")
+    assert evaluate_leaders(falling, count_setup)[3] == _below(4, 3)
+
+
+@pytest.mark.parametrize(
+    ("close", "ema", "status", "reason"),
+    [
+        pytest.param("102.00", "100.07843137", StageStatus.PASS, None, id="close-above-ema"),
+        pytest.param(
+            "98.00",
+            "99.92156863",
+            StageStatus.FAIL,
+            ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA,
+            id="close-below-ema",
+        ),
+        pytest.param(
+            "100.00",
+            "100.00000000",
+            StageStatus.FAIL,
+            ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA,
+            id="close-equals-ema",
+        ),
+        pytest.param(
+            "100.00",
+            "99.999999996",
+            StageStatus.FAIL,
+            ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA,
+            id="ema-quantizes-onto-the-close",
+        ),
+    ],
+)
+def test_the_ema_leg_is_strict_on_values_alone(
+    count_setup: SetupDefinition,
+    close: str,
+    ema: str,
+    status: StageStatus,
+    reason: ReasonCode | None,
+) -> None:
+    """T1: one member, position 1 of count 3, so the leg decides. 249 closes of 100.00 then
+    102.00 give EMA50 = (2 x 102 + 49 x 100) / 51 = 5104/51 = 100.07843137 and the leg passes;
+    98.00 gives 5096/51 = 99.92156863, FAIL on the new code; 250 closes of 100.00 give
+    100.00000000, equal to the close, FAIL (strict, design 07 "üzerinde"). The leg compares the
+    eight-decimal contract values (issue In scope; L9 for the share form): an EMA of 99.999999996
+    quantizes half-even to 100.00000000, equal to the close, FAIL, where the unquantized value
+    would pass (the #34 review, 2026-10-09)."""
+    member = _count_leader("T-1", "0.05", close=close, ema=ema)
+    assert evaluate_leaders([member], count_setup) == (
+        LeaderVerdict(status=status, reason_code=reason, position=1, count=3, in_band=False),
+    )
+
+
+def test_an_unknown_ema_is_bars_missing_after_the_cut(count_setup: SetupDefinition) -> None:
+    """T2 on values alone: a member whose cut passes but whose EMA is unknown is UNKNOWN
+    bars_missing; one below the cut keeps its known failure (ADR "Status precedence")."""
+    assert evaluate_leaders([_count_leader("S-1", "0.05", ema=None)], count_setup) == (
+        LeaderVerdict(
+            status=StageStatus.UNKNOWN,
+            reason_code=ReasonCode.BARS_MISSING,
+            position=1,
+            count=3,
+            in_band=False,
+        ),
+    )
+    partial = _seven_members()
+    partial[3] = _count_leader("C-4", "0.05", ema=None)
+    assert evaluate_leaders(partial, count_setup)[3] == _below(4, 3)
+    # an unknown close beside a known EMA is a missing component too: UNKNOWN, never PASS (the
+    # #34 review, 2026-10-09)
+    assert evaluate_leaders([_count_leader("S-2", "0.05", close=None)], count_setup) == (
+        LeaderVerdict(
+            status=StageStatus.UNKNOWN,
+            reason_code=ReasonCode.BARS_MISSING,
+            position=1,
+            count=3,
+            in_band=False,
+        ),
+    )
+
+
+def test_the_band_and_the_ema_leg_keep_the_status_precedence(
+    count_setup: SetupDefinition,
+) -> None:
+    """L2's sector (C-2 unknown, u = 1), C-4 at position 3 in the band (3 <= 3 < 4). ADR "Status
+    precedence" and the issue's reason order (cut, then the EMA leg, then the unknowns): on
+    98.00 under 99.92156863 C-4 fails the leg, and a known failure wins over the band's unknown
+    (FAIL trend_close_not_above_ema, as L7 for the share form); with an unknown EMA it stays
+    leader_cut_unknown, the earlier unknown (the #34 review, 2026-10-09)."""
+    failing = _seven_members("C-2")
+    failing[3] = _count_leader("C-4", "0.05", close="98.00", ema="99.92156863")
+    assert evaluate_leaders(failing, count_setup)[3] == LeaderVerdict(
+        status=StageStatus.FAIL,
+        reason_code=ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA,
+        position=3,
+        count=3,
+        in_band=True,
+    )
+    unknown = _seven_members("C-2")
+    unknown[3] = _count_leader("C-4", "0.05", ema=None)
+    assert evaluate_leaders(unknown, count_setup)[3] == _band(3, 3)
+
+
+# E4 and T2 through evaluate_daily: 300 sessions of consecutive days. E-1 closes at 200.00 for 50
+# sessions, then at 100.00 for 250: EMA50 reads only the last 5 x 50 = 250 closes, so it is exactly
+# 100.00 and the strict leg fails. E-2 has bars on the last 249 sessions only and E-3 lacks the bar
+# of session index 100 (outside the 61-session R60 window and the 20-session stage-3/4 windows):
+# each EMA window is short or has a gap, so the EMA is UNKNOWN, named in `missing`, not recorded.
+# Every stock closes flat at 100.00 over the last 61 sessions, as does the proxy PX, so each
+# relative return is 0 and the instrument-id tie ranks E-1, E-2, E-3 at 1, 2, 3, all within the
+# count. The universe admits E-2 with 249 history sessions (at least 200) and a dollar volume of
+# 100,000,000 (above 20,000,000); the benchmark BM is flat too (stage 1 is not under test).
+EMA_FIRST_OPEN = datetime(2025, 10, 1, 14, 30, tzinfo=UTC)
+EMA_SESSIONS = tuple(
+    SessionWindow(
+        session_date=(EMA_FIRST_OPEN + timedelta(days=n)).date(),
+        open_at=EMA_FIRST_OPEN + timedelta(days=n),
+        close_at=EMA_FIRST_OPEN + timedelta(days=n) + timedelta(hours=6, minutes=30),
+    )
+    for n in range(300)
+)
+EMA_AS_OF = EMA_SESSIONS[-1].close_at + timedelta(hours=1)
+EMA_RUN = RunIdentity(
+    calculation_run_id="run-test-0034",
+    dataset_manifest_hash="0" * 64,
+    created_at=EMA_AS_OF + timedelta(minutes=1),
+)
+
+
+def _ema_bars(
+    instrument_id: str,
+    closes: Sequence[str],
+    *,
+    skip: int | None = None,
+    flat: Mapping[PriceBasis, str] | None = None,
+) -> list[BarRevision]:
+    """One closed, ready bar per session on every basis with open = high = low = close and
+    volume 1,000,000; `closes` ends at the last session, `skip` leaves that index out, and `flat`
+    gives a basis one close for every session instead."""
+    first = len(EMA_SESSIONS) - len(closes)
+    bars: list[BarRevision] = []
+    for offset, level in enumerate(closes):
+        index = first + offset
+        if index == skip:
+            continue
+        session = EMA_SESSIONS[index]
+        for basis in PriceBasis:
+            close = level if flat is None else flat.get(basis, level)
+            key = make_bar_key(
+                instrument_id=instrument_id,
+                feed="hand",
+                timeframe=Timeframe.DAY,
+                interval_start=session.open_at,
+                price_basis=basis,
+            )
+            bars.append(
+                make_bar_revision(
+                    key,
+                    interval_end=session.close_at,
+                    open_text=MarketDecimalText(close),
+                    high_text=MarketDecimalText(close),
+                    low_text=MarketDecimalText(close),
+                    close_text=MarketDecimalText(close),
+                    volume_text=MarketDecimalText("1000000"),
+                    is_closed=True,
+                    quality_status=QualityStatus.OK,
+                    provider_available_at=None,
+                    received_at=session.close_at + timedelta(minutes=1),
+                    ready_at=session.close_at + timedelta(minutes=1),
+                    raw_object_hash="0" * 64,
+                )
+            )
+    return bars
+
+
+def _ema_inputs(*, e1_flat: Mapping[PriceBasis, str] | None = None) -> DailyInputs:
+    early = datetime(2025, 1, 1, tzinfo=UTC)
+    stocks = ("E-1", "E-2", "E-3")
+    return DailyInputs(
+        instruments=tuple(
+            make_instrument(
+                instrument_id=name,
+                instrument_type="common_stock" if name in stocks else "etf",
+                currency="USD",
+                issuer_name=None,
+            )
+            for name in (*stocks, "PX", "BM")
+        ),
+        sector_memberships=tuple(
+            make_sector_membership(
+                instrument_id=name,
+                sector="S",
+                valid_from=early,
+                valid_to=None,
+                known_at=early,
+                source="hand",
+                mapping_version="v",
+            )
+            for name in stocks
+        ),
+        sector_proxies={"S": "PX"},
+        benchmark_instrument_id="BM",
+        sessions=EMA_SESSIONS,
+        bars=tuple(
+            _ema_bars("E-1", ["200.00"] * 50 + ["100.00"] * 250, flat=e1_flat)
+            + _ema_bars("E-2", ["100.00"] * 249)
+            + _ema_bars("E-3", ["100.00"] * 300, skip=100)
+            + _ema_bars("PX", ["100.00"] * 300)
+            + _ema_bars("BM", ["100.00"] * 300)
+        ),
+        corporate_actions=(),
+        feed="hand",
+    )
+
+
+def test_the_count_form_reads_the_last_five_windows_and_names_a_missing_ema(
+    count_setup: SetupDefinition,
+) -> None:
+    """E4 and T2 of issue #34 through evaluate_daily (the block comment above): E-1's EMA50 is
+    100.00000000 from the last 250 closes alone and the strict leg fails on the new code, with
+    `close`, `ema_50`, `leader_count` and the rank recorded and no SMA value; E-2 (249 sessions)
+    and E-3 (one session missing in the window) are UNKNOWN bars_missing naming `ema_50` only."""
+    snapshot = evaluate_daily(_ema_inputs(), count_setup, as_of=EMA_AS_OF, run=EMA_RUN)
+    e1 = _evaluation(snapshot, Stage.LEADER, "E-1")
+    assert (e1.status, e1.reason_code) == (StageStatus.FAIL, ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA)
+    assert _value(e1, "ema_50") == "100.00000000"
+    assert _value(e1, "close") == "100.00000000"
+    assert _value(e1, "leader_count") == "3.00000000"
+    assert _value(e1, "leader_rank") == "1.00000000"
+    assert e1.missing == ()
+    assert [v.feature_name for v in e1.values if v.feature_name.startswith("sma_")] == []
+    assert [(t.name, t.unit) for t in e1.thresholds] == [("max_leaders", "count")]
+    for name, rank in (("E-2", "2"), ("E-3", "3")):
+        evaluation = _evaluation(snapshot, Stage.LEADER, name)
+        assert (evaluation.status, evaluation.reason_code) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.BARS_MISSING,
+        ), name
+        assert evaluation.missing == ("ema_50",), name
+        assert "ema_50" not in {v.feature_name for v in evaluation.values}, name
+        assert _value(evaluation, "leader_rank") == f"{rank}.00000000", name
+    assert _counts(snapshot, Stage.LEADER) == (0, 1, 2)
+    assert _evaluation(snapshot, Stage.UNIVERSE, "E-2").status is StageStatus.PASS
+
+
+def test_the_count_form_reads_split_adjusted_levels(count_setup: SetupDefinition) -> None:
+    """Design 07 "Notation" (the last 5n split-adjusted closes) and ADR 2026-10-07 "Price bases"
+    (split-adjusted for close, SMA, EMA): E-1 as in E4, with its raw bars flat at 150.00 and its
+    total-return bars flat at 50.00 (the #34 review, 2026-10-09). The raw close still admits it
+    (150.00 at least 5; dollar volume 150,000,000 at least 20,000,000) and the flat total-return
+    series keeps its relative return 0, so it ranks first by id. Close and EMA50 read from the
+    split-adjusted levels are both 100.00000000 and the strict leg fails; a close read from the
+    raw bars (150.00 > 100.00) or an EMA read from the total-return bars (100.00 > 50.00) would
+    pass."""
+    inputs = _ema_inputs(e1_flat={PriceBasis.RAW: "150.00", PriceBasis.TOTAL_RETURN: "50.00"})
+    snapshot = evaluate_daily(inputs, count_setup, as_of=EMA_AS_OF, run=EMA_RUN)
+    e1 = _evaluation(snapshot, Stage.LEADER, "E-1")
+    assert (e1.status, e1.reason_code) == (StageStatus.FAIL, ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA)
+    assert (_value(e1, "close"), _value(e1, "ema_50")) == ("100.00000000", "100.00000000")
+    assert _value(e1, "leader_rank") == "1.00000000"
+
+
+def test_the_recorded_ema_name_follows_the_window() -> None:
+    """The recorded value is `ema_<n>` for the file's `ema_window` (owner decision of 2026-10-09;
+    the #34 review): under a count form with EMA20, E-1 reads its last 5 x 20 = 100 closes, all
+    100.00, and records `ema_20` = 100.00000000 and no other EMA value."""
+    setup = _count_form(ema_window=20)
+    snapshot = evaluate_daily(_ema_inputs(), setup, as_of=EMA_AS_OF, run=EMA_RUN)
+    e1 = _evaluation(snapshot, Stage.LEADER, "E-1")
+    assert _value(e1, "ema_20") == "100.00000000"
+    assert [v.feature_name for v in e1.values if v.feature_name.startswith("ema_")] == ["ema_20"]
 
 
 def _record(instrument_id: str, rs: str, rel: str, width: str, liquidity: str) -> RankingRecord:

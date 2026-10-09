@@ -15,9 +15,14 @@ It does name how each stage rule reports its thresholds (#23): `thresholds()` re
 one's name in the canonical document, its value quantized at the contract boundary (decimal-v1)
 and its unit, in report order. A reported name is output vocabulary, not a rule; it equals the
 file key except for `sector.min_relative_strength` (reported as `min_sector_relative_strength`),
-`leader.share` (`leader_share`) and `accumulation.min_ratio` (`min_accumulation_ratio`). One
-reported threshold, `universe.min_history_sessions`, is an integer window in the file, which the
-rule reports as a Decimal.
+`leader.share` (`leader_share`) and `accumulation.min_ratio` (`min_accumulation_ratio`). Two
+reported thresholds, `universe.min_history_sessions` and the count form's `leader.count`
+(reported as `max_leaders`), are integers in the file, which the rule reports as Decimals.
+
+The leader section has two forms, exactly one per file (#34, design 07 "Leaders and trend"):
+`share`, `count_rounding` and the SMA pair (`LeaderRule`, `base_reclaim_v1`), or a fixed `count`
+and an `ema_window` (`LeaderCountRule`, the count cut by the same three-way rule and the one trend
+leg `C > EMA_n`). The schema's `oneOf` and `_leader_keys` refuse a section naming keys of both.
 """
 
 from collections.abc import Mapping
@@ -44,7 +49,14 @@ from swing.calculation.numeric import (
     to_policy_decimal,
 )
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
-from swing.calculation.types import UNIT_PRICE, UNIT_RATIO, UNIT_SESSIONS, UNIT_USD, ThresholdValue
+from swing.calculation.types import (
+    UNIT_COUNT,
+    UNIT_PRICE,
+    UNIT_RATIO,
+    UNIT_SESSIONS,
+    UNIT_USD,
+    ThresholdValue,
+)
 
 
 class CountRounding(StrEnum):
@@ -102,6 +114,20 @@ class LeaderRule:
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
         return (_threshold_value("leader_share", self.share, UNIT_RATIO),)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class LeaderCountRule:
+    """The count form (#34): a fixed leader count, cut by the same three-way rule as a share,
+    and the one trend leg `C > EMA_n` over design 07's `5n`-close EMA."""
+
+    return_window: int
+    count: int
+    ema_window: int
+
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (_threshold_value("max_leaders", Decimal(self.count), UNIT_COUNT),)
 
 
 @final
@@ -171,7 +197,7 @@ class SetupDefinition:
     definition_hash: str
     universe: UniverseRule
     sector: SectorRule
-    leader: LeaderRule
+    leader: LeaderRule | LeaderCountRule
     consolidation: ConsolidationRule
     accumulation: AccumulationRule
     setup: SetupRule
@@ -224,6 +250,12 @@ _SECTIONS: Final = {
     "ranking": ("max_rows", "tie_breaker"),
     "price_bases": ("levels", "returns", "dollar_volume"),
 }
+_LEADER_COUNT_KEYS: Final = ("return_window", "count", "ema_window", "tie_breaker")
+# the keys each leader form has and the other has not (#34)
+_LEADER_FORMS: Final = {
+    "share": tuple(key for key in _SECTIONS["leader"] if key not in _LEADER_COUNT_KEYS),
+    "count": tuple(key for key in _LEADER_COUNT_KEYS if key not in _SECTIONS["leader"]),
+}
 _FIXED_TEXT: Final = {
     ("sector", "tie_breaker"): "sector",
     ("leader", "tie_breaker"): "instrument_id",
@@ -273,7 +305,11 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     windows: dict[tuple[str, str], int] = {}
     rounding: CountRounding | None = None
     instrument_types: tuple[str, ...] = ()
+    leader_count_form = False
     for name, keys in _SECTIONS.items():
+        if name == "leader" and isinstance(definition[name], Mapping):
+            keys = _leader_keys(definition[name])
+            leader_count_form = keys == _LEADER_COUNT_KEYS
         raw_section = _section(definition, name, keys)
         canonical_section: dict[str, CanonicalValue] = {}
         for key in keys:
@@ -296,6 +332,10 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                     )
                 rounding = CountRounding(raw_value)
                 canonical_section[key] = raw_value
+            elif name == "leader" and key in _LEADER_FORMS["count"]:
+                # an integer by name, so a count written as text is refused as leader.count
+                windows[name, key] = _window(f"{name}.{key}", raw_value)
+                canonical_section[key] = windows[name, key]
             elif isinstance(raw_value, str):
                 decimals[name, key] = _decimal(f"{name}.{key}", raw_value)
                 canonical_section[key] = raw_value
@@ -304,13 +344,30 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                 canonical_section[key] = windows[name, key]
         canonical[name] = canonical_section
     for section, fast, slow in _FAST_BEFORE_SLOW:
+        if section == "leader" and leader_count_form:
+            continue  # the count form has no SMA pair
         if windows[section, fast] >= windows[section, slow]:
             raise ContractError(
                 f"{section}.{slow} must be greater than {section}.{fast} "
                 f"({windows[section, slow]} is not greater than {windows[section, fast]})"
             )
-    if rounding is None:
-        raise ContractError("leader.count_rounding is required")
+    leader: LeaderRule | LeaderCountRule
+    if leader_count_form:
+        leader = LeaderCountRule(
+            return_window=windows["leader", "return_window"],
+            count=windows["leader", "count"],
+            ema_window=windows["leader", "ema_window"],
+        )
+    else:
+        if rounding is None:
+            raise ContractError("leader.count_rounding is required")
+        leader = LeaderRule(
+            return_window=windows["leader", "return_window"],
+            share=decimals["leader", "share"],
+            count_rounding=rounding,
+            sma_fast=windows["leader", "sma_fast"],
+            sma_slow=windows["leader", "sma_slow"],
+        )
     definition_hash = sha256_hex(canonical_json_bytes(canonical))
     recorded = document["definition_hash"]
     if recorded != definition_hash:
@@ -342,13 +399,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             min_breadth_share=decimals["sector", "min_breadth_share"],
             breadth_sma_window=windows["sector", "breadth_sma_window"],
         ),
-        leader=LeaderRule(
-            return_window=windows["leader", "return_window"],
-            share=decimals["leader", "share"],
-            count_rounding=rounding,
-            sma_fast=windows["leader", "sma_fast"],
-            sma_slow=windows["leader", "sma_slow"],
-        ),
+        leader=leader,
         consolidation=ConsolidationRule(
             window=windows["consolidation", "window"],
             max_width=decimals["consolidation", "max_width"],
@@ -371,6 +422,19 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         ),
         ranking=RankingRule(max_rows=windows["ranking", "max_rows"]),
     )
+
+
+def _leader_keys(section: Mapping[str, object]) -> tuple[str, ...]:
+    """The key set of the one leader form the section names (#34): the share form unless a
+    count-form key is present; a section naming keys of both forms is refused by name."""
+    named = {form: sorted(set(keys) & set(section)) for form, keys in _LEADER_FORMS.items()}
+    if named["share"] and named["count"]:
+        raise ContractError(
+            f"leader names keys of both forms ({', '.join(named['share'])} and "
+            f"{', '.join(named['count'])}); a leader section names share, count_rounding, "
+            "sma_fast and sma_slow, or count and ema_window"
+        )
+    return _LEADER_COUNT_KEYS if named["count"] else _SECTIONS["leader"]
 
 
 def _require_keys(what: str, mapping: Mapping[str, object], keys: frozenset[str]) -> None:

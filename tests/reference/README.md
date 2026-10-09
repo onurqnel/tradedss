@@ -72,7 +72,10 @@ The files and what each pins (a file can appear under more than one bullet):
 - Daily features, setup definition and funnel: `test_daily_features.py` (six
   hand-written bars: true range, ATR and its warm-up, returns, SMA, even/odd
   median, base width, ratios, the accumulation proxy with a flat day and a
-  zero denominator), `test_setup_definition.py` (`setups/base_reclaim_v1.json`
+  zero denominator; since #34 the EMA's seed and recursion, its once-only
+  quantize against a per-step one, the linear lag, its exact `5n`-close
+  contract and its own context under a hostile caller's),
+  `test_setup_definition.py` (`setups/base_reclaim_v1.json`
   against its schema, the `sha256sum` definition hash, every threshold as a
   Decimal, rejections of a float, a malformed decimal, a zero window, an
   unknown key, a wrong hash, a file nested too deeply to decode and a
@@ -80,7 +83,12 @@ The files and what each pins (a file can appear under more than one bullet):
   also through the loader, with the shipped decimal texts checked by hand;
   since #23 each stage rule's reported thresholds by canonical name,
   eight-decimal text (read by hand from the file) and unit in report order,
-  and none for the ranking rule)
+  and none for the ranking rule; since #34 the count form of the leader
+  section, which builds to `LeaderCountRule` and reports `max_leaders`, the
+  eight leader sections of mixed or no form, a count of 0 and a count or EMA
+  window written as text, which the schema refuses with one message for the
+  whole section and the builder refuses by name, and a count-form document
+  whose ATR windows break the fast-before-slow rule)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -123,7 +131,21 @@ The files and what each pins (a file can appear under more than one bullet):
   return, never PASS. Their expected values are hand arithmetic from ADR
   "Leader cut" and "Status precedence", design 03 stage 2 (the strict
   `C > SMA50 > SMA200`) and decimal-v1 (the eight-decimal quantize) on the
-  issue's cases, the owner's L9 and the review's L10 and L11. Since #26 they
+  issue's cases, the owner's L9 and the review's L10 and L11. Since #34 they
+  reach stage 2 under the count form too (`evaluate_leaders` under a
+  count-form definition built from the shipped document; L1 to L4, T1 and T2
+  of the issue): the fixed count of 3 leading the first three, the band at the
+  fixed count, a sector smaller than the count, a leader failing the EMA leg
+  not replaced by the fourth, the strict leg on the hand quotients 5104/51 and
+  5096/51 and on an EMA of 99.999999996 that quantizes onto the close, an
+  unknown EMA after the cut, an unknown close, and in the band a failing leg
+  (FAIL) and an unknown EMA (`leader_cut_unknown`); and through
+  `evaluate_daily` on a 300-session hand series (E4 and T2): the EMA50 read
+  from the last 250 closes alone, 100.00000000, failing the strict leg with
+  `ema_50` recorded and no SMA value, a 249-session stock and one with a gap
+  in the window UNKNOWN `bars_missing` naming `ema_50`, close and EMA read
+  from the split-adjusted bars while the raw and total-return bars differ,
+  and `ema_20` recorded under an EMA20 file. Since #26 they
   reach stage 5 on values alone too (`setup_verdict` over the statuses of
   stages 1-4, the pivot distance, whether a feature was recorded missing, the
   `SplitCheck` and whether a next session is listed; S1 to S6 of the issue, the
@@ -234,7 +256,8 @@ The files and what each pins (a file can appear under more than one bullet):
   declared triples, the 0002 constructors and the migration text: the
   eleven stage-6 finality triples in code and in the
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
-  reason vocabularies, the status rules of both evaluation tables,
+  reason vocabularies (since #34 those of 0008, with 0007's and 0005's funnel
+  lists as the superseded ones), the status rules of both evaluation tables,
   the fixture run stored whole and re-hashing to the baseline hash through the
   database, one event per key with both triggers reported, a failure leaving
   no row, the approval rule, and a result of another run, setup, daily cutoff
@@ -387,12 +410,15 @@ The files and what each pins (a file can appear under more than one bullet):
     length in `compare_documents`, and a run record finishing at its start
   - `test_results_persistence.py`, without a database: every `IN (...)` CHECK
     vocabulary of the migration files against the code vocabulary it mirrors
-    (since #19 the funnel reasons of 0007, with 0005's list as the superseded
-    one), the finality CHECK of 0006 (and the superseded one of 0005)
-    against `stage6_finality`, and since #27 the stage-6 triples `reclaim.py`
-    declares against the hand finality triples; with a database, the stage-1
-    row `sector_cut_unknown` refused at 0006 and stored after 0007, and the
-    0007 pin in `test_migrations.py` and `test_cli.py`
+    (since #19 the funnel reasons of 0007 with 0005's list as the superseded
+    one, and since #34 those of 0008 with 0007's superseded too), the finality
+    CHECK of 0006 (and the superseded one of 0005) against `stage6_finality`,
+    and since #27 the stage-6 triples `reclaim.py` declares against the hand
+    finality triples; with a database, the stage-1 row `sector_cut_unknown`
+    refused at 0006 and stored after 0007, the stage-2 row
+    `trend_close_not_above_ema` refused at 0007 and stored after 0008 (each
+    test's second apply stops at the migration under test), and the 0008 pin
+    in `test_migrations.py` and `test_cli.py`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
   test; the edges were found by flipping each comparison in memory (worklog

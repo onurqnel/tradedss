@@ -5,12 +5,14 @@ window with a gap never reaches these functions (see `series.py`). Results stay 
 (28 significant digits); the funnel quantizes at the contract boundary. Missing or
 undefined values are `None`, never zero, and no library default replaces a definition:
 ATR is the simple mean of true ranges, the median of an even count is the mean of the two
-middle values, and flat sessions leave the accumulation proxy. Each function enters the
-policy context once per window, not per element.
+middle values, flat sessions leave the accumulation proxy, and the EMA is design 07's seeded
+recursion over `5n` closes (#34). Each function enters the policy context once per window, not
+per element.
 """
 
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Final
 
 from swing.calculation.numeric import numeric_localcontext
 from swing.calculation.types import BarRevision
@@ -49,6 +51,34 @@ def simple_moving_average(values: Sequence[Decimal]) -> Decimal | None:
         return None
     with numeric_localcontext():
         return sum(values, Decimal(0)) / len(values)
+
+
+EMA_WINDOW_FACTOR: Final = 5
+"""`EMAn` reads `5n` closes: the first `n` seed it with their SMA, the other `4n` step the
+recursion (design 07 "Notation"; ADR 2026-10-07 "EMA"). Another factor is a new definition, so
+the factor is a code constant, never a setup key."""
+
+
+def exponential_moving_average(closes: Sequence[Decimal], length: int) -> Decimal | None:
+    """`EMAn` of design 07 over exactly `5n` closes, oldest first: the SMA of the first `n` seeds
+    it and each later close applies `E = (2·C + (n−1)·E) / (n+1)` under one context, unquantized.
+    Fewer closes give None (a short window); more are the caller's error, as a mismatched window
+    is for `accumulation_ratio`. No library default replaces this definition."""
+    if length < 1:
+        raise ValueError("an exponential moving average needs a positive window")
+    needed = EMA_WINDOW_FACTOR * length
+    if len(closes) < needed:
+        return None
+    if len(closes) > needed:
+        raise ValueError(
+            f"exponential_moving_average needs {needed} closes for a window of {length} "
+            f"(got {len(closes)})"
+        )
+    with numeric_localcontext():
+        value = sum(closes[:length], Decimal(0)) / length
+        for close in closes[length:]:
+            value = (2 * close + (length - 1) * value) / (length + 1)
+        return value
 
 
 def median(values: Sequence[Decimal]) -> Decimal | None:

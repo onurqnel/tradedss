@@ -19,6 +19,8 @@ from swing.calculation.contracts import ContractError, canonical_json_bytes, sha
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION
 from swing.calculation.setup import (
     CountRounding,
+    LeaderCountRule,
+    LeaderRule,
     SetupDefinition,
     setup_definition_from_document,
 )
@@ -71,6 +73,7 @@ def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition
     assert setup.sector.min_relative_strength == Decimal("0")
     assert setup.sector.min_breadth_share == Decimal("0.55")
     assert setup.sector.breadth_sma_window == 50
+    assert isinstance(setup.leader, LeaderRule)  # the share form; the count form is #34's
     assert setup.leader.return_window == 60
     assert setup.leader.share == Decimal("0.20")
     assert str(setup.leader.share) == "0.20"  # decimal-v1 keeps the raw text; never padded
@@ -300,6 +303,123 @@ def test_a_validity_ending_at_its_start_is_refused(document: dict[str, Any]) -> 
     accepted = setup_definition_from_document(changed)
     assert accepted.valid_from == datetime(2025, 8, 15, tzinfo=UTC)
     assert accepted.valid_to == datetime(2025, 8, 15, 0, 0, 0, 1, tzinfo=UTC)
+
+
+def _with_leader_section(document: dict[str, Any], section: dict[str, Any]) -> dict[str, Any]:
+    """A copy with the leader section replaced and the hash recomputed (structural, as
+    `_with_universe_threshold` does), so that only the leader section can refuse the document."""
+    changed: dict[str, Any] = json.loads(json.dumps(document))
+    changed["definition"]["leader"] = section
+    changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
+    return changed
+
+
+def _schema_errors(document: dict[str, Any]) -> list[str]:
+    schema = json.loads((SCHEMA_DIR / "setup.schema.json").read_text(encoding="utf-8"))
+    return [error.message for error in Draft202012Validator(schema).iter_errors(document)]
+
+
+# The shipped leader section, read by hand from setups/base_reclaim_v1.json (the share form),
+# and the count form of issue #34: a fixed count of 3 and the EMA50 leg of design 07.
+SHARE_FORM: dict[str, Any] = {
+    "return_window": 60,
+    "share": "0.20",
+    "count_rounding": "ceil",
+    "sma_fast": 50,
+    "sma_slow": 200,
+    "tie_breaker": "instrument_id",
+}
+COUNT_FORM: dict[str, Any] = {
+    "return_window": 60,
+    "count": 3,
+    "ema_window": 50,
+    "tie_breaker": "instrument_id",
+}
+
+
+def test_the_count_form_of_the_leader_section_builds_and_reports_its_count(
+    document: dict[str, Any],
+) -> None:
+    """Issue #34 (owner decisions of 2026-10-09): a leader section may name a fixed `count` and
+    an `ema_window` instead of `share`, `count_rounding` and the SMA pair. It passes the schema,
+    builds to `LeaderCountRule` and reports its count as the threshold `max_leaders` (unit
+    `count`), the integer as a Decimal, as `min_history_sessions` is reported."""
+    assert document["definition"]["leader"] == SHARE_FORM
+    changed = _with_leader_section(document, COUNT_FORM)
+    assert _schema_errors(changed) == []
+    built = setup_definition_from_document(changed)
+    assert built.leader == LeaderCountRule(return_window=60, count=3, ema_window=50)
+    assert [(t.name, format(t.value, "f"), t.unit) for t in built.leader.thresholds()] == [
+        ("max_leaders", "3.00000000", "count")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        pytest.param(
+            {**SHARE_FORM, "ema_window": 50},
+            r"both forms \(count_rounding, share, sma_fast, sma_slow and ema_window\)",
+            id="sma-pair-and-ema-window",
+        ),
+        pytest.param(
+            {**SHARE_FORM, "count": 3},
+            r"both forms \(count_rounding, share, sma_fast, sma_slow and count\)",
+            id="share-and-count",
+        ),
+        pytest.param(
+            {**COUNT_FORM, "sma_fast": 50, "sma_slow": 200},
+            r"both forms \(sma_fast, sma_slow and count, ema_window\)",
+            id="count-beside-sma-pair",
+        ),
+        pytest.param(
+            {**COUNT_FORM, "share": "0.20"},
+            r"both forms \(share and count, ema_window\)",
+            id="share-beside-ema-window",
+        ),
+        pytest.param(
+            {"return_window": 60, "tie_breaker": "instrument_id"},
+            r"leader has missing keys: count_rounding, share, sma_fast, sma_slow",
+            id="neither",
+        ),
+        pytest.param(
+            {**COUNT_FORM, "count": 0}, r"leader\.count must be at least 1, not 0", id="count-zero"
+        ),
+        pytest.param(
+            {**COUNT_FORM, "count": "3"}, r"leader\.count must be an integer", id="count-as-text"
+        ),
+        pytest.param(
+            {**COUNT_FORM, "ema_window": "50"},
+            r"leader\.ema_window must be an integer",
+            id="ema-window-as-text",
+        ),
+    ],
+)
+def test_a_leader_section_of_mixed_or_no_form_is_refused_by_name(
+    document: dict[str, Any], section: dict[str, Any], message: str
+) -> None:
+    """Issue #34 criterion B: exactly one form per leader section. The schema (`oneOf` of the
+    two shapes) refuses each document, and the builder refuses it again naming the field: the
+    matches pin the fields the message names, not its fixed tail (the review of 2026-10-09)."""
+    changed = _with_leader_section(document, section)
+    assert _schema_errors(changed) != []
+    with pytest.raises(ContractError, match=message):
+        setup_definition_from_document(changed)
+
+
+def test_the_count_form_skips_only_the_leader_sma_pair_check(document: dict[str, Any]) -> None:
+    """The count form has no SMA pair, so the builder skips that one fast-before-slow check and
+    keeps the others (setups/README.md "a fast window is shorter than its slow window"; the #34
+    review, 2026-10-09): `consolidation.atr_fast` 20 beside `atr_slow` 20 is refused by name in a
+    count-form document as in the shipped one."""
+    changed = _with_leader_section(document, COUNT_FORM)
+    changed["definition"]["consolidation"]["atr_fast"] = 20
+    changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
+    with pytest.raises(
+        ContractError,
+        match=r"consolidation\.atr_slow must be greater than consolidation\.atr_fast \(20 is not",
+    ):
+        setup_definition_from_document(changed)
 
 
 def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:

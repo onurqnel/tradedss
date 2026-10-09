@@ -35,10 +35,12 @@ from swing.calculation.contracts import (
     sha256_hex,
 )
 from swing.calculation.features import (
+    EMA_WINDOW_FACTOR,
     accumulation_ratio,
     average_true_range,
     base_width,
     dollar_volumes,
+    exponential_moving_average,
     median,
     n_session_return,
     ratio,
@@ -59,7 +61,7 @@ from swing.calculation.series import (
     validate_sessions,
     window,
 )
-from swing.calculation.setup import CountRounding, SetupDefinition
+from swing.calculation.setup import CountRounding, LeaderCountRule, SetupDefinition
 from swing.calculation.timebase import (
     TIME_POLICY_VERSION,
     canonical_instant_text,
@@ -162,15 +164,17 @@ class LeaderValues:
     """Computed stage-2 inputs of one sector member before the leader rule is applied.
 
     `relative_return` is the member's return minus its sector proxy's over the rule's return
-    window, None when either is unknown; `sma_fast` and `sma_slow` are the averages of the rule's
-    two windows. Values may be unquantized: the rule quantizes them (decimal-v1).
+    window, None when either is unknown; `sma_fast` and `sma_slow` are the averages of the share
+    form's two windows, `ema` the count form's `EMA_n` (#34); the values the form does not read
+    stay None. Values may be unquantized: the rule quantizes them (decimal-v1).
     """
 
     instrument_id: str
     relative_return: Decimal | None
     close: Decimal | None
-    sma_fast: Decimal | None
-    sma_slow: Decimal | None
+    sma_fast: Decimal | None = None
+    sma_slow: Decimal | None = None
+    ema: Decimal | None = None
 
 
 @final
@@ -626,6 +630,12 @@ def evaluate_leaders(
     eight-decimal contract values (decimal-v1); the ranking key negates the quantized relative
     return under the caller's context, as `evaluate_sectors` and `rank_candidates` do (#25
     decision 2, inherited unchanged).
+
+    Under the count form (`LeaderCountRule`, #34; design 07 "Leaders and trend") `count` is the
+    file's fixed count, cut by the same rule, and the one trend leg is close > EMA, strict, failing
+    `TREND_CLOSE_NOT_ABOVE_EMA`; the order is the cut, the leg, then the unknowns, with
+    `BARS_MISSING` for an unknown close or EMA. Members are ranked before the leg, so a leader
+    failing it is not replaced by the next member.
     """
     rule = setup.leader
     members = tuple(values)
@@ -637,7 +647,11 @@ def evaluate_leaders(
         key=lambda instrument_id: (-_known(relatives[instrument_id]), instrument_id),
     )
     unknown_count = len(members) - len(known)
-    count = _leader_count(rule.share, len(members), rule.count_rounding)
+    count = (
+        rule.count
+        if isinstance(rule, LeaderCountRule)
+        else _leader_count(rule.share, len(members), rule.count_rounding)
+    )
     positions = {instrument_id: position for position, instrument_id in enumerate(known, start=1)}
     verdicts: list[LeaderVerdict] = []
     for member in members:
@@ -656,14 +670,21 @@ def evaluate_leaders(
                 in_band = True
                 unknown = unknown or ReasonCode.LEADER_CUT_UNKNOWN
         close = _optional_contract_value(member.close)
-        sma_fast = _optional_contract_value(member.sma_fast)
-        sma_slow = _optional_contract_value(member.sma_slow)
-        if close is not None and sma_fast is not None and close <= sma_fast:
-            fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50
-        if sma_fast is not None and sma_slow is not None and sma_fast <= sma_slow:
-            fail = fail or ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200
-        if close is None or sma_fast is None or sma_slow is None:
-            unknown = unknown or ReasonCode.BARS_MISSING
+        if isinstance(rule, LeaderCountRule):
+            ema = _optional_contract_value(member.ema)
+            if close is not None and ema is not None and close <= ema:
+                fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA
+            if close is None or ema is None:
+                unknown = unknown or ReasonCode.BARS_MISSING
+        else:
+            sma_fast = _optional_contract_value(member.sma_fast)
+            sma_slow = _optional_contract_value(member.sma_slow)
+            if close is not None and sma_fast is not None and close <= sma_fast:
+                fail = fail or ReasonCode.TREND_CLOSE_NOT_ABOVE_SMA50
+            if sma_fast is not None and sma_slow is not None and sma_fast <= sma_slow:
+                fail = fail or ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200
+            if close is None or sma_fast is None or sma_slow is None:
+                unknown = unknown or ReasonCode.BARS_MISSING
         status, reason = _status(fail, unknown)
         verdicts.append(
             LeaderVerdict(
@@ -709,15 +730,22 @@ def _evaluate_leaders(
             if own is not None and sector_return is not None:
                 with numeric_localcontext():
                     relative_return = own - sector_return
-            computed.append(
-                LeaderValues(
+            if isinstance(rule, LeaderCountRule):
+                item = LeaderValues(
+                    instrument_id=stock.instrument_id,
+                    relative_return=relative_return,
+                    close=_last_close(stock.levels),
+                    ema=_ema(stock.levels, rule.ema_window),
+                )
+            else:
+                item = LeaderValues(
                     instrument_id=stock.instrument_id,
                     relative_return=relative_return,
                     close=_last_close(stock.levels),
                     sma_fast=_sma(stock.levels, rule.sma_fast),
                     sma_slow=_sma(stock.levels, rule.sma_slow),
                 )
-            )
+            computed.append(item)
         verdicts = evaluate_leaders(
             computed, context.setup, sector_return_missing=sector_return is None
         )
@@ -732,8 +760,11 @@ def _evaluate_leaders(
                 missing.append(MISSING_LEADER_STATUS)
             record("leader_count", Decimal(verdict.count), UNIT_COUNT)
             record("close", item.close, UNIT_PRICE)
-            record(f"sma_{rule.sma_fast}", item.sma_fast, UNIT_PRICE)
-            record(f"sma_{rule.sma_slow}", item.sma_slow, UNIT_PRICE)
+            if isinstance(rule, LeaderCountRule):
+                record(f"ema_{rule.ema_window}", item.ema, UNIT_PRICE)
+            else:
+                record(f"sma_{rule.sma_fast}", item.sma_fast, UNIT_PRICE)
+                record(f"sma_{rule.sma_slow}", item.sma_slow, UNIT_PRICE)
             results[stock.instrument_id] = _StageOutcome(
                 _evaluation(
                     Stage.LEADER,
@@ -1238,6 +1269,13 @@ def _window_return(series: AlignedSeries, length: int) -> Decimal | None:
 def _sma(series: AlignedSeries, length: int) -> Decimal | None:
     bars = window(series, length)
     return None if bars is None else simple_moving_average([b.close for b in bars])
+
+
+def _ema(series: AlignedSeries, length: int) -> Decimal | None:
+    """Unquantized `EMA_length` over the last `5 × length` closes (design 07 "Notation"); a short
+    or gapped window is None before the feature is reached, as for the SMA (#34)."""
+    bars = window(series, EMA_WINDOW_FACTOR * length)
+    return None if bars is None else exponential_moving_average([b.close for b in bars], length)
 
 
 def _atr(series: AlignedSeries, length: int) -> Decimal | None:

@@ -38,17 +38,21 @@ decision 2).
   `price_bases`). Thresholds are decimal text with at most eight decimals
   (`"0.55"`, never a JSON number; the schema refuses finer text and the
   builder refuses finer or wider text), windows are integers ≥ 1,
-  `leader.count_rounding` is `ceil` or `floor`, each tie breaker and
+  `leader.count_rounding` is `ceil` or `floor` (the share form; a leader
+  section may instead name a fixed `count` and an `ema_window`, exactly one
+  form per file, checked by the schema's `oneOf` and by the builder, #34),
+  each tie breaker and
   `price_bases` entry admits only the one value this engine implements
   (another value is refused on load, so changing one needs a code change, not
   only a new setup file), and `universe.instrument_types` is the list of
   instrument types the universe admits (every other type fails with
   `universe_instrument_type_excluded`). The "positive RS20" rule is the
   threshold `sector.min_relative_strength` (strictly above it) and nothing
-  about the rules lives in code. Three thresholds are reported in the
+  about the rules lives in code. Four thresholds are reported in the
   canonical output under names other than their file keys:
   `sector.min_relative_strength` as `min_sector_relative_strength`,
-  `leader.share` as `leader_share` and `accumulation.min_ratio` as
+  `leader.share` as `leader_share`, the count form's `leader.count` as
+  `max_leaders` (unit `count`) and `accumulation.min_ratio` as
   `min_accumulation_ratio` (each rule's `thresholds()` in
   `swing.calculation.setup`). The reported names are output vocabulary, not a
   rule: the file keys and `definition_hash` are unchanged.
@@ -62,7 +66,10 @@ decision 2).
 
 - Leader count `= ceil(share × members of the sector's universe)`; members are
   ranked by relative R60 descending, then `instrument_id` ascending; the cut is
-  a strict count.
+  a strict count. Under the count form (#34, design 07) the count is the
+  file's `count`, cut by the same rule, and the trend check is the one strict
+  leg `C > EMA_n`, with `EMA_n` design 07's seeded recursion over `5n` closes;
+  an EMA that cannot be computed is UNKNOWN.
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
   `max_sectors`; a passing sector that an UNKNOWN sector could still outrank at
@@ -77,7 +84,8 @@ decision 2).
   UNKNOWN. A zero denominator is UNKNOWN. Price bases: `levels`
   split-adjusted, `returns` total-return, `dollar_volume` raw.
 - Cross-field rules the schema cannot express are enforced by the builder: a
-  fast window is shorter than its slow window (`sma`, `atr`, `volume`),
+  fast window is shorter than its slow window (`sma` in the share form,
+  `atr`, `volume`),
   `approved_by` and `approved_at` are set together, `valid_to` follows
   `valid_from`.
 

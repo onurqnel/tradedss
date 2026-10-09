@@ -14,16 +14,18 @@ decimal-v1 (worklog 2026-09-11). The engine under test never produced a value he
 """
 
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_UP, Context, Decimal, localcontext
 
 import pytest
 
 from swing.calculation.contracts import make_bar_key, make_bar_revision
 from swing.calculation.features import (
+    EMA_WINDOW_FACTOR,
     accumulation_ratio,
     average_true_range,
     base_width,
     dollar_volume,
+    exponential_moving_average,
     median,
     n_session_return,
     ratio,
@@ -119,6 +121,65 @@ def test_simple_moving_average() -> None:
     # SMA3 of the last three closes = (10.6 + 11.9 + 12.0) / 3 = 11.5
     assert simple_moving_average(CLOSES[-3:]) == Decimal("11.5")
     assert simple_moving_average([]) is None
+
+
+def test_exponential_moving_average_seed_recursion_and_lag() -> None:
+    """E1 to E3 of issue #34 (design 07 "Notation"; ADR 2026-10-07 "EMA"): `EMAn` reads exactly
+    `5n` closes, oldest first, seeded with the SMA of the first n; each later close applies
+    `E = (2C + (n - 1)E) / (n + 1)`, unquantized, and the result is quantized once."""
+    # E1: EMA3 over 10, 11, 12, then twelve closes of 12. Seed (10 + 11 + 12) / 3 = 11; each step
+    # halves the distance to 12, E_k = 12 - 2^-k, so E_12 = 12 - 1/4096 = 11.999755859375.
+    twelve = [Decimal(10), Decimal(11), Decimal(12)] + [Decimal(12)] * 12
+    assert exponential_moving_average(twelve, 3) == Decimal("11.999755859375")
+    assert canonical_numeric_text(ema_or_fail(twelve, 3)) == "11.99975586"
+    # E2: EMA3 over five closes of 100.00, then ten of 100.01. The seed 100.00 holds through the
+    # two flat steps, then E_k = 100.01 - 0.01 / 2^k: E_10 = 100.01 - 0.01 / 1024 =
+    # 100.009990234375, quantized once to 100.00999023 (half-even on ...4375). Quantizing after
+    # every step would end at 100.00999024 (measured 2026-10-09); the contract quantizes once.
+    flat_then_tick = [Decimal("100.00")] * 5 + [Decimal("100.01")] * 10
+    assert exponential_moving_average(flat_then_tick, 3) == Decimal("100.009990234375")
+    assert canonical_numeric_text(ema_or_fail(flat_then_tick, 3)) == "100.00999023"
+    # E3: EMA50 over 100 + i, i = 0..249. The seed is the SMA of 100..149 = 124.5 = 149 - 24.5,
+    # and a linear series keeps the lag (n - 1) / 2 = 24.5 at every step: 349 - 24.5 = 324.5.
+    line = [Decimal(100 + i) for i in range(250)]
+    assert exponential_moving_average(line, 50) == Decimal("324.5")
+    assert canonical_numeric_text(ema_or_fail(line, 50)) == "324.50000000"
+    # T1's series: 249 closes of 100.00 then 102.00 give (2 x 102 + 49 x 100) / 51 = 5104/51,
+    # 100.0784313725490196078431373 at 28 digits, 100.07843137 once quantized; 98.00 gives
+    # 5096/51 = 99.92156863 (the funnel compares the quantized values; measured 2026-10-09)
+    flat = [Decimal("100.00")] * 249
+    assert canonical_numeric_text(ema_or_fail([*flat, Decimal("102.00")], 50)) == "100.07843137"
+    assert canonical_numeric_text(ema_or_fail([*flat, Decimal("98.00")], 50)) == "99.92156863"
+
+
+def ema_or_fail(closes: list[Decimal], length: int) -> Decimal:
+    value = exponential_moving_average(closes, length)
+    assert value is not None
+    return value
+
+
+def test_exponential_moving_average_reads_exactly_five_windows_of_closes() -> None:
+    """Edge `len(closes) != 5n`. Words: design 07 "fewer than `5n` sessions gives UNKNOWN", so
+    a short list is None (the engine's `window` says so first); `features.py` "exactly the
+    window the caller means", so more closes than `5n` are a caller error, as a mismatched
+    window is for `accumulation_ratio`; a window of 0 is refused. The factor 5 is the
+    engine's number (design 07), a code constant and never a setup key."""
+    assert EMA_WINDOW_FACTOR == 5
+    assert exponential_moving_average([Decimal(12)] * 14, 3) is None
+    with pytest.raises(ValueError, match=r"15 closes .*got 16"):
+        exponential_moving_average([Decimal(12)] * 16, 3)
+    with pytest.raises(ValueError, match="positive"):
+        exponential_moving_average([], 0)
+
+
+def test_exponential_moving_average_ignores_the_caller_context() -> None:
+    """ADR 2026-10-07 "EMA": the recursion runs "under one decimal-v1 context", not the caller's
+    (the #34 review, 2026-10-09). A hostile context of three digits rounding up could not hold
+    E3's seed sum 6225 nor the first step's 49 x 124.5 = 6100.5; the feature still returns E3's
+    exact 324.5."""
+    line = [Decimal(100 + i) for i in range(250)]
+    with localcontext(Context(prec=3, rounding=ROUND_UP)):
+        assert exponential_moving_average(line, 50) == Decimal("324.5")
 
 
 def test_median_of_even_and_odd_counts() -> None:

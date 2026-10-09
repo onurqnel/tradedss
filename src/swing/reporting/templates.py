@@ -54,6 +54,7 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
     ReasonCode.TREND_SMA50_NOT_ABOVE_SMA200: (
         "The 50-session average is not above the 200-session average."
     ),
+    ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA: "The close is not above its exponential moving average.",
     ReasonCode.BASE_TOO_WIDE: "The base is wider than the setup allows.",
     ReasonCode.ATR_RATIO_ABOVE_MAX: (
         "Short-term true range is too large relative to the longer window."
