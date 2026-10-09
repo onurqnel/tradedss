@@ -229,8 +229,9 @@ The files and what each pins (a file can appear under more than one bullet):
   block and their refusals), `test_provenance.py` (the code revision and dirty
   flag from git in a throwaway repository with an isolated environment, a file
   name git prints raw and not as UTF-8, the lock hash against the FIPS sha256
-  vectors, the run-id pattern), `test_results_persistence.py` (`postgres`, except the
-  vocabulary and finality tests that read the migration text: the
+  vectors, the run-id pattern), `test_results_persistence.py` (`postgres`,
+  except seven database-free tests of the finality table, the engine's
+  declared triples, the 0002 constructors and the migration text: the
   eleven stage-6 finality triples in code and in the
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
   reason vocabularies, the status rules of both evaluation tables,
