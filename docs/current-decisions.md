@@ -231,18 +231,18 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   - **Open** ([09-30][pf]): both reopen with #16's D6.
   - **Pending (M3-07):** a dated Nasdaq-100 gate for `leader_reclaim`; v1 keeps NYSE + NASDAQ.
 - **Price bases** ([#3][fun]). Raw for the universe close and dollar volume; split-adjusted for
-  close, SMA, ATR, base, pivot, boundary, width, volume ratio and direction; total-return for
-  R20/R60 and the relative-strength differences. Derived ratios are quantized once ([#10][r10]).
-  - **Pending (M3-01):** EMA joins the split-adjusted list.
+  close, SMA, EMA ([10-07][lr]), ATR, base, pivot, boundary, width, volume ratio and direction;
+  total-return for R20/R60 and the relative-strength differences. Derived ratios are quantized
+  once ([#10][r10]).
 - **Sector selection** ([#3][fun], [#10][r10], [#19][s19]). Qualify: RS20 > 0 and breadth ≥ 55%;
   order: RS20, then sector id. A passing sector at position `p`, with `u` UNKNOWN sectors that could
   outrank it, is selected with `selection_rank = p` when `p + u ≤ max_sectors`, UNKNOWN
   `sector_cut_unknown` when `p ≤ max_sectors < p + u`, else FAIL `sector_beyond_cap`. A membership
   is valid on `[valid_from, valid_to)` ([09-30][pf]).
-- **Leader cut** ([#3][fun], [#10][r10]). `ceil(0.20 × n)` (or `floor`) by
-  `R60(stock) − R60(proxy)`, then id; with `u` unknown, positions between `count − u` and `count`
-  are UNKNOWN `leader_cut_unknown`.
-  - **Pending (M3-01):** a file may name a fixed count, cut by the same three-way rule.
+- **Leader cut** ([#3][fun], [#10][r10]). `ceil(0.20 × n)` (or `floor`), or the fixed count a
+  count-form file names ([10-07][lr]), by `R60(stock) − R60(proxy)`, then id; with `u` unknown,
+  positions between `count − u` and `count` are UNKNOWN `leader_cut_unknown`. The count form's one
+  trend leg is `C > EMA_n`, strict, over design 07's `5n`-close EMA ([10-07][lr]).
 - **Splits** ([#3][fun], [#10][r10]). A split by the cutoff session must reconcile raw and adjusted
   closes through the cumulative factor within the adjusted close's quantum, else FAIL
   `split_unresolved`; one due by the next session is FAIL `split_pending`; no source makes stage 5
@@ -264,8 +264,9 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   [design 07](design/07-leader-reclaim.md), whose Gates table names each gate's row. Pending: raw
   close at least $5, common stock and 250 sessions, the $20M floor at 0, in
   `setups/leader_reclaim_v1.json` (M3-09); a Nasdaq-100 member (M3-07); top 3 per sector and close
-  above EMA50, the EMA as design 07 defines it (M3-01); the market gate, QQQ above its EMA50 and VIX
-  below 17, once per run on `d` at stage 5, a missing value making every stock UNKNOWN (M3-02);
+  above EMA50, the EMA as design 07 defines it (in code since M3-01 as the leader section's count
+  form, which the file names with M3-09); the market gate, QQQ above its EMA50 and VIX below 17,
+  once per run on `d` at stage 5, a missing value making every stock UNKNOWN (M3-02);
   everything else zero-weight context, computed in code where a definition exists, never filtering,
   ranking or frozen (M3-04, M3-05). The 30-minute reclaim, the base-low invalidation and the split
   and next-session checks stay as in v1. **Open:** the market-cap figure and "2 kez reclaim" wait on
