@@ -51,8 +51,8 @@ links the edges
 ([ADR](../architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14)).
 With no open row, the owner names the next issue
 ([ADR](../architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24)),
-and #16 waits on the owner's re-scope to `leader_reclaim`
-([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
+and #16, re-scoped to `leader_reclaim` on 2026-10-09, waits on the owner's D1–D6 decisions
+([record](../worklog/2026-10-09-issue-16-rescope.md)).
 The files to read per area are in the
 [per-area table](README.md#which-files-to-read-per-area).
 

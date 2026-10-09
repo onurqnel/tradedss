@@ -87,3 +87,4 @@ run they belong to. The current setup guide is in
 | 2026-10-08 | [Work order reordered: M3-01 and M3-02 before the remaining M2 cleanup](worklog/2026-10-08-work-order-reordered.md); `make check` 0, `make LOAD_ENV=: test` 0 (864 passed, 103 skipped), `uv lock --check --offline` 0, `git diff --check` 0 |
 | 2026-10-09 | [Two doc lines after issue #27](worklog/2026-10-09-doc-lines-after-27.md); `make check` 0, `make LOAD_ENV=: test` 0 (864 passed, 103 skipped), `uv lock --check --offline` 0, `git diff --check` 0 |
 | 2026-10-09 | [Current-decisions view beside the dated ADR](worklog/2026-10-09-current-decisions-view.md); `make check` 0, `make LOAD_ENV=: test` 0 (864 passed, 103 skipped), `uv lock --check --offline` 0, `git diff --check` 0 |
+| 2026-10-09 | [Issue #16 re-scoped to `leader_reclaim`](worklog/2026-10-09-issue-16-rescope.md); `make check` 0, `make LOAD_ENV=: test` 0 (864 passed, 103 skipped), `uv lock --check --offline` 0, `git diff --check` 0 |
