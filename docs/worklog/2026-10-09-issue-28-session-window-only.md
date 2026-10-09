@@ -245,6 +245,19 @@ worktree's `src/` first on `PYTHONPATH` (`swing.__file__` in the worktree). Scra
 | `docker compose -f compose.yaml -f compose.local.yaml stop db`; `… ps -a db` | 0; 0 | `Container swing-trade-db-1 Stopped`; `Exited (0)` |
 | after this entry's last edit before the commits, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; `git diff HEAD \| grep -c 'ponytail:'`; `grep -n 'ponytail:'` on this entry | 0; 0; 1; 1; 0 | `All checks passed!`, `202 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ); `0`; four lines, the two rows that record the searches and the two lines of the Not done bullet |
 
+The close-out (part B of the review prompt, on the owner's yes):
+
+| Command | Exit | Result |
+|---|---|---|
+| `git fetch origin`; `git rev-parse HEAD origin/main`; `gh repo view onurqnel/swing-trade --json visibility` | 0; 0; 0 | both `cb946c4`, nothing pending; `PRIVATE` |
+| `git add` of the eight files; `git commit -F …` | 0; 0 | `083cec1` the code, tests and READMEs (8 files, 86 insertions, 171 deletions) |
+| `git add` of the five record files; `git commit -F …` | 0; 0 | `230f8d1` the ADR section, the view, the per-area row, this entry and its row (5 files, 337 insertions, 3 deletions) |
+| `git push origin main` | 0 | `cb946c4..230f8d1` |
+| `gh run list --branch main` until the run for `230f8d1` appeared; `gh run watch 38004794412 --exit-status`; `gh run view 38004794412 --json status,conclusion,headSha`; `gh run view 38004794412 --log` | –; 0; 0; 0 | run `38004794412` (the list's exit was not captured); `completed`, `success`, `230f8d1e…`; its log: `All checks passed!`, `202 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `All matched files use Prettier code style!`, `916 passed, 105 skipped in 44.18s` (no database in CI) |
+| the closing comment checked against this entry (one point taken: the acceptance criteria name one holiday test, not two); its hygiene grep (`passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad`, agent ids); `gh repo view … --json visibility`; `gh issue close 28 --reason completed --comment …`; `gh issue view 28 --json state,stateReason,closedAt,comments` | –; –; 0; 0; 0 | every count `0` (the grep exits were not captured); `PRIVATE`; `CLOSED`, `COMPLETED`, `2026-10-09T23:32:23Z`, `issuecomment-6091044481`, the posted body equal to the checked draft |
+| `docs/design/06-mvp-scope.md`: M2-13 `open` → `closed`, its Blocked-by cell `–` | – | the next open row is M2-14 (#29); 14,551 characters |
+| after this entry's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | `All checks passed!`, `202 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output |
+
 ## Not done
 
 - **Review 2's points not chosen or refuted.** V1: the `aggregation.py` module docstring states
@@ -267,8 +280,8 @@ worktree's `src/` first on `PYTHONPATH` (`swing.__file__` in the worktree). Scra
   `DAY` in tests only) and Shotgun Surgery smells, which the reviewer itself suppressed under the
   decisions and the root "Working protocol"; and the #12 quote ending at "claims", the span the
   issue quotes.
-- **The owner's steps:** the built-in `/code-review`, the commit, push, CI, closing #28 and
-  flipping M2-13 (`docs/design/06-mvp-scope.md` keeps the row `open`).
+- **The CI run of the commit recording the close-out** (this entry's last rows and the M2-13
+  row): it starts after this edit, so it is reported in the session's report, not here.
 - **`make web-build`, `make web-test`, `make compose-check`:** not run; no web or Compose file
   changed.
 - **`ponytail:` markers:** none added. `git diff HEAD | grep -c 'ponytail:'` prints `0`; in the
