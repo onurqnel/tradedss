@@ -266,7 +266,9 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   `setups/leader_reclaim_v1.json` (M3-09); a Nasdaq-100 member (M3-07); top 3 per sector and close
   above EMA50, the EMA as design 07 defines it (in code since M3-01 as the leader section's count
   form, which the file names with M3-09); the market gate, QQQ above its EMA50 and VIX below 17,
-  once per run on `d` at stage 5, a missing value making every stock UNKNOWN (M3-02);
+  once per run on `d` at stage 5, a missing value making every stock UNKNOWN and a known failure
+  winning (in code since M3-02 as the setup's optional market section, which the file names
+  with M3-09);
   everything else zero-weight context, computed in code where a definition exists, never filtering,
   ranking or frozen (M3-04, M3-05). The 30-minute reclaim, the base-low invalidation and the split
   and next-session checks stay as in v1. **Open:** the market-cap figure and "2 kez reclaim" wait on
