@@ -6,8 +6,13 @@ sector memberships, the corporate actions known so far, the typed setup definiti
 information cutoff `as_of` and the run identity, and returns an immutable
 `CandidateSnapshot`. It reads no clock, file, database or network. Beside it, the rules a
 stage applies to its inputs are public and testable without the engine: `evaluate_sectors`
-(stage 1), `evaluate_leaders` (stage 2), `corporate_action_status` and `setup_verdict`
-(stage 5) and `rank_candidates` (the watchlist order).
+(stage 1), `evaluate_leaders` (stage 2), `corporate_action_status`, `market_verdict` and
+`setup_verdict` (stage 5) and `rank_candidates` (the watchlist order).
+
+Stage 5 checks, in this order: the prior stages; the market gate, under a definition with the
+market section only, decided once per run from the cutoff session's index and volatility bars
+(#35, design 07 "Market gate"); the pivot distance; the split; the next session; last, its own
+features (#26).
 
 Rules implemented (docs/design/03-funnel-and-reclaim.md; owner decisions of 2026-09-11 in
 the ADR): windows are the last n sessions of the session list and a missing session bar
@@ -61,7 +66,7 @@ from swing.calculation.series import (
     validate_sessions,
     window,
 )
-from swing.calculation.setup import CountRounding, LeaderCountRule, SetupDefinition
+from swing.calculation.setup import CountRounding, LeaderCountRule, MarketRule, SetupDefinition
 from swing.calculation.timebase import (
     TIME_POLICY_VERSION,
     canonical_instant_text,
@@ -127,8 +132,11 @@ class DailyInputs:
 
     `feed` names the one feed this run evaluates; a bar of another feed is not a revision of
     the same logical bar and is left out (#10). `corporate_actions=None` means no
-    corporate-action source was supplied at all, which makes stage 5 UNKNOWN for every
-    stock; an empty tuple means a source that lists none.
+    corporate-action source was supplied at all, which leaves stage 5 UNKNOWN for every stock
+    no known failure decides; an empty tuple means a source that lists none.
+    `index_instrument_id` and `volatility_instrument_id` name the market gate's instruments
+    (#35); only a definition with the market section reads them, and an id left None leaves
+    that leg's values unknown, as a missing bar does.
     """
 
     instruments: tuple[Instrument, ...]
@@ -139,6 +147,8 @@ class DailyInputs:
     bars: tuple[BarRevision, ...]
     corporate_actions: tuple[CorporateActionRevision, ...] | None
     feed: str
+    index_instrument_id: str | None = None
+    volatility_instrument_id: str | None = None
 
 
 @final
@@ -219,6 +229,22 @@ class SplitCheck:
     before_window: int
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class MarketValues:
+    """The market gate's inputs on the cutoff session `d`, computed once per run (#35).
+
+    `index_close` and `volatility_close` are `d`'s split-adjusted closes and `index_ema` the
+    index's `EMA_n` over design 07's `5n` closes ending at `d`; each is None when it cannot be
+    determined (no id supplied, `d`'s bar not ready at `as_of`, a short or gapped window). Values
+    may be unquantized: the rule quantizes them (decimal-v1).
+    """
+
+    index_close: Decimal | None
+    index_ema: Decimal | None
+    volatility_close: Decimal | None
+
+
 @dataclass(frozen=True, slots=True)
 class _Stock:
     instrument_id: str
@@ -248,6 +274,15 @@ class _SetupValues:
     boundary: Decimal
     epsilon: Decimal
     expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class _Market:
+    """The run's market gate, decided once on `d`: its rule, its values and its verdict."""
+
+    rule: MarketRule
+    values: MarketValues
+    verdict: tuple[StageStatus, ReasonCode | None]
 
 
 # --- entry point -----------------------------------------------------------------------------
@@ -323,6 +358,26 @@ def evaluate_daily(
     )
     sector_by_name = {sector.sector: sector for sector in sectors}
 
+    market: _Market | None = None
+    if setup.market is not None:
+        # once per run, from `d`'s slot of the split-adjusted series: never `d - 1` (design 07)
+        index_levels = (
+            ()
+            if inputs.index_instrument_id is None
+            else series(inputs.index_instrument_id, _LEVELS)
+        )
+        volatility_levels = (
+            ()
+            if inputs.volatility_instrument_id is None
+            else series(inputs.volatility_instrument_id, _LEVELS)
+        )
+        values = MarketValues(
+            index_close=_last_close(index_levels),
+            index_ema=_ema(index_levels, setup.market.index_ema_window),
+            volatility_close=_last_close(volatility_levels),
+        )
+        market = _Market(setup.market, values, market_verdict(values, setup.market))
+
     leaders = _evaluate_leaders(members, proxy_returns, context)
     records: list[RankingRecord] = []
     setup_values: dict[str, _SetupValues] = {}
@@ -339,6 +394,7 @@ def evaluate_daily(
             closed_sessions,
             index,
             next_session,
+            market,
             context,
         )
         evaluations.extend((*prior, stage_five))
@@ -964,6 +1020,29 @@ def corporate_action_status(
     return SplitCheck(status, reason, len(in_window), before_window)
 
 
+def market_verdict(values: MarketValues, rule: MarketRule) -> tuple[StageStatus, ReasonCode | None]:
+    """Apply the market gate of design 07 to its values; the (status, reason) pair of the run.
+
+    The index leg passes when its close is above its EMA, the volatility leg when its close is below
+    `max_volatility_close`; both comparisons are strict, on the eight-decimal contract values
+    (decimal-v1). The legs are checked in design 07's table order, index first, and a known failure
+    wins over an unknown value: `MARKET_INDEX_NOT_ABOVE_EMA`, else
+    `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a value is None (#35 decision 3).
+    """
+    index_close = _optional_contract_value(values.index_close)
+    index_ema = _optional_contract_value(values.index_ema)
+    volatility_close = _optional_contract_value(values.volatility_close)
+    fail: ReasonCode | None = None
+    if index_close is not None and index_ema is not None and index_close <= index_ema:
+        fail = ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA
+    if volatility_close is not None and volatility_close >= rule.max_volatility_close:
+        fail = fail or ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX
+    unknown: ReasonCode | None = None
+    if index_close is None or index_ema is None or volatility_close is None:
+        unknown = ReasonCode.BARS_MISSING
+    return _status(fail, unknown)
+
+
 def setup_verdict(
     prior: Sequence[StageStatus],
     distance: Decimal | None,
@@ -972,25 +1051,42 @@ def setup_verdict(
     split: SplitCheck,
     next_session_known: bool,
     setup: SetupDefinition,
+    market: tuple[StageStatus, ReasonCode | None] | None = None,
 ) -> tuple[StageStatus, ReasonCode | None]:
     """Apply the stage-5 rule to computed values; the (status, reason) pair of one stock.
 
     `prior` holds the statuses of stages 1-4, `distance` the pivot distance `(P - C) / P` or None,
-    `feature_missing` whether the stage recorded one of its features missing, and `split` the
-    result of `corporate_action_status`. The checks run in the stage's fixed order, the one issue
-    #26 states: a FAIL among the prior stages (`PRIOR_STAGE_FAILED`), else an UNKNOWN one
-    (`PRIOR_STAGE_UNKNOWN`); a distance above `max_pivot_distance` (`CLOSE_TOO_FAR_BELOW_PIVOT`,
-    design 03 "at most 3% below the top of the base"), compared at its eight-decimal contract
-    value (decimal-v1); the split check's FAIL or UNKNOWN reason; no next session
-    (`NEXT_SESSION_UNKNOWN`); last, a missing feature (`BARS_MISSING`, #26 decision 1). A known
-    failure wins over every unknown, and the first of each kind is reported (ADR "Status
-    precedence"). Two inputs `evaluate_daily` never produces (#26 decision 3): a split check whose
-    status and reason disagree raises `ContractError`, and an unknown distance with no feature
+    `feature_missing` whether the stage recorded one of its features missing, `split` the result
+    of `corporate_action_status`, and `market` the run's `market_verdict` pair under a definition
+    with the market section, None without one (no market check, #35). The checks run in the
+    stage's fixed order, the one issue #26 states with the market gate where design 07 places it:
+    a FAIL among the prior stages (`PRIOR_STAGE_FAILED`), else an UNKNOWN one
+    (`PRIOR_STAGE_UNKNOWN`); the market's FAIL or UNKNOWN reason; a distance above
+    `max_pivot_distance` (`CLOSE_TOO_FAR_BELOW_PIVOT`, design 03 "at most 3% below the top of the
+    base"), compared at its eight-decimal contract value (decimal-v1); the split check's FAIL or
+    UNKNOWN reason; no next session (`NEXT_SESSION_UNKNOWN`); last, a missing feature
+    (`BARS_MISSING`, #26 decision 1). A known failure wins over every unknown, and the first of
+    each kind is reported (ADR "Status precedence"). Inputs `evaluate_daily` never produces (#26
+    decision 3, #35 decision 4 and its review): a split check or a market pair whose status and
+    reason disagree raises `ContractError`, as does a market pair left out under a definition
+    with the market section or passed under one without it; an unknown distance with no feature
     recorded missing still counts as a missing feature, so it is never PASS.
     """
     if (split.status is StageStatus.PASS) != (split.reason_code is None):
         raise ContractError(
             f"split check {split.status} with reason {split.reason_code}: "
+            "a PASS carries no reason, a FAIL or UNKNOWN one"
+        )
+    if (market is None) != (setup.market is None):
+        raise ContractError(
+            f"market pair {market} under a definition "
+            f"{'without' if setup.market is None else 'with'} the market section: "
+            "the pair is passed exactly when the section exists"
+        )
+    market_status, market_reason = (StageStatus.PASS, None) if market is None else market
+    if (market_status is StageStatus.PASS) != (market_reason is None):
+        raise ContractError(
+            f"market verdict {market_status} with reason {market_reason}: "
             "a PASS carries no reason, a FAIL or UNKNOWN one"
         )
     fail: ReasonCode | None = None
@@ -999,6 +1095,10 @@ def setup_verdict(
         fail = ReasonCode.PRIOR_STAGE_FAILED
     elif any(status is StageStatus.UNKNOWN for status in prior):
         unknown = ReasonCode.PRIOR_STAGE_UNKNOWN
+    if market_status is StageStatus.FAIL:
+        fail = fail or market_reason
+    elif market_status is StageStatus.UNKNOWN:
+        unknown = unknown or market_reason
     quantized = _optional_contract_value(distance)
     if quantized is not None and quantized > setup.setup.max_pivot_distance:
         fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
@@ -1020,6 +1120,7 @@ def _evaluate_setup(
     sessions: Sequence[SessionWindow],
     index: int,
     next_session: SessionWindow | None,
+    market: _Market | None,
     context: _Context,
 ) -> tuple[FunnelEvaluation, _SetupValues | None]:
     rule = context.setup.setup
@@ -1027,6 +1128,13 @@ def _evaluate_setup(
     statuses = tuple(e.status for e in prior)
     if StageStatus.UNKNOWN in statuses and StageStatus.FAIL not in statuses:
         missing.append(MISSING_PRIOR_STAGES)
+    if market is not None:
+        # the market's values first, as it is checked first; a missing one is named (#35)
+        record("market_index_close", market.values.index_close, UNIT_PRICE)
+        record(
+            f"market_index_ema_{market.rule.index_ema_window}", market.values.index_ema, UNIT_PRICE
+        )
+        record("volatility_close", market.values.volatility_close, UNIT_PRICE)
 
     missing_before_features = len(missing)
     base = window(stock.levels, rule.base_window)
@@ -1075,8 +1183,11 @@ def _evaluate_setup(
         split=check,
         next_session_known=next_session is not None,
         setup=context.setup,
+        market=None if market is None else market.verdict,
     )
-    thresholds = rule.thresholds()
+    thresholds = (
+        rule.thresholds() if market is None else market.rule.thresholds() + rule.thresholds()
+    )
     evaluation = _evaluation(Stage.SETUP, stock, decided, values, thresholds, missing)
     frozen = None
     if (

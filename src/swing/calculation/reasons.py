@@ -62,6 +62,10 @@ class ReasonCode(StrEnum):
     # Stage 5, setup qualification and the frozen instance.
     PRIOR_STAGE_FAILED = "prior_stage_failed"
     PRIOR_STAGE_UNKNOWN = "prior_stage_unknown"
+    # The market gate, checked right after the prior stages (#35, design 07 "Market gate"): the
+    # index does not close above its EMA, the volatility index does not close below the maximum.
+    MARKET_INDEX_NOT_ABOVE_EMA = "market_index_not_above_ema"
+    MARKET_VOLATILITY_NOT_BELOW_MAX = "market_volatility_not_below_max"
     CLOSE_TOO_FAR_BELOW_PIVOT = "close_too_far_below_pivot"
     SPLIT_UNRESOLVED = "split_unresolved"
     SPLIT_PENDING = "split_pending"

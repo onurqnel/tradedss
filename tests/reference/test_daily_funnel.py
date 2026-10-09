@@ -31,6 +31,7 @@ from swing.calculation.funnel import (
     DailyInputs,
     LeaderValues,
     LeaderVerdict,
+    MarketValues,
     RankingRecord,
     RunIdentity,
     SectorValues,
@@ -41,6 +42,7 @@ from swing.calculation.funnel import (
     evaluate_daily,
     evaluate_leaders,
     evaluate_sectors,
+    market_verdict,
     rank_candidates,
     setup_verdict,
 )
@@ -49,6 +51,7 @@ from swing.calculation.reasons import ReasonCode, Stage, StageStatus
 from swing.calculation.setup import (
     CountRounding,
     LeaderRule,
+    MarketRule,
     SetupDefinition,
     setup_definition_from_document,
 )
@@ -2138,3 +2141,572 @@ def test_an_unknown_pivot_distance_is_never_pass(setup: SetupDefinition) -> None
     still a missing component: UNKNOWN bars_missing, never PASS (ADR "Status precedence"; design
     03, "Neither missing data nor an unvalidated LLM claim can produce a passing result")."""
     assert _verdict(setup, distance=None) == UNKNOWN_BARS
+
+
+# --- the market gate at stage 5 (issue #35) -------------------------------------------------------
+# Owner decisions of 2026-10-09 on the issue's open points: the names of the issue's proposal, one
+# FAIL code per leg, `bars_missing` when a market value cannot be determined (no id supplied
+# included). Rules: design 07 "Gates" (the index `C_d > EMA50_d` and the volatility index
+# `C_d < 17`, both strict, in the table's order, index first), design 07 "Market gate" (once per run
+# on `d`, right after the prior-stage check, only `d`'s bar ready at `as_of`, a known failure
+# winning over an unknown), ADR "Status precedence" and decimal-v1 (the eight-decimal values
+# compared).
+# Hand values (design 07 "Notation": the SMA of the first 50 closes seeds the EMA, each of the other
+# 200 applies E = (2 x C + 49 x E) / 51): 249 index closes of 100.00 then 101.00 keep the seed and
+# every flat step at 100, and the last step gives (202 + 4900) / 51 = 5102/51 =
+# 100.0392156862745098039215686, 100.03921569 at eight decimals; 250 closes of 100.00 give
+# 100.00000000; 249 of 100.00 then 99.00 give 5098/51 = 99.96078431372549019607843137, 99.96078431
+# (the probes in the worklog).
+
+MARKET_RULE = MarketRule(index_ema_window=50, max_volatility_close=Decimal("17"))
+INDEX_FAILS = (StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA)
+VOLATILITY_FAILS = (StageStatus.FAIL, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX)
+EMA_5102_51 = "100.0392156862745098039215686"
+EMA_5098_51 = "99.96078431372549019607843137"
+
+
+def _market(
+    index_close: str | None,
+    index_ema: str | None,
+    volatility_close: str | None,
+    *,
+    rule: MarketRule = MARKET_RULE,
+) -> tuple[StageStatus, ReasonCode | None]:
+    """The market rule on hand values, under design 07's maximum 17 unless `rule` is given; None is
+    a value that cannot be determined."""
+    return market_verdict(
+        MarketValues(
+            index_close=None if index_close is None else Decimal(index_close),
+            index_ema=None if index_ema is None else Decimal(index_ema),
+            volatility_close=None if volatility_close is None else Decimal(volatility_close),
+        ),
+        rule,
+    )
+
+
+def test_both_market_legs_pass_on_values_alone() -> None:
+    """G1 of issue #35: the index closes at 101.00 above its EMA50 5102/51 (100.03921569 at eight
+    decimals) and the volatility index at 16.99, below 17: the market passes."""
+    assert _market("101.00", EMA_5102_51, "16.99") == PASSED
+
+
+def test_the_index_leg_is_strict_on_the_eight_decimal_ema() -> None:
+    """G2: 250 closes of 100.00 give an EMA50 of 100.00000000, equal to the close, so the strict leg
+    fails on the index code ("üzerinde", design 07 "Notation"); a close of 99.00 under 5098/51
+    (99.96078431) fails too. On the eight-decimal contract values (the issue's In scope): an EMA of
+    99.999999996 is 100.00000000 at eight decimals (its ninth digit 6 rounds up), equal to the close
+    100.00, so the leg fails where the unquantized value would pass; so does a close of
+    100.000000004, 100.00000000 at eight decimals (its ninth digit 4 rounds down), beside an EMA of
+    100.00000000 (the review of 2026-10-09: no case quantized the close)."""
+    assert _market("100.00", "100.00000000", "16.99") == INDEX_FAILS
+    assert _market("99.00", EMA_5098_51, "16.99") == INDEX_FAILS
+    assert _market("100.00", "99.999999996", "16.99") == INDEX_FAILS
+    assert _market("100.000000004", "100.00000000", "16.99") == INDEX_FAILS
+
+
+def test_the_volatility_leg_is_strict_below_the_maximum() -> None:
+    """G3: a volatility close of 17.00 is not below 17 and fails on the volatility code (strict,
+    "altında"); 16.99 passes. On the eight-decimal value: 16.999999996 is 17.00000000 at eight
+    decimals and fails, where the unquantized value would pass. The leg reads the rule's maximum,
+    not design 07's number (the review of 2026-10-09): under a maximum of 18, 17.50 passes and
+    18.00 fails."""
+    assert _market("101.00", EMA_5102_51, "17.00") == VOLATILITY_FAILS
+    assert _market("101.00", EMA_5102_51, "16.99") == PASSED
+    assert _market("101.00", EMA_5102_51, "16.999999996") == VOLATILITY_FAILS
+    maximum_18 = MarketRule(index_ema_window=50, max_volatility_close=Decimal("18"))
+    assert _market("101.00", EMA_5102_51, "17.50", rule=maximum_18) == PASSED
+    assert _market("101.00", EMA_5102_51, "18.00", rule=maximum_18) == VOLATILITY_FAILS
+
+
+def test_a_known_market_failure_wins_over_an_unknown_value() -> None:
+    """G4: the index failing (250 closes of 100.00) beside an unknown volatility close is FAIL on
+    the index code; an unknown index (no bar at `d`, so neither its close nor its EMA) beside a
+    volatility close of 17.50 is FAIL on the volatility code; beside 16.99 it is UNKNOWN
+    bars_missing (owner decision 3); both legs failing report the index code, the first in design
+    07's table. With no value at all, as when no id is supplied, the market is UNKNOWN
+    bars_missing."""
+    assert _market("100.00", "100.00000000", None) == INDEX_FAILS
+    assert _market(None, None, "17.50") == VOLATILITY_FAILS
+    assert _market(None, None, "16.99") == UNKNOWN_BARS
+    assert _market("100.00", "100.00000000", "17.50") == INDEX_FAILS
+    assert _market(None, None, None) == UNKNOWN_BARS
+
+
+def test_an_unknown_index_value_leaves_the_market_unknown() -> None:
+    """G5: a gap inside the index's 250-session window leaves its EMA50 unknown while its close of
+    101.00 is known; with the volatility close at 16.99 the market is UNKNOWN bars_missing. The
+    public rule reads an unknown close beside a known EMA the same way, a pair the engine never
+    builds, since the EMA's window ends at `d` (the review of 2026-10-09)."""
+    assert _market("101.00", None, "16.99") == UNKNOWN_BARS
+    assert _market(None, EMA_5102_51, "16.99") == UNKNOWN_BARS
+
+
+def _stage_5(
+    setup: SetupDefinition,
+    market: tuple[StageStatus, ReasonCode | None],
+    *,
+    prior: tuple[StageStatus, ...] = PRIOR_PASS,
+    distance: str = "0.01",
+    split: SplitCheck = SPLIT_RESOLVED,
+) -> tuple[StageStatus, ReasonCode | None]:
+    """Stage 5 on #26's passing base (stages 1-4 PASS, distance 0.01, no feature missing, a
+    resolved split check, a listed next session) with the market's (status, reason) pair."""
+    return setup_verdict(
+        prior,
+        Decimal(distance),
+        feature_missing=False,
+        split=split,
+        next_session_known=True,
+        setup=setup,
+        market=market,
+    )
+
+
+def test_the_market_check_follows_the_prior_stages_and_precedes_the_rest_of_stage_5(
+    market_setup: SetupDefinition,
+) -> None:
+    """P of issue #35: design 07 "Market gate" places the check right after the prior-stage check,
+    before the pivot distance, the split, the next-session and the feature checks; a known failure
+    wins over every unknown (ADR "Status precedence"). Stage 2 FAIL beside a failing market is FAIL
+    prior_stage_failed; stage 2 UNKNOWN beside a market failing on the index is FAIL on the index
+    code; a market UNKNOWN beside distance 0.05 (above 0.03) is FAIL close_too_far_below_pivot;
+    stage 2 UNKNOWN beside a market UNKNOWN is UNKNOWN prior_stage_unknown; a market UNKNOWN
+    beside a split check UNKNOWN corporate_actions_unknown is UNKNOWN with the market's reason.
+    Pinning the same place on the failing side: a market failing on the volatility leg beside
+    distance 0.05 reports the market's code. A passing market changes nothing on the base."""
+    blind = SplitCheck(StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN, 0, 0)
+    assert _stage_5(market_setup, INDEX_FAILS, prior=STAGE_2_FAILS) == (
+        StageStatus.FAIL,
+        ReasonCode.PRIOR_STAGE_FAILED,
+    )
+    assert _stage_5(market_setup, INDEX_FAILS, prior=STAGE_2_UNKNOWN) == INDEX_FAILS
+    assert _stage_5(market_setup, UNKNOWN_BARS, distance="0.05") == TOO_FAR
+    assert _stage_5(market_setup, UNKNOWN_BARS, prior=STAGE_2_UNKNOWN) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.PRIOR_STAGE_UNKNOWN,
+    )
+    assert _stage_5(market_setup, UNKNOWN_BARS, split=blind) == UNKNOWN_BARS
+    assert _stage_5(market_setup, VOLATILITY_FAILS, distance="0.05") == VOLATILITY_FAILS
+    assert _stage_5(market_setup, PASSED) == PASSED
+
+
+@pytest.mark.parametrize(
+    "market",
+    [
+        pytest.param((StageStatus.FAIL, None), id="fail-without-reason"),
+        pytest.param((StageStatus.UNKNOWN, None), id="unknown-without-reason"),
+        pytest.param(
+            (StageStatus.PASS, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA), id="pass-with-reason"
+        ),
+    ],
+)
+def test_a_market_pair_whose_status_and_reason_disagree_is_refused(
+    market_setup: SetupDefinition, market: tuple[StageStatus, ReasonCode | None]
+) -> None:
+    """Owner decision 4 of issue #35 (2026-10-09), as #26 decision 3 for the split check: a FAIL or
+    UNKNOWN market pair without a reason would leave stage 5 PASS on a failed or undetermined
+    market, and a PASS pair with a reason contradicts itself; `market_verdict` never returns
+    either, and the public rule refuses each."""
+    with pytest.raises(ContractError, match="market verdict"):
+        _stage_5(market_setup, market)
+
+
+@pytest.mark.parametrize(
+    ("gated", "market"),
+    [
+        pytest.param(True, None, id="a-market-section-without-a-pair"),
+        pytest.param(False, PASSED, id="a-pair-without-a-market-section"),
+    ],
+)
+def test_a_market_pair_that_disagrees_with_the_definition_is_refused(
+    setup: SetupDefinition,
+    market_setup: SetupDefinition,
+    gated: bool,
+    market: tuple[StageStatus, ReasonCode | None] | None,
+) -> None:
+    """The owner's choice in the review of 2026-10-09, the class of decision 4 and of #26
+    decision 3 (inputs `evaluate_daily` never produces): the market pair goes with the
+    definition's market section. Left out (None) under a definition with the section, stage 5
+    would pass on #26's passing base with the market never checked; passed under a definition
+    without it, the rule would apply a gate the definition does not have. Both are refused."""
+    with pytest.raises(ContractError, match="market section"):
+        setup_verdict(
+            PRIOR_PASS,
+            Decimal("0.01"),
+            feature_missing=False,
+            split=SPLIT_RESOLVED,
+            next_session_known=True,
+            setup=market_setup if gated else setup,
+            market=market,
+        )
+
+
+# The fixture cases of issue #35 run evaluate_daily on the demo fixture at AS_OF under a test
+# definition made of base_reclaim_v1's rules plus a market section (50, "17"), with in-memory
+# split-adjusted bars of an index IDX and a volatility index VOL on the run's feed `fixture`, each
+# ready one minute after its session's close unless a case says otherwise (the fixture's own bars
+# are ready at 20:01Z). The index closes at 100.00 on the 249 sessions ending 2026-08-26 and at
+# 101.00 on 2026-08-27, the cutoff session `d` (session index 259 of fixtures/demo/sessions.csv;
+# the 250 sessions of the EMA50 window are 10 to 259): EMA50 5102/51 = 100.03921569 (the block
+# comment above). Neither IDX nor VOL is an instrument of the fixture, so no stage evaluates them.
+D_INDEX = 259
+SETUP_VALUE_NAMES = [
+    "pivot",
+    "invalidation_boundary",
+    "atr_20",
+    "epsilon",
+    "close",
+    "pivot_distance",
+    "split_resolved",
+    "splits_checked",
+    "splits_before_window",
+]  # test_syn_a1_records_its_values_in_insertion_order's stage-5 list
+
+
+@pytest.fixture(scope="module")
+def market_setup() -> SetupDefinition:
+    """The shipped document plus design 07's market section; the hash is recomputed because it is
+    structural, not an expected value (as `_count_form` does)."""
+    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
+    document["definition"]["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
+    document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
+    return setup_definition_from_document(document)
+
+
+def _market_bar(
+    instrument_id: str, session: SessionWindow, close: str, *, ready_at: datetime | None = None
+) -> BarRevision:
+    """A closed, `ok` split-adjusted daily bar on the fixture feed with open = high = low = close
+    and volume 0, which the bar contract accepts (it refuses only a negative volume); received and
+    ready one minute after the session's close unless `ready_at` is given."""
+    ready = session.close_at + timedelta(minutes=1) if ready_at is None else ready_at
+    key = make_bar_key(
+        instrument_id=instrument_id,
+        feed="fixture",
+        timeframe=Timeframe.DAY,
+        interval_start=session.open_at,
+        price_basis=PriceBasis.SPLIT_ADJUSTED,
+    )
+    return make_bar_revision(
+        key,
+        interval_end=session.close_at,
+        open_text=MarketDecimalText(close),
+        high_text=MarketDecimalText(close),
+        low_text=MarketDecimalText(close),
+        close_text=MarketDecimalText(close),
+        volume_text=MarketDecimalText("0"),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=ready,
+        ready_at=ready,
+        raw_object_hash="0" * 64,
+    )
+
+
+def _index_bars(
+    sessions: Sequence[SessionWindow], last: str | None = "101.00", *, skip: int | None = None
+) -> list[BarRevision]:
+    """IDX at 100.00 on the 249 sessions 10 to 258, then `last` on `d` (none when None); `skip`
+    leaves that session index out."""
+    bars = [
+        _market_bar("IDX", sessions[index], "100.00")
+        for index in range(D_INDEX - 249, D_INDEX)
+        if index != skip
+    ]
+    if last is not None:
+        bars.append(_market_bar("IDX", sessions[D_INDEX], last))
+    return bars
+
+
+def _with_market(
+    inputs: DailyInputs, bars: Iterable[BarRevision], *, ids: bool = True
+) -> DailyInputs:
+    """The fixture inputs with the market bars added and, unless `ids` is False, IDX and VOL named
+    as the index and volatility instruments."""
+    added = replace(inputs, bars=inputs.bars + tuple(bars))
+    return (
+        replace(added, index_instrument_id="IDX", volatility_instrument_id="VOL") if ids else added
+    )
+
+
+def _market_values(evaluation: FunnelEvaluation) -> dict[str, str]:
+    return {
+        v.feature_name: canonical_numeric_text(v.value)
+        for v in evaluation.values
+        if v.feature_name in ("market_index_close", "market_index_ema_50", "volatility_close")
+    }
+
+
+def test_the_fixture_passes_the_market_and_every_stage_5_evaluation_records_it(
+    inputs: DailyInputs, market_setup: SetupDefinition
+) -> None:
+    """X1 of issue #35 (G1 through the engine): VOL closes at 16.99 on `d`, ready 20:01Z. The market
+    passes, so the watchlist is the fixture's (SYN-A1 rank 1 and SYN-A2 rank 2 with pivots
+    100.00000000 and 109.70000000, as test_setup_stage_and_frozen_setups pins) and stage 5 counts
+    (2, 7, 0) as there. Every stage-5 evaluation, the seven prior_stage_failed ones too, records
+    the index close 101.00000000, its EMA50 100.03921569 and the volatility close 16.99000000, and
+    reports the maximum 17.00000000; values and threshold come first, the market being checked
+    first (owner decision 1), before the stage's own values in their pinned order."""
+    vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
+    snapshot = evaluate_daily(
+        _with_market(inputs, [*_index_bars(inputs.sessions), vol]),
+        market_setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    assert [(r.rank, r.instrument_id) for r in snapshot.watchlist] == [(1, "SYN-A1"), (2, "SYN-A2")]
+    assert [r.setup_instance.pivot for r in snapshot.watchlist] == [
+        Decimal("100.00000000"),
+        Decimal("109.70000000"),
+    ]
+    assert _counts(snapshot, Stage.SETUP) == (2, 7, 0)
+    setup_stage = [e for e in snapshot.evaluations if e.stage is Stage.SETUP]
+    assert len(setup_stage) == 9
+    for evaluation in setup_stage:
+        assert _market_values(evaluation) == {
+            "market_index_close": "101.00000000",
+            "market_index_ema_50": "100.03921569",
+            "volatility_close": "16.99000000",
+        }, evaluation.instrument_id
+        assert [
+            (t.name, canonical_numeric_text(t.value), t.unit) for t in evaluation.thresholds
+        ] == [
+            ("max_volatility_close", "17.00000000", "price"),
+            ("max_pivot_distance", "0.03000000", "ratio"),
+            ("epsilon_atr_multiple", "0.10000000", "ratio"),
+        ], evaluation.instrument_id
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert [v.feature_name for v in a1.values] == [
+        "market_index_close",
+        "market_index_ema_50",
+        "volatility_close",
+        *SETUP_VALUE_NAMES,
+    ]
+    assert {v.unit for v in a1.values[:3]} == {"price"}
+    assert a1.missing == ()
+
+
+def test_only_the_volatility_bar_of_d_ready_at_the_cutoff_counts(
+    inputs: DailyInputs, market_setup: SetupDefinition
+) -> None:
+    """X2: VOL closes at 15.00 on 2026-08-26, ready 2026-08-26T20:16Z, and at 16.99 on `d`, ready
+    2026-08-27T20:16Z. At 20:05Z `d`'s bar is not ready, and the ready 15.00 of `d - 1` never stands
+    in for it (design 07 "Which bar"): SYN-A1 and SYN-A2 are stage 5 UNKNOWN bars_missing naming
+    only `volatility_close`, the index values recorded; stage 5 counts (0, 7, 2) and the watchlist
+    is empty. At 2026-08-27T20:20Z the 16.99 is ready and both pass; no fixture bar becomes ready
+    between the two cutoffs (the SYN-B1 correction is not among these inputs)."""
+    ready_late = timedelta(minutes=16)
+    market = _with_market(
+        inputs,
+        [
+            *_index_bars(inputs.sessions),
+            _market_bar(
+                "VOL",
+                inputs.sessions[D_INDEX - 1],
+                "15.00",
+                ready_at=inputs.sessions[D_INDEX - 1].close_at + ready_late,
+            ),
+            _market_bar(
+                "VOL",
+                inputs.sessions[D_INDEX],
+                "16.99",
+                ready_at=inputs.sessions[D_INDEX].close_at + ready_late,
+            ),
+        ],
+    )
+    early = evaluate_daily(market, market_setup, as_of=AS_OF, run=RUN)
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        evaluation = _evaluation(early, Stage.SETUP, instrument_id)
+        assert (evaluation.status, evaluation.reason_code) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.BARS_MISSING,
+        ), instrument_id
+        assert evaluation.missing == ("volatility_close",), instrument_id
+        assert _market_values(evaluation) == {
+            "market_index_close": "101.00000000",
+            "market_index_ema_50": "100.03921569",
+        }, instrument_id
+    assert _counts(early, Stage.SETUP) == (0, 7, 2)
+    assert early.watchlist == ()
+    later = evaluate_daily(
+        market, market_setup, as_of=datetime(2026, 8, 27, 20, 20, tzinfo=UTC), run=RUN
+    )
+    assert [r.instrument_id for r in later.watchlist] == ["SYN-A1", "SYN-A2"]
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        evaluation = _evaluation(later, Stage.SETUP, instrument_id)
+        assert evaluation.status is StageStatus.PASS, instrument_id
+        assert _market_values(evaluation)["volatility_close"] == "16.99000000", instrument_id
+
+
+def test_a_failing_market_fails_the_two_qualified_stocks_and_empties_the_watchlist(
+    inputs: DailyInputs, market_setup: SetupDefinition
+) -> None:
+    """X3: VOL closes at 17.00 on `d`, not below 17: SYN-A1 and SYN-A2, which pass stages 1-4, are
+    stage 5 FAIL on the volatility code with nothing missing; the seven others keep
+    prior_stage_failed, the first check (P); stage 5 counts (0, 9, 0) and the watchlist is empty."""
+    vol = _market_bar("VOL", inputs.sessions[D_INDEX], "17.00")
+    snapshot = evaluate_daily(
+        _with_market(inputs, [*_index_bars(inputs.sessions), vol]),
+        market_setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    reasons = {
+        e.instrument_id: (e.status, e.reason_code, e.missing)
+        for e in snapshot.evaluations
+        if e.stage is Stage.SETUP
+    }
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        assert reasons.pop(instrument_id) == (
+            StageStatus.FAIL,
+            ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX,
+            (),
+        ), instrument_id
+    assert len(reasons) == 7
+    assert {(status, reason) for status, reason, _ in reasons.values()} == {
+        (StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
+    }
+    assert _counts(snapshot, Stage.SETUP) == (0, 9, 0)
+    assert snapshot.watchlist == ()
+
+
+def test_a_market_section_without_market_ids_leaves_stage_5_unknown(
+    inputs: DailyInputs, market_setup: SetupDefinition
+) -> None:
+    """X4 (owner decision 3: no id supplied is UNKNOWN, as `corporate_actions=None` is, never a
+    `ContractError`): the market section with neither id in DailyInputs, X1's bars present but
+    unnamed. SYN-A1 and SYN-A2 are stage 5 UNKNOWN bars_missing naming the three market values (a
+    set, issue #22's rule for a multi-name `missing`), and the watchlist is empty."""
+    vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
+    snapshot = evaluate_daily(
+        _with_market(inputs, [*_index_bars(inputs.sessions), vol], ids=False),
+        market_setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        evaluation = _evaluation(snapshot, Stage.SETUP, instrument_id)
+        assert (evaluation.status, evaluation.reason_code) == (
+            StageStatus.UNKNOWN,
+            ReasonCode.BARS_MISSING,
+        ), instrument_id
+        assert set(evaluation.missing) == {
+            "market_index_close",
+            "market_index_ema_50",
+            "volatility_close",
+        }, instrument_id
+        assert _market_values(evaluation) == {}, instrument_id
+    assert snapshot.watchlist == ()
+
+
+def test_the_index_ema_window_and_its_name_follow_the_market_section(
+    inputs: DailyInputs, market_setup: SetupDefinition
+) -> None:
+    """The section's `index_ema_window` sets both the EMA's window of 5n closes and the recorded
+    name (the review of 2026-10-09: every other case reads 50). X1's bars under a window of 3: the
+    last 15 index closes are 14 of 100.00 and 101.00 on `d`; the SMA of the first 3 seeds the EMA at
+    100, each flat step (2 x 100 + 2 x 100) / 4 keeps it, and the last gives (2 x 101 + 2 x 100) /
+    4 = 100.5. SYN-A1 records it as market_index_ema_3, 100.50000000; 101.00 is above it and VOL's
+    16.99 below 17, so SYN-A1 passes."""
+    window_3 = replace(
+        market_setup, market=MarketRule(index_ema_window=3, max_volatility_close=Decimal("17"))
+    )
+    vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
+    snapshot = evaluate_daily(
+        _with_market(inputs, [*_index_bars(inputs.sessions), vol]), window_3, as_of=AS_OF, run=RUN
+    )
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert [(v.feature_name, canonical_numeric_text(v.value)) for v in a1.values[:3]] == [
+        ("market_index_close", "101.00000000"),
+        ("market_index_ema_3", "100.50000000"),
+        ("volatility_close", "16.99000000"),
+    ]
+    assert (a1.status, a1.missing) == (StageStatus.PASS, ())
+
+
+@pytest.mark.parametrize(
+    ("last", "skip", "vol", "status", "reason", "missing", "recorded"),
+    [
+        pytest.param(
+            "100.00",
+            None,
+            None,
+            StageStatus.FAIL,
+            ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA,
+            {"volatility_close"},
+            {"market_index_close": "100.00000000", "market_index_ema_50": "100.00000000"},
+            id="g4-index-fails-without-a-volatility-bar",
+        ),
+        pytest.param(
+            None,
+            None,
+            "16.99",
+            StageStatus.UNKNOWN,
+            ReasonCode.BARS_MISSING,
+            {"market_index_close", "market_index_ema_50"},
+            {"volatility_close": "16.99000000"},
+            id="g4-no-index-bar-at-d",
+        ),
+        pytest.param(
+            "101.00",
+            100,
+            "16.99",
+            StageStatus.UNKNOWN,
+            ReasonCode.BARS_MISSING,
+            {"market_index_ema_50"},
+            {"market_index_close": "101.00000000", "volatility_close": "16.99000000"},
+            id="g5-a-gap-in-the-index-window",
+        ),
+        pytest.param(
+            "101.00",
+            D_INDEX - 249,
+            "16.99",
+            StageStatus.UNKNOWN,
+            ReasonCode.BARS_MISSING,
+            {"market_index_ema_50"},
+            {"market_index_close": "101.00000000", "volatility_close": "16.99000000"},
+            id="a-short-index-history",
+        ),
+    ],
+)
+def test_the_market_names_what_it_could_not_determine(
+    inputs: DailyInputs,
+    market_setup: SetupDefinition,
+    last: str | None,
+    skip: int | None,
+    vol: str | None,
+    status: StageStatus,
+    reason: ReasonCode,
+    missing: set[str],
+    recorded: dict[str, str],
+) -> None:
+    """G4 and G5 through the engine, on SYN-A1, which passes stages 1-4: 250 index closes of 100.00
+    and no VOL bar is FAIL on the index code, the known failure winning, with `volatility_close`
+    named missing; no index bar on `d` (its close unknown, so is its EMA50, whose window ends at
+    `d`) beside 16.99 is UNKNOWN bars_missing naming the index close and EMA; session index 100
+    missing inside the window 10 to 259, with 101.00 on `d`, is UNKNOWN naming only the EMA, the
+    close recorded. A short history (the issue's In scope) reads the same: without session 10, IDX
+    has 249 closes, fewer than the 250 of the EMA50 window (the review of 2026-10-09)."""
+    bars = _index_bars(inputs.sessions, last, skip=skip)
+    if vol is not None:
+        bars.append(_market_bar("VOL", inputs.sessions[D_INDEX], vol))
+    snapshot = evaluate_daily(_with_market(inputs, bars), market_setup, as_of=AS_OF, run=RUN)
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1.status, a1.reason_code) == (status, reason)
+    assert set(a1.missing) == missing
+    assert _market_values(a1) == recorded
+
+
+def test_a_definition_without_the_market_section_ignores_the_market_inputs(
+    inputs: DailyInputs, setup: SetupDefinition, snapshot: CandidateSnapshot
+) -> None:
+    """The invariant of issue #35: under base_reclaim_v1, which has no market section, X3's failing
+    market supplied with both ids changes nothing. The canonical document, and so its hash, equals
+    the fixture's at the documented cutoff: no market value, threshold or code appears, and the
+    stage counts keep their keys."""
+    vol = _market_bar("VOL", inputs.sessions[D_INDEX], "17.00")
+    with_ids = evaluate_daily(
+        _with_market(inputs, [*_index_bars(inputs.sessions), vol]), setup, as_of=AS_OF, run=RUN
+    )
+    assert candidate_snapshot_document(with_ids) == candidate_snapshot_document(snapshot)

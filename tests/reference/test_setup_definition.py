@@ -21,6 +21,7 @@ from swing.calculation.setup import (
     CountRounding,
     LeaderCountRule,
     LeaderRule,
+    MarketRule,
     SetupDefinition,
     setup_definition_from_document,
 )
@@ -419,6 +420,87 @@ def test_the_count_form_skips_only_the_leader_sma_pair_check(document: dict[str,
         ContractError,
         match=r"consolidation\.atr_slow must be greater than consolidation\.atr_fast \(20 is not",
     ):
+        setup_definition_from_document(changed)
+
+
+# The optional market section of issue #35 (owner decisions of 2026-10-09: the issue's names), with
+# design 07's numbers read by hand from its Gates table: the index EMA50 and the volatility maximum
+# 17.
+MARKET: dict[str, Any] = {"index_ema_window": 50, "max_volatility_close": "17"}
+
+
+def _with_market_section(document: dict[str, Any], section: object) -> dict[str, Any]:
+    """A copy with `definition.market` set and the hash recomputed (structural, as
+    `_with_leader_section` does), so that only the market section can refuse the document."""
+    changed: dict[str, Any] = json.loads(json.dumps(document))
+    changed["definition"]["market"] = section
+    changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
+    return changed
+
+
+def test_the_market_section_builds_reports_its_maximum_and_enters_the_hash(
+    document: dict[str, Any],
+) -> None:
+    """Issue #35 criterion B, the accepted side: a definition may carry a `market` section with an
+    integer `index_ema_window` and a decimal-text `max_volatility_close`. It passes the schema,
+    builds to `MarketRule` and reports its maximum as the threshold `max_volatility_close`, "17"
+    as 17.00000000 in unit `price` (the unit of the closes it bounds). The section is part of the
+    hashed definition: the same document under the shipped hash is refused. The shipped file has
+    no section, so it builds with `market` None under its pinned hash, as before #35."""
+    changed = _with_market_section(document, MARKET)
+    assert _schema_errors(changed) == []
+    market = setup_definition_from_document(changed).market
+    assert market == MarketRule(index_ema_window=50, max_volatility_close=Decimal("17"))
+    assert market is not None
+    assert [(t.name, format(t.value, "f"), t.unit) for t in market.thresholds()] == [
+        ("max_volatility_close", "17.00000000", "price")
+    ]
+    stale = json.loads(json.dumps(changed))
+    stale["definition_hash"] = DEFINITION_HASH
+    with pytest.raises(ContractError, match="does not match the definition's canonical hash"):
+        setup_definition_from_document(stale)
+    shipped = setup_definition_from_document(document)
+    assert (shipped.market, shipped.definition_hash) == (None, DEFINITION_HASH)
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        pytest.param(
+            {"max_volatility_close": "17"},
+            r"market has missing keys: index_ema_window$",
+            id="no-index-ema-window",
+        ),
+        pytest.param(
+            {"index_ema_window": 50},
+            r"market has missing keys: max_volatility_close$",
+            id="no-max-volatility-close",
+        ),
+        pytest.param(
+            {**MARKET, "extra": "1"}, r"market has unknown keys: extra$", id="unknown-key"
+        ),
+        pytest.param(
+            {**MARKET, "index_ema_window": 0},
+            r"market\.index_ema_window must be at least 1, not 0",
+            id="index-ema-window-zero",
+        ),
+        pytest.param(
+            {**MARKET, "max_volatility_close": 17},
+            r"market\.max_volatility_close must be decimal text",
+            id="maximum-as-a-json-number",
+        ),
+    ],
+)
+def test_a_malformed_market_section_is_refused_by_name(
+    document: dict[str, Any], section: dict[str, Any], message: str
+) -> None:
+    """Issue #35 criterion B, the refused side: a market section missing either key or carrying an
+    unknown key, an index EMA window of 0, or the maximum written as a JSON number. The schema
+    refuses each document and the builder refuses it again naming the field; a maximum of 17 must
+    not be read as an integer window, as the other sections' generic reading would."""
+    changed = _with_market_section(document, section)
+    assert _schema_errors(changed) != []
+    with pytest.raises(ContractError, match=message):
         setup_definition_from_document(changed)
 
 

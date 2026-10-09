@@ -97,7 +97,10 @@ contains the old one, so its validation of the stored rows cannot fail.
 `0008_trend_close_not_above_ema.sql` (issue #34) replaces that CHECK again under
 the same name with the stage-2 reason `trend_close_not_above_ema` of the count
 form's EMA trend leg added; the new list contains 0007's, so its validation of
-the stored rows cannot fail either. Add another table of the data model only
+the stored rows cannot fail either. `0009_market_gate.sql` (issue #35) replaces
+it once more under the same name with the two stage-5 reasons of the market
+gate added, `market_index_not_above_ema` and `market_volatility_not_below_max`;
+the new list contains 0008's. Add another table of the data model only
 when an issue's work requires it, as a new numbered file.
 
 Local setup commands are in [docs/development.md](../docs/development.md); the

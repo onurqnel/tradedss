@@ -88,7 +88,12 @@ The files and what each pins (a file can appear under more than one bullet):
   eight leader sections of mixed or no form, a count of 0 and a count or EMA
   window written as text, which the schema refuses with one message for the
   whole section and the builder refuses by name, and a count-form document
-  whose ATR windows break the fast-before-slow rule)
+  whose ATR windows break the fast-before-slow rule; since #35 the optional
+  market section, which builds to `MarketRule`, reports
+  `max_volatility_close` and enters the definition hash while the shipped
+  file keeps its own, and five malformed market sections (either key
+  missing, an unknown key, an index EMA window of 0, the maximum written as
+  a JSON number), which the schema refuses and the builder refuses by name)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -168,6 +173,27 @@ The files and what each pins (a file can appear under more than one bullet):
   design 03 stages 4 and 5 and decimal-v1, on the check order issue #26 states
   and the owner's decisions 1 and 3; the two variant-threshold cases start from
   the distances and accumulation ratios the fixture tests already pin by hand.
+  Since #35 they reach the market gate (G1 to G5, P and X1 to X4 of the
+  issue): on values alone at `market_verdict`, both legs passing on the EMA50
+  5102/51, the strict index leg at an EMA equal to the close, on 5098/51, on
+  an EMA of 99.999999996 that quantizes onto the close and on a close of
+  100.000000004 that quantizes onto the EMA, the strict volatility leg at
+  17.00 and at 16.999999996 and under a rule's maximum of 18, a known failure
+  winning over an unknown value with the index code first, and an unknown EMA
+  or close; at `setup_verdict`, the market's pair checked after the prior
+  stages and before the pivot distance and the split check, and a pair whose
+  status and reason disagree, or that is left out under a definition with the
+  market section or passed under one without it, refused; and through
+  `evaluate_daily` on the demo fixture with in-memory index and volatility
+  bars under `base_reclaim_v1`'s rules plus a market section, the fixture's
+  watchlist with the three market values and the maximum recorded first in
+  every stage-5 evaluation, only `d`'s volatility bar ready at the cutoff
+  counting, a failing market emptying the watchlist, no market ids leaving the
+  two qualified stocks UNKNOWN, the values a missing bar, a gap or a short
+  history leaves missing, an `index_ema_window` of 3 setting the EMA's window
+  and its recorded name, and `base_reclaim_v1` ignoring the market inputs.
+  Their expected values are hand arithmetic from design 07 "Gates", "Market
+  gate" and "Notation", ADR "Status precedence" and decimal-v1.
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed
@@ -256,9 +282,9 @@ The files and what each pins (a file can appear under more than one bullet):
   declared triples, the 0002 constructors and the migration text: the
   eleven stage-6 finality triples in code and in the
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
-  reason vocabularies (since #34 those of 0008, with 0007's and 0005's funnel
-  lists as the superseded ones), the status rules of both evaluation tables,
-  the fixture run stored whole and re-hashing to the baseline hash through the
+  reason vocabularies (since #35 those of 0009, with 0008's, 0007's and 0005's
+  funnel lists as the superseded ones), the status rules of both evaluation
+  tables, the fixture run stored whole and re-hashing to the baseline hash through the
   database, one event per key with both triggers reported, a failure leaving
   no row, the approval rule, and a result of another run, setup, daily cutoff
   or stage-6 cutoff refused before any write), `test_reporting.py` (hand-built
@@ -411,14 +437,16 @@ The files and what each pins (a file can appear under more than one bullet):
   - `test_results_persistence.py`, without a database: every `IN (...)` CHECK
     vocabulary of the migration files against the code vocabulary it mirrors
     (since #19 the funnel reasons of 0007 with 0005's list as the superseded
-    one, and since #34 those of 0008 with 0007's superseded too), the finality
+    one, since #34 those of 0008 with 0007's superseded too, and since #35
+    those of 0009 with 0008's superseded as well), the finality
     CHECK of 0006 (and the superseded one of 0005) against `stage6_finality`,
     and since #27 the stage-6 triples `reclaim.py` declares against the hand
     finality triples; with a database, the stage-1 row `sector_cut_unknown`
     refused at 0006 and stored after 0007, the stage-2 row
-    `trend_close_not_above_ema` refused at 0007 and stored after 0008 (each
-    test's second apply stops at the migration under test), and the 0008 pin
-    in `test_migrations.py` and `test_cli.py`
+    `trend_close_not_above_ema` refused at 0007 and stored after 0008, the two
+    stage-5 market rows refused at 0008 and stored after 0009 (each test's
+    second apply stops at the migration under test), and the 0009 pin in
+    `test_migrations.py` and `test_cli.py`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
   test; the edges were found by flipping each comparison in memory (worklog

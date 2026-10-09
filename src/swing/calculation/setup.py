@@ -23,6 +23,11 @@ The leader section has two forms, exactly one per file (#34, design 07 "Leaders 
 `share`, `count_rounding` and the SMA pair (`LeaderRule`, `base_reclaim_v1`), or a fixed `count`
 and an `ema_window` (`LeaderCountRule`, the count cut by the same three-way rule and the one trend
 leg `C > EMA_n`). The schema's `oneOf` and `_leader_keys` refuse a section naming keys of both.
+
+The `market` section is optional (#35, design 07 "Market gate"): an integer `index_ema_window` and
+a decimal-text `max_volatility_close` (`MarketRule`, reported as the threshold
+`max_volatility_close`, unit `price`), read by name; a definition without it evaluates no market
+and builds the same canonical bytes as before.
 """
 
 from collections.abc import Mapping
@@ -183,6 +188,20 @@ class RankingRule:
 
 @final
 @dataclass(frozen=True, slots=True)
+class MarketRule:
+    """The optional market gate of stage 5 (#35, design 07 "Market gate"): the index closes above
+    its `EMA_n` over design 07's `5n` closes and the volatility index closes below the maximum, both
+    strict, once per run on the cutoff session."""
+
+    index_ema_window: int
+    max_volatility_close: Decimal
+
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (_threshold_value("max_volatility_close", self.max_volatility_close, UNIT_PRICE),)
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class SetupDefinition:
     """One reviewed rule set; `definition_hash` identifies the thresholds, not the metadata."""
 
@@ -202,6 +221,7 @@ class SetupDefinition:
     accumulation: AccumulationRule
     setup: SetupRule
     ranking: RankingRule
+    market: MarketRule | None = None
 
 
 _TOP_KEYS: Final = frozenset(
@@ -250,6 +270,7 @@ _SECTIONS: Final = {
     "ranking": ("max_rows", "tie_breaker"),
     "price_bases": ("levels", "returns", "dollar_volume"),
 }
+_MARKET_KEYS: Final = ("index_ema_window", "max_volatility_close")
 _LEADER_COUNT_KEYS: Final = ("return_window", "count", "ema_window", "tie_breaker")
 # the keys each leader form has and the other has not (#34)
 _LEADER_FORMS: Final = {
@@ -299,7 +320,11 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     definition = document["definition"]
     if not isinstance(definition, Mapping):
         raise ContractError("definition must be an object")
-    _require_keys("definition", definition, frozenset(_SECTIONS))
+    # the market section is optional (#35): required keys only when present, so a definition
+    # without it builds the same canonical bytes as before
+    _require_keys(
+        "definition", definition, frozenset(_SECTIONS) | (frozenset({"market"}) & set(definition))
+    )
     canonical: dict[str, CanonicalValue] = {}
     decimals: dict[tuple[str, str], Decimal] = {}
     windows: dict[tuple[str, str], int] = {}
@@ -368,6 +393,25 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             sma_fast=windows["leader", "sma_fast"],
             sma_slow=windows["leader", "sma_slow"],
         )
+    market: MarketRule | None = None
+    if "market" in definition:
+        raw_market = _section(definition, "market", _MARKET_KEYS)
+        # read by name: a maximum written as a JSON number must not pass as a window
+        index_ema_window = _window("market.index_ema_window", raw_market["index_ema_window"])
+        maximum = raw_market["max_volatility_close"]
+        if not isinstance(maximum, str):
+            raise ContractError(
+                f"market.max_volatility_close must be decimal text, never a JSON number; "
+                f"got {maximum!r}"
+            )
+        market = MarketRule(
+            index_ema_window=index_ema_window,
+            max_volatility_close=_decimal("market.max_volatility_close", maximum),
+        )
+        canonical["market"] = {
+            "index_ema_window": index_ema_window,
+            "max_volatility_close": maximum,
+        }
     definition_hash = sha256_hex(canonical_json_bytes(canonical))
     recorded = document["definition_hash"]
     if recorded != definition_hash:
@@ -421,6 +465,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             max_pivot_distance=decimals["setup", "max_pivot_distance"],
         ),
         ranking=RankingRule(max_rows=windows["ranking", "max_rows"]),
+        market=market,
     )
 
 

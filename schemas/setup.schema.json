@@ -208,6 +208,16 @@
             "returns": {"type": "string", "enum": ["total_return"]},
             "dollar_volume": {"type": "string", "enum": ["raw"]}
           }
+        },
+        "market": {
+          "description": "Optional (issue #35): the stage-5 market gate of design 07, the index close above its EMA over the window and the volatility close below the maximum. A definition without it evaluates no market.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["index_ema_window", "max_volatility_close"],
+          "properties": {
+            "index_ema_window": {"$ref": "#/$defs/window"},
+            "max_volatility_close": {"$ref": "#/$defs/decimal"}
+          }
         }
       }
     },

@@ -35,7 +35,11 @@ decision 2).
 - `numeric_policy_version`: `decimal-v1`.
 - `definition`: the hashed rule set, one object per stage (`universe`,
   `sector`, `leader`, `consolidation`, `accumulation`, `setup`, `ranking`,
-  `price_bases`). Thresholds are decimal text with at most eight decimals
+  `price_bases`), plus the optional `market` section (#35): an integer
+  `index_ema_window` and a decimal-text `max_volatility_close`, both
+  required when the section is present; a file without it, such as
+  `base_reclaim_v1.json`, evaluates no market and keeps its hash.
+  Thresholds are decimal text with at most eight decimals
   (`"0.55"`, never a JSON number; the schema refuses finer text and the
   builder refuses finer or wider text), windows are integers ≥ 1,
   `leader.count_rounding` is `ceil` or `floor` (the share form; a leader
@@ -70,6 +74,19 @@ decision 2).
   file's `count`, cut by the same rule, and the trend check is the one strict
   leg `C > EMA_n`, with `EMA_n` design 07's seeded recursion over `5n` closes;
   an EMA that cannot be computed is UNKNOWN.
+- Under the market section (#35, design 07 "Market gate"), stage 5 checks
+  right after the prior stages that the index closes above its
+  `EMA_index_ema_window` and the volatility index below
+  `max_volatility_close`, both strict, once per run from the cutoff session's
+  split-adjusted bars ready at `as_of`, never the session before. A known
+  failure wins (`market_index_not_above_ema`, then
+  `market_volatility_not_below_max`); otherwise a value that cannot be
+  determined, an index or volatility id not supplied included, makes the
+  market UNKNOWN `bars_missing`, and stage 5 reports it in its check order.
+  Every stage-5 evaluation records `market_index_close`,
+  `market_index_ema_<n>` and `volatility_close`, or names in `missing` the
+  ones that cannot be determined, and reports the threshold
+  `max_volatility_close` (unit `price`).
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
   `max_sectors`; a passing sector that an UNKNOWN sector could still outrank at

@@ -71,6 +71,12 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
     ),
     ReasonCode.PRIOR_STAGE_FAILED: "An earlier stage failed, so no setup is frozen.",
     ReasonCode.PRIOR_STAGE_UNKNOWN: "An earlier stage is unknown, so no setup is frozen.",
+    ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA: (
+        "The market index does not close above its exponential moving average."
+    ),
+    ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX: (
+        "The volatility index does not close below the setup's maximum."
+    ),
     ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT: (
         "The close is further below the pivot than the setup allows."
     ),

@@ -9,7 +9,9 @@ checked in code by `src/swing/ingestion/text.py`.
 
 `dataset-manifest.schema.json` is the envelope of `fixtures/demo/manifest.json`,
 `setup.schema.json` the envelope of the versioned setup files under `setups/`
-(its leader section a `oneOf` of the share form and the count form, #34)
+(its leader section a `oneOf` of the share form and the count form, #34, and
+an optional `market` section with `index_ema_window` and
+`max_volatility_close`, issue #35)
 and `calendar.schema.json` the envelope of the versioned session calendars under
 `calendars/`; each is checked in code again after the schema, and the manifest
 and definition hashes are recomputed by the contracts, never trusted from the

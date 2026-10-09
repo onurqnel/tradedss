@@ -55,6 +55,9 @@ SECTOR_CUT_UNKNOWN_CHECKSUM = "31a0af3b70406479660fb32b38a87a837f46d58113cfd3b14
 TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM = (
     "68dad8cb27ac7110a8bf06daf8f5d9d559020f62446d8c601c5e8c2b98ceb23e"
 )
+# `sha256sum migrations/0009_market_gate.sql`, worklog 2026-10-09 (issue #35): taken once the SQL
+# was final, in the same change as the file.
+MARKET_GATE_CHECKSUM = "0a62550a34a25da76866d39f3a9a9967c9e4dd91a14d9ae13cf7bb3c83f02c11"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -64,6 +67,7 @@ REPOSITORY_MIGRATIONS = [
     (6, "stage6_completeness", STAGE6_COMPLETENESS_CHECKSUM),
     (7, "sector_cut_unknown", SECTOR_CUT_UNKNOWN_CHECKSUM),
     (8, "trend_close_not_above_ema", TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM),
+    (9, "market_gate", MARKET_GATE_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`
