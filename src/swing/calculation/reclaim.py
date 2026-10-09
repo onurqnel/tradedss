@@ -72,6 +72,23 @@ RECLAIM_PRICE_BASIS: Final = PriceBasis.RAW
 RECLAIM_COMPLETION_WAIT: Final = timedelta(seconds=60)
 """Design 03's completion wait, an unmeasured starting value: a session's data is complete at
 its close plus this (issue #13); a run record pins it."""
+STAGE6_TRIPLES: Final[frozenset[tuple[ReclaimState, StageStatus, ReasonCode | None]]] = frozenset(
+    {
+        (ReclaimState.RECLAIMED, StageStatus.PASS, None),
+        (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.BASE_BROKEN),
+        (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.SPLIT_PENDING),
+        (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED),
+        (ReclaimState.EXPIRED, StageStatus.FAIL, ReasonCode.SESSION_ENDED),
+        (ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.INTERVAL_MISSING),
+        (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING),
+        (ReclaimState.ABOVE, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING),
+        (ReclaimState.LOST, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING),
+        (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.SESSION_UNKNOWN),
+        (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN),
+    }
+)
+"""Every (state, status, reason) outcome stage 6 produces, as enum members; `_outcome` refuses
+any other (issue #27). Which of them are final is `swing.infrastructure.finality`'s decision."""
 _TERMINAL: Final = frozenset({ReclaimState.RECLAIMED, ReclaimState.INVALID})
 
 
@@ -455,6 +472,12 @@ def _outcome(
     bars: Sequence[BarObservation] = (),
     events: Sequence[SignalEvent] = (),
 ) -> ReclaimEvaluation:
+    if (state, status, reason) not in STAGE6_TRIPLES:
+        reason_text = None if reason is None else reason.value
+        raise ContractError(
+            f"stage 6 of {row.instrument_id} produced the undeclared outcome "
+            f"({state.value}, {status.value}, {reason_text})"
+        )
     if status is StageStatus.UNKNOWN and not missing:
         raise ContractError(f"stage 6 of {row.instrument_id} is UNKNOWN without a missing input")
     return ReclaimEvaluation(

@@ -12,6 +12,10 @@ the canonical result hash equals the value measured on the unchanged tree `c8d0e
 The vocabularies are also read from the migration files as text and compared with the code
 vocabularies they mirror; those tests need no database, so CI runs them (worklog 2026-09-27,
 after finding 9 of that day's assessment).
+
+The stage-6 triples `swing.calculation.reclaim` declares are compared with the same hand
+triples, also without a database, so the engine, this list and the finality table agree pairwise
+(issue #27).
 """
 
 import contextlib
@@ -41,6 +45,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.funnel import RunIdentity
 from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
+from swing.calculation.reclaim import STAGE6_TRIPLES
 from swing.calculation.result import canonical_result_hash
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
@@ -456,6 +461,21 @@ def test_every_migration_vocabulary_is_the_code_vocabulary_it_mirrors() -> None:
 
 def test_the_code_classifies_the_eleven_hand_triples_and_no_other() -> None:
     assert _classified() == {triple: triple in FINAL for triple in FINAL | OPEN}
+
+
+def test_the_engine_declares_the_eleven_hand_triples_and_no_other() -> None:
+    """The stage-6 outcomes `reclaim.py` declares are the hand triples: with the test above, the
+    engine, this list and the finality table agree pairwise (issue #27). Each member is checked
+    against its own enum first, so a member of the wrong type fails by name."""
+    for state, status, reason in STAGE6_TRIPLES:
+        assert isinstance(state, ReclaimState)
+        assert isinstance(status, StageStatus)
+        assert reason is None or isinstance(reason, ReasonCode)
+    declared = {
+        (state.value, status.value, None if reason is None else reason.value)
+        for state, status, reason in STAGE6_TRIPLES
+    }
+    assert declared == FINAL | OPEN
 
 
 def test_the_finality_check_calls_final_what_the_code_calls_final() -> None:

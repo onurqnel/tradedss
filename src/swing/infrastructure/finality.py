@@ -10,6 +10,10 @@ instant on, where stage 6 reads the data as of that instant (issue #13). Any oth
 engine outcome is classified by a decision, never by a default. The module imports no database
 driver: the orchestration derives the replay's finality from it too, and migration 0006 mirrors
 the rule as a CHECK (it replaced the one 0005 created).
+
+The engine declares the same eleven triples as `swing.calculation.reclaim.STAGE6_TRIPLES`; the
+database-free tests of `test_results_persistence.py` pin both equal to the owner's hand triples
+(issue #27).
 """
 
 from collections.abc import Mapping

@@ -387,10 +387,11 @@ The files and what each pins (a file can appear under more than one bullet):
   - `test_results_persistence.py`, without a database: every `IN (...)` CHECK
     vocabulary of the migration files against the code vocabulary it mirrors
     (since #19 the funnel reasons of 0007, with 0005's list as the superseded
-    one), and the finality CHECK of 0006 (and the superseded one of 0005)
-    against `stage6_finality`; with a database, the stage-1 row
-    `sector_cut_unknown` refused at 0006 and stored after 0007, and the 0007
-    pin in `test_migrations.py` and `test_cli.py`
+    one), the finality CHECK of 0006 (and the superseded one of 0005)
+    against `stage6_finality`, and since #27 the stage-6 triples `reclaim.py`
+    declares against the hand finality triples; with a database, the stage-1
+    row `sector_cut_unknown` refused at 0006 and stored after 0007, and the
+    0007 pin in `test_migrations.py` and `test_cli.py`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
   test; the edges were found by flipping each comparison in memory (worklog
