@@ -15,7 +15,9 @@ block (the claim's readiness from its `fixture.inputs` entry) or from the claim 
 instants are its `-04:00` times written in UTC; the note's hash is its `sha256sum`. An archive
 holding only the claim is refused as a command error that names the note's hash. The
 `fixture.text` bindings it looks up are refused when the manifest is loaded if they name no input
-of their kind or a second note is listed.
+of their kind or a second note is listed. The demo's instants coincide, so a copy of its `fixture`
+block sets them apart and each fact is read from its own field; a note that is not UTF-8 is a
+command error too.
 """
 
 import hashlib
@@ -184,4 +186,50 @@ def test_a_note_missing_from_the_archive_cannot_be_rendered(tmp_path: Path) -> N
     archive.store((TEXT_DIR / "note-0001.claim.json").read_bytes())
     missing = f"cannot be rendered: raw object {NOTE_SHA256} is not in the archive"
     with pytest.raises(CommandError, match=missing):
+        note_input(loaded, archive, schema_dir=SCHEMA_DIR)
+
+
+def _instants_apart(document: dict[str, Any]) -> None:
+    # the demo's instants coincide; the revision stays ready at 01:12, the claim input at 01:13
+    text = document["fixture"]["text"]
+    text["source"]["rights"]["display"] = False
+    text["content_revision"]["published_at"] = "2026-08-28T01:05:00.000000Z"
+    text["content_revision"]["received_at"] = "2026-08-28T01:11:00.000000Z"
+    text["extraction_run"]["started_at"] = "2026-08-28T01:12:30.000000Z"
+    text["extraction_run"]["finished_at"] = "2026-08-28T01:12:50.000000Z"
+    claim_input = document["fixture"]["inputs"]["text/note-0001.claim.json"]
+    claim_input["received_at"] = "2026-08-28T01:12:30.000000Z"
+
+
+def test_each_note_fact_comes_from_its_own_field(tmp_path: Path) -> None:
+    """A copy whose `fixture` block (outside the hash) sets apart what the demo shares."""
+    document = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    _instants_apart(document)
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    archive = RawArchive(tmp_path / "raw")
+    for name in ("note-0001.md", "note-0001.claim.json"):
+        archive.store((TEXT_DIR / name).read_bytes())
+    note = note_input(load_manifest(path, schema_dir=SCHEMA_DIR), archive, schema_dir=SCHEMA_DIR)
+    assert note.rights_display is False
+    assert note.published_at == datetime(2026, 8, 28, 1, 5, tzinfo=UTC)
+    assert note.note_ready_at == datetime(2026, 8, 28, 1, 12, tzinfo=UTC)
+    assert note.extraction_finished_at == datetime(2026, 8, 28, 1, 12, 50, tzinfo=UTC)
+    assert note.claim_ready_at == datetime(2026, 8, 28, 1, 13, tzinfo=UTC)
+
+
+def test_a_note_that_is_not_utf8_cannot_be_rendered(tmp_path: Path) -> None:
+    data = (TEXT_DIR / "note-0001.md").read_bytes()[:-1] + b"\xff\n"
+    document = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    for item in document["inputs"]:
+        if item["input_ref"] == "text/note-0001.md":
+            item["content_hash"] = hashlib.sha256(data).hexdigest()
+    document["manifest_hash"] = plain_manifest_hash(document)
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    archive = RawArchive(tmp_path / "raw")
+    for blob in (data, (TEXT_DIR / "note-0001.claim.json").read_bytes()):
+        archive.store(blob)
+    loaded = load_manifest(path, schema_dir=SCHEMA_DIR)
+    with pytest.raises(CommandError, match="cannot be rendered: 'utf-8' codec can't decode"):
         note_input(loaded, archive, schema_dir=SCHEMA_DIR)
