@@ -80,6 +80,16 @@ change's seven files copied in. In `<wt>`, `docs/worklog.md` is HEAD's file plus
 | `uv --directory <wt> lock --check --offline` | 0 | `Resolved 34 packages in 0.51ms` |
 | after this entry's last edit, this row included: `make -C <wt> … check`, `timeout 580`, `ulimit -u 2087`; `git -C <wt> diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `203 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ) |
 
+The close-out (on the owner's yes, "Commit push close"; #16 itself was closed above):
+
+| Command | Exit | Result |
+|---|---|---|
+| `git diff --cached --stat` (empty before staging); `git fetch origin`; `git rev-parse HEAD origin/main` | 0; 0; 0 | nothing staged; both `167c376` |
+| `git add` of the six record files; `docs/worklog.md` staged as HEAD's file plus this entry's row (`git hash-object -w`, `git update-index --cacheinfo`), leaving the peer session's #29 row unstaged; `git commit -F …` | 0; 0 | `f9c635c` (7 files, 178 insertions, 15 deletions) |
+| `git push origin main` | 0 | `167c376..f9c635c` |
+| `gh run list --commit f9c635c` until the run appeared; `gh run watch 38051667043 --exit-status`; `gh run view 38051667043 --json status,conclusion,headSha`; `gh run view 38051667043 --log` | –; 0; 0; 0 | run `38051667043` (the list's exit was not captured); `completed`, `success`, `f9c635ca…`; its log: `All checks passed!`, `203 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `All matched files use Prettier code style!`, `916 passed, 105 skipped in 54.63s` (no database in CI) |
+| after this entry's last edit, this row included, in a worktree of `f9c635c` with this entry copied in: `make … check`; `git diff --check` | 0; 0 | `All checks passed!`, `203 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output |
+
 ## Not done
 
 - **D1–D6:** none taken; #16 is closed. The questions on D6, minute history and the four body
@@ -87,8 +97,8 @@ change's seven files copied in. In `<wt>`, `docs/worklog.md` is HEAD's file plus
 - **Design 07's items 3–11:** not sent to Fuat (owner's decision); the readings stand.
 - **The pre-feed round's decisions 1 and 3** (the no-trade minute, pre-instant finality): their
   trigger was met on 2026-10-07, so they now wait on the owner. No issue was filed.
-- **Commit and push:** on the owner's ask. `docs/worklog.md` also holds the peer session's #29
-  row, so a commit of this change stages only this entry's row.
+- **The CI run of the close-out commit** (this edit): it starts after this edit, so it is
+  reported in the session's report, not here.
 - **`SWING_REQUIRE_DATABASE=1 make test`, `make web-build`, `make web-test`,
   `make compose-check`:** not run; no code, web or Compose file changed.
 - **`ponytail:` markers:** none added.
