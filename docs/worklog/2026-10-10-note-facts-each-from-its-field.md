@@ -51,6 +51,9 @@ so no database run. Scratch paths are `<scratch>`.
 | `make … check`; `make … LOAD_ENV=: test` | 0; 0 | `All checks passed!`, `206 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; `925 passed, 105 skipped in 39.48s` |
 | `uv … lock --check --offline`; `git diff --check` | 0; 0 | `Resolved 34 packages in 0.48ms`; no output |
 | after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `207 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ) |
+| `git commit -F …` (this entry, its row, the tests, the README); `gh repo view onurqnel/swing-trade --json visibility`; `git fetch origin`; `git push origin main` | 0; 0; 0; 0 | `05ee844`; `PRIVATE`; `origin/main` at `3a4c293`; `3a4c293..05ee844` |
+| `gh run list --branch main` until the run for `05ee844` appeared; `gh run watch 38074880444 --exit-status`; `gh run view 38074880444 --json status,conclusion,headSha`; `gh run view 38074880444 --log` | –; 0; 0; 0 | run `38074880444` (the list loop's exit was not captured); `completed`, `success`, `05ee8444…`; its log: `All checks passed!`, `207 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `All matched files use Prettier code style!`, `925 passed, 105 skipped in 46.34s` |
+| after the follow-ups' record commit's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | `All checks passed!`, `207 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output |
 
 ## Not done
 
@@ -58,7 +61,7 @@ so no database run. Scratch paths are `<scratch>`.
   rule for these follow-ups).
 - **The archive built above the manifest load in `cli._ingest`**, the one #29 mutant still
   alive: harmless, because `RawArchive` writes nothing before a store, so no test should kill it.
-- **This commit's push and CI run**: they follow the commit, so they are recorded in a later
-  commit together with the other follow-ups' runs.
+- **The CI run of the commit recording the follow-ups' pushes**: it starts after that commit, so
+  it is reported in the session's report, not here.
 - **`make web-build`, `make web-test`, `make compose-check`**: not run; no web or Compose file
   changed.
