@@ -94,15 +94,15 @@ def test_a_faulty_run_default_is_refused_when_the_manifest_is_loaded(
         load_manifest(path, schema_dir=SCHEMA_DIR)
 
 
-def _note_ref_not_a_note_input(document: dict[str, Any]) -> None:
+def _note_ref_names_no_note(document: dict[str, Any]) -> None:
     document["fixture"]["text"]["content_revision"]["input_ref"] = "text/other.md"
 
 
-def _claim_ref_not_a_claim_input(document: dict[str, Any]) -> None:
+def _claim_ref_names_no_claim(document: dict[str, Any]) -> None:
     document["fixture"]["text"]["extraction_run"]["claim_ref"] = "text/other.json"
 
 
-def _a_second_note_input(document: dict[str, Any]) -> None:
+def _a_second_note(document: dict[str, Any]) -> None:
     # listed in the contract's order and rehashed, so only the one-note check can refuse it
     document["inputs"].append(
         {
@@ -126,12 +126,12 @@ def _a_second_note_input(document: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("edit", "named"),
     [
-        (_note_ref_not_a_note_input, "names text/other.md in fixture.text but not as a note input"),
+        (_note_ref_names_no_note, "names text/other.md in fixture.text but not as a note input"),
         (
-            _claim_ref_not_a_claim_input,
+            _claim_ref_names_no_claim,
             "names text/other.json in fixture.text but not as a claim input",
         ),
-        (_a_second_note_input, "lists more than one note input"),
+        (_a_second_note, "lists more than one note input"),
     ],
 )
 def test_a_text_binding_fault_is_refused_when_the_manifest_is_loaded(
