@@ -279,8 +279,10 @@ The files and what each pins (a file can appear under more than one bullet):
   `test_run_defaults.py` (the typed run defaults of the manifest's fixture
   block and their refusals; since #29, without a database, the source-note
   facts `swing.runs.note_input` builds from the loaded demo manifest and a
-  temporary archive, and an archive without the note refused as a command
-  error), `test_provenance.py` (the code revision and dirty
+  temporary archive, an archive without the note refused as a command
+  error, and the `fixture.text` bindings it looks up refused at load when
+  they name no input of their kind or a second note is listed),
+  `test_provenance.py` (the code revision and dirty
   flag from git in a throwaway repository with an isolated environment, a file
   name git prints raw and not as UTF-8, the lock hash against the FIPS sha256
   vectors, the run-id pattern), `test_results_persistence.py` (`postgres`,

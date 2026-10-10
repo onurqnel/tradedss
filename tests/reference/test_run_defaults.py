@@ -13,7 +13,9 @@ a database: `swing.runs.note_input` over the loaded demo manifest and a temporar
 the note and the claim. Each expected value is read by hand from the manifest's `fixture.text`
 block (the claim's readiness from its `fixture.inputs` entry) or from the claim file, whose two
 instants are its `-04:00` times written in UTC; the note's hash is its `sha256sum`. An archive
-holding only the claim is refused as a command error that names the note's hash.
+holding only the claim is refused as a command error that names the note's hash. The
+`fixture.text` bindings it looks up are refused when the manifest is loaded if they name no input
+of their kind or a second note is listed.
 """
 
 import hashlib
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import plain_manifest_hash
 
 from swing.calculation.types import LLMExtractedRawData
 from swing.infrastructure.archive import RawArchive
@@ -81,6 +84,58 @@ def _corporate_actions_undeclared(document: dict[str, Any]) -> None:
 def test_a_faulty_run_default_is_refused_when_the_manifest_is_loaded(
     tmp_path: Path, edit: Callable[[dict[str, Any]], None], named: str
 ) -> None:
+    document = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    edit(document)
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(IngestionError, match=named):
+        load_manifest(path, schema_dir=SCHEMA_DIR)
+
+
+def _note_ref_not_a_note_input(document: dict[str, Any]) -> None:
+    document["fixture"]["text"]["content_revision"]["input_ref"] = "text/other.md"
+
+
+def _claim_ref_not_a_claim_input(document: dict[str, Any]) -> None:
+    document["fixture"]["text"]["extraction_run"]["claim_ref"] = "text/other.json"
+
+
+def _a_second_note_input(document: dict[str, Any]) -> None:
+    # listed in the contract's order and rehashed, so only the one-note check can refuse it
+    document["inputs"].append(
+        {
+            "content_hash": hashlib.sha256(b"# Another note\n").hexdigest(),
+            "input_kind": "note",
+            "input_ref": "text/note-0000.md",
+        }
+    )
+    document["inputs"].sort(
+        key=lambda item: (item["input_kind"], item["input_ref"], item["content_hash"])
+    )
+    document["fixture"]["inputs"]["text/note-0000.md"] = {
+        "description": "an earlier note",
+        "media_type": "text/markdown",
+        "received_at": "2026-08-28T01:00:00.000000Z",
+        "ready_at": "2026-08-28T01:00:00.000000Z",
+    }
+    document["manifest_hash"] = plain_manifest_hash(document)
+
+
+@pytest.mark.parametrize(
+    ("edit", "named"),
+    [
+        (_note_ref_not_a_note_input, "names text/other.md in fixture.text but not as a note input"),
+        (
+            _claim_ref_not_a_claim_input,
+            "names text/other.json in fixture.text but not as a claim input",
+        ),
+        (_a_second_note_input, "lists more than one note input"),
+    ],
+)
+def test_a_text_binding_fault_is_refused_when_the_manifest_is_loaded(
+    tmp_path: Path, edit: Callable[[dict[str, Any]], None], named: str
+) -> None:
+    """`note_input` looks the note and the claim up by these bindings (issue #29)."""
     document = json.loads(MANIFEST.read_text(encoding="utf-8"))
     edit(document)
     path = tmp_path / "manifest.json"
