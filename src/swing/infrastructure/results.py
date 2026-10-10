@@ -74,12 +74,9 @@ class StoredRun:
 
 def persist_run(connection: Connection[tuple[Any, ...]], *, attached: AttachedRun) -> StoredRun:
     """Store one attached run in one transaction; a refused or failed write leaves no row."""
-    record, result, setup, result_hash = (
-        attached.record,
-        attached.result,
-        attached.setup,
-        attached.result_hash,
-    )
+    record, result, setup = attached.record, attached.result, attached.setup
+    result_hash = record.result_hash
+    assert result_hash is not None  # attach_result finished the record
     run_id = record.execution.calculation_run_id
     snapshot = result.snapshot
     reclaim = result.reclaim

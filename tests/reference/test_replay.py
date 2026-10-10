@@ -742,7 +742,7 @@ def test_attaching_the_result_finishes_the_draft_record(
     draft = _record(dataset)
     attached = _attach(draft, original, setup)
     record = attached.record
-    assert record.result_hash == attached.result_hash == BASELINE_RESULT_HASH
+    assert record.result_hash == BASELINE_RESULT_HASH
     execution = record.execution
     assert (execution.calculation_run_id, execution.started_at, execution.finished_at) == (
         "run-original",

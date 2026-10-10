@@ -298,13 +298,13 @@ def evaluate_recorded_inputs(
 @final
 @dataclass(frozen=True, slots=True)
 class AttachedRun:
-    """A finished record with the result and the setup it was checked against, and the result
-    hash: what `attach_result` returns and `persist_run` stores; never serialised."""
+    """A finished record with the result and the setup it was checked against: what
+    `attach_result` returns and `persist_run` stores; never serialised. The result hash is the
+    record's."""
 
     record: RunRecord
     result: EvaluationResult
     setup: SetupDefinition
-    result_hash: str
 
 
 def attach_result(
@@ -386,7 +386,7 @@ def attach_result(
         dataset_manifest=record.dataset_manifest,
         result_hash=result_hash,
     )
-    return AttachedRun(record=finished, result=result, setup=setup, result_hash=result_hash)
+    return AttachedRun(record=finished, result=result, setup=setup)
 
 
 def replay_original_run(
