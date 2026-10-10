@@ -597,6 +597,10 @@ def test_a_manifest_with_two_note_inputs_is_refused_before_any_write(
                 "input_ref": "text/note-0000.md",
             }
         )
+        # the contract hashes the inputs in this order, so the rehashed copy passes its hash
+        document["inputs"].sort(
+            key=lambda item: (item["input_kind"], item["input_ref"], item["content_hash"])
+        )
         document["fixture"]["inputs"]["text/note-0000.md"] = {
             "description": "an earlier note",
             "media_type": "text/markdown",
@@ -605,7 +609,7 @@ def test_a_manifest_with_two_note_inputs_is_refused_before_any_write(
         }
 
     manifest = _manifest_copy(tmp_path, add_note, rehash=True)
-    with pytest.raises(IngestionError, match="note"):
+    with pytest.raises(IngestionError, match="lists more than one note input"):
         _ingest(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
     assert _count(migrated, "raw_object") == 0
     assert _count(migrated, "content_revision") == 0
