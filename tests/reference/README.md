@@ -254,17 +254,24 @@ The files and what each pins (a file can appear under more than one bullet):
   of another run, another setup file, a result of another dataset, setup,
   daily cutoff or stage-6 cutoff, a stage-6 part missing from a stage-6 run or
   carried into a daily-only one, and a record naming another result hash, each
-  refused before any storage). Expected values are the fixture's
+  refused before any storage; since #31, the draft record `start_run_record`
+  starts from `_record`'s hand values, equal to that hand assembly and to its
+  document, the daily-only rule and the manifest maker's `ContractError`
+  reached through it unwrapped, and `ReclaimConfiguration()` equal to the
+  30-minute `raw` basis). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
   2026-09-13 worklog; for #30, the case literal each refusal must name, in the
   texts `persist_run` raised before (measured on the unchanged tree, worklog
   entry `2026-10-10-issue-30-attach-result.md`), and the two stage-6 texts the
-  owner chose; and the baseline hash. That hash is the one expected
-  value the engine itself produced, a regression pin: a new
-  `BASELINE_RESULT_HASH` literal is accepted only in its own change, apart
-  from the code that moves it, and only after the owner has reviewed the
-  `compare_documents` difference between the old and the new fixture document
-  (ADR "Pre-feed decision round", 2026-09-30).
+  owner chose; for #31, `_record`'s hand assembly the draft is compared
+  with, the module literal `CONFIGURATION_HASH` (the shell `sha256sum` of
+  the hand-written `CONFIGURATION_BYTES`) and the hand-written run mode 1,
+  three version texts and start-instant text; and the baseline hash. That
+  hash is the one expected value the engine itself produced, a regression
+  pin: a new `BASELINE_RESULT_HASH` literal is accepted only in its own
+  change, apart from the code that moves it, and only after the owner has
+  reviewed the `compare_documents` difference between the old and the new
+  fixture document (ADR "Pre-feed decision round", 2026-09-30).
 
 - Revision selection: `test_revision_selection.py` (the SYN-A2
   2026-08-28T19:59:00Z pair, whose open snapshot carries the higher

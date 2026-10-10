@@ -81,6 +81,7 @@ from swing.replay.record import (
     run_configuration_hash,
     run_record_document,
     run_record_from_document,
+    start_run_record,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -398,6 +399,85 @@ def test_a_run_that_finishes_at_its_start_instant_is_a_record(dataset: DatasetMa
     assert (execution.started_at, execution.finished_at) == (started_at, started_at)
     with pytest.raises(RecordError, match="finished_at must not precede started_at"):
         finishing_at(started_at - timedelta(microseconds=1))
+
+
+# --- the draft record started from its inputs (#31) -------------------------------------------
+
+
+def test_a_reclaim_configuration_defaults_to_the_pinned_timeframe_and_price_basis() -> None:
+    """Issue #31: the only stage-6 values `make_run_record` accepts, as `completion_wait`
+    already defaults to its 60 s."""
+    assert ReclaimConfiguration() == ReclaimConfiguration(
+        timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW
+    )
+
+
+def _start(
+    dataset: DatasetManifest,
+    *,
+    configuration: RunConfiguration | None = None,
+    as_of: datetime = RECLAIM_AS_OF,
+    code_revision: str = CODE_REVISION,
+) -> RunRecord:
+    """A draft started through the record seam from `_record`'s hand values."""
+    return start_run_record(
+        configuration=_configuration() if configuration is None else configuration,
+        dataset_manifest=dataset,
+        as_of=as_of,
+        setup_id="base_reclaim",
+        setup_version="v1",
+        setup_definition_hash=SETUP_DEFINITION_HASH,
+        code_revision=code_revision,
+        code_revision_dirty=False,
+        dependency_lock_hash=EMPTY_SHA256,
+        calendar_version="nyse-v1",
+        tzdata_version=TZDATA_RELEASE,
+        calculation_run_id="run-original",
+        started_at=STARTED_AT,
+    )
+
+
+def test_a_draft_started_from_its_inputs_is_the_hand_assembled_record(
+    dataset: DatasetManifest,
+) -> None:
+    """Issue #31 E1: the seam fills the configuration hash, the run mode and the three versions
+    itself; the draft equals `_record`'s hand assembly field by field."""
+    draft = _start(dataset)
+    assert draft == _record(dataset)
+    document = run_record_document(draft)
+    assert document == run_record_document(_record(dataset))
+    manifest = document["manifest"]
+    assert isinstance(manifest, dict)
+    assert manifest["configuration_hash"] == CONFIGURATION_HASH
+    assert manifest["run_mode"] == 1
+    assert (
+        manifest["numeric_policy_version"],
+        manifest["time_policy_version"],
+        manifest["canonical_output_contract_version"],
+    ) == ("decimal-v1", "utc-v1", "canonical-output-v1")
+    assert document["execution"] == {
+        "calculation_run_id": "run-original",
+        "started_at": "2026-08-28T20:06:00.000000Z",
+        "finished_at": None,
+    }
+    assert document["result_hash"] is None
+
+
+def test_a_started_daily_only_draft_runs_at_its_snapshot_cutoff(dataset: DatasetManifest) -> None:
+    """Issue #31 E2: `make_run_record`'s daily-only rule, reached through the seam unchanged."""
+    daily_only = _configuration(reclaim=None)
+    with pytest.raises(RecordError, match="snapshot_as_of"):
+        _start(dataset, configuration=daily_only)  # as_of is the stage-6 cutoff
+    draft = _start(dataset, configuration=daily_only, as_of=DAILY_AS_OF)
+    assert draft.manifest.as_of == DAILY_AS_OF and draft.configuration.reclaim is None
+
+
+def test_a_draft_with_a_short_code_revision_raises_the_manifest_error_unwrapped(
+    dataset: DatasetManifest,
+) -> None:
+    """Issue #31 E3: the manifest maker's `ContractError` itself, never a `RecordError`."""
+    with pytest.raises(ContractError, match="code_revision must be a full 40-character"):
+        _start(dataset, code_revision="0123456")
 
 
 # --- original evaluation and replay -----------------------------------------------------

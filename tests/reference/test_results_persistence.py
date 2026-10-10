@@ -36,9 +36,7 @@ from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
 
 from swing.calculation.contracts import (
-    CANONICAL_OUTPUT_CONTRACT_VERSION,
     ContractError,
-    make_calculation_run_manifest,
     make_extraction_run,
     make_ingestion_attempt,
     make_setup_version,
@@ -72,10 +70,8 @@ from swing.replay.original import attach_result, evaluate_recorded_inputs, resol
 from swing.replay.record import (
     ReclaimConfiguration,
     RunConfiguration,
-    RunExecution,
     RunRecord,
-    make_run_record,
-    run_configuration_hash,
+    start_run_record,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -731,33 +727,20 @@ def _record(run_id: str) -> RunRecord:
         ).hexdigest(),
         reclaim=ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW),
     )
-    manifest = make_calculation_run_manifest(
-        run_mode=RunMode.ORIGINAL,
+    return start_run_record(
+        configuration=configuration,
+        dataset_manifest=dataset,
         as_of=RECLAIM_AS_OF,
-        dataset_manifest_hash=dataset.manifest_hash,
         setup_id="base_reclaim",
         setup_version="v1",
         setup_definition_hash=SETUP_DEFINITION_HASH,
         code_revision=CODE_REVISION,
         code_revision_dirty=False,
         dependency_lock_hash=LOCK_HASH,
-        configuration_hash=run_configuration_hash(configuration),
-        numeric_policy_version="decimal-v1",
-        time_policy_version="utc-v1",
         calendar_version="nyse-v1",
         tzdata_version="2026c",
-        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
-    )
-    return make_run_record(
-        manifest=manifest,
-        execution=RunExecution(
-            calculation_run_id=run_id,
-            started_at=datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
-            finished_at=None,
-        ),
-        configuration=configuration,
-        dataset_manifest=dataset,
-        result_hash=None,
+        calculation_run_id=run_id,
+        started_at=datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
     )
 
 

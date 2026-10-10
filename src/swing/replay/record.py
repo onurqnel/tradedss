@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Final, final
 
 from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_CONTRACT_VERSION,
     CanonicalValue,
     ContractError,
     calculation_run_manifest_document,
@@ -34,13 +35,14 @@ from swing.calculation.contracts import (
     require_text,
     sha256_hex,
 )
-from swing.calculation.numeric import NumericPolicyError
+from swing.calculation.numeric import NUMERIC_POLICY_VERSION, NumericPolicyError
 from swing.calculation.reclaim import (
     RECLAIM_COMPLETION_WAIT,
     RECLAIM_PRICE_BASIS,
     RECLAIM_TIMEFRAME,
 )
 from swing.calculation.timebase import (
+    TIME_POLICY_VERSION,
     TimePolicyError,
     canonical_instant_text,
     parse_instant_text,
@@ -71,10 +73,11 @@ class RecordError(ValueError):
 @dataclass(frozen=True, slots=True)
 class ReclaimConfiguration:
     """How stage 6 ran: the bar timeframe, the price basis of the minute bars and the completion
-    wait that fixes each session's completeness instant (issue #13)."""
+    wait that fixes each session's completeness instant (issue #13). Each defaults to the one
+    value this engine implements, and `make_run_record` refuses any other (issue #31)."""
 
-    timeframe: Timeframe
-    price_basis: PriceBasis
+    timeframe: Timeframe = RECLAIM_TIMEFRAME
+    price_basis: PriceBasis = RECLAIM_PRICE_BASIS
     completion_wait: timedelta = RECLAIM_COMPLETION_WAIT
 
 
@@ -236,6 +239,59 @@ def make_run_record(
         configuration=configuration,
         dataset_manifest=dataset_manifest,
         result_hash=result_hash,
+    )
+
+
+def start_run_record(
+    *,
+    configuration: RunConfiguration,
+    dataset_manifest: DatasetManifest,
+    as_of: datetime,
+    setup_id: str,
+    setup_version: str,
+    setup_definition_hash: str,
+    code_revision: str,
+    code_revision_dirty: bool,
+    dependency_lock_hash: str,
+    calendar_version: str,
+    tzdata_version: str,
+    calculation_run_id: str,
+    started_at: datetime,
+) -> RunRecord:
+    """The draft record of an original run, started from its inputs (issue #31): not finished,
+    no result hash, until `swing.replay.original.attach_result` finishes it.
+
+    The configuration hash, the run mode and the numeric, time and output contract versions are
+    filled here, never taken from the caller. No rule is added and no error wrapped: a refusal is
+    the configuration hash's (a naive `snapshot_as_of`) or one of the two makers'. `started_at`
+    is recorded as given: a naive start is `make_run_record`'s `RecordError`, and a start with
+    another offset keeps it on the record object while its document text is UTC.
+    """
+    manifest = make_calculation_run_manifest(
+        run_mode=RunMode.ORIGINAL,
+        as_of=as_of,
+        dataset_manifest_hash=dataset_manifest.manifest_hash,
+        setup_id=setup_id,
+        setup_version=setup_version,
+        setup_definition_hash=setup_definition_hash,
+        code_revision=code_revision,
+        code_revision_dirty=code_revision_dirty,
+        dependency_lock_hash=dependency_lock_hash,
+        configuration_hash=run_configuration_hash(configuration),
+        numeric_policy_version=NUMERIC_POLICY_VERSION,
+        time_policy_version=TIME_POLICY_VERSION,
+        calendar_version=calendar_version,
+        tzdata_version=tzdata_version,
+        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+    )
+    return make_run_record(
+        manifest=manifest,
+        execution=RunExecution(
+            calculation_run_id=calculation_run_id, started_at=started_at, finished_at=None
+        ),
+        configuration=configuration,
+        dataset_manifest=dataset_manifest,
+        result_hash=None,
     )
 
 

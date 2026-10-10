@@ -2,7 +2,8 @@
 
 `record.py` defines the run record (`run-record-v3`) a recorded run pins: the #1 manifest,
 the execution metadata kept apart, the hashed run configuration, the dataset manifest inline
-and the original result hash. `original.py` resolves every retained input by content hash,
+and the original result hash; its `start_run_record` starts an original run's draft record from
+its inputs (#31). `original.py` resolves every retained input by content hash,
 re-derives the sessions from the recorded calendar (#7), runs `evaluate_daily` and
 `evaluate_reclaim` at the recorded cutoffs and reports
 `reproduced`, `diverged`, `unverified`, `non_reproducible` or `incompatible`; its

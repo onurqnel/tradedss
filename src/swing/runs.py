@@ -32,20 +32,13 @@ from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
     ContractError,
     canonical_json_bytes,
-    make_calculation_run_manifest,
 )
 from swing.calculation.funnel import RunIdentity
-from swing.calculation.numeric import NUMERIC_POLICY_VERSION, NumericPolicyError
-from swing.calculation.reclaim import RECLAIM_PRICE_BASIS, RECLAIM_TIMEFRAME
+from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.result import canonical_result_document, canonical_result_hash
 from swing.calculation.setup import SetupDefinition
-from swing.calculation.timebase import (
-    TIME_POLICY_VERSION,
-    TimePolicyError,
-    to_utc_instant,
-    tzdata_version,
-)
-from swing.calculation.types import EvaluationResult, RunMode
+from swing.calculation.timebase import TimePolicyError, to_utc_instant, tzdata_version
+from swing.calculation.types import EvaluationResult
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.calendars import load_calendar_file
 from swing.infrastructure.database import connect
@@ -74,12 +67,10 @@ from swing.replay.original import (
 from swing.replay.record import (
     ReclaimConfiguration,
     RunConfiguration,
-    RunExecution,
     RunRecord,
     load_run_record,
-    make_run_record,
-    run_configuration_hash,
     run_record_document,
+    start_run_record,
 )
 from swing.reporting.artifacts import (
     REPLAY_RECORD,
@@ -234,24 +225,7 @@ def _demo(
         sector_proxies=dict(defaults.sector_proxies),
         calendar_hash=hashlib.sha256(calendar_bytes).hexdigest(),
         corporate_actions_hash=defaults.corporate_actions.content_hash,
-        reclaim=ReclaimConfiguration(timeframe=RECLAIM_TIMEFRAME, price_basis=RECLAIM_PRICE_BASIS),
-    )
-    run_manifest = make_calculation_run_manifest(
-        run_mode=RunMode.ORIGINAL,
-        as_of=cutoff,
-        dataset_manifest_hash=dataset.manifest_hash,
-        setup_id=setup.setup_id,
-        setup_version=setup.setup_version,
-        setup_definition_hash=setup.definition_hash,
-        code_revision=context.code_identity.revision,
-        code_revision_dirty=context.code_identity.dirty,
-        dependency_lock_hash=context.dependency_lock_hash,
-        configuration_hash=run_configuration_hash(configuration),
-        numeric_policy_version=NUMERIC_POLICY_VERSION,
-        time_policy_version=TIME_POLICY_VERSION,
-        calendar_version=calendar.calendar_version,
-        tzdata_version=tzdata_version(),
-        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+        reclaim=ReclaimConfiguration(),
     )
     archive = RawArchive(raw_dir)
     for data in (calendar_bytes, actions_bytes):
@@ -260,14 +234,20 @@ def _demo(
         ingest_dataset(connection, archive, loaded, schema_dir=schema_dir)
         run_id = context.mint_run_id()
         started_at = to_utc_instant(context.clock())
-        draft = make_run_record(
-            manifest=run_manifest,
-            execution=RunExecution(
-                calculation_run_id=run_id, started_at=started_at, finished_at=None
-            ),
+        draft = start_run_record(
             configuration=configuration,
             dataset_manifest=dataset,
-            result_hash=None,
+            as_of=cutoff,
+            setup_id=setup.setup_id,
+            setup_version=setup.setup_version,
+            setup_definition_hash=setup.definition_hash,
+            code_revision=context.code_identity.revision,
+            code_revision_dirty=context.code_identity.dirty,
+            dependency_lock_hash=context.dependency_lock_hash,
+            calendar_version=calendar.calendar_version,
+            tzdata_version=tzdata_version(),
+            calculation_run_id=run_id,
+            started_at=started_at,
         )
         inputs, result, result_hash = _evaluate(
             draft,
