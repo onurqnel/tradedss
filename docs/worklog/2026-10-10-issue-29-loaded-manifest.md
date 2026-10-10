@@ -241,6 +241,20 @@ unless a row says so, at thread counts of 1,609 to 1,958.
 | after them: `uv … lock --check --offline`; `git diff --check` | 0; 0 | `Resolved 34 packages in 0.77ms`; no output |
 | after Review 2's last edit of this entry, this row included: the six grep criteria, the old-name one both as the issue writes it and as `_note_input[(]`; `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; `git diff HEAD -- <the nine files> \| grep -c 'ponytail:'` | 0; 0; 0; 1; 1 and 1; 1; 0; 0; 1; 1 | the definition only; one call; the definition and four calls passing `loaded`; no output; no output either way; no output; `All checks passed!`, `204 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ); `0` |
 
+The close-out (part B of the review prompt, on the owner's yes):
+
+| Command | Exit | Result |
+|---|---|---|
+| `git fetch origin`; `git rev-parse HEAD origin/main`; `gh repo view onurqnel/swing-trade --json visibility` | 0; –; 0 | both `370b7c6`, the #16 record pushed during Review 2; `PRIVATE` |
+| `git add` of the eight files; `git commit -F …` | 0; 0 | `7281abf` the code, the tests and the test README (8 files, 177 insertions, 63 deletions) |
+| `git add` of the three record files; `git commit -F …` | 0; 0 | `387f8e5` the per-area row, this entry and its row (3 files, 304 insertions, 1 deletion) |
+| `git push origin main` | 0 | `370b7c6..387f8e5` |
+| `gh run list --branch main` until the run for `387f8e5` appeared; `gh run watch 38073086331 --exit-status`; `gh run view 38073086331 --json status,conclusion,headSha`; `gh run view 38073086331 --log` | 0; 0; 0; 0 | run `38073086331`; `completed`, `success`, `387f8e5a…`; its log: `All checks passed!`, `204 files already formatted`, `Success: no issues found in 87 source files`, `Found 0 warnings and 0 errors.`, `All matched files use Prettier code style!`, `920 passed, 105 skipped in 42.06s` |
+| the closing comment checked against this entry; its hygiene grep (`passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad`, agent ids); `gh repo view … --json visibility`; `gh issue close 29 --reason completed --comment …`; `gh issue view 29 --json state,stateReason,closedAt,comments` | –; 1; –; 0; 0 | nothing found; `PRIVATE`; `CLOSED`, `COMPLETED`, `2026-10-10T17:47:45Z`, `issuecomment-6100424361`, the posted body equal to the checked draft |
+| `gh issue view 33`; the GraphQL `blockedBy` and `issueDependenciesSummary` of #33 | 0; 0 | the header still lists #29 under `blocked-by`, because GitHub keeps the link to a closed blocker; `blockedBy` holds #29 as `CLOSED`, and the summary counts 0 open blockers of 1 |
+| `docs/design/06-mvp-scope.md`: M2-14 `open` → `closed`, its Blocked-by cell `–` | – | the next open row is M2-15 (#30); M2-18 keeps `#29` in its Blocked-by cell, as M3-03 keeps the closed `#35`; 14,553 characters |
+| after this entry's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | `All checks passed!`, `204 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output |
+
 ## Not done
 
 - **Test gaps left for their own changes after #29's commits** (chosen in Review 2's round; each
@@ -291,8 +305,8 @@ unless a row says so, at thread counts of 1,609 to 1,958.
     caller does);
   - a default `schema_dir` in the `_ingest` test helper (Review 2): the explicit keyword keeps
     every call as it read before.
-- **The close-out:** commit, push, CI, closing #29 and flipping M2-14 in the work order, on the
-  owner's yes in Review 2's round; recorded after the push.
+- **The CI run of the commit recording the close-out** (this entry's last rows and the M2-14
+  row): it starts after this edit, so it is reported in the session's report, not here.
 - **`make web-build`, `make web-test`, `make compose-check`:** not run; no web or Compose file
   changed.
 - **`ponytail:` markers:** none added. `git diff HEAD | grep -c 'ponytail:'` prints `0`; in the
