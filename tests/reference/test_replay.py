@@ -60,6 +60,7 @@ from swing.ingestion.dataset import load_manifest
 from swing.ingestion.market_data import parse_session_file
 from swing.replay.comparison import MISSING, Difference, compare_documents
 from swing.replay.original import (
+    AttachedRun,
     ReplayOutcome,
     ReplayStatus,
     attach_result,
@@ -729,12 +730,17 @@ def test_a_contract_violation_during_evaluation_is_non_reproducible_not_a_crash(
 # --- the result attached to its record (#30) -------------------------------------------------
 
 
+def _attach(record: RunRecord, result: EvaluationResult, setup: SetupDefinition) -> AttachedRun:
+    """The #30 cases attach at FINISHED_AT, one minute after the draft's start."""
+    return attach_result(record, result, setup, finished_at=FINISHED_AT)
+
+
 def test_attaching_the_result_finishes_the_draft_record(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
     """Issue #30 case 1: the draft gains the result hash and the finish instant, nothing else."""
     draft = _record(dataset)
-    attached = attach_result(draft, original, setup, finished_at=FINISHED_AT)
+    attached = _attach(draft, original, setup)
     record = attached.record
     assert record.result_hash == attached.result_hash == BASELINE_RESULT_HASH
     execution = record.execution
@@ -775,7 +781,7 @@ def test_attaching_a_result_of_another_run_is_refused(
     """Issue #30 case 3, relation 1: a pin of the text `persist_run` raised behind PostgreSQL."""
     other = _record(dataset, calculation_run_id="run-other")
     with pytest.raises(ContractError, match="run-other"):
-        attach_result(other, original, setup, finished_at=FINISHED_AT)
+        _attach(other, original, setup)
 
 
 def test_attaching_under_another_setup_file_is_refused(
@@ -785,7 +791,7 @@ def test_attaching_under_another_setup_file_is_refused(
     id/version."""
     other = replace(setup, setup_version="v2")
     with pytest.raises(ContractError, match="base_reclaim/v2"):
-        attach_result(_record(dataset), original, other, finished_at=FINISHED_AT)
+        _attach(_record(dataset), original, other)
 
 
 def test_attaching_a_result_of_another_dataset_is_refused(
@@ -794,7 +800,7 @@ def test_attaching_a_result_of_another_dataset_is_refused(
     """Issue #30 case 5, relation 3, never exercised before."""
     other = replace(original, snapshot=replace(original.snapshot, dataset_manifest_hash="0" * 64))
     with pytest.raises(ContractError, match="0" * 64):
-        attach_result(_record(dataset), other, setup, finished_at=FINISHED_AT)
+        _attach(_record(dataset), other, setup)
 
 
 @pytest.mark.parametrize(
@@ -824,9 +830,7 @@ def test_attaching_a_result_evaluated_under_another_setup_is_refused(
         setup_definition_hash=definition_hash,
     )
     with pytest.raises(ContractError, match=named):
-        attach_result(
-            _record(dataset), replace(original, snapshot=snapshot), setup, finished_at=FINISHED_AT
-        )
+        _attach(_record(dataset), replace(original, snapshot=snapshot), setup)
 
 
 def test_attaching_a_result_frozen_at_another_daily_cutoff_is_refused(
@@ -836,9 +840,7 @@ def test_attaching_a_result_frozen_at_another_daily_cutoff_is_refused(
     result claims the day before."""
     snapshot = replace(original.snapshot, as_of=datetime(2026, 8, 26, 20, 5, tzinfo=UTC))
     with pytest.raises(ContractError, match="2026-08-26T20:05"):
-        attach_result(
-            _record(dataset), replace(original, snapshot=snapshot), setup, finished_at=FINISHED_AT
-        )
+        _attach(_record(dataset), replace(original, snapshot=snapshot), setup)
 
 
 def test_attaching_a_result_reclaimed_at_another_cutoff_is_refused(
@@ -849,9 +851,7 @@ def test_attaching_a_result_reclaimed_at_another_cutoff_is_refused(
     assert original.reclaim is not None
     reclaim = replace(original.reclaim, as_of=datetime(2026, 8, 28, 19, 5, tzinfo=UTC))
     with pytest.raises(ContractError, match="2026-08-28T19:05"):
-        attach_result(
-            _record(dataset), replace(original, reclaim=reclaim), setup, finished_at=FINISHED_AT
-        )
+        _attach(_record(dataset), replace(original, reclaim=reclaim), setup)
 
 
 def test_attaching_needs_a_stage_6_part_exactly_when_the_record_names_one(
@@ -864,12 +864,12 @@ def test_attaching_needs_a_stage_6_part_exactly_when_the_record_names_one(
     with pytest.raises(
         ContractError, match="the record's configuration names a stage-6 run, the result has none"
     ):
-        attach_result(_record(dataset), stripped, setup, finished_at=FINISHED_AT)
+        _attach(_record(dataset), stripped, setup)
     daily_record = _record(dataset, configuration=_configuration(reclaim=None), as_of=DAILY_AS_OF)
     with pytest.raises(
         ContractError, match="the record is daily-only, the result carries a stage-6 evaluation"
     ):
-        attach_result(daily_record, original, setup, finished_at=FINISHED_AT)
+        _attach(daily_record, original, setup)
 
 
 def test_attaching_to_a_record_naming_another_result_hash_is_refused(
@@ -878,11 +878,9 @@ def test_attaching_to_a_record_naming_another_result_hash_is_refused(
     """Issue #30 case 10, relation 7, never exercised before: a record that names a hash must name
     this result's."""
     with pytest.raises(ContractError, match="a" * 64):
-        attach_result(
-            _record(dataset, result_hash="a" * 64), original, setup, finished_at=FINISHED_AT
-        )
+        _attach(_record(dataset, result_hash="a" * 64), original, setup)
     draft = _record(dataset, result_hash=BASELINE_RESULT_HASH)
-    attached = attach_result(draft, original, setup, finished_at=FINISHED_AT)
+    attached = _attach(draft, original, setup)
     assert attached.record.result_hash == BASELINE_RESULT_HASH
 
 
