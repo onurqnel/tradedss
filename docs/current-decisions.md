@@ -228,7 +228,7 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 - **Universe gate and gap rule** ([#10][r10]). A stock whose universe evaluation is FAIL or UNKNOWN
   is outside every sector population, so one stock's missing data can move another's status. A
   missing session bar inside a window makes that feature UNKNOWN ([#3][fun]).
-  - **Open** ([09-30][pf]): both reopen with #16's D6.
+  - **Open** ([10-10][fu]): both reopen with a later setup-research issue's survivorship decision.
   - **Pending (M3-07):** a dated Nasdaq-100 gate for `leader_reclaim`; v1 keeps NYSE + NASDAQ.
 - **Price bases** ([#3][fun]). Raw for the universe close and dollar volume; split-adjusted for
   close, SMA, EMA ([10-07][lr]), ATR, base, pivot, boundary, width, volume ratio and direction;
@@ -271,8 +271,9 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   with M3-09);
   everything else zero-weight context, computed in code where a definition exists, never filtering,
   ranking or frozen (M3-04, M3-05). The 30-minute reclaim, the base-low invalidation and the split
-  and next-session checks stay as in v1. **Open:** the market-cap figure and "2 kez reclaim" wait on
-  Fuat; Brent stays context until a series is defined; design 07 lists the rest.
+  and next-session checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the
+  trader ([10-10][fu]). **Open:** Brent stays context until a series is defined; design 07 lists
+  the rest.
 
 ## Stage 6, sessions and calendar
 
@@ -305,10 +306,10 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   so a corrected revision cannot add a second event ([#4][s4]). Final: RECLAIMED, INVALID
   (`base_broken`, `split_pending`, `split_unresolved`, `interval_missing`) and EXPIRED; every
   UNKNOWN is open; any other triple is a `ContractError` (`finality.py`, CHECK 0006).
-  - **Open** ([09-30][pf]): the no-trade minute and pre-instant finality wait for #16.
+  - **Open** ([10-10][fu]): the no-trade minute and pre-instant finality wait on the owner.
 - **Data-quality failures** ([#6][a6]): design 03's trigger list, design 06 criterion 4, a holiday
   and a wrong session or zone, each mapped to a test.
-- **No exits** ([10-07][lr]): no entry, stop, exit or P&L is simulated; #16's D1 stays open.
+- **No exits** ([10-10][fu]): no entry, stop, exit or P&L is simulated; exits and stops stay manual.
 - **Pending (M3-05):** two stop reference levels shown beside each `leader_reclaim` event: the
   lowest minute low through the trigger and `d`'s low.
 
@@ -445,3 +446,4 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [lr]: architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07
 [cv]: architecture-decisions.md#current-decisions-view-2026-10-09
 [w28]: architecture-decisions.md#closed_intervals-takes-a-sessionwindow-only-test-only-aggregation-helpers-removed-2026-10-09-issue-28
+[fu]: architecture-decisions.md#fuats-follow-up-answers-and-16-closed-2026-10-10

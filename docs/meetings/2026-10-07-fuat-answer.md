@@ -94,7 +94,7 @@ design 07.
 |---|---|
 | F1 | We focus on growth and technology companies within the Nasdaq-100. |
 | F2 | The share price will be above USD 5. |
-| F3 | The market size will be above "300 thousand dollars". [The figure is unclear and was asked back.] |
+| F3 | The market size will be above "300 thousand dollars". [The figure was unclear and was asked back; answered by F20.] |
 | F4 | Our setup: QQQ will be above its 50 EMA. |
 | F5 | In declines ("düşüşlerde") the stock will stay above its 50 EMA. |
 | F6 | It will be a LEADER STOCK that finds support at the 9 and 21 EMAs and at VWAP, and respects them. |
@@ -107,7 +107,19 @@ design 07.
 | F13 | Base duration is not important. The wider ("geniş") the base, the stronger the move up when the stock breaks out. The impatient are eliminated here. |
 | F14 | Price tightening, volume drying up. VOLUME AND RELATIVE STRENGTH ARE VERY IMPORTANT. |
 | F15 | ENTRY: we take the pivot reclaim with a 30-minute reclaim, on the 15- or 30-minute chart: 15 for a volatile stock; for the heavyweight ("baba") stocks it can be 30 minutes; or all on 15. |
-| F16 | If the stock opened above the pivot, we do not buy right away. Only once it has come back do we buy, at the reclaim, "2 kez" (twice). [The meaning was asked back.] |
+| F16 | If the stock opened above the pivot, we do not buy right away. Only once it has come back do we buy, at the reclaim, "2 kez" (twice). [The meaning was asked back; answered by F21.] |
 | F17 | The setup is broken by [price] coming below the 50 EMA, or coming to the low of day or to the previous day's LOD. |
 | F18 | Our stop is the LOD or the previous day's LOD. |
 | F19 | Onur, these are our details; let's proceed on them. For now, let's leave the profit and exit plan blank. |
+
+## Follow-up answers, 2026-10-10
+
+The owner relayed Fuat's answers to the two clauses that were asked back, in a
+session on 2026-10-10, and confirmed that they are Fuat's. As typed by the
+owner: "300 milyon dolar" and "Piyasa değeri" for F3, and for "2 kez": "Bunu
+şimdilik pas geçelim alabiliyorsan direk sinyal geldi mi manule takıp ederiz".
+
+| # | Clause |
+|---|---|
+| F20 | F3's figure is a market capitalisation above USD 300 million. |
+| F21 | Leave "2 kez" (F16) aside for now: the engine signals at the reclaim, and from there the trader follows it by hand. |

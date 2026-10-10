@@ -69,7 +69,10 @@ stage-5 and stage-6 sections.
 | Invalidation | 6 | a 30-minute close below the base low, as in 03 | E | – |
 | Data integrity | 5 | the split and next-session checks, as in 03 | E | – |
 
-Blocked: market cap (F3) and "2 kez" (F16); see "Waiting on Fuat or on data".
+Answered on 2026-10-10 (ADR 2026-10-10): the market cap above USD 300M (F3,
+F20) is not a gate, since the Nasdaq-100 membership implies it in practice;
+"2 kez" (F16) is not encoded (F21): the reclaim event fires as in 03 and the
+trader follows it by hand.
 
 ## Universe
 
@@ -159,8 +162,9 @@ low from the session open through the triggering interval, and `d`'s
 split-adjusted low, frozen at stage 5 (equal to the raw low at `d`: the basis
 is in the cutoff day's share unit, and a split due by the next session fails
 stage 5). They are reference levels for the stop: no entry, stop, exit or P&L
-is simulated, 03's "Exit and position rules are out of scope" stands, #16's D1
-stays open, and Fuat left exits blank (F19).
+is simulated, 03's "Exit and position rules are out of scope" stands, and
+exits and stops stay manual: Fuat left them blank (F19), and #16 was closed
+without a decision (ADR 2026-10-10).
 
 ## Output and data contracts
 
@@ -195,14 +199,16 @@ stays open, and Fuat left exits blank (F19).
 ## Waiting on Fuat or on data
 
 **Decision needed:** most blocking first; each becomes an issue once answered.
-Items 1 and 2 the owner has already asked Fuat.
+Items 1 and 2 were answered on 2026-10-10; the owner does not send items 3–11
+for now, so the readings under "Clarifications" stand.
 
 1. L-CAP (F3): "300bin dolar": thousand, million or billion; market cap or
-   volume?
+   volume? Answered: market cap, USD 300 million (F20); not a gate.
 2. L-ENTRY (F16): what "2 kez" means (the second close above the pivot, two
    confirming closes, two cycles, a retry after a failed reclaim, or "come
    back twice"); "açtıysa": the opening print or the first close; a pullback
    that closes below the pivot or only touches it; a breakout without a gap.
+   Answered: not encoded (F21); the trader follows the event by hand.
 3. L-BREAK (F17): before or after entry; a touch or a close; the daily or the
    intraday EMA50; when the stop is the LOD and when the previous day's.
 4. L-TF15 (F15): 15 or 30 minutes; what makes a stock "volatile", or 15 for
@@ -239,7 +245,7 @@ Items 1 and 2 the owner has already asked Fuat.
   names and the meeting document's name for the consolidation step, whose
   step n is the engine's stage n − 1 for steps 2–6.
 - "2 KEZ" is the quantity "twice", not an item number; its trading reading is
-  open (item 2). The answer's "1-" and "2-" follow the questionnaire blocks,
+  left to the trader (F21). The answer's "1-" and "2-" follow the questionnaire blocks,
   and the "Trend şartımız" list answers the trend-condition question.
 - Readings taken until Fuat answers: the 30-minute lead sentence of F15; 3
   per sector; `d`'s VIX close; "düşüşlerde" (F5) as the trend leg at the

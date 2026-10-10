@@ -2307,3 +2307,51 @@ value changes, `canonical-output-v1` gains no field and `BASELINE_RESULT_HASH` s
 
 Status: implemented and verified on 2026-10-09
 ([worklog entry](worklog/2026-10-09-issue-28-session-window-only.md)).
+
+## Fuat's follow-up answers and #16 closed (2026-10-10)
+
+**Decision:** on 2026-10-10 the owner relayed Fuat's answers to the two clauses asked back on
+2026-10-07 ([record](meetings/2026-10-07-fuat-answer.md#follow-up-answers-2026-10-10), F20 and
+F21) and, in a decision round on #16's D1–D6, closed #16 without taking any of them. Triggers:
+decisions the design leaves open are taken (design 07's items L-CAP and L-ENTRY). No fixed
+decision changes: design 03's "Exit and position rules are out of scope" stands. No scope enters
+or leaves Deferred. No code changed.
+
+- **Market cap (L-CAP).** F3's figure is a market capitalisation above USD 300 million (F20). It
+  is not encoded as a gate and adds no input: the universe of `leader_reclaim` is the dated
+  Nasdaq-100 membership (M3-07), whose members sit far above the figure (the agent's reading,
+  not measured). A wider universe would need the gate and a dated market-cap input.
+- **"2 kez" (L-ENTRY).** Not encoded (F21). Stage 6 stays design 03's state machine, one event at
+  the first lose-and-retake of the pivot, and the trader judges what follows by hand. Measuring
+  `leader_reclaim` therefore covers its mechanical half only, as design 07 already assumes.
+- **Exits and stops stay manual.** Fuat left the profit and exit plan blank (F19), and the owner
+  keeps exits and stops manual for now. The two stop reference levels (M3-05) stay displayed
+  values only.
+- **#16 closed as not planned.** Its aim was a trade simulation with exit rules on history. With
+  exits manual, D1 is not taken and D2–D6 have nothing to serve; #16 also could not start before
+  M3-09 ships `setups/leader_reclaim_v1.json`. The setup stays a `hypothesis`, and no work item
+  tests whether it has an edge. A later setup-research issue is written against the code of its
+  day; #16's body and comments on GitHub and the
+  [2026-09-30 preparation](reviews/2026-09-30-issue-16-preparation.md) are its starting material,
+  and the data-source facts gathered in the round are in the worklog entry.
+- **Design 07's items 3–11** are not sent to Fuat for now (owner); its readings stand.
+- **Replaced sentences.**
+  - Documentation refresh (2026-09-24), "Work order", as the 2026-10-07 section replaced it:
+    "#16 now waits on the owner's re-scope to `leader_reclaim`." #16 is closed.
+  - Pre-feed round (2026-09-30), "Kept and deferred": the gap rule and the universe gate "are
+    reopened together with decision D6 of issue #16" now read: are reopened together with the
+    survivorship decision of a later setup-research issue. "The no-trade minute and the finality
+    of an outcome reached before the completeness instant … wait for the input issue #16 waits
+    on": that input arrived on 2026-10-07 and kept stage 6 (design 07; F15, F21), so both wait
+    on the owner.
+  - #20 section, "Record": "#16's sub-issue (a) inherits this" now reads: a later
+    historical-data adapter inherits this.
+  - 2026-10-07 section, "Main setup": "#16 tests it once the owner has re-scoped #16." No work
+    item tests it.
+  - 2026-10-07 section, "Stop reference levels": "and #16's D1 stays open" now reads: and exits
+    and stops stay manual.
+  - 2026-10-07 section, "Blocked on Fuat": the market-cap figure (F3) and "2 kez reclaim" (F16)
+    are answered by this section.
+
+Status: decided on 2026-10-10 ([worklog entry](worklog/2026-10-10-issue-16-closed.md)); no code
+changed; #16 closed on GitHub as not planned.
