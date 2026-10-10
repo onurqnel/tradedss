@@ -281,7 +281,7 @@ def _demo(
         )
         attached = attach_result(draft, result, setup, finished_at=context.clock())
         record = attached.record
-        stored = persist_run(connection, run=attached)
+        stored = persist_run(connection, attached=attached)
     # the run is committed from here on; a failure names it rather than hiding it
     try:
         provenance = Provenance(

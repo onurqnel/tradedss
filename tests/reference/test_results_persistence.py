@@ -794,7 +794,7 @@ def first_run(fixture_database: _Fixture) -> str:
     record, result = _evaluate(fixture_database, "run-first")
     attached = attach_result(record, result, fixture_database.setup, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
-        persist_run(connection, run=attached)
+        persist_run(connection, attached=attached)
     return "run-first"
 
 
@@ -869,7 +869,7 @@ def test_a_second_run_under_another_id_keeps_the_one_event_its_first_run_recorde
     record, result = _evaluate(fixture_database, "run-second")
     attached = attach_result(record, result, fixture_database.setup, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
-        stored = persist_run(connection, run=attached)
+        stored = persist_run(connection, attached=attached)
         assert _count(connection, "SELECT count(*) FROM signal_event") == 1
     assert stored.calculation_run_id == "run-second"
     [event] = stored.events
@@ -909,7 +909,7 @@ def test_a_later_observation_with_another_trigger_reports_both_revisions(
         attached = attach_result(
             record, moved_result, fixture_database.setup, finished_at=FINISHED_AT
         )
-        stored = persist_run(connection, run=attached)
+        stored = persist_run(connection, attached=attached)
     [stored_event] = stored.events
     assert stored_event.recorded_by_run == first_run
     assert stored_event.observed_bar_revision_id == earlier[0]
@@ -935,7 +935,7 @@ def test_a_failure_mid_way_leaves_no_row_of_the_run(
     attached = attach_result(record, broken, fixture_database.setup, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
         with pytest.raises(StoredRecordConflict, match="SYN-A1"):
-            persist_run(connection, run=attached)
+            persist_run(connection, attached=attached)
         for table in (
             "calculation_run",
             "setup_instance",
@@ -960,7 +960,7 @@ def test_an_approval_set_in_place_is_accepted_and_a_changed_definition_is_a_conf
     )
     attached = attach_result(record, result, approved, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
-        persist_run(connection, run=attached)
+        persist_run(connection, attached=attached)
         stored = connection.execute(
             "SELECT definition_hash, approved_by FROM setup_version WHERE setup_id = "
             "'base_reclaim' AND setup_version = 'v1'"
