@@ -63,7 +63,7 @@ The files to read per area are in the
 | M3-02 | [#35](https://github.com/onurqnel/swing-trade/issues/35) the market gate at stage 5: index above its EMA50, volatility below 17 | closed | – |
 | M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | closed | – |
 | M2-14 | [#29](https://github.com/onurqnel/swing-trade/issues/29) the loaded manifest passed into `ingest_dataset`; the note projection public | closed | – |
-| M2-15 | [#30](https://github.com/onurqnel/swing-trade/issues/30) the result attached to its run record before `persist_run` | open | – |
+| M2-15 | [#30](https://github.com/onurqnel/swing-trade/issues/30) the result attached to its run record before `persist_run` | closed | – |
 | M2-16 | [#31](https://github.com/onurqnel/swing-trade/issues/31) the run record started from its inputs in `replay/record.py` | open | #30 |
 | M2-17 | [#32](https://github.com/onurqnel/swing-trade/issues/32) `RunContext` as a seam with a fixed test adapter | open | – |
 | M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | open | #29 |

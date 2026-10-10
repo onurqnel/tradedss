@@ -181,7 +181,8 @@
 - **Records.**
   - No dated ADR section: no trigger applies, as the issue's definition of done states.
   - `docs/current-decisions.md` is unchanged; its "Results" and "Runs" bullets stay true.
-  - `docs/design/06-mvp-scope.md`'s M2-15 row stays `open` until the owner closes #30.
+  - `docs/design/06-mvp-scope.md`'s M2-15 row stayed `open` until the close-out (part B of
+    Review 2), which set it to `closed`.
   - `docs/design/README.md` has 15,213 characters (15,187 at HEAD). The 15,000-character limit
     of its opening paragraph is the design files' (01–07), and no check enforces one for the
     index.
@@ -293,7 +294,14 @@ the database runs and stopped again after the last one. Scratch paths are `<scra
 | Review 2: `pytest … -k imports_no_network` over `test_reporting.py` and `test_replay.py` | 0 | `3 passed, 84 deselected` (the two tests and one more the `-k` selects) |
 | Review 2: the fact-check agent over the logs | – | six precision points, all taken |
 | Review 2, after the fixes (two docstring clauses, this entry): `make … check`; `make … LOAD_ENV=: test`; `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 900`); `swing_test_%` counted; `uv … lock --check --offline`; `git diff --check` | 0; 0; 0; 0; 0; 0 | the same four lines; `937 passed, 99 skipped in 30.11s`; `1036 passed in 120.34s (0:02:00)`; `0`; `Resolved 34 packages in 0.60ms`; no output |
-| Review 2, after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; the private check's name grepped as the issue writes it over `src tests` and as `_checked_result_has[h]` over `src tests docs`; `grep -rn 'import _' tests --include='*.py'`; `git diff HEAD \| grep -c 'ponytail:'` | 0; 0; 1; 1 and 1; 1; 1 | `All checks passed!`, `208 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ); no output either way; no output; `0` |
+| Review 2, after its last edit of this entry before the commits, that row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; the private check's name grepped as the issue writes it over `src tests` and as `_checked_result_has[h]` over `src tests docs`; `grep -rn 'import _' tests --include='*.py'`; `git diff HEAD \| grep -c 'ponytail:'` | 0; 0; 1; 1 and 1; 1; 1 | `All checks passed!`, `208 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ); no output either way; no output; `0` |
+
+| Part B, the close-out (the reviewing session, on the owner's yes): `git fetch origin`; `git rev-parse HEAD origin/main` | 0; 0 | nothing fetched; `0c644f3` both |
+| `git commit` of the four `src/` files, the two test files and `tests/reference/README.md`; `git commit` of `docs/design/README.md`, this entry and `docs/worklog.md` | 0; 0 | `5f1121f` "Attach the result to its run record before persist_run stores it (issue #30)"; `fc266d8` "Record issue #30: the per-area row and the worklog entry" |
+| `git push origin main`; `gh run watch 38082910253 --exit-status`; `gh run view 38082910253 --json status,conclusion,headSha`; `gh run view 38082910253 --log` | 0; 0; 0; 0 | `0c644f3..fc266d8`; `completed`, `success`, `fc266d8…`; `All checks passed!`, `937 passed, 99 skipped in 56.79s` |
+| `gh repo view --json visibility`; the hygiene grep over the close comment; `gh issue close 30 --reason completed --comment …`; `gh issue view 30 --json state,stateReason,closedAt,comments`; `gh api graphql` (`issueDependenciesSummary` of #31) | 0; 1; 0; 0; 0 | `PRIVATE`; no output; closed; `CLOSED`, `COMPLETED`, `2026-10-10T20:15:46Z`, one comment (`issuecomment-6101747791`); `blockedBy` 0 of `totalBlockedBy` 1 (the header of `gh issue view 31` still lists `#30`) |
+| `docs/design/06-mvp-scope.md`: the M2-15 row `open` → `closed`; characters counted | 0 | 14,521 characters; M2-16 (#31) is the next open row |
+| after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the same four lines; no output; nothing printed (the two sides differ) |
 
 ## Not done
 
@@ -336,7 +344,10 @@ the database runs and stopped again after the last one. Scratch paths are `<scra
   which runs on the real clock, and none exercises the attach refusal inside the demo (Review 2
   did it once, as evidence); both for #32. `make_run_record` keeps `started_at` as the caller
   gave it while the attach normalises `finished_at`; `record.py` is frozen here, for #31.
-- **The CI run**: not run; nothing is committed or pushed (the owner commits).
+- **The owner's steps** are done: `5f1121f` and `fc266d8` pushed, CI run 38082910253 green,
+  #30 closed (`issuecomment-6101747791`), the M2-15 row closed. This entry's close-out rows
+  and the row edit are committed after them as "Record the push, CI run and close of issue
+  #30"; that commit's own push and CI run are recorded in the next entry, the C4 cleanups.
 - **`make web-build`, `make web-test`, `make compose-check`**: not run; no web or Compose file
   changed.
 - **`ponytail:` markers**: none added. `git diff HEAD | grep -c 'ponytail:'` prints `0`; in
