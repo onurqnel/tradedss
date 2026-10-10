@@ -16,7 +16,7 @@ import hashlib
 import json
 from collections import Counter
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +62,7 @@ from swing.replay.comparison import MISSING, Difference, compare_documents
 from swing.replay.original import (
     ReplayOutcome,
     ReplayStatus,
+    attach_result,
     evaluate_recorded_inputs,
     replay_original_run,
     resolve_recorded_inputs,
@@ -86,6 +87,10 @@ FIXTURE_DIR = ROOT / "fixtures" / "demo"
 SCHEMA_DIR = ROOT / "schemas"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
+# the instant the #30 cases attach a result at: one minute after `_record`'s started_at
+FINISHED_AT = datetime(2026, 8, 28, 20, 7, tzinfo=UTC)
+# the definition hash of setups/base_reclaim_v1.json, pinned in test_setup_definition.py
+SETUP_DEFINITION_HASH = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
 # sha256sum of the demo manifest's hashed fields as sorted-keys JSON, computed in the shell
 # with the plain json module (2026-09-13, issue #11: the feed entered the hashed document;
 # the 2026-09-10 value was b0a59cd6…8461).
@@ -217,10 +222,11 @@ def _record(
     as_of: datetime = RECLAIM_AS_OF,
     configuration: RunConfiguration | None = None,
     contract_version: str = CANONICAL_OUTPUT_CONTRACT_VERSION,
-    setup_definition_hash: str = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61",
+    setup_definition_hash: str = SETUP_DEFINITION_HASH,
     code_revision_dirty: bool = False,
     calendar_version: str | None = "nyse-v1",
     tzdata_version: str | None = TZDATA_RELEASE,
+    calculation_run_id: str = "run-original",
 ) -> RunRecord:
     configuration = _configuration() if configuration is None else configuration
     manifest = make_calculation_run_manifest(
@@ -243,7 +249,7 @@ def _record(
     return make_run_record(
         manifest=manifest,
         execution=RunExecution(
-            calculation_run_id="run-original",
+            calculation_run_id=calculation_run_id,
             started_at=datetime(2026, 8, 28, 20, 6, tzinfo=UTC),
             finished_at=None,
         ),
@@ -716,6 +722,166 @@ def test_a_contract_violation_during_evaluation_is_non_reproducible_not_a_crash(
     outcome = _replay(record, archive, setup)
     assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
     assert any("valid" in problem for problem in outcome.problems)
+
+
+# --- the result attached to its record (#30) -------------------------------------------------
+
+
+def test_attaching_the_result_finishes_the_draft_record(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 1: the draft gains the result hash and the finish instant, nothing else."""
+    draft = _record(dataset)
+    attached = attach_result(draft, original, setup, finished_at=FINISHED_AT)
+    record = attached.record
+    assert record.result_hash == attached.result_hash == BASELINE_RESULT_HASH
+    execution = record.execution
+    assert (execution.calculation_run_id, execution.started_at, execution.finished_at) == (
+        "run-original",
+        datetime(2026, 8, 28, 20, 6, tzinfo=UTC),
+        datetime(2026, 8, 28, 20, 7, tzinfo=UTC),
+    )
+    assert (record.manifest, record.configuration) == (draft.manifest, draft.configuration)
+    assert attached.result is original and attached.setup is setup
+    expected: dict[str, Any] = run_record_document(draft)
+    expected["execution"]["finished_at"] = "2026-08-28T20:07:00.000000Z"
+    expected["result_hash"] = BASELINE_RESULT_HASH
+    assert run_record_document(record) == expected
+
+
+def test_an_attach_may_finish_at_the_start_but_not_before_it(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 2: `make_run_record`'s rule, reached through the attach; the draft starts
+    at 2026-08-28T20:06Z."""
+    draft = _record(dataset)
+    started_at = datetime(2026, 8, 28, 20, 6, tzinfo=UTC)
+    with pytest.raises(RecordError, match="finished_at must not precede started_at"):
+        attach_result(draft, original, setup, finished_at=started_at - timedelta(microseconds=1))
+    attached = attach_result(draft, original, setup, finished_at=started_at)
+    assert attached.record.execution.finished_at == started_at
+    # utc-v1: 22:07 at +02:00 enters as the same instant, 20:07Z, normalised to UTC
+    local = datetime(2026, 8, 28, 22, 7, tzinfo=timezone(timedelta(hours=2)))
+    execution = attach_result(draft, original, setup, finished_at=local).record.execution
+    assert execution.finished_at == datetime(2026, 8, 28, 20, 7, tzinfo=UTC)
+    assert execution.finished_at is not None and execution.finished_at.tzinfo is UTC
+
+
+def test_attaching_a_result_of_another_run_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 3, relation 1: a pin of the text `persist_run` raised behind PostgreSQL."""
+    other = _record(dataset, calculation_run_id="run-other")
+    with pytest.raises(ContractError, match="run-other"):
+        attach_result(other, original, setup, finished_at=FINISHED_AT)
+
+
+def test_attaching_under_another_setup_file_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 4, relation 2, never exercised before: the text names the setup as
+    id/version."""
+    other = replace(setup, setup_version="v2")
+    with pytest.raises(ContractError, match="base_reclaim/v2"):
+        attach_result(_record(dataset), original, other, finished_at=FINISHED_AT)
+
+
+def test_attaching_a_result_of_another_dataset_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 5, relation 3, never exercised before."""
+    other = replace(original, snapshot=replace(original.snapshot, dataset_manifest_hash="0" * 64))
+    with pytest.raises(ContractError, match="0" * 64):
+        attach_result(_record(dataset), other, setup, finished_at=FINISHED_AT)
+
+
+@pytest.mark.parametrize(
+    ("setup_id", "setup_version", "definition_hash", "named"),
+    [
+        ("other_setup", "v1", SETUP_DEFINITION_HASH, "other_setup"),
+        ("base_reclaim", "v2", SETUP_DEFINITION_HASH, "v2"),
+        ("base_reclaim", "v1", "0" * 64, "0" * 64),
+    ],
+    ids=["setup_id", "setup_version", "setup_definition_hash"],
+)
+def test_attaching_a_result_evaluated_under_another_setup_is_refused(
+    original: EvaluationResult,
+    dataset: DatasetManifest,
+    setup: SetupDefinition,
+    setup_id: str,
+    setup_version: str,
+    definition_hash: str,
+    named: str,
+) -> None:
+    """Issue #30 case 6, relation 4, a pin: the record and the setup name
+    base_reclaim/v1/ffaaf7a9…, the result's snapshot names another."""
+    snapshot = replace(
+        original.snapshot,
+        setup_id=setup_id,
+        setup_version=setup_version,
+        setup_definition_hash=definition_hash,
+    )
+    with pytest.raises(ContractError, match=named):
+        attach_result(
+            _record(dataset), replace(original, snapshot=snapshot), setup, finished_at=FINISHED_AT
+        )
+
+
+def test_attaching_a_result_frozen_at_another_daily_cutoff_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 7, relation 5, a pin: the record's snapshot_as_of is 2026-08-27T20:05Z, the
+    result claims the day before."""
+    snapshot = replace(original.snapshot, as_of=datetime(2026, 8, 26, 20, 5, tzinfo=UTC))
+    with pytest.raises(ContractError, match="2026-08-26T20:05"):
+        attach_result(
+            _record(dataset), replace(original, snapshot=snapshot), setup, finished_at=FINISHED_AT
+        )
+
+
+def test_attaching_a_result_reclaimed_at_another_cutoff_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 8, relation 6, a pin: the record's as_of is 2026-08-28T20:05Z, the result's
+    stage 6 claims an hour earlier."""
+    assert original.reclaim is not None
+    reclaim = replace(original.reclaim, as_of=datetime(2026, 8, 28, 19, 5, tzinfo=UTC))
+    with pytest.raises(ContractError, match="2026-08-28T19:05"):
+        attach_result(
+            _record(dataset), replace(original, reclaim=reclaim), setup, finished_at=FINISHED_AT
+        )
+
+
+def test_attaching_needs_a_stage_6_part_exactly_when_the_record_names_one(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 9, N1, new: a stage-6 record with a daily-only result, and a daily-only
+    record with the stage-6 result, refused before the stage-6 cutoffs (the 28th and the 27th)
+    are compared."""
+    stripped = replace(original, reclaim=None)
+    with pytest.raises(
+        ContractError, match="the record's configuration names a stage-6 run, the result has none"
+    ):
+        attach_result(_record(dataset), stripped, setup, finished_at=FINISHED_AT)
+    daily_record = _record(dataset, configuration=_configuration(reclaim=None), as_of=DAILY_AS_OF)
+    with pytest.raises(
+        ContractError, match="the record is daily-only, the result carries a stage-6 evaluation"
+    ):
+        attach_result(daily_record, original, setup, finished_at=FINISHED_AT)
+
+
+def test_attaching_to_a_record_naming_another_result_hash_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #30 case 10, relation 7, never exercised before: a record that names a hash must name
+    this result's."""
+    with pytest.raises(ContractError, match="a" * 64):
+        attach_result(
+            _record(dataset, result_hash="a" * 64), original, setup, finished_at=FINISHED_AT
+        )
+    draft = _record(dataset, result_hash=BASELINE_RESULT_HASH)
+    attached = attach_result(draft, original, setup, finished_at=FINISHED_AT)
+    assert attached.record.result_hash == BASELINE_RESULT_HASH
 
 
 # --- the #12 review findings ---------------------------------------------------------------

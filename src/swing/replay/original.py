@@ -14,11 +14,13 @@ retained object is read and parsed once under its own content hash, keyed by (ki
 so two revisions listed under one ref both count (issue #12). The caller's run identity must
 name the record's dataset manifest. The code and lock identity of the current checkout are
 compared when the caller supplies them and reported beside the result, never inside it; a
-record made from a dirty tree matches no revision.
+record made from a dirty tree matches no revision. `attach_result` attaches the original run's
+result to its draft record before `persist_run` stores the run (#30).
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from typing import Final, assert_never, final
 
@@ -33,7 +35,13 @@ from swing.calculation.session_calendar import (
     session_windows,
 )
 from swing.calculation.setup import SetupDefinition
-from swing.calculation.timebase import TIME_POLICY_VERSION, TimePolicyError, tzdata_version
+from swing.calculation.timebase import (
+    TIME_POLICY_VERSION,
+    TimePolicyError,
+    canonical_instant_text,
+    to_utc_instant,
+    tzdata_version,
+)
 from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
@@ -53,7 +61,7 @@ from swing.ingestion.market_data import (
     parse_instrument_file,
     parse_sector_membership_file,
 )
-from swing.replay.record import RunRecord
+from swing.replay.record import RunRecord, make_run_record
 
 CALENDAR: Final = "calendar"
 CORPORATE_ACTIONS: Final = "corporate actions"
@@ -285,6 +293,100 @@ def evaluate_recorded_inputs(
             run=run,
         )
     return EvaluationResult(snapshot=snapshot, reclaim=reclaim)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class AttachedRun:
+    """A finished record with the result and the setup it was checked against, and the result
+    hash: what `attach_result` returns and `persist_run` stores; never serialised."""
+
+    record: RunRecord
+    result: EvaluationResult
+    setup: SetupDefinition
+    result_hash: str
+
+
+def attach_result(
+    record: RunRecord, result: EvaluationResult, setup: SetupDefinition, *, finished_at: datetime
+) -> AttachedRun:
+    """Attach a result to the draft record it was evaluated under and finish the record.
+
+    The record, the result and the setup must describe one run, refused before any storage
+    (review finding A1-1 of #5): one run id, the record's setup and dataset, its daily cutoff, a
+    stage-6 part exactly when the record names one (#30) at its stage-6 cutoff, and this
+    result's hash when the record already names one. Each mismatch is a `ContractError`. The
+    record is then finished through `make_run_record` with the result hash and `finished_at` in
+    UTC, so a finish before the start is a `RecordError`; a naive `finished_at` is a
+    `TimePolicyError` (utc-v1), raised before the record is built.
+    """
+    run_id = record.execution.calculation_run_id
+    ids = {result.snapshot.calculation_run_id}
+    if result.reclaim is not None:
+        ids.add(result.reclaim.calculation_run_id)
+    if ids != {run_id}:
+        raise ContractError(
+            f"the record names run {run_id}, the result was evaluated as {sorted(ids)}"
+        )
+    manifest = record.manifest
+    if (setup.setup_id, setup.setup_version, setup.definition_hash) != (
+        manifest.setup_id,
+        manifest.setup_version,
+        manifest.setup_definition_hash,
+    ):
+        raise ContractError(
+            f"the setup {setup.setup_id}/{setup.setup_version} ({setup.definition_hash}) is not "
+            f"the record's {manifest.setup_id}/{manifest.setup_version} "
+            f"({manifest.setup_definition_hash})"
+        )
+    if result.snapshot.dataset_manifest_hash != manifest.dataset_manifest_hash:
+        raise ContractError(
+            f"the result was evaluated on the dataset {result.snapshot.dataset_manifest_hash}, "
+            f"the record names {manifest.dataset_manifest_hash}"
+        )
+    snapshot = result.snapshot
+    if (snapshot.setup_id, snapshot.setup_version, snapshot.setup_definition_hash) != (
+        manifest.setup_id,
+        manifest.setup_version,
+        manifest.setup_definition_hash,
+    ):
+        raise ContractError(
+            f"the result was evaluated under the setup {snapshot.setup_id}/"
+            f"{snapshot.setup_version} ({snapshot.setup_definition_hash}), the record names "
+            f"{manifest.setup_id}/{manifest.setup_version} ({manifest.setup_definition_hash})"
+        )
+    daily_cutoff = to_utc_instant(snapshot.as_of)
+    snapshot_as_of = to_utc_instant(record.configuration.snapshot_as_of)
+    if daily_cutoff != snapshot_as_of:
+        raise ContractError(
+            f"the result's daily cutoff {canonical_instant_text(daily_cutoff)} is not the "
+            f"record's snapshot_as_of {canonical_instant_text(snapshot_as_of)}"
+        )
+    if record.configuration.reclaim is not None and result.reclaim is None:
+        raise ContractError("the record's configuration names a stage-6 run, the result has none")
+    if record.configuration.reclaim is None and result.reclaim is not None:
+        raise ContractError("the record is daily-only, the result carries a stage-6 evaluation")
+    if result.reclaim is not None:
+        reclaim_cutoff = to_utc_instant(result.reclaim.as_of)
+        if reclaim_cutoff != to_utc_instant(manifest.as_of):
+            raise ContractError(
+                f"the result's stage-6 cutoff {canonical_instant_text(reclaim_cutoff)} is not "
+                f"the record's as_of {canonical_instant_text(manifest.as_of)}"
+            )
+    result_hash = canonical_result_hash(result)
+    if record.result_hash is not None and record.result_hash != result_hash:
+        raise ContractError(
+            f"the record's result_hash {record.result_hash} is not the result's canonical hash "
+            f"{result_hash}"
+        )
+    finished = make_run_record(
+        manifest=manifest,
+        execution=replace(record.execution, finished_at=to_utc_instant(finished_at)),
+        configuration=record.configuration,
+        dataset_manifest=record.dataset_manifest,
+        result_hash=result_hash,
+    )
+    return AttachedRun(record=finished, result=result, setup=setup, result_hash=result_hash)
 
 
 def replay_original_run(

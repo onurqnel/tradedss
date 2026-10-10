@@ -8,6 +8,13 @@ stage, one `reclaim_evaluation` per watchlist row with its finality from
 `finality.stage6_finality`, the signal events, and the canonical result and run-record documents.
 Values and thresholds live in the stored canonical document; no `feature_value` row is written.
 
+The run arrives as `swing.replay.original.attach_result` returns it (#30): the record, the
+result and the setup were checked there to describe one run, and the record was finished. The
+refusals left here are storage's own: a setup version known under another definition hash, a
+stage-6 triple outside the finality table, a closing revision that is not exactly one stored
+row, an event row gone between its insert and its read-back (a concurrent delete), and a
+stored document that does not re-hash.
+
 A signal event is content addressed by its idempotency key (#4): a key already stored keeps its
 first run and trigger, nothing is compared, and both the stored triggering revision and this
 run's observation are reported, because a corrected revision may move the trigger under the
@@ -26,23 +33,18 @@ from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from swing.calculation.contracts import (
-    ContractError,
     bar_logical_key_text,
     calculation_run_manifest_document,
     canonical_json_bytes,
     make_setup_version,
     sha256_hex,
 )
-from swing.calculation.result import canonical_result_document, canonical_result_hash
-from swing.calculation.setup import SetupDefinition
-from swing.calculation.timebase import (
-    canonical_instant_text,
-    to_optional_utc_instant,
-    to_utc_instant,
-)
-from swing.calculation.types import EvaluationResult, SignalEvent
+from swing.calculation.result import canonical_result_document
+from swing.calculation.timebase import to_optional_utc_instant, to_utc_instant
+from swing.calculation.types import SignalEvent
 from swing.infrastructure.database import StoredRecordConflict, ensure_setup_version
 from swing.infrastructure.finality import stage6_finality
+from swing.replay.original import AttachedRun
 from swing.replay.record import RunRecord, run_record_document
 
 
@@ -70,16 +72,10 @@ class StoredRun:
     events: tuple[StoredEvent, ...]
 
 
-def persist_run(
-    connection: Connection[tuple[Any, ...]],
-    *,
-    record: RunRecord,
-    result: EvaluationResult,
-    setup: SetupDefinition,
-) -> StoredRun:
-    """Store one run's results in one transaction; a refused or failed write leaves no row."""
+def persist_run(connection: Connection[tuple[Any, ...]], *, run: AttachedRun) -> StoredRun:
+    """Store one attached run in one transaction; a refused or failed write leaves no row."""
+    record, result, setup, result_hash = run.record, run.result, run.setup, run.result_hash
     run_id = record.execution.calculation_run_id
-    result_hash = _checked_result_hash(record, result, setup)
     snapshot = result.snapshot
     reclaim = result.reclaim
     finality = (
@@ -204,68 +200,6 @@ def persist_run(
                 f"the stored result document of run {run_id} does not re-hash to {result_hash}"
             )
     return StoredRun(calculation_run_id=run_id, finality=finality, events=events)
-
-
-def _checked_result_hash(
-    record: RunRecord, result: EvaluationResult, setup: SetupDefinition
-) -> str:
-    """The record, the result and the setup must describe one run; refused before any write."""
-    run_id = record.execution.calculation_run_id
-    ids = {result.snapshot.calculation_run_id}
-    if result.reclaim is not None:
-        ids.add(result.reclaim.calculation_run_id)
-    if ids != {run_id}:
-        raise ContractError(
-            f"the record names run {run_id}, the result was evaluated as {sorted(ids)}"
-        )
-    manifest = record.manifest
-    if (setup.setup_id, setup.setup_version, setup.definition_hash) != (
-        manifest.setup_id,
-        manifest.setup_version,
-        manifest.setup_definition_hash,
-    ):
-        raise ContractError(
-            f"the setup {setup.setup_id}/{setup.setup_version} ({setup.definition_hash}) is not "
-            f"the record's {manifest.setup_id}/{manifest.setup_version} "
-            f"({manifest.setup_definition_hash})"
-        )
-    if result.snapshot.dataset_manifest_hash != manifest.dataset_manifest_hash:
-        raise ContractError(
-            f"the result was evaluated on the dataset {result.snapshot.dataset_manifest_hash}, "
-            f"the record names {manifest.dataset_manifest_hash}"
-        )
-    snapshot = result.snapshot
-    if (snapshot.setup_id, snapshot.setup_version, snapshot.setup_definition_hash) != (
-        manifest.setup_id,
-        manifest.setup_version,
-        manifest.setup_definition_hash,
-    ):
-        raise ContractError(
-            f"the result was evaluated under the setup {snapshot.setup_id}/"
-            f"{snapshot.setup_version} ({snapshot.setup_definition_hash}), the record names "
-            f"{manifest.setup_id}/{manifest.setup_version} ({manifest.setup_definition_hash})"
-        )
-    daily_cutoff = to_utc_instant(snapshot.as_of)
-    snapshot_as_of = to_utc_instant(record.configuration.snapshot_as_of)
-    if daily_cutoff != snapshot_as_of:
-        raise ContractError(
-            f"the result's daily cutoff {canonical_instant_text(daily_cutoff)} is not the "
-            f"record's snapshot_as_of {canonical_instant_text(snapshot_as_of)}"
-        )
-    if result.reclaim is not None:
-        reclaim_cutoff = to_utc_instant(result.reclaim.as_of)
-        if reclaim_cutoff != to_utc_instant(manifest.as_of):
-            raise ContractError(
-                f"the result's stage-6 cutoff {canonical_instant_text(reclaim_cutoff)} is not "
-                f"the record's as_of {canonical_instant_text(manifest.as_of)}"
-            )
-    result_hash = canonical_result_hash(result)
-    if record.result_hash != result_hash:
-        raise ContractError(
-            f"the record's result_hash {record.result_hash} is not the result's canonical hash "
-            f"{result_hash}"
-        )
-    return result_hash
 
 
 def _insert_run(

@@ -5,6 +5,8 @@ the execution metadata kept apart, the hashed run configuration, the dataset man
 and the original result hash. `original.py` resolves every retained input by content hash,
 re-derives the sessions from the recorded calendar (#7), runs `evaluate_daily` and
 `evaluate_reclaim` at the recorded cutoffs and reports
-`reproduced`, `diverged`, `unverified`, `non_reproducible` or `incompatible`. `comparison.py`
+`reproduced`, `diverged`, `unverified`, `non_reproducible` or `incompatible`; its
+`attach_result` checks that an original run's record, result and setup describe one run and
+finishes the record before `persist_run` stores it (#30). `comparison.py`
 lists the differences between two canonical result documents for `swing verify` (#5).
 """

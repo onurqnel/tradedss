@@ -247,9 +247,19 @@ The files and what each pins (a file can appear under more than one bullet):
   basis record rules, a deeply nested and a non-UTF-8 record file, a dirty
   current checkout matching nothing; the resolved inputs handed back for the
   report, a run id holding the setup-instance separator and a record holding
-  a text that is not valid Unicode). Expected values are the fixture's
+  a text that is not valid Unicode; since #30, without a database, the result
+  attached to its draft record by `attach_result`: the record finished with
+  the baseline hash and the finish instant, a finish before the start refused
+  and one at the start accepted, a finish with an offset normalised to UTC, a record
+  of another run, another setup file, a result of another dataset, setup,
+  daily cutoff or stage-6 cutoff, a stage-6 part missing from a stage-6 run or
+  carried into a daily-only one, and a record naming another result hash, each
+  refused before any storage). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
-  2026-09-13 worklog, and the baseline hash. That hash is the one expected
+  2026-09-13 worklog; for #30, the case literal each refusal must name, in the
+  texts `persist_run` raised before (measured on the unchanged tree, worklog
+  entry `2026-10-10-issue-30-attach-result.md`), and the two stage-6 texts the
+  owner chose; and the baseline hash. That hash is the one expected
   value the engine itself produced, a regression pin: a new
   `BASELINE_RESULT_HASH` literal is accepted only in its own change, apart
   from the code that moves it, and only after the owner has reviewed the
@@ -294,10 +304,11 @@ The files and what each pins (a file can appear under more than one bullet):
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
   reason vocabularies (since #35 those of 0009, with 0008's, 0007's and 0005's
   funnel lists as the superseded ones), the status rules of both evaluation
-  tables, the fixture run stored whole and re-hashing to the baseline hash through the
-  database, one event per key with both triggers reported, a failure leaving
-  no row, the approval rule, and a result of another run, setup, daily cutoff
-  or stage-6 cutoff refused before any write), `test_reporting.py` (hand-built
+  tables, the attached fixture run stored whole and re-hashing to the baseline
+  hash through the database, one event per key with both triggers reported, a
+  failure leaving no row and the approval rule; since #30 a result of another
+  run, setup, daily cutoff or stage-6 cutoff is refused by `attach_result`,
+  before storage, in `test_replay.py`), `test_reporting.py` (hand-built
   snapshots: byte-identical renders, escaping, a claim that never reaches a
   computed cell, the four outcome headlines and the undecided instruments
   behind them, the instruments beyond the row limit, provenance on every

@@ -46,7 +46,6 @@ from swing.calculation.contracts import (
 from swing.calculation.funnel import RunIdentity
 from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
 from swing.calculation.reclaim import STAGE6_TRIPLES
-from swing.calculation.result import canonical_result_hash
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
     EvaluationResult,
@@ -69,7 +68,7 @@ from swing.infrastructure.results import persist_run
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import ingest_dataset, load_manifest
-from swing.replay.original import evaluate_recorded_inputs, resolve_recorded_inputs
+from swing.replay.original import attach_result, evaluate_recorded_inputs, resolve_recorded_inputs
 from swing.replay.record import (
     ReclaimConfiguration,
     RunConfiguration,
@@ -86,6 +85,8 @@ SCHEMA_DIR = ROOT / "schemas"
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
+# the hand instant every fixture run is attached at, two seconds after `_record`'s start
+FINISHED_AT = datetime(2026, 9, 13, 12, 0, 2, tzinfo=UTC)
 # the fixture event of SYN-A1, `sha256sum` over its 329 canonical bytes (test_reclaim.py)
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
 # the definition hash of setups/base_reclaim_v1.json, pinned in test_setup_definition.py
@@ -716,7 +717,8 @@ def fixture_database(
     yield _Fixture(settings=module_database, archive=archive, setup=setup)
 
 
-def _record(run_id: str, *, result_hash: str | None) -> RunRecord:
+def _record(run_id: str) -> RunRecord:
+    """The draft record of `run_id`: started at a hand instant, not finished, no result hash."""
     dataset = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR).manifest
     configuration = RunConfiguration(
         snapshot_as_of=DAILY_AS_OF,
@@ -751,16 +753,17 @@ def _record(run_id: str, *, result_hash: str | None) -> RunRecord:
         execution=RunExecution(
             calculation_run_id=run_id,
             started_at=datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
-            finished_at=datetime(2026, 9, 13, 12, 0, 2, tzinfo=UTC),
+            finished_at=None,
         ),
         configuration=configuration,
         dataset_manifest=dataset,
-        result_hash=result_hash,
+        result_hash=None,
     )
 
 
 def _evaluate(fixture: _Fixture, run_id: str) -> tuple[RunRecord, EvaluationResult]:
-    draft = _record(run_id, result_hash=None)
+    """The draft record of `run_id` and the result evaluated under it."""
+    draft = _record(run_id)
     inputs = resolve_recorded_inputs(draft, read_object=fixture.archive.read)
     result = evaluate_recorded_inputs(
         inputs,
@@ -772,7 +775,7 @@ def _evaluate(fixture: _Fixture, run_id: str) -> tuple[RunRecord, EvaluationResu
             created_at=draft.execution.started_at,
         ),
     )
-    return _record(run_id, result_hash=canonical_result_hash(result)), result
+    return draft, result
 
 
 def _count(connection: Connection[tuple[Any, ...]], sql: str, *params: object) -> int:
@@ -789,8 +792,9 @@ def _plain_hash(document: object) -> str:
 @pytest.fixture(scope="module")
 def first_run(fixture_database: _Fixture) -> str:
     record, result = _evaluate(fixture_database, "run-first")
+    attached = attach_result(record, result, fixture_database.setup, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
-        persist_run(connection, record=record, result=result, setup=fixture_database.setup)
+        persist_run(connection, run=attached)
     return "run-first"
 
 
@@ -809,7 +813,8 @@ def test_the_fixture_run_is_stored_whole_and_its_document_re_hashes(
             (first_run,),
         ).fetchone()
         assert document is not None and _plain_hash(document[0]) == BASELINE_RESULT_HASH
-        # the execution clocks are the hand instants of _record(), never the database's now()
+        # the execution clocks are the hand instants of _record() and the attach, never the
+        # database's now()
         assert connection.execute(
             "SELECT started_at, finished_at FROM calculation_run WHERE calculation_run_id = %s",
             (first_run,),
@@ -862,8 +867,9 @@ def test_a_second_run_under_another_id_keeps_the_one_event_its_first_run_recorde
     fixture_database: _Fixture, first_run: str
 ) -> None:
     record, result = _evaluate(fixture_database, "run-second")
+    attached = attach_result(record, result, fixture_database.setup, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
-        stored = persist_run(connection, record=record, result=result, setup=fixture_database.setup)
+        stored = persist_run(connection, run=attached)
         assert _count(connection, "SELECT count(*) FROM signal_event") == 1
     assert stored.calculation_run_id == "run-second"
     [event] = stored.events
@@ -900,10 +906,10 @@ def test_a_later_observation_with_another_trigger_reports_both_revisions(
             ),
         )
         moved_result = replace(result, reclaim=reclaim)
-        moved_record = replace(record, result_hash=canonical_result_hash(moved_result))
-        stored = persist_run(
-            connection, record=moved_record, result=moved_result, setup=fixture_database.setup
+        attached = attach_result(
+            record, moved_result, fixture_database.setup, finished_at=FINISHED_AT
         )
+        stored = persist_run(connection, run=attached)
     [stored_event] = stored.events
     assert stored_event.recorded_by_run == first_run
     assert stored_event.observed_bar_revision_id == earlier[0]
@@ -926,12 +932,10 @@ def test_a_failure_mid_way_leaves_no_row_of_the_run(
         ),
     )
     broken = replace(result, reclaim=reclaim)
-    broken_record = replace(record, result_hash=canonical_result_hash(broken))
+    attached = attach_result(record, broken, fixture_database.setup, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
         with pytest.raises(StoredRecordConflict, match="SYN-A1"):
-            persist_run(
-                connection, record=broken_record, result=broken, setup=fixture_database.setup
-            )
+            persist_run(connection, run=attached)
         for table in (
             "calculation_run",
             "setup_instance",
@@ -954,8 +958,9 @@ def test_an_approval_set_in_place_is_accepted_and_a_changed_definition_is_a_conf
         approved_by="owner",
         approved_at=datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
     )
+    attached = attach_result(record, result, approved, finished_at=FINISHED_AT)
     with connect(fixture_database.settings) as connection:
-        persist_run(connection, record=record, result=result, setup=approved)
+        persist_run(connection, run=attached)
         stored = connection.execute(
             "SELECT definition_hash, approved_by FROM setup_version WHERE setup_id = "
             "'base_reclaim' AND setup_version = 'v1'"
@@ -973,90 +978,3 @@ def test_an_approval_set_in_place_is_accepted_and_a_changed_definition_is_a_conf
         with pytest.raises(StoredRecordConflict, match="definition_hash"):
             with connection.transaction():
                 ensure_setup_version(connection, changed)
-
-
-@pytest.mark.postgres
-def test_a_record_and_a_result_of_different_runs_are_refused_before_any_write(
-    fixture_database: _Fixture, first_run: str
-) -> None:
-    record, result = _evaluate(fixture_database, "run-mismatch")
-    other = replace(record, execution=replace(record.execution, calculation_run_id="run-other"))
-    with connect(fixture_database.settings) as connection:
-        with pytest.raises(ContractError, match="run-other"):
-            persist_run(connection, record=other, result=result, setup=fixture_database.setup)
-        rows = _count(
-            connection,
-            "SELECT count(*) FROM calculation_run WHERE calculation_run_id IN "
-            "('run-mismatch', 'run-other')",
-        )
-        assert rows == 0
-
-
-def _refused_before_any_write(
-    fixture: _Fixture, record: RunRecord, result: EvaluationResult, match: str
-) -> None:
-    """The record is rebuilt around the result's hash, so only the named mismatch is left."""
-    rebuilt = replace(record, result_hash=canonical_result_hash(result))
-    run_id = record.execution.calculation_run_id
-    with connect(fixture.settings) as connection:
-        with pytest.raises(ContractError, match=match):
-            persist_run(connection, record=rebuilt, result=result, setup=fixture.setup)
-        for table in ("calculation_run", "setup_instance", "funnel_evaluation"):
-            count = _count(
-                connection, f"SELECT count(*) FROM {table} WHERE calculation_run_id = %s", run_id
-            )
-            assert (table, count) == (table, 0)
-
-
-@pytest.mark.postgres
-@pytest.mark.parametrize(
-    ("setup_id", "setup_version", "definition_hash", "foreign"),
-    [
-        ("other_setup", "v1", SETUP_DEFINITION_HASH, "other_setup"),
-        ("base_reclaim", "v2", SETUP_DEFINITION_HASH, "v2"),
-        ("base_reclaim", "v1", "0" * 64, "0" * 64),
-    ],
-    ids=["setup_id", "setup_version", "setup_definition_hash"],
-)
-def test_a_result_evaluated_under_another_setup_is_refused_before_any_write(
-    fixture_database: _Fixture,
-    first_run: str,
-    setup_id: str,
-    setup_version: str,
-    definition_hash: str,
-    foreign: str,
-) -> None:
-    """The record and the setup name base_reclaim/v1/ffaaf7a9…; the result names another."""
-    record, result = _evaluate(fixture_database, "run-foreign-setup")
-    snapshot = replace(
-        result.snapshot,
-        setup_id=setup_id,
-        setup_version=setup_version,
-        setup_definition_hash=definition_hash,
-    )
-    _refused_before_any_write(fixture_database, record, replace(result, snapshot=snapshot), foreign)
-
-
-@pytest.mark.postgres
-def test_a_result_frozen_at_another_daily_cutoff_is_refused_before_any_write(
-    fixture_database: _Fixture, first_run: str
-) -> None:
-    """The record's snapshot_as_of is 2026-08-27T20:05Z; the result claims the day before."""
-    record, result = _evaluate(fixture_database, "run-daily-cutoff")
-    snapshot = replace(result.snapshot, as_of=datetime(2026, 8, 26, 20, 5, tzinfo=UTC))
-    _refused_before_any_write(
-        fixture_database, record, replace(result, snapshot=snapshot), "2026-08-26T20:05"
-    )
-
-
-@pytest.mark.postgres
-def test_a_result_reclaimed_at_another_cutoff_is_refused_before_any_write(
-    fixture_database: _Fixture, first_run: str
-) -> None:
-    """The record's as_of is 2026-08-28T20:05Z; the result's stage 6 claims an hour earlier."""
-    record, result = _evaluate(fixture_database, "run-reclaim-cutoff")
-    assert result.reclaim is not None
-    reclaim = replace(result.reclaim, as_of=datetime(2026, 8, 28, 19, 5, tzinfo=UTC))
-    _refused_before_any_write(
-        fixture_database, record, replace(result, reclaim=reclaim), "2026-08-28T19:05"
-    )

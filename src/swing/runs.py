@@ -10,13 +10,14 @@ uses (`resolve_recorded_inputs` and `evaluate_recorded_inputs`, ADR issue #4); i
 verifies the corporate-action file against the hash the manifest declares and archives both
 (issue #7: the calendar's bytes replace the fixture's session list; the manifest records the
 calendar version and the packaged tzdata release), ingests the dataset, freezes the run record,
-evaluates, stores the run in one transaction and only then swaps the artifact set into place; a
-write failure after the commit names the stored run. `run_replay` reads no database: the run
-record, the setup file (by default the `setup.json` the run froze beside its `run.json`) and the
-raw archive are its evidence, and it writes its set in every status. `run_verify` compares the
-canonical results of two sets, path by path. An untrusted text the commands print (a run id, a
-directory name, a replay problem, a difference path) passes `printable_text` first, so it can
-neither move the terminal nor fail to encode.
+evaluates, attaches the result to the record (`attach_result` checks that the two and the setup
+describe one run and finishes the record, #30), stores the run in one transaction and only then
+swaps the artifact set into place; a write failure after the commit names the stored run.
+`run_replay` reads no database: the run record, the setup file (by default the `setup.json` the
+run froze beside its `run.json`) and the raw archive are its evidence, and it writes its set in
+every status. `run_verify` compares the canonical results of two sets, path by path. An
+untrusted text the commands print (a run id, a directory name, a replay problem, a difference
+path) passes `printable_text` first, so it can neither move the terminal nor fail to encode.
 """
 
 import hashlib
@@ -65,6 +66,7 @@ from swing.replay.original import (
     EvidenceError,
     RecordedInputs,
     ReplayStatus,
+    attach_result,
     evaluate_recorded_inputs,
     replay_original_run,
     resolve_recorded_inputs,
@@ -277,18 +279,9 @@ def _demo(
                 created_at=started_at,
             ),
         )
-        record = make_run_record(
-            manifest=run_manifest,
-            execution=RunExecution(
-                calculation_run_id=run_id,
-                started_at=started_at,
-                finished_at=to_utc_instant(context.clock()),
-            ),
-            configuration=configuration,
-            dataset_manifest=dataset,
-            result_hash=result_hash,
-        )
-        stored = persist_run(connection, record=record, result=result, setup=setup)
+        attached = attach_result(draft, result, setup, finished_at=context.clock())
+        record = attached.record
+        stored = persist_run(connection, run=attached)
     # the run is committed from here on; a failure names it rather than hiding it
     try:
         provenance = Provenance(
