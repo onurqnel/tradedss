@@ -278,6 +278,12 @@ last one. Scratch paths are `<scratch>`.
 | review 2: the fact-check agent over the logs above (read-only) | – | 5 points, corrected in this entry |
 | after the review-2 edits (the seam's docstring, the README re-flow, this entry): `make … check`; `make … LOAD_ENV=: test`; `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 900`); `swing_test_%` counted; `uv … lock --check --offline`; `git diff --check` | 0; 0; 0; 0; 0; 0 | `All checks passed!`, `210 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; `941 passed, 99 skipped in 31.32s`; `1040 passed in 102.17s (0:01:42)`; `0`; `Resolved 34 packages in 0.45ms`; no output |
 | after this entry's last edit, these two rows included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; the issue's `runs.py` grep; `grep -rn "import _" tests --include='*.py'`; `grep -n make_run_record docs/*.md docs/design/*.md`; `git diff HEAD \| grep -c 'ponytail:'` | 0; 0; 1; 1; 1; 0; 1 | the same four lines; no output; nothing printed (the two sides differ); no output; no output; the five ADR lines only; `0` |
+| part B: `git fetch origin`; `git rev-parse HEAD origin/main` | 0; 0 | both `2595114` |
+| part B: `git commit` of the code, the tests and the test README (`c4ec4dc`); `git commit` of this entry and its row (`211c626`); `git status --short` | 0; 0; 0 | clean after both |
+| part B: `git push origin main`; `gh run list --branch main` until the run for `211c626` appears; `gh run watch 38096591366 --exit-status`; `gh run view … --json status,conclusion,headSha`; `gh run view … --log` | 0; 0; 0; 0; 0 | `2595114..211c626`; run 38096591366; `completed`, `success`, `211c626…`; the result lines `All checks passed!`, `210 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`, `941 passed, 99 skipped in 55.42s` |
+| part B: the hygiene grep over the summary comment; `gh repo view --json visibility`; `gh issue close 31 --reason completed --comment …`; `gh issue view 31 --json state,stateReason,closedAt,comments` | 1; 0; 0; 0 | nothing found; `PRIVATE`; closed; `CLOSED`, `COMPLETED`, `2026-10-10T23:55:48Z`, comment `issuecomment-6103512736` |
+| part B: the M2-16 row of `docs/design/06-mvp-scope.md` set to `closed` (Blocked-by `#30` kept); `wc -c` | –; 0 | M2-17 (#32) is the next open row; 14,557 characters |
+| after the close-out edit of this entry: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the same four lines; no output; nothing printed |
 
 ## Not done
 
@@ -315,6 +321,8 @@ last one. Scratch paths are `<scratch>`.
   that record the search.
 - **`docs/agents/issue-tracker.md`**, which the code-review skill looks for, does not exist.
   The tracker is GitHub through `gh`, as `/work-issue` says (unchanged practice).
-- **The owner's steps**: the built-in `/code-review`, the commit, the push and its CI run,
-  closing #31, and closing the M2-16 row of `06-mvp-scope.md`. Under the root rule, a commit,
-  push or issue edit happens only on the owner's ask.
+- **The owner's steps** ran on the owner's yes in part A's round of the review prompt: the
+  built-in `/code-review` (review 2 above), the two commits `c4ec4dc` and `211c626`, the push
+  and CI run 38096591366, the close of #31 (comment `issuecomment-6103512736`) and the M2-16
+  row set to `closed`. The commit that records this close-out, and its CI run, are recorded in
+  the C1 entry that follows and in the project-state memory.
