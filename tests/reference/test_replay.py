@@ -87,7 +87,9 @@ FIXTURE_DIR = ROOT / "fixtures" / "demo"
 SCHEMA_DIR = ROOT / "schemas"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
-# the instant the #30 cases attach a result at: one minute after `_record`'s started_at
+# the instant `_record`'s draft starts at, and the instant the #30 cases attach a result at,
+# one minute later
+STARTED_AT = datetime(2026, 8, 28, 20, 6, tzinfo=UTC)
 FINISHED_AT = datetime(2026, 8, 28, 20, 7, tzinfo=UTC)
 # the definition hash of setups/base_reclaim_v1.json, pinned in test_setup_definition.py
 SETUP_DEFINITION_HASH = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
@@ -250,7 +252,7 @@ def _record(
         manifest=manifest,
         execution=RunExecution(
             calculation_run_id=calculation_run_id,
-            started_at=datetime(2026, 8, 28, 20, 6, tzinfo=UTC),
+            started_at=STARTED_AT,
             finished_at=None,
         ),
         configuration=configuration,
@@ -283,7 +285,7 @@ def original(
         resolved,
         record,
         setup=setup,
-        run=_run("run-original", datetime(2026, 8, 28, 20, 6, tzinfo=UTC)),
+        run=_run("run-original", STARTED_AT),
     )
 
 
@@ -379,7 +381,7 @@ def test_a_run_that_finishes_at_its_start_instant_is_a_record(dataset: DatasetMa
     # it (the schema holds the same rule, `calculation_run_duration`: `finished_at >=
     # started_at`). One microsecond earlier it does. The start is 2026-08-28T20:06:00Z.
     record = _record(dataset)
-    started_at = datetime(2026, 8, 28, 20, 6, tzinfo=UTC)
+    started_at = STARTED_AT
     assert record.execution.started_at == started_at
 
     def finishing_at(finished_at: datetime) -> RunRecord:
@@ -738,7 +740,7 @@ def test_attaching_the_result_finishes_the_draft_record(
     execution = record.execution
     assert (execution.calculation_run_id, execution.started_at, execution.finished_at) == (
         "run-original",
-        datetime(2026, 8, 28, 20, 6, tzinfo=UTC),
+        STARTED_AT,
         datetime(2026, 8, 28, 20, 7, tzinfo=UTC),
     )
     assert (record.manifest, record.configuration) == (draft.manifest, draft.configuration)
@@ -755,7 +757,7 @@ def test_an_attach_may_finish_at_the_start_but_not_before_it(
     """Issue #30 case 2: `make_run_record`'s rule, reached through the attach; the draft starts
     at 2026-08-28T20:06Z."""
     draft = _record(dataset)
-    started_at = datetime(2026, 8, 28, 20, 6, tzinfo=UTC)
+    started_at = STARTED_AT
     with pytest.raises(RecordError, match="finished_at must not precede started_at"):
         attach_result(draft, original, setup, finished_at=started_at - timedelta(microseconds=1))
     attached = attach_result(draft, original, setup, finished_at=started_at)
