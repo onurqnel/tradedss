@@ -47,7 +47,7 @@ from swing.infrastructure.settings import (
     DatabaseSettings,
 )
 from swing.infrastructure.setups import SetupFileError
-from swing.ingestion.dataset import IngestionError, ingest_dataset
+from swing.ingestion.dataset import IngestionError, ingest_dataset, load_manifest
 from swing.replay.original import ReplayStatus
 from swing.replay.record import RecordError
 from swing.reporting.artifacts import ArtifactError
@@ -285,11 +285,10 @@ def _print_outcome(outcome: MigrationOutcome) -> None:
 
 def _ingest(arguments: argparse.Namespace) -> int:
     settings = DatabaseSettings.from_environment(os.environ)
+    loaded = load_manifest(arguments.manifest, schema_dir=arguments.schema_dir)
     archive = RawArchive(_raw_dir(arguments.raw_dir))
     with connect(settings) as connection:
-        report = ingest_dataset(
-            connection, archive, arguments.manifest, schema_dir=arguments.schema_dir
-        )
+        report = ingest_dataset(connection, archive, loaded, schema_dir=arguments.schema_dir)
     for item in report.inputs:
         print(
             f"{item.input_kind} {item.input_ref} rows={item.rows_read} inserted={item.inserted} "

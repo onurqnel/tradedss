@@ -41,7 +41,10 @@ The files and what each pins (a file can appear under more than one bullet):
 - `test_database_settings.py`, `test_migrations.py`, `test_core_storage.py`
   and `test_cli.py` verify the environment-only settings, the migration
   runner, the schema's round trips and constraints, and the `swing` entry
-  point. Tests marked `postgres` need `POSTGRES_*` for a local PostgreSQL. How
+  point; since #29 `test_cli.py` also pins, without a database, that `swing
+  ingest` reads the settings first and refuses a faulty manifest before any
+  database connection. Tests marked `postgres` need `POSTGRES_*` for a local
+  PostgreSQL. How
   they skip, fail, print and use throwaway databases is described in
   [`docs/development.md`](../../docs/development.md), "[What a passing run
   does not prove](../../docs/development.md#what-a-passing-run-does-not-prove)"
@@ -274,7 +277,10 @@ The files and what each pins (a file can appear under more than one bullet):
 
 - Run inputs, persistence, reports, artifacts, preview and the demo CLI:
   `test_run_defaults.py` (the typed run defaults of the manifest's fixture
-  block and their refusals), `test_provenance.py` (the code revision and dirty
+  block and their refusals; since #29, without a database, the source-note
+  facts `swing.runs.note_input` builds from the loaded demo manifest and a
+  temporary archive, and an archive without the note refused as a command
+  error), `test_provenance.py` (the code revision and dirty
   flag from git in a throwaway repository with an isolated environment, a file
   name git prints raw and not as UTF-8, the lock hash against the FIPS sha256
   vectors, the run-id pattern), `test_results_persistence.py` (`postgres`,

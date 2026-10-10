@@ -1,16 +1,16 @@
 """Manifest-driven, file-only ingestion into the raw archive and PostgreSQL (issues #2, #11).
 
-`ingest_dataset` validates the manifest (schema, contract, hash, rights, receipt metadata),
-checks the schema and the registered dataset identity, reads every input and compares its
-bytes with the manifest's hash before anything is written, then per input stores the bytes
-content-addressed, records the raw object, loads the rows in one transaction together with
-their `ingestion_attempt`, and registers the dataset manifest last. Identical bytes on a
-second run create no new object, row or revision; a file at fault keeps its raw object and a
-`rejected` attempt and writes no row; a fault of the manifest, the configuration or the
-infrastructure is an `IngestionError` with no attempt row. No provider, model, network or
-subprocess is involved: the inputs are local files and the manifest is data. When the
-caller already holds a transaction, the per-input transactions become savepoints and the
-caller commits.
+`load_manifest` validates the manifest (schema, contract, hash, rights, receipt metadata) and
+reads none of its inputs. `ingest_dataset` takes the loaded manifest, checks the database
+schema and the registered dataset identity, reads every input and compares its bytes with the
+manifest's hash before anything is written, then per input stores the bytes content-addressed,
+records the raw object, loads the rows in one transaction together with their
+`ingestion_attempt`, and registers the dataset manifest last. Identical bytes on a second run
+create no new object, row or revision; a file at fault keeps its raw object and a `rejected`
+attempt and writes no row; a fault of the manifest, the configuration or the infrastructure is
+an `IngestionError` with no attempt row. No provider, model, network or subprocess is involved:
+the inputs are local files and the manifest is data. When the caller already holds a
+transaction, the per-input transactions become savepoints and the caller commits.
 """
 
 import json
@@ -398,11 +398,11 @@ def _text_metadata(text: Mapping[str, Any], path: Path) -> TextMetadata:
 def ingest_dataset(
     connection: Connection[tuple[Any, ...]],
     archive: RawArchive,
-    manifest_path: Path,
+    loaded: LoadedManifest,
     *,
     schema_dir: Path,
 ) -> IngestionReport:
-    loaded = load_manifest(manifest_path, schema_dir=schema_dir)
+    """Ingest a manifest `load_manifest` returned; `schema_dir` locates the claim schema."""
     manifest = loaded.manifest
     _require_schema(connection)
     _require_free_or_same_identity(connection, manifest)

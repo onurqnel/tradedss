@@ -255,7 +255,7 @@ def _demo(
     for data in (calendar_bytes, actions_bytes):
         archive.store(data)
     with connect(settings) as connection:
-        ingest_dataset(connection, archive, manifest, schema_dir=schema_dir)
+        ingest_dataset(connection, archive, loaded, schema_dir=schema_dir)
         run_id = context.mint_run_id()
         started_at = to_utc_instant(context.clock())
         draft = make_run_record(
@@ -312,7 +312,7 @@ def _demo(
             result=result,
             setup=setup,
             provenance=provenance,
-            note=_note_input(loaded, archive, schema_dir),
+            note=note_input(loaded, archive, schema_dir=schema_dir),
         )
         commit_output(
             staged,
@@ -393,24 +393,24 @@ def _raw_inputs(record: RunRecord, inputs: RecordedInputs) -> dict[str, tuple[Ra
     }
 
 
-def _note_input(loaded: LoadedManifest, archive: RawArchive, schema_dir: Path) -> NoteInput | None:
-    """The retained note and claim with the facts the report's display gate reads."""
+def note_input(loaded: LoadedManifest, archive: RawArchive, *, schema_dir: Path) -> NoteInput:
+    """The retained note and claim with the facts the report's display gate reads.
+
+    `load_manifest` binds exactly one note and one claim input to `fixture.text`, so both are
+    looked up directly. Their bytes come back from the archive, which re-hashes them, and the
+    claim is validated again against the note rather than taken over from ingestion. Its
+    revision-id and run-id cross-checks are left to ingestion, which `swing demo` runs first.
+    """
     text = loaded.text
     refs = {item.input_ref: item for item in loaded.manifest.inputs}
-    note = refs.get(text.note_ref)
-    if note is None:
-        return None
-    claim_input = refs.get(text.claim_ref)
     try:
-        note_text = archive.read(note.content_hash).decode("utf-8")
-        claim = None
-        if claim_input is not None:
-            payload = json.loads(archive.read(claim_input.content_hash).decode("utf-8"))
-            claim = validate_claim_payload(
-                payload,
-                validator=load_claim_schema(schema_dir / CLAIM_SCHEMA_FILE_NAME),
-                source_text=note_text,
-            )
+        note_text = archive.read(refs[text.note_ref].content_hash).decode("utf-8")
+        payload = json.loads(archive.read(refs[text.claim_ref].content_hash).decode("utf-8"))
+        claim = validate_claim_payload(
+            payload,
+            validator=load_claim_schema(schema_dir / CLAIM_SCHEMA_FILE_NAME),
+            source_text=note_text,
+        )
     except (RawArchiveError, UnicodeDecodeError, ClaimValidationError, ValueError) as error:
         raise CommandError((f"the source note cannot be rendered: {error}",)) from None
     return NoteInput(
@@ -422,7 +422,7 @@ def _note_input(loaded: LoadedManifest, archive: RawArchive, schema_dir: Path) -
         note_ready_at=text.ready_at,
         note_text=note_text,
         claim=claim,
-        claim_ready_at=None if claim_input is None else loaded.receipts[text.claim_ref].ready_at,
+        claim_ready_at=loaded.receipts[text.claim_ref].ready_at,
         extraction_finished_at=text.finished_at,
         extractor_type=text.extractor_type,
     )

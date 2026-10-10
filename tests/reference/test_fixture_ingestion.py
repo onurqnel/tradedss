@@ -26,7 +26,13 @@ from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.database import connect
 from swing.infrastructure.migrations import apply_migrations, discover_migrations
 from swing.infrastructure.settings import DatabaseSettings
-from swing.ingestion.dataset import IngestionError, ingest_bar_file, ingest_dataset
+from swing.ingestion.dataset import (
+    IngestionError,
+    IngestionReport,
+    ingest_bar_file,
+    ingest_dataset,
+    load_manifest,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -87,9 +93,21 @@ def ingested(
     archive = RawArchive(tmp_path_factory.mktemp("raw"))
     with connect(module_database) as connection:
         apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
-        report = ingest_dataset(connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+        report = _ingest(connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
         assert report.dataset_registered is True
         yield connection, archive
+
+
+def _ingest(
+    connection: Connection[tuple[Any, ...]],
+    archive: RawArchive,
+    manifest: Path,
+    *,
+    schema_dir: Path,
+) -> IngestionReport:
+    """Load the manifest, then ingest it, as `swing ingest` does; a manifest fault raises here."""
+    loaded = load_manifest(manifest, schema_dir=schema_dir)
+    return ingest_dataset(connection, archive, loaded, schema_dir=schema_dir)
 
 
 def _count(connection: Connection[tuple[Any, ...]], table: str) -> int:
@@ -132,7 +150,7 @@ def _attempts(connection: Connection[tuple[Any, ...]]) -> list[tuple[str, str | 
 def test_two_loads_of_identical_bytes_create_no_new_bar_revision_or_raw_object(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive, isolated_database: DatabaseSettings
 ) -> None:
-    first = ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    first = _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     assert len(first.inputs) == INPUT_COUNT
     assert first.dataset_registered is True
     assert first.manifest_hash == DEMO_MANIFEST_HASH
@@ -144,7 +162,7 @@ def test_two_loads_of_identical_bytes_create_no_new_bar_revision_or_raw_object(
         assert _count(other, "ingestion_attempt") == INPUT_COUNT
     counts = _counts(migrated)
     assert counts == FIRST_LOAD_COUNTS
-    second = ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    second = _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     assert migrated.info.transaction_status.name == "IDLE"
     assert _counts(migrated) == counts
     assert _count(migrated, "ingestion_attempt") == 2 * INPUT_COUNT
@@ -219,7 +237,7 @@ def test_raw_archive_and_database_links_agree(
 def test_changed_bytes_create_a_second_revision_and_keep_the_first_reachable(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive
 ) -> None:
-    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     report = ingest_bar_file(
         migrated,
         archive,
@@ -296,7 +314,7 @@ def test_the_open_snapshot_and_the_closed_bar_are_two_revisions_loaded_in_receip
 def test_a_rejected_file_keeps_its_raw_object_and_writes_no_bar(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive
 ) -> None:
-    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     good = CORRECTION.read_bytes()
     bad = good.replace(b"10000000", b"1e7")
     assert bad != good
@@ -384,7 +402,7 @@ def test_rows_are_never_later_than_their_raw_object(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive
 ) -> None:
     """Item 14: a row received or ready after the object that carries it rejects the file."""
-    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     later_ready = CORRECTION.read_bytes().replace(
         b"Z,2026-08-28T06:00:00Z\n", b"Z,2026-08-28T06:00:30Z\n"
     )
@@ -447,7 +465,7 @@ def test_a_manifest_whose_file_bytes_do_not_match_writes_nothing(
     target = copy / "bars" / "daily" / "SYN-A3.raw.csv"
     target.write_bytes(target.read_bytes().replace(b"125.90", b"125.91"))
     with pytest.raises(IngestionError, match="SYN-A3.raw.csv"):
-        ingest_dataset(migrated, archive, copy / "manifest.json", schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, copy / "manifest.json", schema_dir=SCHEMA_DIR)
     assert _count(migrated, "raw_object") == 0 and _count(migrated, "bar_revision") == 0
     assert not (tmp_path / "raw").exists()
 
@@ -456,7 +474,7 @@ def test_a_manifest_under_another_feed_is_refused_before_any_write(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
 ) -> None:
     """Item 11: the review doubled bar_revision to 25,226 through `fixture.feed`."""
-    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     counts = _counts(migrated)
 
     def other_feed(_: Path, document: dict[str, Any]) -> None:
@@ -464,10 +482,10 @@ def test_a_manifest_under_another_feed_is_refused_before_any_write(
 
     stale_hash = _manifest_copy(tmp_path / "stale", other_feed, rehash=False)
     with pytest.raises(IngestionError, match="manifest_hash"):
-        ingest_dataset(migrated, archive, stale_hash, schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, stale_hash, schema_dir=SCHEMA_DIR)
     rehashed = _manifest_copy(tmp_path / "rehashed", other_feed, rehash=True)
     with pytest.raises(IngestionError, match=DEMO_MANIFEST_HASH) as excinfo:
-        ingest_dataset(migrated, archive, rehashed, schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, rehashed, schema_dir=SCHEMA_DIR)
     assert "dataset_version" in str(excinfo.value)
     assert _counts(migrated) == counts
     assert _count(migrated, "bar_revision") == BAR_ROWS
@@ -478,7 +496,7 @@ def test_a_rehashed_manifest_under_a_registered_identity_is_refused_before_any_w
     migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
 ) -> None:
     """Item 12: the review committed 57 inputs before `dataset_manifest_identity` fired."""
-    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
 
     def drop_one_input(_: Path, document: dict[str, Any]) -> None:
         dropped = document["inputs"].pop()
@@ -486,7 +504,7 @@ def test_a_rehashed_manifest_under_a_registered_identity_is_refused_before_any_w
 
     manifest = _manifest_copy(tmp_path, drop_one_input, rehash=True)
     with pytest.raises(IngestionError, match=DEMO_MANIFEST_HASH):
-        ingest_dataset(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
     assert _count(migrated, "ingestion_attempt") == INPUT_COUNT
     assert _count(migrated, "raw_object") == INPUT_COUNT
 
@@ -494,7 +512,7 @@ def test_a_rehashed_manifest_under_a_registered_identity_is_refused_before_any_w
         drop_one_input(_, document)
         document["dataset_version"] = "2"
 
-    report = ingest_dataset(
+    report = _ingest(
         migrated,
         archive,
         _manifest_copy(tmp_path / "v2", bump_version, rehash=True),
@@ -556,7 +574,7 @@ def test_manifest_metadata_faults_are_refused_before_any_write(
 ) -> None:
     manifest = _manifest_copy(tmp_path, mutate, rehash=False)
     with pytest.raises(IngestionError, match=reason):
-        ingest_dataset(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
     assert migrated.info.transaction_status.name == "IDLE"
     assert _count(migrated, "raw_object") == 0
     assert _count(migrated, "ingestion_attempt") == 0
@@ -588,7 +606,7 @@ def test_a_manifest_with_two_note_inputs_is_refused_before_any_write(
 
     manifest = _manifest_copy(tmp_path, add_note, rehash=True)
     with pytest.raises(IngestionError, match="note"):
-        ingest_dataset(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
     assert _count(migrated, "raw_object") == 0
     assert _count(migrated, "content_revision") == 0
 
@@ -597,7 +615,7 @@ def test_a_row_the_server_cannot_index_is_the_files_rejected_attempt(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive
 ) -> None:
     """A server limit hit by the file's own data (class 54) is the file's fault, not ours."""
-    ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     huge = CORRECTION.read_bytes().replace(b"SYN-B1,", b"X" * 3000 + b",")
     with pytest.raises(IngestionError, match="corrections/huge.csv"):
         ingest_bar_file(
@@ -621,7 +639,7 @@ def test_a_missing_claim_schema_is_an_ingestion_error_before_any_write(
     schema_dir.mkdir()
     shutil.copy(SCHEMA_DIR / "dataset-manifest.schema.json", schema_dir)
     with pytest.raises(IngestionError, match="extraction.schema.json"):
-        ingest_dataset(migrated, archive, MANIFEST, schema_dir=schema_dir)
+        _ingest(migrated, archive, MANIFEST, schema_dir=schema_dir)
     assert _count(migrated, "raw_object") == 0
     assert _count(migrated, "ingestion_attempt") == 0
 
@@ -639,7 +657,7 @@ def test_a_non_utf8_note_is_the_notes_rejected_attempt(
 
     manifest = _manifest_copy(tmp_path, corrupt_note, rehash=True)
     with pytest.raises(IngestionError, match="note-0001.md") as excinfo:
-        ingest_dataset(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
+        _ingest(migrated, archive, manifest, schema_dir=SCHEMA_DIR)
     assert "utf-8" in str(excinfo.value).lower()
     attempts = _attempts(migrated)
     assert attempts[-1][0] == "rejected" and attempts[-1][1] is not None
@@ -662,7 +680,7 @@ def test_ingest_works_when_the_roles_own_schema_exists(
             "SELECT table_schema FROM information_schema.tables WHERE table_name = 'raw_object'"
         ).fetchone() or (None,)
     assert schema == db_connection.info.user
-    report = ingest_dataset(db_connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    report = _ingest(db_connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     assert report.dataset_registered is True
     assert _count(db_connection, "bar_revision") == BAR_ROWS
 
@@ -730,6 +748,6 @@ def test_ingestion_makes_no_network_or_process_call(
     monkeypatch.setattr(os, "system", refuse)
     monkeypatch.setattr(os, "execv", refuse)
     monkeypatch.setattr(os, "execvp", refuse)
-    report = ingest_dataset(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+    report = _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     assert report.dataset_registered is True
     assert _count(migrated, "claim") == 1

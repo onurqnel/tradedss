@@ -5,6 +5,7 @@ not depend on the working directory; one subprocess smoke test proves the module
 """
 
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -76,7 +77,12 @@ def test_help_names_the_settings_and_flags(capsys: pytest.CaptureFixture[str]) -
 
 @pytest.mark.parametrize(
     "arguments",
-    [["db", "upgrade"], ["ingest", "--manifest", str(MANIFEST)]],
+    [
+        ["db", "upgrade"],
+        ["ingest", "--manifest", str(MANIFEST)],
+        # issue #29: `swing ingest` reads the settings before the manifest
+        ["ingest", "--manifest", str(MANIFEST.with_name("absent.json"))],
+    ],
 )
 def test_a_command_without_configuration_exits_two_naming_the_variables(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], arguments: list[str]
@@ -250,6 +256,31 @@ def test_a_database_error_during_a_command_exits_one_without_a_traceback(
     captured = capsys.readouterr()
     assert captured.err.startswith("swing: database error: QueryCanceled")
     assert "Traceback" not in captured.err
+
+
+def test_ingest_refuses_a_faulty_manifest_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Issue #29: the settings, then the manifest, then the archive and the connection. The feed
+    is edited and the shipped `manifest_hash` kept; `load_manifest` reads only the manifest
+    file, so the copy needs none of the inputs."""
+    _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "not-a-real-secret"))
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("psycopg.connect was called")
+
+    monkeypatch.setattr(psycopg, "connect", refuse)
+    document = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    document["feed"] = "other-feed"
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+    raw_dir = tmp_path / "raw"
+    arguments = ["ingest", "--manifest", str(manifest), "--schema-dir", str(SCHEMA_DIR)]
+    assert swing.cli.main([*arguments, "--raw-dir", str(raw_dir)]) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: ") and "manifest_hash" in captured.err
+    assert "Traceback" not in captured.err
+    assert not raw_dir.exists()
 
 
 @pytest.mark.postgres

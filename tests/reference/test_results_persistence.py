@@ -706,9 +706,10 @@ def fixture_database(
     module_database: DatabaseSettings, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[_Fixture]:
     archive = RawArchive(tmp_path_factory.mktemp("raw"))
+    loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
     with connect(module_database) as connection:
         _migrated(connection)
-        ingest_dataset(connection, archive, MANIFEST, schema_dir=SCHEMA_DIR)
+        ingest_dataset(connection, archive, loaded, schema_dir=SCHEMA_DIR)
     archive.store(CALENDAR_FILE.read_bytes())
     archive.store((FIXTURE_DIR / "corporate_actions.csv").read_bytes())
     setup = load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=SCHEMA_DIR)
