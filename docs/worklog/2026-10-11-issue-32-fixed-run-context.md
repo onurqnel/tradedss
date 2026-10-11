@@ -311,6 +311,13 @@ drove are in the Result column.
 | Review 2, on the reviewed tree: `make … check`; `make … LOAD_ENV=: test`; `SWING_REQUIRE_DATABASE=1 make … test`; `uv … lock --check --offline`; `git diff --check`; `swing_test_%` counted | 0; 0; 0; 0; 0; 0 | the same four lines; `948 passed, 100 skipped in 40.45s`; `1048 passed in 146.37s (0:02:26)`; `Resolved 34 packages in 0.80ms`; no output; `0` |
 | Review 2: the fact-check agent over this entry and the logs above | – | three precision points (taken, see Review 2), nothing else |
 | after the Review 2 edits (this entry and the README): `make … check`; `make … LOAD_ENV=: test`; `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 900`); `swing_test_%` counted; `uv … lock --check --offline`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; `grep -rn 'RunContext(' src tests`; `grep -rn 'context=' tests/reference`; `grep -rn 'import _' tests --include='*.py'`; `git diff --stat -- src`; `git diff --stat -- migrations`; `git diff HEAD \| grep -c 'ponytail:'` | 0; 0; 0; 0; 0; 0; 1; 0; 0; 1; 0; 0; 1 | the same four lines; `948 passed, 100 skipped in 43.28s`; `1048 passed in 128.88s (0:02:08)`; `0`; `Resolved 34 packages in 0.49ms`; no output; nothing printed; `cli.py:266` and `conftest.py:193`; `test_replay.py:1044`; no output; empty; empty; `0` |
+| the gate: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry; `git status --porcelain` (the six files of the issue, nothing else); `git fetch origin`, `git rev-parse HEAD origin/main` | 0; 0; 1; 0; 0 | the same four lines; no output; nothing printed; the six files; both `ded7f92` |
+| `git add` the four test files and `git commit -F` (the tests and the test README); `git add` this entry and `docs/worklog.md` and `git commit -F` | 0; 0 | `e791c26`; `6d29c88` |
+| `gh repo view onurqnel/swing-trade --json visibility`; `git push origin main` | 0; 0 | `PRIVATE`; `ded7f92..6d29c88  main -> main` |
+| `gh run watch 38180163722 --exit-status`; `gh run view 38180163722 --json status,conclusion,headSha`; `gh run view 38180163722 --log` | 0; 0; 0 | `completed`, `success`, `6d29c88…`; `All checks passed!`, `212 files already formatted`, `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`, `948 passed, 100 skipped in 60.86s` |
+| the hygiene grep over the comment draft (`passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad`, agent ids); `gh repo view … --json visibility`; `gh issue close 32 --reason completed --comment …`; `gh issue view 32 --json state,stateReason,closedAt,comments` | 1; 0; 0; 0 | nothing found; `PRIVATE`; `Closed issue onurqnel/swing-trade#32`; `CLOSED`, `COMPLETED`, `2026-10-11T22:24:47Z`, one comment, `issuecomment-6114567476` |
+| the M2-17 row of `docs/design/06-mvp-scope.md` set from `open` to `closed`; `wc -c` of the file | –; 0 | `closed`, Blocked-by `–`; `14559` (under 15,000) |
+| after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the same four lines; no output; nothing printed |
 
 ## Not done
 
@@ -354,5 +361,8 @@ drove are in the Result column.
   that records the search.
 - **`docs/agents/issue-tracker.md`**, which the code-review skill looks for, does not exist.
   The tracker is GitHub through `gh`, as `/work-issue` says (unchanged practice).
-- **The owner's steps**: the built-in `/code-review`, the commit, the push and its CI run,
-  closing #32 and setting the M2-17 row to `closed`.
+- **The owner's steps** are done (Review 2 and the close-out rows above): commits `e791c26`
+  (the tests and the test README) and `6d29c88` (this entry and its row), pushed together; CI
+  run 38180163722 green; #32 closed as completed with its summary comment
+  (`issuecomment-6114567476`); the M2-17 row of `06-mvp-scope.md` set to `closed` in the
+  close-out commit, whose own CI run the C1 entry that follows records.
