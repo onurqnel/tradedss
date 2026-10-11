@@ -17,13 +17,13 @@ import shutil
 import sys
 import tomllib
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
-from conftest import MIGRATIONS_DIR
+from conftest import CODE_REVISION, EMPTY_SHA256, MIGRATIONS_DIR, fixed_run_context
 from golden_master import BASELINE_RESULT_HASH
 
 import swing.cli
@@ -321,6 +321,58 @@ def test_a_second_demo_run_keeps_the_one_event_its_first_run_recorded(
     [event] = next(r for r in report["stage_6"]["rows"] if r["events"])["events"]
     assert event["stored"]["recorded_here"] is False
     assert event["stored"]["recorded_by_run"] == first["execution"]["calculation_run_id"]
+
+
+# --- the fixed run context through the CLI (#32) ---------------------------------------------
+
+
+@pytest.mark.postgres
+def test_the_commands_take_their_execution_identity_from_the_cli_context(
+    sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Issue #32, a pin of current behaviour: with `swing.cli._context` answering the fixed
+    adapter, a demo and its replay write hand execution values. One adapter mints `run-fixed-1`
+    for the demo (clock readings 0 and 1 s) and `run-fixed-2` for the replay (2 and 3 s); made
+    dirty, it runs a second demo, `run-fixed-3`, which records the dirty flag it is given. Each
+    demo is stored once, and the module's one event stays the one `sets`'s first run recorded."""
+    _configure(monkeypatch, sets.settings)
+    context = fixed_run_context()
+    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    assert swing.cli.main(_demo(tmp_path / "demo", sets.raw)) == 0
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    assert record["execution"] == {
+        "calculation_run_id": "run-fixed-1",
+        "started_at": "2026-09-01T09:00:00.000000Z",
+        "finished_at": "2026-09-01T09:00:01.000000Z",
+    }
+    manifest = record["manifest"]
+    assert (
+        manifest["code_revision"],
+        manifest["code_revision_dirty"],
+        manifest["dependency_lock_hash"],
+    ) == (CODE_REVISION, False, EMPTY_SHA256)
+    assert record["result_hash"] == BASELINE_RESULT_HASH
+    assert _stored_runs(sets.settings, "run-fixed-1") == 1
+    assert (
+        swing.cli.main(_replay(tmp_path / "demo" / "run.json", tmp_path / "replay", sets.raw)) == 0
+    )
+    replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
+    assert replay["replay"] == {
+        "calculation_run_id": "run-fixed-2",
+        "started_at": "2026-09-01T09:00:02.000000Z",
+        "finished_at": "2026-09-01T09:00:03.000000Z",
+        "code_revision": CODE_REVISION,
+        "code_revision_dirty": False,
+        "dependency_lock_hash": EMPTY_SHA256,
+    }
+    assert (replay["code_revision_matches"], replay["dependency_lock_matches"]) == (True, True)
+    dirty = replace(context, code_identity=replace(context.code_identity, dirty=True))
+    monkeypatch.setattr(swing.cli, "_context", lambda: dirty)
+    assert swing.cli.main(_demo(tmp_path / "dirty", sets.raw)) == 0
+    record = json.loads((tmp_path / "dirty" / "run.json").read_text(encoding="utf-8"))
+    assert record["manifest"]["code_revision_dirty"] is True
+    assert _stored_runs(sets.settings, "run-fixed-3") == 1
+    assert _count(sets.settings, "SELECT count(*) FROM signal_event") == 1
 
 
 # --- verify: differences and missing evidence ------------------------------------------------

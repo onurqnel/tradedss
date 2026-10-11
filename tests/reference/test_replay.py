@@ -8,12 +8,19 @@ documents (worklog 2026-09-13); every other expectation is a relation the design
 produced by the module under test. The one exception is the original evaluation's result
 hash: the golden master of `golden_master.py`, which this path produced on `c8d0ed8` before
 #5, a regression pin rather than an independent derivation.
+
+Since #32 the replay command `swing.runs.run_replay` runs here too, without git or a database
+(P1 to P5, pins of current behaviour): `fixed_run_context` of `conftest.py` supplies its clock,
+run ids, code identity and lock hash as hand inputs, so its `replay.json` is compared byte for
+byte with a `replay-v1` document written by hand from those inputs, its recorded manifest hash
+read from the record the test wrote (a relation).
 """
 
 import ast
 import copy
 import hashlib
 import json
+import shutil
 from collections import Counter
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
@@ -21,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import CODE_REVISION, EMPTY_SHA256, fixed_run_context
 from golden_master import BASELINE_RESULT_HASH
 
 import swing.calculation.aggregation
@@ -83,6 +91,7 @@ from swing.replay.record import (
     run_record_from_document,
     start_run_record,
 )
+from swing.runs import ReplayResult, run_replay
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
@@ -117,6 +126,7 @@ CONFIGURATION_BYTES = (
     b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
+SETUP_FILE = ROOT / "setups" / "base_reclaim_v1.json"
 # `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15)
 TZDATA_RELEASE = "2026c"
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
@@ -129,9 +139,7 @@ BAR_FILE_HEADER = (
     "is_closed,provider_available_at,received_at,ready_at\n"
 )
 RECLAIM = ReclaimConfiguration(timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW)
-CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
 OTHER_REVISION = "fedcba9876543210fedcba9876543210fedcba98"
-EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 FORBIDDEN_IMPORTS = frozenset(
     {
         "socket",
@@ -153,7 +161,7 @@ FORBIDDEN_IMPORTS = frozenset(
 
 @pytest.fixture(scope="module")
 def setup() -> SetupDefinition:
-    return load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=SCHEMA_DIR)
+    return load_setup_file(SETUP_FILE, schema_dir=SCHEMA_DIR)
 
 
 @pytest.fixture(scope="module")
@@ -983,6 +991,102 @@ def test_attaching_to_a_record_naming_another_result_hash_is_refused(
     draft = _record(dataset, result_hash=BASELINE_RESULT_HASH)
     attached = _attach(draft, original, setup)
     assert attached.record.result_hash == BASELINE_RESULT_HASH
+
+
+# --- the replay command through the fixed run context (#32) ----------------------------------
+
+
+@pytest.mark.parametrize(
+    (
+        "record_dirty",
+        "context_revision",
+        "context_dirty",
+        "context_lock",
+        "code_matches",
+        "lock_matches",
+    ),
+    [
+        (False, CODE_REVISION, False, EMPTY_SHA256, True, True),
+        (False, CODE_REVISION, True, EMPTY_SHA256, False, True),
+        (False, CODE_REVISION, False, "f" * 64, True, False),
+        (True, CODE_REVISION, False, EMPTY_SHA256, False, True),
+        (False, OTHER_REVISION, False, EMPTY_SHA256, False, True),
+    ],
+    ids=["P1-clean", "P2-dirty-context", "P3-other-lock", "P4-dirty-record", "P5-other-revision"],
+)
+def test_the_replay_command_writes_the_fixed_context_beside_the_result(
+    archive: RawArchive,
+    dataset: DatasetManifest,
+    tmp_path: Path,
+    record_dirty: bool,
+    context_revision: str,
+    context_dirty: bool,
+    context_lock: str,
+    code_matches: bool,
+    lock_matches: bool,
+) -> None:
+    """Issue #32 P1–P5, pins of current behaviour (P5, another current revision, added in the
+    owner's review round): `swing.runs.run_replay` without git or a database, on a hand
+    `run.json` with the setup it froze beside it (the command's default) and the module archive,
+    read only. The execution values are the fixed context's first two clock readings and first
+    minted id; the flags follow `replay_original_run`'s rule; `result.json` hashes to the
+    baseline in every case: the identity sits beside the result, never inside it."""
+    record = _record(dataset, result_hash=BASELINE_RESULT_HASH, code_revision_dirty=record_dirty)
+    (tmp_path / "run.json").write_bytes(canonical_json_bytes(run_record_document(record)))
+    shutil.copyfile(SETUP_FILE, tmp_path / "setup.json")
+    output = tmp_path / "replay"
+    replayed = run_replay(
+        run_manifest=tmp_path / "run.json",
+        output=output,
+        raw_dir=archive.root,
+        schema_dir=SCHEMA_DIR,
+        setup_path=None,
+        context=fixed_run_context(
+            revision=context_revision, dirty=context_dirty, dependency_lock_hash=context_lock
+        ),
+    )
+    assert replayed == ReplayResult(
+        status=ReplayStatus.REPRODUCED, problems=(), replay_run_id="run-fixed-1", output=output
+    )
+    assert {path.name for path in output.iterdir()} == {
+        "replay.json",
+        "result.json",
+        "report.json",
+        "report.html",
+        "setup.json",
+    }
+    execution = {
+        "calculation_run_id": "run-fixed-1",
+        "started_at": "2026-09-01T09:00:00.000000Z",
+        "finished_at": "2026-09-01T09:00:01.000000Z",
+        "code_revision": context_revision,
+        "code_revision_dirty": context_dirty,
+        "dependency_lock_hash": context_lock,
+    }
+    document = {
+        "replay_version": "replay-v1",
+        "status": "reproduced",
+        "problems": [],
+        "recorded": {
+            "calculation_run_id": "run-original",
+            "run_manifest_hash": record.manifest.manifest_hash,
+            "result_hash": BASELINE_RESULT_HASH,
+        },
+        "replay": execution,
+        "result_hash": BASELINE_RESULT_HASH,
+        "resolved_inputs": 60,
+        "code_revision_matches": code_matches,
+        "dependency_lock_matches": lock_matches,
+    }
+    plain = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    assert (output / "replay.json").read_bytes() == plain.encode("utf-8")
+    replay = json.loads((output / "report.json").read_text(encoding="utf-8"))["replay"]
+    assert replay["execution"] == execution
+    assert (replay["code_revision_matches"], replay["dependency_lock_matches"]) == (
+        code_matches,
+        lock_matches,
+    )
+    assert hashlib.sha256((output / "result.json").read_bytes()).hexdigest() == BASELINE_RESULT_HASH
 
 
 # --- the #12 review findings ---------------------------------------------------------------

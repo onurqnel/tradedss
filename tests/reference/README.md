@@ -258,7 +258,14 @@ The files and what each pins (a file can appear under more than one bullet):
   starts from `_record`'s hand values, equal to that hand assembly and to its
   document, the daily-only rule and the manifest maker's `ContractError`
   reached through it unwrapped, and `ReclaimConfiguration()` equal to the
-  30-minute `raw` basis). Expected values are the fixture's
+  30-minute `raw` basis; since #32, without git or a database, for a clean
+  record and context, a dirty current checkout, another lock, a dirty record
+  and another current revision, the replay command `swing.runs.run_replay`
+  driven by `fixed_run_context`, the hand `RunContext` adapter of
+  `conftest.py`, on a hand `run.json` with its frozen `setup.json` and the
+  module archive: the whole `replay.json` against a hand `replay-v1`
+  document, the report's replay execution block and match flags, and
+  `result.json` at the baseline hash). Expected values are the fixture's
   definition, shell `sha256sum` results and hand instants recorded in the
   2026-09-13 worklog; for #30, the case literal each refusal must name, in the
   texts `persist_run` raised before (measured on the unchanged tree, worklog
@@ -266,7 +273,13 @@ The files and what each pins (a file can appear under more than one bullet):
   owner chose; for #31, `_record`'s hand assembly the draft is compared
   with, the module literal `CONFIGURATION_HASH` (the shell `sha256sum` of
   the hand-written `CONFIGURATION_BYTES`) and the hand-written run mode 1,
-  three version texts and start-instant text; and the baseline hash. That
+  three version texts and start-instant text; for #32, the fixed context's
+  hand inputs (2026-09-01T09:00:00Z and one second more at each reading, the
+  ids `run-fixed-1`, `run-fixed-2`, …, `CODE_REVISION`, `OTHER_REVISION`,
+  `EMPTY_SHA256` and `"f" * 64`), which the documents must carry back
+  unchanged, the recorded manifest hash read from the record the test wrote,
+  the 60 resolved inputs (the manifest's 58, the calendar and the corporate
+  actions), `replay_original_run`'s match rule; and the baseline hash. That
   hash is the one expected value the engine itself produced, a regression
   pin: a new `BASELINE_RESULT_HASH` literal is accepted only in its own
   change, apart from the code that moves it, and only after the owner has
@@ -333,10 +346,14 @@ The files and what each pins (a file can appear under more than one bullet):
   the replay reading the `setup.json` the run froze and refusing a record
   without one, refusals before any database work, missing evidence, a
   mid-session stage-6 cutoff, untrusted text printed escaped, no traceback, the
-  runtime-import allowlist). Expected values are hand literals,
+  runtime-import allowlist; since #32, `swing.cli._context` replaced by the
+  fixed run context: a demo and its replay whose execution blocks, code
+  identity and match flags are hand values, and a dirty demo recording its
+  flag). Expected values are hand literals,
   `hashlib`/`sha256sum` values and the baseline hash of `golden_master.py`,
   measured before #5 existed and recorded in the 2026-09-13 worklog; the
-  2026-09-14 review additions are derived in that day's entry.
+  2026-09-14 review additions are derived in that day's entry; the #32 fixed
+  instants and ids are the adapter's hand inputs, in the 2026-10-11 entry.
 
 - End-to-end acceptance: `test_mvp_acceptance.py`, a `postgres` suite, covers:
   - the SYN-B1 correction appended to the database and the archive after the

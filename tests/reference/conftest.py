@@ -4,8 +4,9 @@ Database: a missing configuration skips the `postgres`-marked tests with a reaso
 the variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded
 verification run cannot pass by skipping. `module_database` serves the tests of one module
 that share one setup from a single throwaway database. The helpers below are shared inputs,
-never expected values: `NoOffset`, the fixture CSV reader and the hand-written bar revision of
-the #1 tests.
+never expected values: `NoOffset`, the fixture CSV reader, the hand-written bar revision of
+the #1 tests and `fixed_run_context`, the second `RunContext` adapter (#32), with its hand code
+identity `CODE_REVISION` and lock hash `EMPTY_SHA256`.
 """
 
 import csv
@@ -28,7 +29,9 @@ from swing.calculation.contracts import make_bar_key, make_bar_revision
 from swing.calculation.numeric import MarketDecimalText
 from swing.calculation.types import BarKey, BarRevision, PriceBasis, QualityStatus, Timeframe
 from swing.infrastructure.database import connect
+from swing.infrastructure.provenance import CodeIdentity
 from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
+from swing.runs import RunContext
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
@@ -57,6 +60,11 @@ BAR_START = datetime(2026, 9, 8, 13, 30, tzinfo=UTC)
 BAR_END = datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
 BAR_RECEIVED = datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
 BAR_READY = datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC)
+# The hand code identity of `fixed_run_context` and of the records the replay tests build, moved
+# here unchanged from test_replay.py (#32): a full 40-hex revision written by hand, and the
+# sha256 of empty bytes as the lock hash.
+CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
+EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 _counter = itertools.count(1)
 
@@ -164,6 +172,29 @@ def hand_bar_revision(
         received_at=received_at,
         ready_at=ready_at,
         raw_object_hash=raw_object_hash,
+    )
+
+
+def fixed_run_context(
+    *,
+    revision: str = CODE_REVISION,
+    dirty: bool = False,
+    dependency_lock_hash: str = EMPTY_SHA256,
+) -> RunContext:
+    """The `RunContext` the `swing.runs` docstring promises tests, from hand inputs only (#32).
+
+    The clock reads 2026-09-01T09:00:00Z, then one second later at each further reading; the
+    minter answers `run-fixed-1`, `run-fixed-2`, … in minting order; the code identity is the
+    given revision and dirty flag. Each call starts both counts afresh; a context made with
+    `dataclasses.replace` shares them.
+    """
+    readings = itertools.count()
+    run_ids = itertools.count(1)
+    return RunContext(
+        clock=lambda: datetime(2026, 9, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=next(readings)),
+        mint_run_id=lambda: f"run-fixed-{next(run_ids)}",
+        code_identity=CodeIdentity(revision=revision, dirty=dirty),
+        dependency_lock_hash=dependency_lock_hash,
     )
 
 
