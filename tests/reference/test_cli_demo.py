@@ -333,8 +333,9 @@ def test_the_commands_take_their_execution_identity_from_the_cli_context(
     """Issue #32, a pin of current behaviour: with `swing.cli._context` answering the fixed
     adapter, a demo and its replay write hand execution values. One adapter mints `run-fixed-1`
     for the demo (clock readings 0 and 1 s) and `run-fixed-2` for the replay (2 and 3 s); made
-    dirty, it runs a second demo, `run-fixed-3`, which records the dirty flag it is given. Each
-    demo is stored once, and the module's one event stays the one `sets`'s first run recorded."""
+    dirty, it runs a second demo, `run-fixed-3` (4 and 5 s), which records the dirty flag it is
+    given. Each demo is stored once, and the module's one event stays the one `sets`'s first run
+    recorded."""
     _configure(monkeypatch, sets.settings)
     context = fixed_run_context()
     monkeypatch.setattr(swing.cli, "_context", lambda: context)
@@ -370,6 +371,11 @@ def test_the_commands_take_their_execution_identity_from_the_cli_context(
     monkeypatch.setattr(swing.cli, "_context", lambda: dirty)
     assert swing.cli.main(_demo(tmp_path / "dirty", sets.raw)) == 0
     record = json.loads((tmp_path / "dirty" / "run.json").read_text(encoding="utf-8"))
+    assert record["execution"] == {
+        "calculation_run_id": "run-fixed-3",
+        "started_at": "2026-09-01T09:00:04.000000Z",
+        "finished_at": "2026-09-01T09:00:05.000000Z",
+    }
     assert record["manifest"]["code_revision_dirty"] is True
     assert _stored_runs(sets.settings, "run-fixed-3") == 1
     assert _count(sets.settings, "SELECT count(*) FROM signal_event") == 1

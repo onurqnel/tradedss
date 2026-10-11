@@ -36,7 +36,7 @@ no `POSTGRES_*` variable in the shell.
 | `make … LOAD_ENV=: test` | 0 | `948 passed, 100 skipped in 35.38s` |
 | `uv … lock --check --offline` | 0 | `Resolved 34 packages in 0.41ms` |
 | `git diff --check` | 0 | no output |
-| after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the same four lines; no output; nothing printed (the two sides differ) |
+| after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `213 files already formatted` (this entry included), `Success: no issues found in 87 source files`, `All matched files use Prettier code style!`; no output; nothing printed (the two sides differ) |
 
 ## Not done
 
