@@ -480,6 +480,27 @@ def test_a_draft_with_a_short_code_revision_raises_the_manifest_error_unwrapped(
         _start(dataset, code_revision="0123456")
 
 
+def test_a_run_record_v3_document_without_the_reclaim_timeframe_is_refused(
+    dataset: DatasetManifest,
+) -> None:
+    # #31 follow-up C1: missing data stays explicit; since the class defaults exist, the loader
+    # must still never fill `reclaim.timeframe` from `RECLAIM_TIMEFRAME`
+    document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    del document["configuration"]["reclaim"]["timeframe"]
+    with pytest.raises(RecordError, match="malformed.*'timeframe'"):
+        run_record_from_document(document)
+
+
+def test_a_run_record_v3_document_without_the_reclaim_price_basis_is_refused(
+    dataset: DatasetManifest,
+) -> None:
+    # the same for `reclaim.price_basis` and `RECLAIM_PRICE_BASIS`
+    document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
+    del document["configuration"]["reclaim"]["price_basis"]
+    with pytest.raises(RecordError, match="malformed.*'price_basis'"):
+        run_record_from_document(document)
+
+
 # --- original evaluation and replay -----------------------------------------------------
 
 
