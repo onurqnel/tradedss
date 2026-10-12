@@ -3054,6 +3054,25 @@ def test_a_missing_benchmark_leaves_rows_ranked_by_relative_return_with_a_null_s
     assert canonical_numeric_text(a1.base_width) == "0.03012048"
 
 
+def test_the_cut_under_the_gates_key_leaves_the_rest_beyond_the_limit_in_relative_return_order(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """R of issue #36 pinned the cut at `rank_candidates` on values; this is the cut through the
+    engine (the review's C1). X1's inputs under the key with `max_rows` 1 leave the watchlist
+    [SYN-A1] and SYN-A2 beyond the limit, and with `max_rows` 0 both beyond, in the relative-return
+    order SYN-A1 (0.02391239) then SYN-A2 (0.00835147) that the test above pins; the snapshot
+    document's `beyond_limit` lists the same ids in the same order."""
+    gapped = _missing_benchmark(inputs)
+    for max_rows, rows, beyond in ((1, ["SYN-A1"], ["SYN-A2"]), (0, [], ["SYN-A1", "SYN-A2"])):
+        cut = replace(switch_setup, ranking=replace(switch_setup.ranking, max_rows=max_rows))
+        snapshot = evaluate_daily(gapped, cut, as_of=AS_OF, run=RUN)
+        assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [
+            (position, instrument_id) for position, instrument_id in enumerate(rows, start=1)
+        ], max_rows
+        assert list(snapshot.beyond_limit) == beyond, max_rows
+        assert candidate_snapshot_document(snapshot)["beyond_limit"] == beyond, max_rows
+
+
 def test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values(
     inputs: DailyInputs, switch_setup: SetupDefinition, snapshot: CandidateSnapshot
 ) -> None:

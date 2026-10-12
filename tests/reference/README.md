@@ -229,8 +229,9 @@ The files and what each pins (a file can appear under more than one bullet):
   failed stage 4 and distances above a maximum of 0.001 left as context,
   stage 2 still gating, an unknown stage 2 beside a failed stage 4 naming
   `prior_stages`, and a missing benchmark leaving the rows
-  ranked by relative return with a null sector relative strength, whose
-  result document names `canonical-output-v2` and writes the nulls; a
+  ranked by relative return with a null sector relative strength (the cut
+  at `max_rows` 1 and 0 leaving the rest in `beyond_limit` in that order),
+  whose result document names `canonical-output-v2` and writes the nulls; a
   201-session consolidation window with one bar missing leaving a row's base
   width null in the document while v1 reports the prior stages; on a
   one-stock synthetic universe, a close 25% under the pivot reaching the
