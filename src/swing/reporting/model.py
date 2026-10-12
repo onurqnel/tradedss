@@ -37,6 +37,7 @@ from swing.calculation.types import (
     SectorEvaluation,
     SignalEvent,
     ThresholdValue,
+    WatchlistRow,
 )
 from swing.replay.original import ReplayOutcome, ReplayStatus
 from swing.replay.record import RunRecord
@@ -748,14 +749,26 @@ def _result_parts(
     def row_provenance(instrument_id: str) -> RowProvenance:
         return _row_provenance(run, provenance.raw_inputs.get(instrument_id, ()), computed_by)
 
+    def row_value(row: WatchlistRow, name: str, value: Decimal | None) -> ComputedText:
+        # report-v2 has no null row value; only a canonical-output-v2 result carries one, and its
+        # report arrives with #41, so it is refused rather than shown (#36 decision 3)
+        if value is None:
+            raise ContractError(
+                f"the {snapshot.canonical_output_contract_version} row {row.instrument_id} has no "
+                f"{name}; {REPORT_VERSION} renders no null watchlist value"
+            )
+        return computed_text(value)
+
     candidates = tuple(
         CandidateRow(
             rank=row.rank,
             instrument_id=row.instrument_id,
             sector=row.sector,
-            sector_relative_strength=computed_text(row.sector_relative_strength),
+            sector_relative_strength=row_value(
+                row, "sector_relative_strength", row.sector_relative_strength
+            ),
             relative_return=computed_text(row.relative_return),
-            base_width=computed_text(row.base_width),
+            base_width=row_value(row, "base_width", row.base_width),
             median_dollar_volume=computed_text(row.median_dollar_volume),
             setup_instance_id=row.setup_instance.setup_instance_id,
             pivot=computed_text(row.setup_instance.pivot),

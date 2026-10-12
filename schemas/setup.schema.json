@@ -66,6 +66,7 @@
         "ranking",
         "price_bases"
       ],
+      "dependentRequired": {"gates": ["market"]},
       "properties": {
         "universe": {
           "type": "object",
@@ -218,6 +219,11 @@
             "index_ema_window": {"$ref": "#/$defs/window"},
             "max_volatility_close": {"$ref": "#/$defs/decimal"}
           }
+        },
+        "gates": {
+          "description": "Optional (issue #36): what gates stage 5 under design 07, the leader stage and the market section, which it requires. Stages 1, 3 and 4 and the pivot distance are then zero-weight context, the watchlist is ranked by relative return and the result is canonical-output-v2. A definition without it keeps the gates and the ranking of base_reclaim_v1.",
+          "type": "string",
+          "enum": ["leader_and_market"]
         }
       }
     },

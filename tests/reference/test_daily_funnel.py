@@ -48,8 +48,10 @@ from swing.calculation.funnel import (
 )
 from swing.calculation.numeric import MarketDecimalText, canonical_numeric_text
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
+from swing.calculation.result import canonical_result_document
 from swing.calculation.setup import (
     CountRounding,
+    Gates,
     LeaderRule,
     MarketRule,
     SetupDefinition,
@@ -60,6 +62,7 @@ from swing.calculation.types import (
     CandidateSnapshot,
     CorporateActionRevision,
     CorporateActionType,
+    EvaluationResult,
     FunnelEvaluation,
     PriceBasis,
     QualityStatus,
@@ -489,6 +492,8 @@ def test_setup_stage_and_frozen_setups(snapshot: CandidateSnapshot) -> None:
 
 def test_ranking_keys_of_the_watchlist(snapshot: CandidateSnapshot) -> None:
     a1, a2 = snapshot.watchlist
+    # both keys are known on every base_reclaim_v1 row; only the `gates` key leaves them unknown
+    assert a1.sector_relative_strength is not None and a1.base_width is not None
     assert canonical_numeric_text(a1.sector_relative_strength) == "0.01813104"
     assert canonical_numeric_text(a1.relative_return) == "0.02391239"
     assert canonical_numeric_text(a2.relative_return) == "0.00835147"
@@ -2710,3 +2715,493 @@ def test_a_definition_without_the_market_section_ignores_the_market_inputs(
         _with_market(inputs, [*_index_bars(inputs.sessions), vol]), setup, as_of=AS_OF, run=RUN
     )
     assert candidate_snapshot_document(with_ids) == candidate_snapshot_document(snapshot)
+
+
+# --- the leader_and_market gates of stage 5 (issue #36) ------------------------------------------
+# Owner decisions of 2026-10-12 (the issue's proposals): one optional definition key `gates`, whose
+# one value "leader_and_market" makes stage 5 read only stage 2 among the four prior statuses
+# `setup_verdict` receives, beside the market, split, next-session and feature checks; the pivot
+# distance is still recorded with `max_pivot_distance` reported and is never compared (design 07
+# "Stage 5, ranking and stage 6" and "Context (zero weight)"). The switch definition is
+# base_reclaim_v1's rules plus #35's market section (50, "17") plus the key; each v1 side runs under
+# `market_setup`, the same rules without the key. Expected values are hand applications of design
+# 07's stage-5 rule and ADR "Status precedence" (a known failure wins; within each kind, the first
+# check in the stage's order) to the values the funnel tests above pin.
+
+
+def _switch_definition() -> SetupDefinition:
+    """`market_setup`'s document plus `gates` "leader_and_market"; the hash is recomputed because
+    it is structural, not an expected value."""
+    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
+    document["definition"]["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
+    document["definition"]["gates"] = "leader_and_market"
+    document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
+    return setup_definition_from_document(document)
+
+
+@pytest.fixture(scope="module")
+def switch_setup() -> SetupDefinition:
+    return _switch_definition()
+
+
+PRIOR_FAILED = (StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
+PRIOR_UNKNOWN = (StageStatus.UNKNOWN, ReasonCode.PRIOR_STAGE_UNKNOWN)
+F, P, U = StageStatus.FAIL, StageStatus.PASS, StageStatus.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("prior", "distance", "market", "switched", "v1"),
+    [
+        pytest.param((F, P, F, U), "0.25", PASSED, PASSED, PRIOR_FAILED, id="only-stage-2-read"),
+        pytest.param((U, P, U, U), "0.01", PASSED, PASSED, PRIOR_UNKNOWN, id="unknown-context"),
+        pytest.param((P, F, P, P), "0.01", PASSED, PRIOR_FAILED, PRIOR_FAILED, id="stage-2-fails"),
+        pytest.param(
+            (F, U, F, F), "0.01", PASSED, PRIOR_UNKNOWN, PRIOR_FAILED, id="stage-2-unknown"
+        ),
+        pytest.param(
+            (F, P, F, F), "0.01", INDEX_FAILS, INDEX_FAILS, PRIOR_FAILED, id="market-fails"
+        ),
+        pytest.param(PRIOR_PASS, "0.25", PASSED, PASSED, TOO_FAR, id="s2-distance-is-context"),
+    ],
+)
+def test_under_the_gates_key_stage_5_reads_stage_2_and_the_market_alone(
+    market_setup: SetupDefinition,
+    switch_setup: SetupDefinition,
+    prior: tuple[StageStatus, ...],
+    distance: str,
+    market: tuple[StageStatus, ReasonCode | None],
+    switched: tuple[StageStatus, ReasonCode | None],
+    v1: tuple[StageStatus, ReasonCode | None],
+) -> None:
+    """S1 and S2 of issue #36 on values (#26's passing base otherwise: distance 0.01, split PASS,
+    next session known, nothing missing). Under the key stages 1, 3 and 4 are read by no check:
+    (FAIL, PASS, FAIL, UNKNOWN) with distance 0.25 and (UNKNOWN, PASS, UNKNOWN, UNKNOWN) pass,
+    where v1 reports the failed, then the unknown prior stage; stage 2 FAIL fails both; stage 2
+    UNKNOWN beside failed context stages is UNKNOWN prior_stage_unknown, where v1's known failure
+    wins; a market failing on the index fails on its code, where v1 reports the prior stages
+    first. S2: a close of 75.00 under a pivot of 100.00 is the distance (100 - 75) / 100 = 0.25
+    (0.25000000 at eight decimals, the probe), above `max_pivot_distance` 0.03: PASS under the key,
+    close_too_far_below_pivot under v1."""
+    assert _stage_5(switch_setup, market, prior=prior, distance=distance) == switched
+    assert _stage_5(market_setup, market, prior=prior, distance=distance) == v1
+
+
+@pytest.mark.parametrize("count", [1, 3, 5])
+def test_a_prior_that_is_not_the_four_statuses_of_stages_1_to_4_is_refused(
+    setup: SetupDefinition, switch_setup: SetupDefinition, count: int
+) -> None:
+    """Owner decision 1 of issue #36, the class of #26 decision 3 and #35 decision 4 (inputs
+    `evaluate_daily` never produces): under the key the rule reads stage 2 by its place among the
+    four prior statuses, so a shorter or longer sequence would leave stage 2 unread or misread; it
+    is refused under either definition."""
+    prior = (StageStatus.PASS,) * count
+    with pytest.raises(ContractError, match="four statuses of stages 1-4"):
+        _verdict(setup, prior=prior)
+    with pytest.raises(ContractError, match="four statuses of stages 1-4"):
+        _stage_5(switch_setup, PASSED, prior=prior)
+
+
+def _passing_market(inputs: DailyInputs) -> DailyInputs:
+    """The fixture inputs with #35's X1 market bars: IDX at 101.00 above its EMA50 100.03921569 and
+    VOL at 16.99 on `d`, ready at the cutoff: the market passes."""
+    vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
+    return _with_market(inputs, [*_index_bars(inputs.sessions), vol])
+
+
+def _missing_benchmark(inputs: DailyInputs) -> DailyInputs:
+    """X1's inputs: the benchmark id NOPE, which names no instrument, and the passing market."""
+    return _passing_market(replace(inputs, benchmark_instrument_id="NOPE"))
+
+
+def _thresholds_of(evaluation: FunnelEvaluation) -> list[tuple[str, str, str]]:
+    return [(t.name, canonical_numeric_text(t.value), t.unit) for t in evaluation.thresholds]
+
+
+def test_a_failed_stage_4_is_context_under_the_gates_key(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """X2 of issue #36: the accumulation minimum raised to 0.60, as in
+    test_a_failed_stage_4_alone_fails_stage_5_and_leaves_the_watchlist. SYN-A1 is still stage 4
+    FAIL accumulation_below_min at 0.57007503, evaluated and recorded as in design 03, but stage 5
+    no longer reads it: SYN-A1 passes with nothing missing and the watchlist is [SYN-A1, SYN-A2],
+    where v1's is [SYN-A2]."""
+    strict = replace(
+        switch_setup, accumulation=replace(switch_setup.accumulation, min_ratio=Decimal("0.60"))
+    )
+    snapshot = evaluate_daily(_passing_market(inputs), strict, as_of=AS_OF, run=RUN)
+    stage_four = _evaluation(snapshot, Stage.ACCUMULATION, "SYN-A1")
+    assert _value(stage_four, "accumulation_ratio_20") == "0.57007503"
+    assert (stage_four.status, stage_four.reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.ACCUMULATION_BELOW_MIN,
+    )
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1.status, a1.reason_code, a1.missing) == (StageStatus.PASS, None, ())
+    assert [row.instrument_id for row in snapshot.watchlist] == ["SYN-A1", "SYN-A2"]
+
+
+def test_the_pivot_distance_is_recorded_and_never_gates_under_the_gates_key(
+    inputs: DailyInputs, market_setup: SetupDefinition, switch_setup: SetupDefinition
+) -> None:
+    """X3 of issue #36: `max_pivot_distance` lowered to 0.001, below SYN-A1's 0.00400000 and
+    SYN-A2's 0.00455789. Under the key both pass stage 5 with their distances recorded and the
+    threshold 0.00100000 reported (as context, never compared); under v1 both fail
+    close_too_far_below_pivot and the watchlist is empty."""
+    market = _passing_market(inputs)
+
+    def tight(definition: SetupDefinition) -> SetupDefinition:
+        return replace(
+            definition, setup=replace(definition.setup, max_pivot_distance=Decimal("0.001"))
+        )
+
+    switched = evaluate_daily(market, tight(switch_setup), as_of=AS_OF, run=RUN)
+    v1 = evaluate_daily(market, tight(market_setup), as_of=AS_OF, run=RUN)
+    for instrument_id, distance in (("SYN-A1", "0.00400000"), ("SYN-A2", "0.00455789")):
+        evaluation = _evaluation(switched, Stage.SETUP, instrument_id)
+        assert (evaluation.status, evaluation.missing) == (StageStatus.PASS, ()), instrument_id
+        assert _value(evaluation, "pivot_distance") == distance, instrument_id
+        assert ("max_pivot_distance", "0.00100000", "ratio") in _thresholds_of(evaluation)
+        failed = _evaluation(v1, Stage.SETUP, instrument_id)
+        assert (failed.status, failed.reason_code) == TOO_FAR, instrument_id
+    assert [row.instrument_id for row in switched.watchlist] == ["SYN-A1", "SYN-A2"]
+    assert v1.watchlist == ()
+
+
+def test_stage_2_still_gates_under_the_gates_key(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """X4 of issue #36: SYN-A4, stage 2 FAIL leader_below_cut (position 3 of a count of 2, as
+    test_leader_statuses_and_trend pins), stays stage 5 FAIL prior_stage_failed under the key."""
+    snapshot = evaluate_daily(_passing_market(inputs), switch_setup, as_of=AS_OF, run=RUN)
+    leader = _evaluation(snapshot, Stage.LEADER, "SYN-A4")
+    assert (leader.status, leader.reason_code) == (StageStatus.FAIL, ReasonCode.LEADER_BELOW_CUT)
+    stage_five = _evaluation(snapshot, Stage.SETUP, "SYN-A4")
+    assert (stage_five.status, stage_five.reason_code) == PRIOR_FAILED
+
+
+# S2 through the engine (owner decision 4 of 2026-10-12): one stock L-1 in sector S with the flat
+# proxy PX and benchmark BM of the #34 cases, and IDX and VOL as in #35, all on EMA_SESSIONS through
+# `_ema_bars` (open = high = low = close, volume 1,000,000), with the cutoff after session 298, so
+# session 299 is the next session (its bars are ready after the cutoff and never read). L-1 closes
+# at 60.00 except 100.00 at session 289 and 75.00 at the cutoff session. By hand (the probes in the
+# worklog): SMA50 = (48 x 60 + 100 + 75) / 50 = 61.1 and SMA200 = (198 x 60 + 175) / 200 = 60.275,
+# so 75 > 61.1 > 60.275; R60 = 75 / 60 - 1 = 0.25 against the flat proxy's 0, the one member of a
+# count of ceil(0.20 x 1) = 1: stage 2 PASS. The 20-session base reads pivot 100.00 and boundary
+# 60.00; ATR20 = (40 + 40 + 15) / 20 = 4.75, epsilon 0.475; the distance is (100 - 75) / 100 =
+# 0.25. As context: stage 1 FAIL sector_not_selected (RS20 = 0 - 0, not above 0) and stage 3 FAIL
+# base_too_wide (width (100 - 60) / 75 = 0.53333333 > 0.12). IDX closes 100.00 then 101.00 on `d`
+# (EMA50 100.03921569) and VOL 16.99: the market passes. Through the engine v1 reports
+# prior_stage_failed for this stock (its stage 3 bounds any distance: width >= distance), which is
+# why S2's v1 side is on values above.
+GATES_AS_OF = EMA_SESSIONS[298].close_at + timedelta(hours=1)
+GATES_RUN = RunIdentity(
+    calculation_run_id="run-test-0036",
+    dataset_manifest_hash="0" * 64,
+    created_at=GATES_AS_OF + timedelta(minutes=1),
+)
+
+
+def _gates_inputs() -> DailyInputs:
+    early = datetime(2025, 1, 1, tzinfo=UTC)
+    return DailyInputs(
+        instruments=tuple(
+            make_instrument(
+                instrument_id=name,
+                instrument_type="common_stock" if name == "L-1" else "etf",
+                currency="USD",
+                issuer_name=None,
+            )
+            for name in ("L-1", "PX", "BM")
+        ),
+        sector_memberships=(
+            make_sector_membership(
+                instrument_id="L-1",
+                sector="S",
+                valid_from=early,
+                valid_to=None,
+                known_at=early,
+                source="hand",
+                mapping_version="v",
+            ),
+        ),
+        sector_proxies={"S": "PX"},
+        benchmark_instrument_id="BM",
+        sessions=EMA_SESSIONS,
+        bars=tuple(
+            _ema_bars("L-1", ["60.00"] * 289 + ["100.00"] + ["60.00"] * 8 + ["75.00"] * 2)
+            + _ema_bars("PX", ["100.00"] * 300)
+            + _ema_bars("BM", ["100.00"] * 300)
+            + _ema_bars("IDX", ["100.00"] * 298 + ["101.00"] * 2)
+            + _ema_bars("VOL", ["16.99"] * 2)
+        ),
+        corporate_actions=(),
+        feed="hand",
+        index_instrument_id="IDX",
+        volatility_instrument_id="VOL",
+    )
+
+
+def test_a_close_a_quarter_below_the_pivot_reaches_the_watchlist_under_the_gates_key(
+    market_setup: SetupDefinition, switch_setup: SetupDefinition
+) -> None:
+    """S2 of issue #36 through the engine (the block comment above): L-1's stage 5 records the
+    distance 0.25000000 with `max_pivot_distance` 0.03000000 reported and passes with nothing
+    missing; stages 1 and 3 are evaluated and recorded as context (FAIL sector_not_selected, FAIL
+    base_too_wide at 0.53333333); L-1 is the one watchlist row, its setup frozen at pivot
+    100.00000000, boundary 60.00000000 and epsilon 0.47500000. Under v1 its stage 5 is FAIL
+    prior_stage_failed."""
+    snapshot = evaluate_daily(_gates_inputs(), switch_setup, as_of=GATES_AS_OF, run=GATES_RUN)
+    stage_five = _evaluation(snapshot, Stage.SETUP, "L-1")
+    assert (stage_five.status, stage_five.reason_code, stage_five.missing) == (
+        StageStatus.PASS,
+        None,
+        (),
+    )
+    assert (_value(stage_five, "pivot"), _value(stage_five, "close")) == (
+        "100.00000000",
+        "75.00000000",
+    )
+    assert _value(stage_five, "pivot_distance") == "0.25000000"
+    assert ("max_pivot_distance", "0.03000000", "ratio") in _thresholds_of(stage_five)
+    sector = _evaluation(snapshot, Stage.SECTOR, "L-1")
+    assert (sector.status, sector.reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.SECTOR_NOT_SELECTED,
+    )
+    base = _evaluation(snapshot, Stage.CONSOLIDATION, "L-1")
+    assert (base.status, base.reason_code) == (StageStatus.FAIL, ReasonCode.BASE_TOO_WIDE)
+    assert _value(base, "base_width_20") == "0.53333333"
+    assert _evaluation(snapshot, Stage.LEADER, "L-1").status is StageStatus.PASS
+    [row] = snapshot.watchlist
+    assert (row.rank, row.instrument_id) == (1, "L-1")
+    instance = row.setup_instance
+    assert (instance.pivot, instance.invalidation_boundary, instance.epsilon) == (
+        Decimal("100.00000000"),
+        Decimal("60.00000000"),
+        Decimal("0.47500000"),
+    )
+    v1 = evaluate_daily(_gates_inputs(), market_setup, as_of=GATES_AS_OF, run=GATES_RUN)
+    v1_stage_five = _evaluation(v1, Stage.SETUP, "L-1")
+    assert (v1_stage_five.status, v1_stage_five.reason_code) == PRIOR_FAILED
+
+
+def test_under_the_gates_key_the_watchlist_is_ranked_by_relative_return_then_id() -> None:
+    """R of issue #36 (design 07 "Stage 5, ranking and stage 6": `R60(stock) - R60(sector proxy)`
+    descending, then `instrument_id`; context never ranks). K1 (sector RS 0.09, relative 0.05,
+    width 0.04), K2 (0.01, 0.10, 0.11) and K3 (unknown, 0.10, 0.02), equal median dollar volume:
+    K2 and K3 tie on 0.10 and K2 leads by id, then K1; the unknown sector RS of K3 is read by no
+    key. With `max_rows` 2 the rows are K2 and K3 and K1 is beyond the limit. v1's four keys on
+    the same records with K3's RS at 0.01 give K1 (the highest RS), then K3 before K2 (equal RS and
+    relative return, the tighter base first), and refuse an unknown key, as before #36."""
+
+    def record(instrument_id: str, rs: str | None, rel: str, width: str) -> RankingRecord:
+        return RankingRecord(
+            instrument_id=instrument_id,
+            sector="S",
+            sector_relative_strength=None if rs is None else Decimal(rs),
+            relative_return=Decimal(rel),
+            base_width=Decimal(width),
+            median_dollar_volume=Decimal("50000000"),
+        )
+
+    k1 = record("K1", "0.09", "0.05", "0.04")
+    k2 = record("K2", "0.01", "0.10", "0.11")
+    k3 = record("K3", None, "0.10", "0.02")
+    gates = Gates.LEADER_AND_MARKET
+    assert rank_candidates([k1, k2, k3], max_rows=20, gates=gates) == ((k2, k3, k1), ())
+    assert rank_candidates([k1, k2, k3], max_rows=2, gates=gates) == ((k2, k3), (k1,))
+    k3_known = replace(k3, sector_relative_strength=Decimal("0.01"))
+    assert rank_candidates([k1, k2, k3_known], max_rows=20) == ((k1, k3_known, k2), ())
+    with pytest.raises(ContractError, match="a ranked value cannot be unknown"):
+        rank_candidates([k1, k2, k3], max_rows=20)
+
+
+def test_a_missing_benchmark_leaves_rows_ranked_by_relative_return_with_a_null_sector_strength(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """X1 of issue #36: the benchmark id NOPE, as in
+    test_a_missing_benchmark_makes_stage_1_and_5_unknown_for_every_member under v1. Every sector
+    is UNKNOWN benchmark_missing and so is SYN-A1's stage 1, but under the key stage 5 no longer
+    reads stage 1: SYN-A1 and SYN-A2 pass with nothing missing (no `prior_stages` named: the one
+    prior stage read, stage 2, passed). The watchlist is SYN-A1 (relative return 0.02391239) then
+    SYN-A2 (0.00835147), both rows with the sector relative strength unknown (None) and SYN-A1's
+    base width 0.03012048, the values test_ranking_keys_of_the_watchlist pins."""
+    snapshot = evaluate_daily(_missing_benchmark(inputs), switch_setup, as_of=AS_OF, run=RUN)
+    assert {(s.status, s.reason_code) for s in snapshot.sectors} == {
+        (StageStatus.UNKNOWN, ReasonCode.BENCHMARK_MISSING)
+    }
+    a1_sector = _evaluation(snapshot, Stage.SECTOR, "SYN-A1")
+    assert (a1_sector.status, a1_sector.reason_code) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.BENCHMARK_MISSING,
+    )
+    for instrument_id in ("SYN-A1", "SYN-A2"):
+        evaluation = _evaluation(snapshot, Stage.SETUP, instrument_id)
+        assert (evaluation.status, evaluation.reason_code, evaluation.missing) == (
+            StageStatus.PASS,
+            None,
+            (),
+        ), instrument_id
+    a1, a2 = snapshot.watchlist
+    assert [
+        (r.rank, r.instrument_id, canonical_numeric_text(r.relative_return)) for r in (a1, a2)
+    ] == [
+        (1, "SYN-A1", "0.02391239"),
+        (2, "SYN-A2", "0.00835147"),
+    ]
+    assert (a1.sector_relative_strength, a2.sector_relative_strength) == (None, None)
+    assert a1.base_width is not None
+    assert canonical_numeric_text(a1.base_width) == "0.03012048"
+
+
+def test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values(
+    inputs: DailyInputs, switch_setup: SetupDefinition, snapshot: CandidateSnapshot
+) -> None:
+    """D of issue #36 (owner decision 2 of 2026-10-12): X1's result, daily only, names
+    `canonical-output-v2`; the snapshot carries the version and `canonical_result_document`
+    writes it, never the snapshot's own document. Both rows write the unknown sector relative
+    strength as `"sector_relative_strength":null`, beside their base widths 0.03012048 and
+    0.03571429 (test_consolidation_values). The fixture's base_reclaim_v1 result still names
+    `canonical-output-v1`; its bytes are the golden master that test_replay pins as
+    `BASELINE_RESULT_HASH`."""
+    gated = evaluate_daily(_missing_benchmark(inputs), switch_setup, as_of=AS_OF, run=RUN)
+    body = canonical_json_bytes(
+        canonical_result_document(EvaluationResult(snapshot=gated, reclaim=None))
+    )
+    document = json.loads(body)
+    assert document["canonical_output_contract_version"] == "canonical-output-v2"
+    assert "canonical_output_contract_version" not in candidate_snapshot_document(gated)
+    assert [
+        (row["instrument_id"], row["sector_relative_strength"], row["base_width"])
+        for row in document["snapshot"]["watchlist"]
+    ] == [("SYN-A1", None, "0.03012048"), ("SYN-A2", None, "0.03571429")]
+    assert body.count(b'"sector_relative_strength":null') == 2
+    v1 = canonical_result_document(EvaluationResult(snapshot=snapshot, reclaim=None))
+    assert v1["canonical_output_contract_version"] == "canonical-output-v1"
+
+
+def test_an_unknown_pivot_distance_is_never_pass_under_the_gates_key(
+    switch_setup: SetupDefinition,
+) -> None:
+    """Owner decision 1 of issue #36 (the review of 2026-10-12): under the key the distance is never
+    compared, but an unknown one is still a missing stage-5 feature, so on #26's passing base with a
+    passing market stage 5 is UNKNOWN bars_missing, as test_an_unknown_pivot_distance_is_never_pass
+    pins without the key (a PASS names nothing missing, #22)."""
+    verdict = setup_verdict(
+        PRIOR_PASS,
+        None,
+        feature_missing=False,
+        split=SPLIT_RESOLVED,
+        next_session_known=True,
+        setup=switch_setup,
+        market=PASSED,
+    )
+    assert verdict == UNKNOWN_BARS
+
+
+def test_an_unknown_stage_2_names_the_prior_stages_beside_a_failed_context_stage(
+    inputs: DailyInputs, market_setup: SetupDefinition, switch_setup: SetupDefinition
+) -> None:
+    """The `prior_stages` missing name follows the statuses read (issue #36 In scope; the review of
+    2026-10-12). SYN-A2's total-return bar 30 sessions before the cutoff dropped, as in
+    test_one_missing_historical_bar_leaves_the_cut_band_unknown, leaves its relative return and so
+    its stage 2 UNKNOWN bars_missing; an accumulation minimum of 0.62 fails its stage 4 at the
+    0.61379808 test_accumulation_values pins (stage 4 reads the split-adjusted and raw bases, not
+    the dropped bar). Under the key stage 5 reads stage 2 alone: UNKNOWN prior_stage_unknown naming
+    `prior_stages`, the failed stage 4 being context; under v1 the failed stage 4 wins: FAIL
+    prior_stage_failed with nothing missing."""
+    target = inputs.sessions[259 - 30].open_at
+    bars = tuple(
+        b
+        for b in inputs.bars
+        if not (
+            b.key.instrument_id == "SYN-A2"
+            and b.key.price_basis is PriceBasis.TOTAL_RETURN
+            and b.key.interval_start == target
+        )
+    )
+    gapped = _passing_market(replace(inputs, bars=bars))
+
+    def strict(definition: SetupDefinition) -> SetupDefinition:
+        return replace(
+            definition, accumulation=replace(definition.accumulation, min_ratio=Decimal("0.62"))
+        )
+
+    switched = evaluate_daily(gapped, strict(switch_setup), as_of=AS_OF, run=RUN)
+    leader = _evaluation(switched, Stage.LEADER, "SYN-A2")
+    assert (leader.status, leader.reason_code) == (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING)
+    stage_four = _evaluation(switched, Stage.ACCUMULATION, "SYN-A2")
+    assert _value(stage_four, "accumulation_ratio_20") == "0.61379808"
+    assert (stage_four.status, stage_four.reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.ACCUMULATION_BELOW_MIN,
+    )
+    stage_five = _evaluation(switched, Stage.SETUP, "SYN-A2")
+    assert (stage_five.status, stage_five.reason_code, stage_five.missing) == (
+        *PRIOR_UNKNOWN,
+        ("prior_stages",),
+    )
+    v1 = _evaluation(
+        evaluate_daily(gapped, strict(market_setup), as_of=AS_OF, run=RUN), Stage.SETUP, "SYN-A2"
+    )
+    assert (v1.status, v1.reason_code, v1.missing) == (*PRIOR_FAILED, ())
+
+
+def test_an_unknown_base_width_is_context_and_written_as_null_under_the_gates_key(
+    inputs: DailyInputs, market_setup: SetupDefinition, switch_setup: SetupDefinition
+) -> None:
+    """A row's base width is null exactly when stage 3's ranking key is unknown (issue #36 In
+    scope, the nullable watchlist values; the review of 2026-10-12, where a mutant writing the
+    width through `canonical_numeric_text` survived every test). Stage 3 reads the split-adjusted
+    series that stage 2's SMA legs and stage 5's base read too, so its width is unknown alone
+    only when its window reaches further back than theirs: with a consolidation window of 201
+    sessions and SYN-A1's split-adjusted bar 200 sessions before the cutoff dropped, the
+    200-session SMA, the 20-session base and the 21-bar ATR20 are intact while `base_width_201`
+    is missing. Under the key stage 3 is context: SYN-A1 passes stage 5 with nothing missing and
+    leads the watchlist with its base width None, written as `"base_width":null`, beside SYN-A2's
+    known width (its stage 3 FAIL base_too_wide over 201 sessions is context too). Under v1 the
+    unknown stage 3 makes SYN-A1's stage 5 UNKNOWN prior_stage_unknown and SYN-A2's FAIL
+    prior_stage_failed: an empty watchlist."""
+    target = inputs.sessions[D_INDEX - 200].open_at
+    bars = tuple(
+        b
+        for b in inputs.bars
+        if not (
+            b.key.instrument_id == "SYN-A1"
+            and b.key.price_basis is PriceBasis.SPLIT_ADJUSTED
+            and b.key.interval_start == target
+        )
+    )
+    gapped = _passing_market(replace(inputs, bars=bars))
+
+    def wide(definition: SetupDefinition) -> SetupDefinition:
+        return replace(definition, consolidation=replace(definition.consolidation, window=201))
+
+    switched = evaluate_daily(gapped, wide(switch_setup), as_of=AS_OF, run=RUN)
+    base = _evaluation(switched, Stage.CONSOLIDATION, "SYN-A1")
+    assert (base.status, base.reason_code, base.missing) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.BARS_MISSING,
+        ("base_width_201",),
+    )
+    for stage in (Stage.SECTOR, Stage.LEADER, Stage.ACCUMULATION, Stage.SETUP):
+        evaluation = _evaluation(switched, stage, "SYN-A1")
+        assert (evaluation.status, evaluation.missing) == (StageStatus.PASS, ()), stage
+    a1, a2 = switched.watchlist
+    assert (a1.instrument_id, a1.base_width, a2.instrument_id) == ("SYN-A1", None, "SYN-A2")
+    a2_base = _evaluation(switched, Stage.CONSOLIDATION, "SYN-A2")
+    assert (a2_base.status, a2_base.reason_code) == (StageStatus.FAIL, ReasonCode.BASE_TOO_WIDE)
+    assert a2.base_width is not None
+    assert canonical_numeric_text(a2.base_width) == _value(a2_base, "base_width_201")
+    body = canonical_json_bytes(candidate_snapshot_document(switched))
+    document = json.loads(body)
+    assert [(row["instrument_id"], row["base_width"]) for row in document["watchlist"]] == [
+        ("SYN-A1", None),
+        ("SYN-A2", _value(a2_base, "base_width_201")),
+    ]
+    assert body.count(b'"base_width":null') == 1
+    v1 = evaluate_daily(gapped, wide(market_setup), as_of=AS_OF, run=RUN)
+    v1_a1 = _evaluation(v1, Stage.SETUP, "SYN-A1")
+    assert (v1_a1.status, v1_a1.reason_code, v1_a1.missing) == (*PRIOR_UNKNOWN, ("prior_stages",))
+    assert _evaluation(v1, Stage.SETUP, "SYN-A2").reason_code is ReasonCode.PRIOR_STAGE_FAILED
+    assert v1.watchlist == ()

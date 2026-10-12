@@ -114,7 +114,12 @@ The files and what each pins (a file can appear under more than one bullet):
   `max_volatility_close` and enters the definition hash while the shipped
   file keeps its own, and five malformed market sections (either key
   missing, an unknown key, an index EMA window of 0, the maximum written as
-  a JSON number), which the schema refuses and the builder refuses by name)
+  a JSON number), which the schema refuses and the builder refuses by name;
+  since #36 the optional `gates` key `leader_and_market` beside the market
+  section, which builds to `Gates.LEADER_AND_MARKET` and enters the
+  definition hash while a definition without it keeps its bytes, and the
+  key without the market section or of another value, which the schema
+  refuses (`dependentRequired`, the enum) and the builder refuses by name)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -215,6 +220,25 @@ The files and what each pins (a file can appear under more than one bullet):
   and its recorded name, and `base_reclaim_v1` ignoring the market inputs.
   Their expected values are hand arithmetic from design 07 "Gates", "Market
   gate" and "Notation", ADR "Status precedence" and decimal-v1.
+  Since #36 they reach the `gates` key (S1, S2, X1 to X4, R and D of the
+  issue): at `setup_verdict`, stage 5 reading only stage 2 of the four prior
+  statuses beside the market and never comparing the pivot distance (0.25
+  passes where v1 fails `close_too_far_below_pivot`; an unknown distance is
+  still UNKNOWN `bars_missing`), and a prior of another count refused;
+  through `evaluate_daily` on the demo fixture with the #35 market bars, a
+  failed stage 4 and distances above a maximum of 0.001 left as context,
+  stage 2 still gating, an unknown stage 2 beside a failed stage 4 naming
+  `prior_stages`, and a missing benchmark leaving the rows
+  ranked by relative return with a null sector relative strength, whose
+  result document names `canonical-output-v2` and writes the nulls; a
+  201-session consolidation window with one bar missing leaving a row's base
+  width null in the document while v1 reports the prior stages; on a
+  one-stock synthetic universe, a close 25% under the pivot reaching the
+  watchlist while stages 1 and 3 fail as context; and at `rank_candidates`,
+  relative return then id, design 01's order still refusing an unknown key.
+  Their expected values are hand arithmetic from design 07 "Stage 5, ranking
+  and stage 6" and "Context (zero weight)" and ADR "Status precedence", on
+  values the fixture tests above pin.
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed
@@ -344,17 +368,21 @@ The files and what each pins (a file can appear under more than one bullet):
   funnel lists as the superseded ones), the status rules of both evaluation
   tables, the attached fixture run stored whole and re-hashing to the baseline
   hash through the database, one event per key with both triggers reported, a
-  failure leaving no row and the approval rule; since #30 a result of another
-  run, setup, daily cutoff or stage-6 cutoff is refused by `attach_result`,
-  before storage, in `test_replay.py`), `test_reporting.py` (hand-built
+  failure leaving no row and the approval rule; since #36 a run under the
+  `gates` key whose rows have no sector relative strength, refused by 0005's
+  NOT NULL at 0009 and stored and re-hashing after 0010; since #30 a result
+  of another run, setup, daily cutoff or stage-6 cutoff is refused by
+  `attach_result`, before storage, in `test_replay.py`), `test_reporting.py`
+  (hand-built
   snapshots: byte-identical renders, escaping, a claim that never reaches a
   computed cell, the four outcome headlines and the undecided instruments
   behind them, the instruments beyond the row limit, provenance on every
   candidate, instrument, sector and stage-6 row with `computed_by` naming the
   replay beside the recorded ids, event lineage, the replay label, a setup
   file that is not the recorded one, the display and claim-time gates, reason
-  templates, import scans), `test_artifacts.py` (one set of one kind per
-  directory, the atomic swap and its failure paths, no parent left by a
+  templates, import scans; since #36 a `canonical-output-v2` row with a null
+  value refused naming the version), `test_artifacts.py` (one set of one
+  kind per directory, the atomic swap and its failure paths, no parent left by a
   discarded output, the verify reader's guards, the `replay-v1` status and
   result rule, a text that is not valid Unicode, and its difference listing),
   `test_preview.py` (the loopback server serves complete sets only, never a
@@ -510,8 +538,8 @@ The files and what each pins (a file can appear under more than one bullet):
     refused at 0006 and stored after 0007, the stage-2 row
     `trend_close_not_above_ema` refused at 0007 and stored after 0008, the two
     stage-5 market rows refused at 0008 and stored after 0009 (each test's
-    second apply stops at the migration under test), and the 0009 pin in
-    `test_migrations.py` and `test_cli.py`
+    second apply stops at the migration under test), and the last file's pin
+    (0010 since #36) in `test_migrations.py` and `test_cli.py`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
   test; the edges were found by flipping each comparison in memory (worklog

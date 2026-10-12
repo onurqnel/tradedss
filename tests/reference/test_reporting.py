@@ -23,6 +23,7 @@ import swing.reporting.render
 import swing.reporting.templates
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
+    ContractError,
     make_bar_key,
     make_calculation_run_manifest,
     make_dataset_manifest,
@@ -979,3 +980,34 @@ def test_reporting_imports_no_network_process_storage_or_evaluation_module(modul
     imported = _imports(Path(module.__file__))
     assert {name.split(".")[0] for name in imported}.isdisjoint(FORBIDDEN_IMPORTS)
     assert {name for name in imported if name.startswith("swing")} <= ALLOWED_SWING_IMPORTS
+
+
+@pytest.mark.parametrize("field", ["sector_relative_strength", "base_width"])
+def test_a_v2_row_with_a_null_value_is_refused_naming_the_version(field: str) -> None:
+    """Issue #36, owner decision 3 of 2026-10-12: until #41 gives `canonical-output-v2` results
+    their report, a watchlist row whose sector relative strength or base width is null (context
+    under the `gates` key, which only a v2 result carries) is refused with a `ContractError`
+    naming the version, the row and the value, so report-v2 keeps its shape. The same v2 row with
+    both values known renders as before. The hand snapshot leaves the version at its default,
+    the v1 constant's text (`types.py` cannot import `contracts`), pinned here because the
+    review's mutant swapping that literal survived every other test."""
+    snapshot = _snapshot()
+    assert snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_CONTRACT_VERSION
+    [row] = snapshot.watchlist
+    null_row = (
+        replace(row, sector_relative_strength=None)
+        if field == "sector_relative_strength"
+        else replace(row, base_width=None)
+    )
+    gated = replace(
+        snapshot, canonical_output_contract_version="canonical-output-v2", watchlist=(null_row,)
+    )
+    with pytest.raises(ContractError, match=f"^the canonical-output-v2 row HAND-A has no {field}"):
+        _original(snapshot=gated)
+    known = replace(snapshot, canonical_output_contract_version="canonical-output-v2")
+    [candidate] = _document(_original(snapshot=known))["candidates"]
+    ranking = candidate["ranking"]
+    assert (ranking["sector_relative_strength"], ranking["base_width"]) == (
+        "0.05000000",
+        "0.03000000",
+    )

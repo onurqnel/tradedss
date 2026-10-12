@@ -1,13 +1,14 @@
-"""The canonical result of one run (`canonical-output-v1`): the daily snapshot plus stage 6.
+"""The canonical result of one run: the daily snapshot plus stage 6.
 
 `canonical_result_document` is the single semantic document #5's `swing verify` and #6
 compare, and `canonical_result_hash` its sha256. Execution identity (run id, setup-instance
 ids, clock times) never enters it; the two evaluation cutoffs, the data, setup and bar lineage
-do. The daily part is `candidate_snapshot_document` of #3, unchanged.
+do. The daily part is `candidate_snapshot_document` of #3, unchanged. The contract name is the
+one the snapshot carries: `canonical-output-v2` under the `gates` `leader_and_market` (#36),
+whose watchlist values may be null, else `canonical-output-v1`.
 """
 
 from swing.calculation.contracts import (
-    CANONICAL_OUTPUT_CONTRACT_VERSION,
     CanonicalValue,
     ContractError,
     bar_logical_key_text,
@@ -117,7 +118,7 @@ def reclaim_snapshot_document(reclaim: ReclaimSnapshot) -> dict[str, CanonicalVa
 def canonical_result_document(result: EvaluationResult) -> dict[str, CanonicalValue]:
     """The whole semantic result under its contract name; `reclaim` is null for a daily-only run."""
     return {
-        "canonical_output_contract_version": CANONICAL_OUTPUT_CONTRACT_VERSION,
+        "canonical_output_contract_version": result.snapshot.canonical_output_contract_version,
         "snapshot": candidate_snapshot_document(result.snapshot),
         "reclaim": None if result.reclaim is None else reclaim_snapshot_document(result.reclaim),
     }

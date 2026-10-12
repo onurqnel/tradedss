@@ -26,6 +26,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -34,18 +35,21 @@ import pytest
 from conftest import MIGRATIONS_DIR
 from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
+from test_daily_funnel import _inputs, _missing_benchmark, _switch_definition
 
 from swing.calculation.contracts import (
     ContractError,
+    make_calculation_run_manifest,
     make_extraction_run,
     make_ingestion_attempt,
     make_setup_version,
 )
-from swing.calculation.funnel import RunIdentity
+from swing.calculation.funnel import RunIdentity, evaluate_daily
 from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
 from swing.calculation.reclaim import STAGE6_TRIPLES
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
+    DatasetManifest,
     EvaluationResult,
     InputKind,
     PriceBasis,
@@ -66,11 +70,19 @@ from swing.infrastructure.results import persist_run
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import ingest_dataset, load_manifest
-from swing.replay.original import attach_result, evaluate_recorded_inputs, resolve_recorded_inputs
+from swing.replay.original import (
+    AttachedRun,
+    attach_result,
+    evaluate_recorded_inputs,
+    resolve_recorded_inputs,
+)
 from swing.replay.record import (
     ReclaimConfiguration,
     RunConfiguration,
+    RunExecution,
     RunRecord,
+    make_run_record,
+    run_configuration_hash,
     start_run_record,
 )
 
@@ -368,8 +380,8 @@ type Vocabularies = list[tuple[str, list[str] | None]]
 
 def _statements(sql: str) -> list[str]:
     """The statements of a migration text without its `--` comments; no quoted literal of
-    0001-0009 holds `;`, `--`, a space or a comma (measured 2026-09-27, 2026-09-30 and
-    2026-10-09)."""
+    0001-0010 holds `;`, `--`, a space or a comma (measured 2026-09-27, 2026-09-30, 2026-10-09
+    and 2026-10-12: 0010 has no literal)."""
     return re.sub(r"--[^\n]*", "", sql).split(";")
 
 
@@ -668,6 +680,124 @@ def test_0009_stores_the_stage_5_market_rows_the_0008_vocabulary_refuses(
             ).fetchall()
             assert stored == [row[1:]]
             raise _Rollback
+
+
+def _gated_run(dataset: DatasetManifest, run_id: str) -> AttachedRun:
+    """X1 of issue #36 as a daily-only original run at the documented cutoff: the switch
+    definition evaluated on the fixture inputs with the benchmark id NOPE and #35's passing market
+    bars (both from test_daily_funnel), attached to a record built here that names the inputs, the
+    switch definition and `canonical-output-v2`."""
+    setup = _switch_definition()
+    configuration = RunConfiguration(
+        snapshot_as_of=DAILY_AS_OF,
+        feed=dataset.feed,
+        benchmark_instrument_id="NOPE",
+        sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},
+        calendar_hash=hashlib.sha256(CALENDAR_FILE.read_bytes()).hexdigest(),
+        corporate_actions_hash=hashlib.sha256(
+            (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
+        ).hexdigest(),
+        reclaim=None,
+    )
+    started = datetime(2026, 9, 13, 12, 0, tzinfo=UTC)
+    record = make_run_record(
+        manifest=make_calculation_run_manifest(
+            run_mode=RunMode.ORIGINAL,
+            as_of=DAILY_AS_OF,
+            dataset_manifest_hash=dataset.manifest_hash,
+            setup_id=setup.setup_id,
+            setup_version=setup.setup_version,
+            setup_definition_hash=setup.definition_hash,
+            code_revision=CODE_REVISION,
+            code_revision_dirty=False,
+            dependency_lock_hash=LOCK_HASH,
+            configuration_hash=run_configuration_hash(configuration),
+            numeric_policy_version="decimal-v1",
+            time_policy_version="utc-v1",
+            calendar_version="nyse-v1",
+            tzdata_version="2026c",
+            canonical_output_contract_version="canonical-output-v2",
+        ),
+        execution=RunExecution(calculation_run_id=run_id, started_at=started, finished_at=None),
+        configuration=configuration,
+        dataset_manifest=dataset,
+        result_hash=None,
+    )
+    snapshot = evaluate_daily(
+        _missing_benchmark(_inputs()),
+        setup,
+        as_of=DAILY_AS_OF,
+        run=RunIdentity(
+            calculation_run_id=run_id,
+            dataset_manifest_hash=dataset.manifest_hash,
+            created_at=started,
+        ),
+    )
+    result = EvaluationResult(snapshot=snapshot, reclaim=None)
+    return attach_result(record, result, setup, finished_at=FINISHED_AT)
+
+
+@pytest.mark.postgres
+def test_0010_stores_a_gated_run_whose_rows_have_no_sector_relative_strength(
+    db_connection: Connection[tuple[Any, ...]], tmp_path: Path
+) -> None:
+    """DB of issue #36: X1's run (`_gated_run`; the version `swing demo` writes into a record
+    arrives with #39). On a database at 0009 with the fixture ingested, its rows' unknown sector
+    relative strength meets 0005's NOT NULL: a `NotNullViolation` naming the column, and the
+    run's one transaction stores nothing. 0010 makes `watchlist_row.sector_relative_strength` and
+    `base_width` nullable and nothing else, and the same run stores whole: its 60 funnel
+    evaluations (every instrument's universe and the nine members' stages 1-5, as the v1 run),
+    its two rows read back a NULL sector relative strength beside their base widths 0.03012048
+    and 0.03571429, the stored document re-hashes with the plain `json` module to the recorded
+    result hash, and the run names `canonical-output-v2`. The fixture's v1 run stores at 0010 as
+    before (test_the_fixture_run_is_stored_whole_and_its_document_re_hashes)."""
+    migrations = discover_migrations(MIGRATIONS_DIR)
+    apply_migrations(db_connection, [m for m in migrations if m.version <= 9])
+    loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
+    ingest_dataset(db_connection, RawArchive(tmp_path / "raw"), loaded, schema_dir=SCHEMA_DIR)
+    attached = _gated_run(loaded.manifest, "run-gated")
+    with pytest.raises(errors.NotNullViolation, match='column "sector_relative_strength"'):
+        persist_run(db_connection, attached=attached)
+    by_run = "WHERE calculation_run_id = 'run-gated'"
+    with db_connection.transaction():
+        assert _count(db_connection, f"SELECT count(*) FROM calculation_run {by_run}") == 0
+    outcomes = apply_migrations(db_connection, migrations)
+    assert [(o.version, o.name, o.status) for o in outcomes[8:]] == [
+        (9, "market_gate", "skipped"),
+        (10, "nullable_watchlist_values", "applied"),
+    ]
+    persist_run(db_connection, attached=attached)
+    with db_connection.transaction():
+        evaluations = _count(db_connection, f"SELECT count(*) FROM funnel_evaluation {by_run}")
+        nullable = db_connection.execute(
+            "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = "
+            "'watchlist_row' AND data_type = 'numeric' ORDER BY column_name"
+        ).fetchall()
+        rows = db_connection.execute(
+            "SELECT rank, instrument_id, sector_relative_strength, base_width FROM watchlist_row "
+            f"{by_run} ORDER BY rank"
+        ).fetchall()
+        document = db_connection.execute(
+            f"SELECT result_document FROM calculation_result {by_run}"
+        ).fetchone()
+        run = db_connection.execute(
+            "SELECT canonical_output_contract_version, canonical_result_hash FROM calculation_run "
+            f"{by_run}"
+        ).fetchone()
+    assert evaluations == 60
+    assert nullable == [
+        ("base_width", "YES"),
+        ("median_dollar_volume", "NO"),
+        ("relative_return", "NO"),
+        ("sector_relative_strength", "YES"),
+    ]
+    assert rows == [
+        (1, "SYN-A1", None, Decimal("0.03012048")),
+        (2, "SYN-A2", None, Decimal("0.03571429")),
+    ]
+    assert document is not None
+    assert _plain_hash(document[0]) == attached.record.result_hash
+    assert run == ("canonical-output-v2", attached.record.result_hash)
 
 
 @pytest.mark.postgres

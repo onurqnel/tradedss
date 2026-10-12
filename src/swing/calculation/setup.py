@@ -28,6 +28,12 @@ The `market` section is optional (#35, design 07 "Market gate"): an integer `ind
 a decimal-text `max_volatility_close` (`MarketRule`, reported as the threshold
 `max_volatility_close`, unit `price`), read by name; a definition without it evaluates no market
 and builds the same canonical bytes as before.
+
+The `gates` key is optional too (#36, design 07 "Stage 5, ranking and stage 6"): its one value
+`leader_and_market` (`Gates`) makes the leader stage and the market the gates of stage 5, so it is
+refused in a definition without the market section; stages 1, 3 and 4 and the pivot distance are
+then zero-weight context, and the watchlist is ranked by relative return. A definition without
+it builds the same canonical bytes as before.
 """
 
 from collections.abc import Mapping
@@ -69,6 +75,14 @@ class CountRounding(StrEnum):
 
     CEIL = "ceil"
     FLOOR = "floor"
+
+
+class Gates(StrEnum):
+    """What gates stage 5 under the optional `gates` key (#36, design 07 "Stage 5, ranking and
+    stage 6"): the leader stage and the market section. Without the key stage 5 requires stages
+    1-4 and the pivot distance, as `base_reclaim_v1` does."""
+
+    LEADER_AND_MARKET = "leader_and_market"
 
 
 @final
@@ -222,6 +236,7 @@ class SetupDefinition:
     setup: SetupRule
     ranking: RankingRule
     market: MarketRule | None = None
+    gates: Gates | None = None
 
 
 _TOP_KEYS: Final = frozenset(
@@ -320,10 +335,12 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     definition = document["definition"]
     if not isinstance(definition, Mapping):
         raise ContractError("definition must be an object")
-    # the market section is optional (#35): required keys only when present, so a definition
-    # without it builds the same canonical bytes as before
+    # the market section (#35) and the gates key (#36) are optional: a definition without them
+    # builds the same canonical bytes as before
     _require_keys(
-        "definition", definition, frozenset(_SECTIONS) | (frozenset({"market"}) & set(definition))
+        "definition",
+        definition,
+        frozenset(_SECTIONS) | (frozenset({"market", "gates"}) & set(definition)),
     )
     canonical: dict[str, CanonicalValue] = {}
     decimals: dict[tuple[str, str], Decimal] = {}
@@ -412,6 +429,18 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             "index_ema_window": index_ema_window,
             "max_volatility_close": maximum,
         }
+    gates: Gates | None = None
+    if "gates" in definition:
+        named = definition["gates"]
+        if not isinstance(named, str) or named not in Gates:
+            raise ContractError(f"gates must be 'leader_and_market', not {named!r}")
+        gates = Gates(named)
+        if market is None:
+            raise ContractError(
+                f"gates {gates.value!r} names the market as a gate of stage 5, but the definition "
+                "has no market section"
+            )
+        canonical["gates"] = named
     definition_hash = sha256_hex(canonical_json_bytes(canonical))
     recorded = document["definition_hash"]
     if recorded != definition_hash:
@@ -466,6 +495,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         ),
         ranking=RankingRule(max_rows=windows["ranking", "max_rows"]),
         market=market,
+        gates=gates,
     )
 
 

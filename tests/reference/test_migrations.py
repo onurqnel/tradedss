@@ -58,6 +58,11 @@ TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM = (
 # `sha256sum migrations/0009_market_gate.sql`, worklog 2026-10-09 (issue #35): taken once the SQL
 # was final, in the same change as the file.
 MARKET_GATE_CHECKSUM = "0a62550a34a25da76866d39f3a9a9967c9e4dd91a14d9ae13cf7bb3c83f02c11"
+# `sha256sum migrations/0010_nullable_watchlist_values.sql`, worklog 2026-10-12 (issue #36): taken
+# once the SQL was final, in the same change as the file.
+NULLABLE_WATCHLIST_VALUES_CHECKSUM = (
+    "e8010cf14c665dc7e1e6c6d4bf21d29a3f2c89e34debb7d2900a332757bd99ea"
+)
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -68,6 +73,7 @@ REPOSITORY_MIGRATIONS = [
     (7, "sector_cut_unknown", SECTOR_CUT_UNKNOWN_CHECKSUM),
     (8, "trend_close_not_above_ema", TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM),
     (9, "market_gate", MARKET_GATE_CHECKSUM),
+    (10, "nullable_watchlist_values", NULLABLE_WATCHLIST_VALUES_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`

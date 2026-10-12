@@ -100,7 +100,11 @@ form's EMA trend leg added; the new list contains 0007's, so its validation of
 the stored rows cannot fail either. `0009_market_gate.sql` (issue #35) replaces
 it once more under the same name with the two stage-5 reasons of the market
 gate added, `market_index_not_above_ema` and `market_volatility_not_below_max`;
-the new list contains 0008's. Add another table of the data model only
+the new list contains 0008's. `0010_nullable_watchlist_values.sql` (issue #36)
+drops the NOT NULL that 0005 put on `watchlist_row.sector_relative_strength`
+and `base_width`: under a setup's `gates` key both are context that may be
+unknown, stored as NULL; every stored row satisfies the weaker rule. Add
+another table of the data model only
 when an issue's work requires it, as a new numbered file.
 
 Local setup commands are in [docs/development.md](../docs/development.md); the

@@ -19,6 +19,7 @@ from swing.calculation.contracts import ContractError, canonical_json_bytes, sha
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION
 from swing.calculation.setup import (
     CountRounding,
+    Gates,
     LeaderCountRule,
     LeaderRule,
     MarketRule,
@@ -501,6 +502,80 @@ def test_a_malformed_market_section_is_refused_by_name(
     not be read as an integer window, as the other sections' generic reading would."""
     changed = _with_market_section(document, section)
     assert _schema_errors(changed) != []
+    with pytest.raises(ContractError, match=message):
+        setup_definition_from_document(changed)
+
+
+# The setup switch of issue #36 (owner decision 1 of 2026-10-12, the issue's proposal): one optional
+# `gates` key whose one value names what gates stage 5 under design 07 "Stage 5, ranking and stage
+# 6", the leader stage and the market, so a definition naming it carries the market section.
+
+
+def _with_definition_keys(document: dict[str, Any], keys: dict[str, Any]) -> dict[str, Any]:
+    """A copy with the given definition keys set and the hash recomputed (structural, as
+    `_with_market_section` does), so that only these keys can refuse the document."""
+    changed: dict[str, Any] = json.loads(json.dumps(document))
+    changed["definition"].update(keys)
+    changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
+    return changed
+
+
+def test_the_gates_key_builds_beside_the_market_section_and_enters_the_hash(
+    document: dict[str, Any],
+) -> None:
+    """Issue #36 criterion B, the accepted side: a definition with the market section may name
+    `gates` "leader_and_market". It passes the schema, builds with `gates`
+    `Gates.LEADER_AND_MARKET`, and the key is part of the hashed definition: the same document under
+    the market-only hash is refused. Without the key the definition builds as before #36, `gates`
+    None: the market-only document under its own recomputed hash (the builder re-derives the hash
+    from its canonical bytes, so a key it added would refuse it) and the shipped file under its
+    pinned hash."""
+    switched = _with_definition_keys(document, {"market": MARKET, "gates": "leader_and_market"})
+    assert _schema_errors(switched) == []
+    assert setup_definition_from_document(switched).gates is Gates.LEADER_AND_MARKET
+    market_only = _with_market_section(document, MARKET)
+    stale = json.loads(json.dumps(switched))
+    stale["definition_hash"] = market_only["definition_hash"]
+    with pytest.raises(ContractError, match="does not match the definition's canonical hash"):
+        setup_definition_from_document(stale)
+    assert setup_definition_from_document(market_only).gates is None
+    shipped = setup_definition_from_document(document)
+    assert (shipped.gates, shipped.definition_hash) == (None, DEFINITION_HASH)
+
+
+@pytest.mark.parametrize(
+    ("keys", "schema_errors", "message"),
+    [
+        pytest.param(
+            {"gates": "leader_and_market"},
+            ["'market' is a dependency of 'gates'"],
+            r"^gates 'leader_and_market' names the market as a gate of stage 5, but the "
+            r"definition has no market section$",
+            id="without-the-market-section",
+        ),
+        pytest.param(
+            {"market": MARKET, "gates": "all_stages"},
+            ["'all_stages' is not one of ['leader_and_market']"],
+            r"^gates must be 'leader_and_market', not 'all_stages'$",
+            id="another-value",
+        ),
+        pytest.param(
+            {"market": MARKET, "gates": True},
+            ["True is not of type 'string'", "True is not one of ['leader_and_market']"],
+            r"^gates must be 'leader_and_market', not True$",
+            id="not-text",
+        ),
+    ],
+)
+def test_a_gates_key_without_the_market_section_or_of_another_value_is_refused_by_name(
+    document: dict[str, Any], keys: dict[str, Any], schema_errors: list[str], message: str
+) -> None:
+    """Issue #36 criterion B, the refused side: `gates` names the market as a gate, so a definition
+    naming it without a market section is refused, by the schema's `dependentRequired` and by the
+    builder naming the field; so is any other value. The schema messages are the ones measured
+    under the locked jsonschema 4.26.0 (worklog 2026-10-12)."""
+    changed = _with_definition_keys(document, keys)
+    assert _schema_errors(changed) == schema_errors
     with pytest.raises(ContractError, match=message):
         setup_definition_from_document(changed)
 

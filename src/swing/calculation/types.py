@@ -441,14 +441,18 @@ class StageCounts:
 @final
 @dataclass(frozen=True, slots=True)
 class WatchlistRow:
-    """One ranked candidate with its frozen setup and the four ranking keys (design 01)."""
+    """One ranked candidate with its frozen setup and the four ranking keys (design 01).
+
+    The sector relative strength and the base width are None only under the `gates`
+    `leader_and_market` (#36), where they are context that may be unknown.
+    """
 
     rank: int
     instrument_id: str
     sector: str
-    sector_relative_strength: Decimal
+    sector_relative_strength: Decimal | None
     relative_return: Decimal
-    base_width: Decimal
+    base_width: Decimal | None
     median_dollar_volume: Decimal
     setup_instance: SetupInstance
 
@@ -460,6 +464,10 @@ class CandidateSnapshot:
 
     `calculation_run_id`, `created_at` and the setup-instance ids are execution identity and
     stay outside the canonical document; everything else is semantic.
+    `canonical_output_contract_version` names the result document's form, which
+    `canonical_result_document` writes beside the snapshot's own document, never inside it:
+    `evaluate_daily` sets it from the definition (#36), and the default is the
+    `contracts.CANONICAL_OUTPUT_CONTRACT_VERSION` text.
     """
 
     as_of: datetime
@@ -478,6 +486,7 @@ class CandidateSnapshot:
     stage_counts: tuple[StageCounts, ...]
     watchlist: tuple[WatchlistRow, ...]
     beyond_limit: tuple[str, ...]
+    canonical_output_contract_version: str = "canonical-output-v1"
 
 
 @final

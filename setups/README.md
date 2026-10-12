@@ -38,7 +38,11 @@ decision 2).
   `price_bases`), plus the optional `market` section (#35): an integer
   `index_ema_window` and a decimal-text `max_volatility_close`, both
   required when the section is present; a file without it, such as
-  `base_reclaim_v1.json`, evaluates no market and keeps its hash.
+  `base_reclaim_v1.json`, evaluates no market and keeps its hash; and the
+  optional `gates` key (#36), whose one value `leader_and_market` names the
+  leader stage and the market as the gates of stage 5 and so requires the
+  market section (the schema's `dependentRequired`, the builder by name); a
+  file without it keeps v1's gates, ranking and output, and its hash.
   Thresholds are decimal text with at most eight decimals
   (`"0.55"`, never a JSON number; the schema refuses finer text and the
   builder refuses finer or wider text), windows are integers ≥ 1,
@@ -87,12 +91,21 @@ decision 2).
   `market_index_ema_<n>` and `volatility_close`, or names in `missing` the
   ones that cannot be determined, and reports the threshold
   `max_volatility_close` (unit `price`).
+- Under `gates` `leader_and_market` (#36, design 07 "Stage 5, ranking and
+  stage 6"), stage 5 reads only stage 2 among the prior stages, beside the
+  market, split, next-session and feature checks. Stages 1, 3 and 4 are
+  still evaluated and recorded with their thresholds, and the pivot distance
+  is recorded with `max_pivot_distance` reported, but none of them decides
+  stage 5: they are zero-weight context. The survivors are ranked by relative
+  return descending, then `instrument_id`; a row's sector relative strength
+  and base width are context that may be unknown (null in the row), and the
+  result names `canonical-output-v2`.
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
   `max_sectors`; a passing sector that an UNKNOWN sector could still outrank at
   the cut is UNKNOWN, not selected (ADR
   ["Stage-1 sector cut UNKNOWN"](../docs/architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19)).
-- Ranking of survivors, in the order of
+- Ranking of survivors without `gates`, in the order of
   [01 "Deterministic ranking"](../docs/design/01-architecture.md#deterministic-ranking):
   sector relative strength descending, relative return descending, base width
   ascending, median dollar volume descending, then `instrument_id`; at most

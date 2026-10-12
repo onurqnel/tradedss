@@ -12,7 +12,11 @@ stage applies to its inputs are public and testable without the engine: `evaluat
 Stage 5 checks, in this order: the prior stages; the market gate, under a definition with the
 market section only, decided once per run from the cutoff session's index and volatility bars
 (#35, design 07 "Market gate"); the pivot distance; the split; the next session; last, its own
-features (#26).
+features (#26). Under the definition's `gates` `leader_and_market` (#36, design 07 "Stage 5,
+ranking and stage 6") the prior stage it reads is stage 2 alone and the pivot distance is
+recorded but never compared: stages 1, 3 and 4 and the distance are zero-weight context, still
+evaluated and recorded for every universe member. The watchlist is then ranked by relative
+return, then id, and a row's sector relative strength and base width may be unknown.
 
 Rules implemented (docs/design/03-funnel-and-reclaim.md; owner decisions of 2026-09-11 in
 the ADR): windows are the last n sessions of the session list and a missing session bar
@@ -33,6 +37,8 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Final, final
 
 from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_CONTRACT_VERSION,
+    CANONICAL_OUTPUT_V2_CONTRACT_VERSION,
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
@@ -66,7 +72,13 @@ from swing.calculation.series import (
     validate_sessions,
     window,
 )
-from swing.calculation.setup import CountRounding, LeaderCountRule, MarketRule, SetupDefinition
+from swing.calculation.setup import (
+    CountRounding,
+    Gates,
+    LeaderCountRule,
+    MarketRule,
+    SetupDefinition,
+)
 from swing.calculation.timebase import (
     TIME_POLICY_VERSION,
     canonical_instant_text,
@@ -102,7 +114,8 @@ _RETURNS: Final = PriceBasis.TOTAL_RETURN
 _DOLLAR: Final = PriceBasis.RAW
 
 MISSING_PRIOR_STAGES: Final = "prior_stages"
-"""Named in `missing` when stage 5 inherits UNKNOWN from stages 1-4."""
+"""Named in `missing` when stage 5 inherits UNKNOWN from the prior stages it reads: stages 1-4,
+or stage 2 alone under the `gates` `leader_and_market` (#36)."""
 MISSING_LEADER_STATUS: Final = "leader_status"
 """Named in `missing` when unknown members of the sector leave the cut band undecidable."""
 MISSING_SECTOR_SELECTION: Final = "sector_selection"
@@ -208,13 +221,18 @@ class LeaderVerdict:
 @final
 @dataclass(frozen=True, slots=True)
 class RankingRecord:
-    """A stage-5 survivor with its four ranking keys (design 01), all contract values."""
+    """A stage-5 survivor with its four ranking keys (design 01), all contract values.
+
+    The sector relative strength and the base width are None only where stage 5 did not read
+    stages 1 and 3, under the `gates` `leader_and_market` (#36): there they are context, never
+    ranked, and may be unknown.
+    """
 
     instrument_id: str
     sector: str
-    sector_relative_strength: Decimal
+    sector_relative_strength: Decimal | None
     relative_return: Decimal
-    base_width: Decimal
+    base_width: Decimal | None
     median_dollar_volume: Decimal
 
 
@@ -405,14 +423,14 @@ def evaluate_daily(
             RankingRecord(
                 instrument_id=stock.instrument_id,
                 sector=_known(stock.sector),
-                sector_relative_strength=_known(stage_one.ranking_key),
+                sector_relative_strength=stage_one.ranking_key,
                 relative_return=_known(stage_two.ranking_key),
-                base_width=_known(stage_three.ranking_key),
+                base_width=stage_three.ranking_key,
                 median_dollar_volume=liquidity_of[stock.instrument_id],
             )
         )
 
-    ranked, beyond = rank_candidates(records, max_rows=setup.ranking.max_rows)
+    ranked, beyond = rank_candidates(records, max_rows=setup.ranking.max_rows, gates=setup.gates)
     watchlist = tuple(
         WatchlistRow(
             rank=position,
@@ -447,6 +465,9 @@ def evaluate_daily(
         stage_counts=_counts(ordered),
         watchlist=watchlist,
         beyond_limit=tuple(record.instrument_id for record in beyond),
+        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION
+        if setup.gates is None
+        else CANONICAL_OUTPUT_V2_CONTRACT_VERSION,
     )
 
 
@@ -1066,12 +1087,18 @@ def setup_verdict(
     base"), compared at its eight-decimal contract value (decimal-v1); the split check's FAIL or
     UNKNOWN reason; no next session (`NEXT_SESSION_UNKNOWN`); last, a missing feature
     (`BARS_MISSING`, #26 decision 1). A known failure wins over every unknown, and the first of
-    each kind is reported (ADR "Status precedence"). Inputs `evaluate_daily` never produces (#26
-    decision 3, #35 decision 4 and its review): a split check or a market pair whose status and
-    reason disagree raises `ContractError`, as does a market pair left out under a definition
-    with the market section or passed under one without it; an unknown distance with no feature
-    recorded missing still counts as a missing feature, so it is never PASS.
+    each kind is reported (ADR "Status precedence"). Under the definition's `gates`
+    `leader_and_market` (#36, design 07 "Stage 5, ranking and stage 6") the prior stages read are
+    stage 2 alone and the distance is never compared: stages 1, 3 and 4 and the distance are
+    zero-weight context. Inputs `evaluate_daily` never produces (#26 decision 3, #35 decision 4
+    and its review, #36 decision 1): a `prior` that is not four statuses, a split check or a
+    market pair whose status and reason disagree raise `ContractError`, as does a market pair left
+    out under a definition with the market section or passed under one without it; an unknown
+    distance with no feature recorded missing still counts as a missing feature, so it is never
+    PASS, under the gates too.
     """
+    if len(prior) != 4:
+        raise ContractError(f"prior must hold the four statuses of stages 1-4, not {len(prior)}")
     if (split.status is StageStatus.PASS) != (split.reason_code is None):
         raise ContractError(
             f"split check {split.status} with reason {split.reason_code}: "
@@ -1091,16 +1118,17 @@ def setup_verdict(
         )
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
-    if any(status is StageStatus.FAIL for status in prior):
+    gating = _gating_statuses(prior, setup)
+    if any(status is StageStatus.FAIL for status in gating):
         fail = ReasonCode.PRIOR_STAGE_FAILED
-    elif any(status is StageStatus.UNKNOWN for status in prior):
+    elif any(status is StageStatus.UNKNOWN for status in gating):
         unknown = ReasonCode.PRIOR_STAGE_UNKNOWN
     if market_status is StageStatus.FAIL:
         fail = fail or market_reason
     elif market_status is StageStatus.UNKNOWN:
         unknown = unknown or market_reason
     quantized = _optional_contract_value(distance)
-    if quantized is not None and quantized > setup.setup.max_pivot_distance:
+    if setup.gates is None and quantized is not None and quantized > setup.setup.max_pivot_distance:
         fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
     if split.status is StageStatus.UNKNOWN:
         unknown = unknown or split.reason_code
@@ -1126,7 +1154,8 @@ def _evaluate_setup(
     rule = context.setup.setup
     values, missing, record = _recorder(stock, context)
     statuses = tuple(e.status for e in prior)
-    if StageStatus.UNKNOWN in statuses and StageStatus.FAIL not in statuses:
+    gating = _gating_statuses(statuses, context.setup)
+    if StageStatus.UNKNOWN in gating and StageStatus.FAIL not in gating:
         missing.append(MISSING_PRIOR_STAGES)
     if market is not None:
         # the market's values first, as it is checked first; a missing one is named (#35)
@@ -1203,6 +1232,12 @@ def _evaluate_setup(
     return evaluation, frozen
 
 
+def _gating_statuses(prior: Sequence[StageStatus], setup: SetupDefinition) -> Sequence[StageStatus]:
+    """The prior statuses stage 5 reads: stages 1-4, or stage 2's alone under the `gates`
+    `leader_and_market` (#36)."""
+    return prior if setup.gates is None else prior[1:2]
+
+
 def _freeze(instrument_id: str, values: _SetupValues, context: _Context) -> SetupInstance:
     if values.expires_at <= context.as_of:
         raise ContractError("a setup cannot expire before its cutoff")
@@ -1225,24 +1260,30 @@ def _freeze(instrument_id: str, values: _SetupValues, context: _Context) -> Setu
 
 
 def rank_candidates(
-    records: Iterable[RankingRecord], *, max_rows: int
+    records: Iterable[RankingRecord], *, max_rows: int, gates: Gates | None = None
 ) -> tuple[tuple[RankingRecord, ...], tuple[RankingRecord, ...]]:
     """Sector strength, relative return and liquidity descending, base width ascending, id.
 
-    Returns the displayed rows (at most `max_rows`) and the survivors beyond the limit.
+    That is design 01's order, in which an unknown key is refused. Under the definition's `gates`
+    `leader_and_market` (#36, design 07 "Stage 5, ranking and stage 6") the order is relative
+    return descending, then id: the other keys are context and never rank. Returns the displayed
+    rows (at most `max_rows`) and the survivors beyond the limit.
     """
     if max_rows < 0:
         raise ContractError("max_rows must not be negative")
-    ordered = sorted(
-        records,
-        key=lambda r: (
-            -r.sector_relative_strength,
-            -r.relative_return,
-            r.base_width,
-            -r.median_dollar_volume,
-            r.instrument_id,
-        ),
-    )
+    if gates is None:
+        ordered = sorted(
+            records,
+            key=lambda r: (
+                -_known(r.sector_relative_strength),
+                -r.relative_return,
+                _known(r.base_width),
+                -r.median_dollar_volume,
+                r.instrument_id,
+            ),
+        )
+    else:
+        ordered = sorted(records, key=lambda r: (-r.relative_return, r.instrument_id))
     return tuple(ordered[:max_rows]), tuple(ordered[max_rows:])
 
 
@@ -1290,9 +1331,9 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
             "rank": row.rank,
             "instrument_id": row.instrument_id,
             "sector": row.sector,
-            "sector_relative_strength": canonical_numeric_text(row.sector_relative_strength),
+            "sector_relative_strength": _optional_text(row.sector_relative_strength),
             "relative_return": canonical_numeric_text(row.relative_return),
-            "base_width": canonical_numeric_text(row.base_width),
+            "base_width": _optional_text(row.base_width),
             "median_dollar_volume": canonical_numeric_text(row.median_dollar_volume),
             "setup": {
                 "setup_id": row.setup_instance.setup_id,
