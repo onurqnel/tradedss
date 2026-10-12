@@ -64,9 +64,11 @@ The files and what each pins (a file can appear under more than one bullet):
   `test_setup_definition.py`, `test_session_calendar_v1_contract.py` and
   `test_manifest_contract.py` each turn the loader's error into their own,
   caused by it and naming the schema once; `test_text_fixture.py` covers the
-  claim schema. Expected messages are literals built from the test's
-  `tmp_path` and the texts of the standard library and jsonschema, measured in
-  the 2026-10-11 worklog entry.
+  claim schema. A standing guard scans the package's source and pins that
+  jsonschema's `SchemaError` is named by no module but the loader, the
+  issue's outcome check kept as a test. Expected messages are literals built
+  from the test's `tmp_path` and the texts of the standard library and
+  jsonschema, measured in the 2026-10-11 worklog entry.
 - Fixtures, raw archive and ingestion: `test_raw_archive.py`
   (content-addressed store, `sha256sum` values), `test_bar_csv_grammar.py`
   (the `fixture-csv-v1` grammar, reordered columns, every rejection, the core

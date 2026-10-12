@@ -7,6 +7,7 @@ standard library and jsonschema measured before the code (worklog
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from swing.runs import CommandError, note_input
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_DIR = ROOT / "schemas"
+PACKAGE = ROOT / "src" / "swing"
 # jsonschema's one-line text for `{"type": 12}` at its path in the schema: the metaschema wants a
 # type name or a list of them.
 TYPE_12 = "$.type: 12 is not valid under any of the given schemas"
@@ -158,3 +160,16 @@ def test_a_claim_schema_that_does_not_load_stops_the_note_projection_naming_it(
     assert problem == (
         f"the source note cannot be rendered: {schema}: cannot load the JSON schema: {TYPE_12}"
     )
+
+
+def test_jsonschema_schema_error_is_named_only_by_the_loader() -> None:
+    """The standing form of #33's outcome check, `grep -rn SchemaError src/` matching only the
+    loader (its follow-up C2): the one-loader rule drifted once before, from #11's single
+    wrapper to three copies under an ADR sentence that still said "once". A token scan over the
+    package's source, so an import and an attribute access are both caught."""
+    naming = {
+        path.relative_to(PACKAGE).as_posix()
+        for path in sorted(PACKAGE.rglob("*.py"))
+        if re.search(r"\bSchemaError\b", path.read_text(encoding="utf-8"))
+    }
+    assert naming == {"infrastructure/schemas.py"}
