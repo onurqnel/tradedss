@@ -260,11 +260,18 @@ compose.local.yaml up -d --wait --wait-timeout 60 db`, exit 0, `Healthy`) and is
 | Review 2, after the two tests: `run_mutants36.py M18_default_v2 M6b_width_text_not_optional`; `python -m pytest -q test_reporting.py test_daily_funnel.py` | 0; 0 | both killed, each by its new test only; `146 passed` |
 | Review 2, after the two tests: `make … check` (the first run: mypy on the new test's document read, fixed with `json.loads`); `make … LOAD_ENV=: test`; `uv … lock --check --offline`; `git diff --check` | 2, then 0; 0; 0; 0 | the four check lines; `991 passed, 102 skipped in 34.29s`; `Resolved 34 packages`; no output |
 | Review 2, after the two tests: `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 1200`); `swing_test_%` counted | 0; 0 | `1093 passed in 129.50s (0:02:09)`; `0` |
-| after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry and on 0010; `git diff HEAD \| grep -c 'ponytail:'`; `git status --porcelain` | 0; 0; 1, 1; 1; 0 | the four check lines, `219 files already formatted`; no output; nothing printed (the two sides differ); `0`; the 21 modified files, 0010 and this entry |
+| after the Review 2 edits, that row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry and on 0010; `git diff HEAD \| grep -c 'ponytail:'`; `git status --porcelain` | 0; 0; 1, 1; 1; 0 | the four check lines, `219 files already formatted`; no output; nothing printed (the two sides differ); `0`; the 21 modified files, 0010 and this entry |
+| part B: `git fetch origin`; `git rev-parse HEAD origin/main`; `git commit` (the code, contracts, tests and their docs, 20 files: 1338fac); `git commit` (the records, 3 files: bb90cf0) | 0; 0; 0; 0 | both `ad0e887`; `git status --porcelain` empty after the two commits |
+| part B: `git push origin main`; `gh run watch 38298163592 --exit-status`; `gh run view 38298163592 --json status,conclusion,headSha` | 0; 0; 0 | `ad0e887..bb90cf0`; `completed`, `success`, `bb90cf0…`; the log's `991 passed, 102 skipped in 63.79s` |
+| part B: `gh repo view --json visibility`; `gh issue close 36 --reason completed --comment …`; `gh issue view 36 --json state,stateReason,closedAt,comments` | 0; 0; 0 | `PRIVATE`; `Closed issue onurqnel/swing-trade#36`; `CLOSED`, `COMPLETED`, `2026-10-12T19:33:09Z`, comment `issuecomment-6131230347` (hygiene grep clean) |
+| part B: the M3-03 row of `docs/design/06-mvp-scope.md` set to `closed`, `–` | – | 14,527 characters, 240 lines (within 15,000) |
+| after this entry's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | the four check lines; no output |
 
 ## Not done
 
-- **Commit, push and CI of this change**: the owner's ask.
+- **This record's own commit, push and CI** (`Record the push, CI run and close of issue #36`):
+  made after this entry's last edit, so the next entry or the session report names its run, as
+  this entry names the #33 C2 commit's.
 - **The run record's version, replay and verify (#39, M3-06; Out of scope)**: `start_run_record`
   names `canonical-output-v1` for every run, so a `swing demo --setup <file with gates>` writes a
   v1 `run.json` beside a v2 `result.json`; `swing verify` prints `canonical-output-v1` for any
