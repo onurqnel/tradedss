@@ -696,6 +696,37 @@ def test_a_write_failure_after_the_commit_names_the_stored_run(
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.mark.postgres
+def test_a_claim_schema_that_breaks_before_the_note_projection_is_exit_one_naming_it(
+    sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue #33's untranslated path, end to end (its follow-up C1). Ingestion and the note
+    projection read the claim schema from the same path, so the one knob that lets ingestion
+    read the shipped schema and the projection a broken one is the file name `swing.runs`
+    binds; it is a test knob, not a seam. The loader's error is a `ValueError`, which
+    `note_input` turns into the `CommandError` that `run_demo` reports as the stored run's
+    `ArtifactError`: exit 1, one line naming the file, the run stored once, no artifact."""
+    _configure(monkeypatch, sets.settings)
+    schema_dir = tmp_path / "schemas"
+    shutil.copytree(SCHEMA_DIR, schema_dir)
+    (schema_dir / "broken.schema.json").write_text('{"type": 12}', encoding="utf-8")
+    monkeypatch.setattr(swing.runs, "CLAIM_SCHEMA_FILE_NAME", "broken.schema.json")
+    arguments = _demo(tmp_path / "note", sets.raw)
+    arguments[arguments.index("--schema-dir") + 1] = str(schema_dir)
+    assert swing.cli.main(arguments) == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("swing: run run-") and captured.err.count("\n") == 1
+    assert captured.err.endswith(
+        f"the source note cannot be rendered: {schema_dir / 'broken.schema.json'}: cannot load "
+        "the JSON schema: $.type: 12 is not valid under any of the given schemas\n"
+    )
+    assert "Traceback" not in captured.err
+    match = re.search(r"run (run-[0-9a-f]{32}) is stored, but", captured.err)
+    assert match is not None
+    assert _stored_runs(sets.settings, match.group(1)) == 1
+    assert not (tmp_path / "note").exists()
+
+
 # --- the defaults, from the repository root --------------------------------------------------
 
 

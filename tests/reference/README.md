@@ -365,7 +365,9 @@ The files and what each pins (a file can appear under more than one bullet):
   runtime-import allowlist; since #32, `swing.cli._context` replaced by the
   fixed run context: a demo and its replay whose execution blocks, code
   identity and match flags are hand values, and a dirty demo recording its
-  flag). Expected values are hand literals,
+  flag; since #33 a claim schema that breaks before the note projection, which
+  ends as the stored run's one-line error naming the file, exit 1). Expected
+  values are hand literals,
   `hashlib`/`sha256sum` values and the baseline hash of `golden_master.py`,
   measured before #5 existed and recorded in the 2026-09-13 worklog; the
   2026-09-14 review additions are derived in that day's entry; the #32 fixed
