@@ -462,9 +462,14 @@ def _replay(
     with_result: bool,
     setup: SetupDefinition = SETUP,
     execution: ReplayExecution = REPLAYER,
+    snapshot: CandidateSnapshot | None = None,
 ) -> Report:
     record = _record()
-    result = EvaluationResult(snapshot=_snapshot(), reclaim=_reclaim()) if with_result else None
+    result = (
+        EvaluationResult(snapshot=_snapshot() if snapshot is None else snapshot, reclaim=_reclaim())
+        if with_result
+        else None
+    )
     outcome = ReplayOutcome(
         status=status,
         record=record,
@@ -1010,4 +1015,31 @@ def test_a_v2_row_with_a_null_value_is_refused_naming_the_version(field: str) ->
     assert (ranking["sector_relative_strength"], ranking["base_width"]) == (
         "0.05000000",
         "0.03000000",
+    )
+
+
+@pytest.mark.parametrize("field", ["sector_relative_strength", "base_width"])
+def test_a_replay_report_refuses_a_v2_row_with_a_null_value_too(field: str) -> None:
+    """The #36 review's C2: `build_replay_report` reaches the same check as
+    `build_original_report` through `_result_parts`, so a reproduced replay whose result carries a
+    `canonical-output-v2` row with a null value is refused with the same `ContractError`, and the
+    same row with both values known renders, the replay label kept."""
+    snapshot = _snapshot()
+    [row] = snapshot.watchlist
+    null_row = (
+        replace(row, sector_relative_strength=None)
+        if field == "sector_relative_strength"
+        else replace(row, base_width=None)
+    )
+    gated = replace(
+        snapshot, canonical_output_contract_version="canonical-output-v2", watchlist=(null_row,)
+    )
+    with pytest.raises(ContractError, match=f"^the canonical-output-v2 row HAND-A has no {field}"):
+        _replay(ReplayStatus.REPRODUCED, with_result=True, snapshot=gated)
+    known = replace(snapshot, canonical_output_contract_version="canonical-output-v2")
+    report = _document(_replay(ReplayStatus.REPRODUCED, with_result=True, snapshot=known))
+    [candidate] = report["candidates"]
+    assert (report["kind"], candidate["ranking"][field]) == (
+        "replay",
+        "0.05000000" if field == "sector_relative_strength" else "0.03000000",
     )
