@@ -26,6 +26,7 @@ from swing.calculation.contracts import (
     sha256_hex,
 )
 from swing.calculation.types import CalculationRunManifest, DatasetManifest, InputKind, RunMode
+from swing.infrastructure.schemas import SchemaFileError
 from swing.ingestion.dataset import INPUT_KINDS, IngestionError, load_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -372,3 +373,21 @@ def test_a_deeply_nested_manifest_file_is_an_ingestion_error(tmp_path: Path) -> 
     raised = in_a_small_stack(lambda: load_manifest(deep, schema_dir=SCHEMA_DIR))
     assert isinstance(raised, IngestionError)
     assert str(raised) == f"manifest {deep} is nested too deeply to be a manifest"
+
+
+def test_a_manifest_schema_that_does_not_load_is_an_ingestion_error_naming_it(
+    tmp_path: Path,
+) -> None:
+    """Issue #33 C3, without a database. The loader's error becomes an IngestionError carrying
+    its message unchanged and caused by it; the schema's name occurring twice would mean a
+    second prefix."""
+    schema = tmp_path / "dataset-manifest.schema.json"
+    schema.write_text('{"type": 12}', encoding="utf-8")
+    with pytest.raises(IngestionError, match="dataset-manifest.schema.json") as raised:
+        load_manifest(ROOT / "fixtures" / "demo" / "manifest.json", schema_dir=tmp_path)
+    assert isinstance(raised.value.__cause__, SchemaFileError)
+    assert str(raised.value).count("dataset-manifest.schema.json") == 1
+    assert str(raised.value) == (
+        f"{schema}: cannot load the JSON schema: $.type: 12 is not valid under any of the given "
+        "schemas"
+    )

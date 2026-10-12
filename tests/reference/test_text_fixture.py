@@ -18,6 +18,7 @@ import swing.ingestion.dataset
 import swing.ingestion.market_data
 import swing.ingestion.text
 from swing.calculation.types import ComputedNumericResult, LLMExtractedRawData
+from swing.infrastructure.schemas import SchemaFileError
 from swing.ingestion.text import ClaimValidationError, load_claim_schema, validate_claim_payload
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -156,6 +157,20 @@ def test_evidence_bounds_are_counted_in_code_points_of_the_source() -> None:
         validate_claim_payload(
             _payload(evidence_start=0, evidence_end=6), validator=validator, source_text=source
         )
+
+
+def test_a_claim_schema_that_does_not_load_is_the_loader_error(tmp_path: Path) -> None:
+    """Issue #33 C4. A ValueError, so the note projection's `except ValueError` catches it; the
+    claim loader passes the loader's message on unchanged."""
+    path = tmp_path / "extraction.schema.json"
+    path.write_text('{"type": 12}', encoding="utf-8")
+    with pytest.raises(SchemaFileError) as raised:
+        load_claim_schema(path)
+    assert isinstance(raised.value, ValueError)
+    assert str(raised.value) == (
+        f"{path}: cannot load the JSON schema: $.type: 12 is not valid under any of the given "
+        "schemas"
+    )
 
 
 def _imported_modules(path: Path) -> set[str]:

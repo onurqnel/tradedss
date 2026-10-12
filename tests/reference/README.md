@@ -51,6 +51,22 @@ The files and what each pins (a file can appear under more than one bullet):
   and "[Local database](../../docs/development.md#local-database)".
   `test_database_settings.py` runs pytest in a subprocess with a fake password
   and proves the password is absent from its output.
+- The one JSON-schema loader, `swing.infrastructure.schemas` (#33):
+  `test_schema_loader.py` pins that the four shipped schemas load, and checks
+  that a missing file, bytes that are not UTF-8, text that is not JSON, JSON
+  that is no Draft 2020-12 schema (worded on one line at its path in the
+  schema, even where jsonschema's own dump of the refusal could not print), a
+  `pattern` whose repetition count overflows the regex compiler, and a file
+  nested too deeply to decode all raise one `SchemaFileError`. That error
+  names the file, keeps the original error as its cause and is a `ValueError`,
+  so the note projection `swing.runs.note_input` reports a broken claim schema
+  as a `CommandError` naming it. The callers' cases sit with their own tests:
+  `test_setup_definition.py`, `test_session_calendar_v1_contract.py` and
+  `test_manifest_contract.py` each turn the loader's error into their own,
+  caused by it and naming the schema once; `test_text_fixture.py` covers the
+  claim schema. Expected messages are literals built from the test's
+  `tmp_path` and the texts of the standard library and jsonschema, measured in
+  the 2026-10-11 worklog entry.
 - Fixtures, raw archive and ingestion: `test_raw_archive.py`
   (content-addressed store, `sha256sum` values), `test_bar_csv_grammar.py`
   (the `fixture-csv-v1` grammar, reordered columns, every rejection, the core

@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Final, assert_never, final
 
 import psycopg
-from jsonschema import Draft202012Validator, SchemaError
+from jsonschema import Draft202012Validator
 from psycopg import Connection
 
 from swing.calculation.contracts import (
@@ -55,7 +55,7 @@ from swing.infrastructure.database import (
     insert_sector_membership,
     registered_manifest_hash,
 )
-from swing.infrastructure.schemas import load_schema_validator
+from swing.infrastructure.schemas import SchemaFileError, load_schema_validator
 from swing.ingestion.market_data import (
     BAR_FILE_GRAMMAR_VERSION,
     BarFileError,
@@ -231,7 +231,7 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
         raise IngestionError(f"manifest {path} is not valid JSON: {error}") from error
     except RecursionError as error:
         raise IngestionError(f"manifest {path} is nested too deeply to be a manifest") from error
-    validator = _load_validator(schema_dir / MANIFEST_SCHEMA_FILE_NAME, "schema")
+    validator = _load_validator(schema_dir / MANIFEST_SCHEMA_FILE_NAME)
     errors = sorted(validator.iter_errors(document), key=lambda e: e.json_path)
     if errors:
         raise IngestionError(
@@ -406,7 +406,7 @@ def ingest_dataset(
     manifest = loaded.manifest
     _require_schema(connection)
     _require_free_or_same_identity(connection, manifest)
-    validator = _load_validator(schema_dir / CLAIM_SCHEMA_FILE_NAME, "claim schema")
+    validator = _load_validator(schema_dir / CLAIM_SCHEMA_FILE_NAME)
     payloads = _read_and_check_inputs(loaded)
     grammar = {
         kind: spec.grammar_version or _schema_id(validator) for kind, spec in INPUT_KINDS.items()
@@ -748,13 +748,11 @@ def _require_free_or_same_identity(
         )
 
 
-def _load_validator(path: Path, label: str) -> Draft202012Validator:
+def _load_validator(path: Path) -> Draft202012Validator:
     try:
         return load_schema_validator(path)
-    except OSError as error:
-        raise IngestionError(f"cannot read {label} {path}: {error}") from error
-    except (ValueError, SchemaError) as error:
-        raise IngestionError(f"{label} {path} is not a valid JSON schema: {error}") from error
+    except SchemaFileError as error:
+        raise IngestionError(str(error)) from error
 
 
 def _schema_id(validator: Draft202012Validator) -> str:

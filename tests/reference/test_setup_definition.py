@@ -25,6 +25,7 @@ from swing.calculation.setup import (
     SetupDefinition,
     setup_definition_from_document,
 )
+from swing.infrastructure.schemas import SchemaFileError
 from swing.infrastructure.setups import SetupFileError, load_setup_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -520,3 +521,22 @@ def test_loader_names_a_deeply_nested_file_instead_of_a_recursion_error(tmp_path
     raised = in_a_small_stack(lambda: load_setup_file(deep, schema_dir=SCHEMA_DIR))
     assert isinstance(raised, SetupFileError)
     assert str(raised) == f"{deep}: the setup file is nested too deeply to be a setup definition"
+
+
+def test_a_setup_schema_that_does_not_load_is_a_setup_file_error_naming_it_once(
+    tmp_path: Path,
+) -> None:
+    """Issue #33 C1. The loader's error becomes a SetupFileError carrying its message unchanged
+    and caused by it; the schema's name occurring twice would mean a second prefix."""
+    with pytest.raises(SetupFileError, match="setup.schema.json"):
+        load_setup_file(SETUP_FILE, schema_dir=tmp_path)
+    schema = tmp_path / "setup.schema.json"
+    schema.write_text('{"type": 12}', encoding="utf-8")
+    with pytest.raises(SetupFileError, match="setup.schema.json") as raised:
+        load_setup_file(SETUP_FILE, schema_dir=tmp_path)
+    assert isinstance(raised.value.__cause__, SchemaFileError)
+    assert str(raised.value).count("setup.schema.json") == 1
+    assert str(raised.value) == (
+        f"{schema}: cannot load the JSON schema: $.type: 12 is not valid under any of the given "
+        "schemas"
+    )

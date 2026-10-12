@@ -42,6 +42,7 @@ from swing.calculation.timebase import (
 )
 from swing.calculation.types import RunMode, SessionKind
 from swing.infrastructure.calendars import CalendarFileError, load_calendar_file
+from swing.infrastructure.schemas import SchemaFileError
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_DIR = ROOT / "schemas"
@@ -598,6 +599,23 @@ def test_a_calendar_file_outside_its_schema_unreadable_or_without_schema_is_refu
         load_calendar_file(changed, schema_dir=SCHEMA_DIR)
     with pytest.raises(CalendarFileError, match="calendar.schema.json"):
         load_calendar_file(CALENDAR_FILE, schema_dir=tmp_path)
+
+
+def test_a_calendar_schema_that_does_not_load_is_a_calendar_file_error_naming_it_once(
+    tmp_path: Path,
+) -> None:
+    """Issue #33 C2. The loader's error becomes a CalendarFileError carrying its message
+    unchanged and caused by it; the schema's name occurring twice would mean a second prefix."""
+    schema = tmp_path / "calendar.schema.json"
+    schema.write_text('{"type": 12}', encoding="utf-8")
+    with pytest.raises(CalendarFileError, match="calendar.schema.json") as raised:
+        load_calendar_file(CALENDAR_FILE, schema_dir=tmp_path)
+    assert isinstance(raised.value.__cause__, SchemaFileError)
+    assert str(raised.value).count("calendar.schema.json") == 1
+    assert str(raised.value) == (
+        f"{schema}: cannot load the JSON schema: $.type: 12 is not valid under any of the given "
+        "schemas"
+    )
 
 
 def test_a_calendar_file_that_repeats_a_key_is_refused(tmp_path: Path) -> None:
