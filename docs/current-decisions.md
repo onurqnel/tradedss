@@ -224,7 +224,7 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   member: FAIL on a known failure, else UNKNOWN on a missing input (named), else PASS, the first
   failing, else unknown, check being its reason; a zero denominator is UNKNOWN. For
   `base_reclaim_v1`, stage 5 requires stages 1–4 PASS ([10-07][lr]).
-  - **Pending (M3-03):** for `leader_reclaim`, stage 5 requires stage 2 PASS and the market gate.
+  - For `leader_reclaim`, stage 2 PASS and the market gate: in code since M3-03 as the `gates` key.
 - **Universe gate and gap rule** ([#10][r10]). A stock whose universe evaluation is FAIL or UNKNOWN
   is outside every sector population, so one stock's missing data can move another's status. A
   missing session bar inside a window makes that feature UNKNOWN ([#3][fun]).
@@ -252,7 +252,7 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   a `SetupInstance`. `d` is the last session closed by `as_of`; the next listed close is the expiry,
   and without one stage 5 is UNKNOWN `next_session_unknown`. The setup's validity bounds apply to
   `as_of`.
-  - **Pending (M3-03):** `leader_reclaim` ranks by relative return, then id, `max_rows` 33.
+  - `leader_reclaim`: relative return, then id (in code since M3-03), `max_rows` 33 (M3-09).
 - **Revision selection** ([#3][fun], [#20][t20]). `series.select_bars` takes closed `ok` revisions
   ready by the cutoff, then the greatest `ready_at`, `received_at` and `content_hash`; two revisions
   equal on all three but differing in `interval_end` are refused, naming the key.
@@ -268,9 +268,9 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   form, which the file names with M3-09); the market gate, QQQ above its EMA50 and VIX below 17,
   once per run on `d` at stage 5, a missing value making every stock UNKNOWN and a known failure
   winning (in code since M3-02 as the setup's optional market section, which the file names
-  with M3-09);
-  everything else zero-weight context, computed in code where a definition exists, never filtering,
-  ranking or frozen (M3-04, M3-05). The 30-minute reclaim, the base-low invalidation and the split
+  with M3-09); everything else zero-weight context, never filtering or ranking (in code since
+  M3-03 as the `gates` key), computed in code where a definition exists and never frozen (M3-04,
+  M3-05). The 30-minute reclaim, the base-low invalidation and the split
   and next-session checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the
   trader ([10-10][fu]). **Open:** Brent stays context until a series is defined; design 07 lists
   the rest.
@@ -319,8 +319,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   part; its sha256 is the result hash, and execution identity (run id, instance ids, clock times)
   never enters it. A rule change that adds no field keeps the version; a stored run reaching the
   changed case then replays as `diverged`.
-  - **Pending:** `leader_reclaim` results are `canonical-output-v2` (M3-03), and replay and verify
-    accept each version against its own setup (M3-06); v1 results stay byte-identical.
+  - `leader_reclaim` results are `canonical-output-v2` (in code since M3-03); v1 results stay
+    byte-identical. **Pending (M3-06):** replay and verify accept each version against its setup.
 - **Run record** ([#4][s4], [#7][c7], [#13][c13]). `run-record-v3`, refusing v1 and v2 by name.
   `RunConfiguration` (`snapshot_as_of`, feed, benchmark, proxies, `calendar_hash`, the
   corporate-action hash, the stage-6 constants) gives the `configuration_hash` (fixture: 406 bytes,
