@@ -1766,11 +1766,13 @@ def test_the_recorded_ema_name_follows_the_window() -> None:
     assert [v.feature_name for v in e1.values if v.feature_name.startswith("ema_")] == ["ema_20"]
 
 
-def _record(instrument_id: str, rs: str, rel: str, width: str, liquidity: str) -> RankingRecord:
+def _record(
+    instrument_id: str, rs: str | None, rel: str, width: str, liquidity: str
+) -> RankingRecord:
     return RankingRecord(
         instrument_id=instrument_id,
         sector="S",
-        sector_relative_strength=Decimal(rs),
+        sector_relative_strength=None if rs is None else Decimal(rs),
         relative_return=Decimal(rel),
         base_width=Decimal(width),
         median_dollar_volume=Decimal(liquidity),
@@ -2368,14 +2370,21 @@ SETUP_VALUE_NAMES = [
 ]  # test_syn_a1_records_its_values_in_insertion_order's stage-5 list
 
 
-@pytest.fixture(scope="module")
-def market_setup() -> SetupDefinition:
-    """The shipped document plus design 07's market section; the hash is recomputed because it is
-    structural, not an expected value (as `_count_form` does)."""
+def _market_definition(*, gates: bool) -> SetupDefinition:
+    """The shipped document plus design 07's market section (50, "17") and, when asked, the
+    `gates` key `leader_and_market` (#36); the hash is recomputed because it is structural, not
+    an expected value (as `_count_form` does)."""
     document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
     document["definition"]["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
+    if gates:
+        document["definition"]["gates"] = "leader_and_market"
     document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
     return setup_definition_from_document(document)
+
+
+@pytest.fixture(scope="module")
+def market_setup() -> SetupDefinition:
+    return _market_definition(gates=False)
 
 
 def _market_bar(
@@ -2730,13 +2739,9 @@ def test_a_definition_without_the_market_section_ignores_the_market_inputs(
 
 
 def _switch_definition() -> SetupDefinition:
-    """`market_setup`'s document plus `gates` "leader_and_market"; the hash is recomputed because
-    it is structural, not an expected value."""
-    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
-    document["definition"]["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
-    document["definition"]["gates"] = "leader_and_market"
-    document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
-    return setup_definition_from_document(document)
+    """`market_setup`'s rules plus `gates` "leader_and_market" (a plain function, so that
+    `test_results_persistence.py` can import it)."""
+    return _market_definition(gates=True)
 
 
 @pytest.fixture(scope="module")
@@ -2993,20 +2998,9 @@ def test_under_the_gates_key_the_watchlist_is_ranked_by_relative_return_then_id(
     key. With `max_rows` 2 the rows are K2 and K3 and K1 is beyond the limit. v1's four keys on
     the same records with K3's RS at 0.01 give K1 (the highest RS), then K3 before K2 (equal RS and
     relative return, the tighter base first), and refuse an unknown key, as before #36."""
-
-    def record(instrument_id: str, rs: str | None, rel: str, width: str) -> RankingRecord:
-        return RankingRecord(
-            instrument_id=instrument_id,
-            sector="S",
-            sector_relative_strength=None if rs is None else Decimal(rs),
-            relative_return=Decimal(rel),
-            base_width=Decimal(width),
-            median_dollar_volume=Decimal("50000000"),
-        )
-
-    k1 = record("K1", "0.09", "0.05", "0.04")
-    k2 = record("K2", "0.01", "0.10", "0.11")
-    k3 = record("K3", None, "0.10", "0.02")
+    k1 = _record("K1", "0.09", "0.05", "0.04", "50000000")
+    k2 = _record("K2", "0.01", "0.10", "0.11", "50000000")
+    k3 = _record("K3", None, "0.10", "0.02", "50000000")
     gates = Gates.LEADER_AND_MARKET
     assert rank_candidates([k1, k2, k3], max_rows=20, gates=gates) == ((k2, k3, k1), ())
     assert rank_candidates([k1, k2, k3], max_rows=2, gates=gates) == ((k2, k3), (k1,))

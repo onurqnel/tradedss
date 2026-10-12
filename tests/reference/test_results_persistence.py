@@ -688,16 +688,10 @@ def _gated_run(dataset: DatasetManifest, run_id: str) -> AttachedRun:
     bars (both from test_daily_funnel), attached to a record built here that names the inputs, the
     switch definition and `canonical-output-v2`."""
     setup = _switch_definition()
-    configuration = RunConfiguration(
-        snapshot_as_of=DAILY_AS_OF,
-        feed=dataset.feed,
-        benchmark_instrument_id="NOPE",
-        sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},
-        calendar_hash=hashlib.sha256(CALENDAR_FILE.read_bytes()).hexdigest(),
-        corporate_actions_hash=hashlib.sha256(
-            (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
-        ).hexdigest(),
-        reclaim=None,
+    # the v1 record's configuration with the benchmark NOPE and no stage 6: the manifest below
+    # is hand-built because `start_run_record` names v1 and the manifest hash is stored
+    configuration = replace(
+        _record(run_id).configuration, benchmark_instrument_id="NOPE", reclaim=None
     )
     started = datetime(2026, 9, 13, 12, 0, tzinfo=UTC)
     record = make_run_record(

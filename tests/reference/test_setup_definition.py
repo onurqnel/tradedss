@@ -432,12 +432,9 @@ MARKET: dict[str, Any] = {"index_ema_window": 50, "max_volatility_close": "17"}
 
 
 def _with_market_section(document: dict[str, Any], section: object) -> dict[str, Any]:
-    """A copy with `definition.market` set and the hash recomputed (structural, as
-    `_with_leader_section` does), so that only the market section can refuse the document."""
-    changed: dict[str, Any] = json.loads(json.dumps(document))
-    changed["definition"]["market"] = section
-    changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
-    return changed
+    """A copy with `definition.market` set and the hash recomputed, so that only the market
+    section can refuse the document."""
+    return _with_definition_keys(document, {"market": section})
 
 
 def test_the_market_section_builds_reports_its_maximum_and_enters_the_hash(
@@ -513,7 +510,7 @@ def test_a_malformed_market_section_is_refused_by_name(
 
 def _with_definition_keys(document: dict[str, Any], keys: dict[str, Any]) -> dict[str, Any]:
     """A copy with the given definition keys set and the hash recomputed (structural, as
-    `_with_market_section` does), so that only these keys can refuse the document."""
+    `_with_leader_section` does), so that only these keys can refuse the document."""
     changed: dict[str, Any] = json.loads(json.dumps(document))
     changed["definition"].update(keys)
     changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
