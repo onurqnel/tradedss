@@ -368,10 +368,25 @@ scratch files under the session scratchpad, the probes beside the review prompt 
 | `make … LOAD_ENV=: test` | 0 | `965 passed, 100 skipped in 63.62s (0:01:03)` |
 | after this entry's last edit, this row included: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry and on the new test file; `grep -rn SchemaError src/`, the wrappers' tuple over `src/`, the four old phrases over `src/` and `tests/`; `git diff HEAD \| grep -c 'ponytail:'` and the count over the two untracked files; `git status --porcelain`; `git diff HEAD` over `migrations`, `setups`, `schemas`, `calendars`, `runs.py`, `cli.py`, `text.py` and `golden_master.py`; `gh repo view --json visibility`; `git fetch origin`; `git rev-parse HEAD origin/main` | 0; 0; 1, 1; 0, 1, 1, 1, 1, 1; 1, 0; 0; 0; 0; 0; 0 | the same four lines; no output; nothing printed; `schemas.py:13` and `:24`, the rest no match; `0`, this entry 3 lines (this row, the first version's row and the Not done bullet), the test file 0; 13 files; 0 bytes; `PRIVATE`; both `22decba…`. Retaken hashes: `git diff HEAD -- src tests docs/design` `40b2181b7e4d…` (10 files, 129 insertions, 33 deletions; 11 files and 130 with the index row), `-- src` `f6f854112e1a…`, `-- tests` `44e10770d03a…`; the test file `01e20198ee38…` (160 lines), this entry `a8468d10086a…` (397 lines) before this row |
 
+The close-out (part B of the review prompt, on the owner's yes in the Review 2 round):
+
+| Command | Exit | Result |
+|---|---|---|
+| `git diff --check`; `git diff --no-index --check /dev/null` on this entry, once more before the commits | 0; 1 | no output; nothing printed |
+| `git add <the 11 code, test and README files>` and `git commit -F <message>`; `git add` the entry and `docs/worklog.md` and `git commit -F <message>`; `git status --porcelain \| wc -l` | 0; 0; 0 | `89f4f40` "Translate schema-loader failures once in load_schema_validator (issue #33)" (11 files, 289 insertions, 33 deletions); `3545955` "Record issue #33: the worklog entry and its row" (2 files, 399 insertions); `0` |
+| `git push origin main` | 0 | `22decba..3545955  main -> main` |
+| `gh run list --branch main` (polled for `3545955`); `gh run watch 38268076738 --exit-status`; `gh run view 38268076738 --json status,conclusion,headSha`; `gh run view 38268076738 --log` | 0; 0; 0; 0 | run `38268076738` after one poll; `completed`, `success`, `3545955b…`; `All checks passed!`, `216 files already formatted`, `Success: no issues found in 88 source files`, `All matched files use Prettier code style!`, `965 passed, 100 skipped in 47.99s` |
+| the hygiene grep over the close comment (`passw`, `secret`, `token`, `api key`, `private`, local paths, the database port, `.env`, `scratchpad`, agent ids) | 1 | no match |
+| `gh issue close 33 --reason completed --comment …`; `gh issue view 33 --json state,stateReason,closedAt,comments` | 0; 0 | `Closed issue onurqnel/swing-trade#33`; `CLOSED`, `COMPLETED`, `2026-10-12T15:10:33Z`, one comment, `issuecomment-6127043612` |
+| the M2-18 row of `docs/design/06-mvp-scope.md` (`:69`) set from `open` to `closed`; `wc -c` on the file | 0 | one line changed; 14,561 characters |
+
 ## Not done
 
 - **`make web-build`, `make web-test`, `make compose-check`**: not run; no web or Compose file
   changed.
+- **The close-out commit's own push and CI run** ("Record the push, CI run and close of issue
+  #33", this entry and the work-order row): recorded in the part C entries that follow and in
+  the project-state memory, as the #32 entries did.
 - **Part C** (decision 7): C1, the end-to-end pin through `swing.cli.main`, and the standing
   import guard land after the close-out, each as its own commit with its own entry.
 - **N1's place** (Standards point 3; decision 7): the reviewer would move it to

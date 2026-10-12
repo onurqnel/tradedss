@@ -66,7 +66,7 @@ The files to read per area are in the
 | M2-15 | [#30](https://github.com/onurqnel/swing-trade/issues/30) the result attached to its run record before `persist_run` | closed | – |
 | M2-16 | [#31](https://github.com/onurqnel/swing-trade/issues/31) the run record started from its inputs in `replay/record.py` | closed | #30 |
 | M2-17 | [#32](https://github.com/onurqnel/swing-trade/issues/32) `RunContext` as a seam with a fixed test adapter | closed | – |
-| M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | open | #29 |
+| M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | closed | #29 |
 | M3-03 | [#36](https://github.com/onurqnel/swing-trade/issues/36) stage 5 gated by stage 2 and the market; ranking by relative return; `canonical-output-v2` | open | #35 |
 | M3-04 | [#37](https://github.com/onurqnel/swing-trade/issues/37) zero-weight context values on each watchlist row | open | #34, #35, #36 |
 | M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | open | #36 |
