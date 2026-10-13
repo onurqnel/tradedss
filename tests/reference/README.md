@@ -276,7 +276,9 @@ The files and what each pins (a file can appear under more than one bullet):
   ATR%20 quantized once (5.73 after 5.00; ranges of eight decimals), eight
   distinct windows in one block, and a context section built in code past the
   builder (no gates key, a window of 0, equal EMA windows) refused by
-  `evaluate_daily` in the builder's words. Their expected values are hand
+  `evaluate_daily` in the builder's words; under a jump window of 100 a gap in
+  the jump's closes nulls the jump, its date and its RVOL together, each naming
+  itself (its follow-up C1). Their expected values are hand
   arithmetic from design 07
   "Notation" and "Context (zero weight)", design 03's stage-4 formula and
   decimal-v1 (the 2026-10-13 worklog's probes).

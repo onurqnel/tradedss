@@ -3895,3 +3895,43 @@ def test_evaluate_daily_holds_a_context_section_built_in_code_to_the_builder_rul
     changed = replace(leader_reclaim, context=replace(leader_reclaim.context, **changes))
     with pytest.raises(ContractError, match=message):
         evaluate_daily(_u1(), changed, as_of=GATES_AS_OF, run=GATES_RUN)
+
+
+def test_the_jump_its_date_and_its_relative_volume_are_null_together_on_a_gap(
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """Issue #37 under a jump window of 100 (C1 of the #37 review, 2026-10-13): L-1's total-return
+    bar at `d - 80` missing leaves the jump's 101 closes gapped, so the largest jump, its date and
+    its RVOL are null together, each naming itself and the date keeping its unit `date`, never 0,
+    while the other seven entries and both ranks are U1's. L-1's line starts one session earlier,
+    at 99.00 on every basis, so that 250 sessions still carry all three bases (the universe gate;
+    without that session the gap drops L-1 as `universe_history_short`); its R60 and every other
+    window end within the last 250 sessions and stay whole."""
+    assert leader_reclaim.context is not None
+    hundred = replace(leader_reclaim, context=replace(leader_reclaim.context, jump_window=100))
+    earlier = [("99.00",) * 3 + ("1000000",), *LINE]
+    inputs = _context_inputs({"L-1": _every_basis(earlier), "L-2": L2})
+    gap = EMA_SESSIONS[CONTEXT_D - 80].open_at
+    missing = (
+        bar
+        for bar in inputs.bars
+        if (bar.key.instrument_id, bar.key.price_basis, bar.key.interval_start)
+        == ("L-1", PriceBasis.TOTAL_RETURN, gap)
+    )
+    [dropped] = missing
+    gapped = replace(inputs, bars=tuple(bar for bar in inputs.bars if bar is not dropped))
+    snapshot = evaluate_daily(gapped, hundred, as_of=GATES_AS_OF, run=GATES_RUN)
+    assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-1"), (2, "L-2")]
+    block = _block(snapshot, "L-1")
+    jumps = {name: block.pop(name) for name in sorted(block) if name.startswith("largest_jump_")}
+    assert jumps == {
+        "largest_jump_100": _null("largest_jump_100"),
+        "largest_jump_100_date": {
+            "value": None,
+            "unit": "date",
+            "missing": ["largest_jump_100_date"],
+        },
+        "largest_jump_100_relative_volume_50": _null("largest_jump_100_relative_volume_50"),
+    }
+    u1 = _block(evaluate_daily(_u1(), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN), "L-1")
+    assert block == {name: entry for name, entry in u1.items() if not name.startswith("largest_")}
