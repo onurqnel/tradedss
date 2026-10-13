@@ -427,7 +427,10 @@ The files and what each pins (a file can appear under more than one bullet):
   `gates` key whose rows have no sector relative strength, refused by 0005's
   NOT NULL at 0009 and stored and re-hashing after 0010, and since #37 the same
   run with the context section, its rows' blocks stored in the result document
-  with no migration and re-hashing too; since #30 a result
+  with no migration and re-hashing too; since #38 the same run with stage 6 on
+  the fixture's minutes, SYN-A1's event storing its reference levels in the
+  document only, under its `sha256sum` key, the outcome, event and instance
+  rows as a v1 run's; since #30 a result
   of another run, setup, daily cutoff or stage-6 cutoff is refused by
   `attach_result`, before storage, in `test_replay.py`), `test_reporting.py`
   (hand-built

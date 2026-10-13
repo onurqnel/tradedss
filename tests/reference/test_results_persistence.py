@@ -36,6 +36,7 @@ from conftest import MIGRATIONS_DIR
 from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
 from test_daily_funnel import _inputs, _missing_benchmark, _switch_definition
+from test_reclaim import _minute_bars
 from test_setup_definition import CONTEXT, GATED, _with_definition_keys
 
 from swing.calculation.contracts import (
@@ -47,7 +48,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.funnel import RunIdentity, evaluate_daily
 from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
-from swing.calculation.reclaim import STAGE6_TRIPLES
+from swing.calculation.reclaim import STAGE6_TRIPLES, evaluate_reclaim
 from swing.calculation.setup import SetupDefinition, setup_definition_from_document
 from swing.calculation.types import (
     DatasetManifest,
@@ -55,6 +56,7 @@ from swing.calculation.types import (
     InputKind,
     PriceBasis,
     QualityStatus,
+    ReclaimInputs,
     RunMode,
     SessionKind,
     Timeframe,
@@ -684,23 +686,32 @@ def test_0009_stores_the_stage_5_market_rows_the_0008_vocabulary_refuses(
 
 
 def _gated_run(
-    dataset: DatasetManifest, run_id: str, setup: SetupDefinition | None = None
+    dataset: DatasetManifest,
+    run_id: str,
+    setup: SetupDefinition | None = None,
+    *,
+    stage_6: bool = False,
 ) -> AttachedRun:
     """X1 of issue #36 as a daily-only original run at the documented cutoff: the switch
     definition (or `setup`, a definition with the gates key) evaluated on the fixture inputs with
     the benchmark id NOPE and #35's passing market bars (both from test_daily_funnel), attached to
-    a record built here that names the inputs, the definition and `canonical-output-v2`."""
+    a record built here that names the inputs, the definition and `canonical-output-v2`. With
+    `stage_6` (#38) the record keeps the v1 record's stage-6 configuration at the stage-6 cutoff,
+    and stage 6 runs on the fixture's minutes there, beside the daily bars as an original run
+    passes them."""
     setup = _switch_definition() if setup is None else setup
-    # the v1 record's configuration with the benchmark NOPE and no stage 6: the manifest below
-    # is hand-built because `start_run_record` names v1 and the manifest hash is stored
+    # the v1 record's configuration with the benchmark NOPE and, unless `stage_6`, no stage 6:
+    # the manifest below is hand-built because `start_run_record` names v1 and the manifest hash
+    # is stored
+    v1 = _record(run_id).configuration
     configuration = replace(
-        _record(run_id).configuration, benchmark_instrument_id="NOPE", reclaim=None
+        v1, benchmark_instrument_id="NOPE", reclaim=v1.reclaim if stage_6 else None
     )
     started = datetime(2026, 9, 13, 12, 0, tzinfo=UTC)
     record = make_run_record(
         manifest=make_calculation_run_manifest(
             run_mode=RunMode.ORIGINAL,
-            as_of=DAILY_AS_OF,
+            as_of=RECLAIM_AS_OF if stage_6 else DAILY_AS_OF,
             dataset_manifest_hash=dataset.manifest_hash,
             setup_id=setup.setup_id,
             setup_version=setup.setup_version,
@@ -720,17 +731,28 @@ def _gated_run(
         dataset_manifest=dataset,
         result_hash=None,
     )
-    snapshot = evaluate_daily(
-        _missing_benchmark(_inputs()),
-        setup,
-        as_of=DAILY_AS_OF,
-        run=RunIdentity(
-            calculation_run_id=run_id,
-            dataset_manifest_hash=dataset.manifest_hash,
-            created_at=started,
-        ),
+    inputs = _missing_benchmark(_inputs(_minute_bars() if stage_6 else ()))
+    run = RunIdentity(
+        calculation_run_id=run_id,
+        dataset_manifest_hash=dataset.manifest_hash,
+        created_at=started,
     )
-    result = EvaluationResult(snapshot=snapshot, reclaim=None)
+    snapshot = evaluate_daily(inputs, setup, as_of=DAILY_AS_OF, run=run)
+    reclaim = None
+    if stage_6:
+        reclaim = evaluate_reclaim(
+            ReclaimInputs(
+                snapshot=snapshot,
+                sessions=inputs.sessions,
+                bars=inputs.bars,
+                corporate_actions=inputs.corporate_actions,
+                feed=inputs.feed,
+                price_basis=PriceBasis.RAW,
+            ),
+            as_of=RECLAIM_AS_OF,
+            run=run,
+        )
+    result = EvaluationResult(snapshot=snapshot, reclaim=reclaim)
     return attach_result(record, result, setup, finished_at=FINISHED_AT)
 
 
@@ -852,6 +874,105 @@ def test_a_gated_run_whose_rows_carry_a_context_block_is_stored_whole(
     assert [sorted(row["context"]) for row in document[0]["snapshot"]["watchlist"]] == [names] * 2
     assert _plain_hash(document[0]) == attached.record.result_hash
     assert run == ("canonical-output-v2", attached.record.result_hash, setup.definition_hash)
+
+
+# sha256sum of SYN-A1's 329-byte canonical key document under the switch definition, EVENT_KEY's
+# document with the setup_definition_hash 3e96eebe...58b5 of `_switch_definition()` (#36's
+# worklog 2026-10-12-issue-36-test-helpers-folded)
+GATED_EVENT_KEY = "d77569416d6c81d8449eccfe9c7b2dca0a16e4b0385663dca049c071de6f0df8"
+
+
+@pytest.mark.postgres
+def test_a_gated_run_whose_event_carries_the_reference_levels_is_stored_whole(
+    db_connection: Connection[tuple[Any, ...]], tmp_path: Path
+) -> None:
+    """Issue #38 (C2 of its review, 2026-10-13): X1's run with stage 6 on the fixture's minutes at
+    the documented cutoff (`_gated_run(..., stage_6=True)`) stores whole with no migration beyond
+    0010, as the values live in the stored canonical document. SYN-A1's stored event carries
+    `reference_levels` with the session low 99.50000000, `d`'s low 99.20000000 and the VWAP
+    100.03088889 (by hand from the fixture's CSVs, test_reclaim's C1 case) and SYN-A2 expires
+    without one; the document re-hashes with the plain `json` module to the recorded result hash;
+    and the rows read back as a v1 run's do, no level among them: the two outcomes, final, one
+    `signal_event` row under GATED_EVENT_KEY with its run, instance, triggering minute (an
+    independent lookup of the 15:59Z raw minute), kind and times, and the `setup_instance` rows'
+    pivot, boundary and epsilon as frozen."""
+    apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
+    loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
+    ingest_dataset(db_connection, RawArchive(tmp_path / "raw"), loaded, schema_dir=SCHEMA_DIR)
+    attached = _gated_run(loaded.manifest, "run-levels", stage_6=True)
+    persist_run(db_connection, attached=attached)
+    by_run = "WHERE calculation_run_id = 'run-levels'"
+    with db_connection.transaction():
+        outcomes = db_connection.execute(
+            "SELECT instrument_id, state, status, reason_code, is_final FROM reclaim_evaluation "
+            f"{by_run} ORDER BY rank"
+        ).fetchall()
+        closing_minute = db_connection.execute(
+            "SELECT bar_revision_id FROM bar_revision WHERE instrument_id = 'SYN-A1' "
+            "AND feed = 'fixture' AND timeframe = '1m' AND price_basis = 'raw' "
+            "AND interval_start = '2026-08-28T15:59:00Z'"
+        ).fetchall()
+        events = db_connection.execute(
+            "SELECT idempotency_key, calculation_run_id, setup_instance_id, "
+            "triggering_bar_revision_id, event_kind, event_time, created_at FROM signal_event"
+        ).fetchall()
+        instances = db_connection.execute(
+            "SELECT setup_instance_id, setup_id, setup_version, pivot, invalidation_boundary, "
+            f"epsilon, as_of, expires_at FROM setup_instance {by_run} ORDER BY setup_instance_id"
+        ).fetchall()
+        document = db_connection.execute(
+            f"SELECT result_document FROM calculation_result {by_run}"
+        ).fetchone()
+    assert outcomes == [
+        ("SYN-A1", "reclaimed", "pass", None, True),
+        ("SYN-A2", "expired", "fail", "session_ended", True),
+    ]
+    assert len(closing_minute) == 1
+    assert events == [
+        (
+            GATED_EVENT_KEY,
+            "run-levels",
+            "run-levels:SYN-A1",
+            closing_minute[0][0],
+            "reclaim_observed",
+            datetime(2026, 8, 28, 16, 0, tzinfo=UTC),
+            datetime(2026, 9, 13, 12, 0, tzinfo=UTC),
+        )
+    ]
+    expiry = datetime(2026, 8, 28, 20, 0, tzinfo=UTC)
+    assert instances == [
+        (
+            "run-levels:SYN-A1",
+            "base_reclaim",
+            "v1",
+            Decimal("100.00000000"),
+            Decimal("97.00000000"),
+            Decimal("0.17000000"),
+            DAILY_AS_OF,
+            expiry,
+        ),
+        (
+            "run-levels:SYN-A2",
+            "base_reclaim",
+            "v1",
+            Decimal("109.70000000"),
+            Decimal("105.80000000"),
+            Decimal("0.20500000"),
+            DAILY_AS_OF,
+            expiry,
+        ),
+    ]
+    assert document is not None
+    [a1, a2] = document[0]["reclaim"]["evaluations"]
+    [event] = a1["events"]
+    assert event["reference_levels"] == {
+        "missing": [],
+        "previous_session_low": "99.20000000",
+        "session_low_to_signal": "99.50000000",
+        "session_vwap_to_signal": "100.03088889",
+    }
+    assert a2["events"] == []
+    assert _plain_hash(document[0]) == attached.record.result_hash
 
 
 @pytest.mark.postgres
