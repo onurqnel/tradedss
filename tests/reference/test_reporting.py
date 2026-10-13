@@ -51,6 +51,7 @@ from swing.calculation.types import (
     PriceBasis,
     ReclaimEvaluation,
     ReclaimSnapshot,
+    ReferenceLevels,
     RunMode,
     SectorEvaluation,
     SetupInstance,
@@ -466,10 +467,14 @@ def _replay(
     setup: SetupDefinition = SETUP,
     execution: ReplayExecution = REPLAYER,
     snapshot: CandidateSnapshot | None = None,
+    reclaim: ReclaimSnapshot | None = None,
 ) -> Report:
     record = _record()
     result = (
-        EvaluationResult(snapshot=_snapshot() if snapshot is None else snapshot, reclaim=_reclaim())
+        EvaluationResult(
+            snapshot=_snapshot() if snapshot is None else snapshot,
+            reclaim=_reclaim() if reclaim is None else reclaim,
+        )
         if with_result
         else None
     )
@@ -1079,3 +1084,43 @@ def test_a_v2_row_context_block_changes_no_byte_of_either_report() -> None:
         ContractError, match="^the canonical-output-v2 row HAND-A has no base_width"
     ):
         _original(snapshot=replace(snapshot, watchlist=(null_row,)))
+
+
+@pytest.mark.parametrize("vwap", [Decimal("100.29933333"), None], ids=["known-vwap", "null-vwap"])
+def test_the_reference_levels_beside_a_v2_event_change_no_byte_of_either_report(
+    vwap: Decimal | None,
+) -> None:
+    """Issue #38 (C3 of its review, 2026-10-13): until #41 renders them, report-v2 reads no
+    reference level. A v2 hand result whose event carries `reference_levels` (the session low
+    99.10, `d`'s low 99.35 and a known or a null VWAP) renders the same `report.json` and
+    `report.html` bytes as the same result without them, through the original and the replay
+    builder."""
+    snapshot = replace(_snapshot(), canonical_output_contract_version="canonical-output-v2")
+    reclaim = _reclaim()
+    levels = ReferenceLevels(
+        session_low_to_signal=Decimal("99.10000000"),
+        previous_session_low=Decimal("99.35000000"),
+        session_vwap_to_signal=vwap,
+    )
+    leveled = replace(
+        reclaim,
+        events=tuple(replace(event, reference_levels=levels) for event in reclaim.events),
+        evaluations=tuple(
+            replace(row, events=tuple(replace(e, reference_levels=levels) for e in row.events))
+            for row in reclaim.evaluations
+        ),
+    )
+    assert leveled.events and all(event.reference_levels == levels for event in leveled.events)
+
+    def rendered(stage_6: ReclaimSnapshot) -> list[bytes]:
+        original = _original(snapshot=snapshot, reclaim=stage_6)
+        replayed = _replay(
+            ReplayStatus.REPRODUCED, with_result=True, snapshot=snapshot, reclaim=stage_6
+        )
+        return [
+            render(report)
+            for report in (original, replayed)
+            for render in (report_json_bytes, report_html_bytes)
+        ]
+
+    assert rendered(leveled) == rendered(reclaim)

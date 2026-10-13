@@ -440,7 +440,9 @@ The files and what each pins (a file can appear under more than one bullet):
   templates, import scans; since #36 a `canonical-output-v2` row with a null
   value refused naming the version; since #37 a v2 row's context block
   changing no byte of either report until #41 renders it, the refusal of a null
-  row value still firing beside one), `test_artifacts.py` (one set of one
+  row value still firing beside one; since #38 an event's reference levels,
+  with a known or a null VWAP, changing no byte of either report either),
+  `test_artifacts.py` (one set of one
   kind per directory, the atomic swap and its failure paths, no parent left by a
   discarded output, the verify reader's guards, the `replay-v1` status and
   result rule, a text that is not valid Unicode, and its difference listing),
