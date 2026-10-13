@@ -212,7 +212,12 @@ class SetupVersion:
 @final
 @dataclass(frozen=True, slots=True)
 class SetupInstance:
-    """A setup on one instrument; pivot, boundary and epsilon are contract-boundary values."""
+    """A setup on one instrument; pivot, boundary and epsilon are contract-boundary values.
+
+    `previous_session_low` is `d`'s split-adjusted low, the session before the one the setup is
+    watched in: frozen at stage 5 under the `gates` key (#38) as a contract-boundary value, else
+    None. It is shown beside the event only; nothing compares it.
+    """
 
     setup_instance_id: str
     setup_id: str
@@ -225,6 +230,7 @@ class SetupInstance:
     as_of: datetime
     created_at: datetime
     expires_at: datetime
+    previous_session_low: Decimal | None = None
 
 
 @final
@@ -479,7 +485,8 @@ class CandidateSnapshot:
     """The daily scan's immutable result (design 01): the object #4 binds to and #5 renders.
 
     `calculation_run_id`, `created_at` and the setup-instance ids are execution identity and
-    stay outside the canonical document; everything else is semantic.
+    stay outside the canonical document; everything else is semantic and in it, but for each
+    setup's `previous_session_low`, which only the reclaim event's document shows (#38).
     `canonical_output_contract_version` names the result document's form, which
     `canonical_result_document` writes beside the snapshot's own document, never inside it:
     `evaluate_daily` sets it from the definition (#36), and the default is the
@@ -565,13 +572,27 @@ class BarObservation:
 
 @final
 @dataclass(frozen=True, slots=True)
+class ReferenceLevels:
+    """The values beside a v2 reclaim event (#38, design 07 "Stop reference levels"): the lowest
+    raw minute low and the session VWAP from the open through the triggering interval, and `d`'s
+    low frozen at stage 5. Contract-boundary values; the VWAP is None when no share traded."""
+
+    session_low_to_signal: Decimal
+    previous_session_low: Decimal
+    session_vwap_to_signal: Decimal | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class SignalEvent:
     """The single reclaim event of a frozen setup (design 03) with its bar lineage.
 
     `idempotency_key` identifies the setup instance's event (setup identity, cutoff, expiry,
-    pivot, epsilon); the triggering interval and revisions are provenance. `calculation_run_id`
-    and `setup_instance_id` are execution identity and stay outside the canonical document.
-    `signal_event_document` refuses an event whose key its own fields do not reproduce.
+    pivot, epsilon); the triggering interval and revisions are provenance. The `reference_levels`
+    beside a v2 event (#38) are computed values outside the key, None under an instance without a
+    frozen low. `calculation_run_id` and `setup_instance_id` are execution identity and stay
+    outside the canonical document. `signal_event_document` refuses an event whose key its own
+    fields do not reproduce.
     """
 
     event_kind: EventKind
@@ -598,6 +619,7 @@ class SignalEvent:
     idempotency_key: str
     calculation_run_id: str
     setup_instance_id: str
+    reference_levels: ReferenceLevels | None = None
 
 
 @final

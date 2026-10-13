@@ -19,7 +19,10 @@ instant, so data learned later (a late minute, a correction, a split, a print ou
 session) never changes its outcome and every later cutoff agrees. A minute that starts between
 the session and its listed neighbours means the listed bounds and the bars disagree (a shifted
 row, a wrong zone), so the row stays UNKNOWN `session_unknown` rather than walk another stretch
-of the day (issue #6). Nothing is fabricated for a missing input.
+of the day (issue #6). Nothing is fabricated for a missing input. Beside the event of an instance
+that froze `d`'s low (the `gates` key, #38) the walk records the reference levels from the minutes
+its bars were built from: the lowest raw minute low and the session VWAP from the open through the
+triggering interval, each quantized once, outside the event's key; nothing reads them back.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -29,15 +32,20 @@ from decimal import Decimal
 from functools import cache
 from typing import Final
 
-from swing.calculation.aggregation import interval_bars_from_minutes
+from swing.calculation.aggregation import MINUTE, interval_bars_from_minutes
 from swing.calculation.contracts import (
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
     sha256_hex,
 )
+from swing.calculation.features import ratio
 from swing.calculation.funnel import RunIdentity
-from swing.calculation.numeric import canonical_numeric_text, numeric_localcontext
+from swing.calculation.numeric import (
+    canonical_numeric_text,
+    numeric_localcontext,
+    quantize_contract_value,
+)
 from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, StageStatus
 from swing.calculation.series import SelectedBars, select_bars, validate_sessions
 from swing.calculation.sessions import (
@@ -57,7 +65,9 @@ from swing.calculation.types import (
     ReclaimEvaluation,
     ReclaimInputs,
     ReclaimSnapshot,
+    ReferenceLevels,
     SessionWindow,
+    SetupInstance,
     SignalEvent,
     Timeframe,
     WatchlistRow,
@@ -266,6 +276,7 @@ def _evaluate_row(
         session.session_date,
         intervals,
         bars,
+        own,
         available,
         run,
         complete=cutoff >= complete_at,
@@ -278,6 +289,7 @@ def _walk(
     session_date: date,
     intervals: tuple[Interval, ...],
     bars: tuple[DerivedBar | None, ...],
+    minutes: Mapping[datetime, BarRevision],
     available: int,
     run: RunIdentity,
     *,
@@ -291,7 +303,7 @@ def _walk(
     state = ReclaimState.WAIT_ABOVE
     observations: list[BarObservation] = []
     events: list[SignalEvent] = []
-    for bar in bars:
+    for position, bar in enumerate(bars):
         if bar is None:
             # every bar before this one is present, so the unavailable set is the whole tail
             unavailable = tuple(
@@ -334,7 +346,8 @@ def _walk(
             )
         )
         if state is ReclaimState.RECLAIMED:
-            events.append(_event(row, inputs, bar, session_date, run))
+            levels = _reference_levels(instance, minutes, intervals[: position + 1])
+            events.append(_event(row, inputs, bar, session_date, run, levels))
         if state in _TERMINAL:
             break
     if state is ReclaimState.INVALID:
@@ -421,12 +434,43 @@ def _split_reason(
     return None
 
 
+def _reference_levels(
+    instance: SetupInstance, minutes: Mapping[datetime, BarRevision], walked: Sequence[Interval]
+) -> ReferenceLevels | None:
+    """The values beside a v2 event (#38, design 07 "Stop reference levels" and "Notation"): the
+    lowest raw minute low and the session VWAP `sum((H + L + C) / 3 * V) / sum(V)` over the minutes
+    from the open through the triggering interval, each quantized once, beside the low of `d` that
+    stage 5 froze. They are the minutes the walk's bars were built from, all present because those
+    bars are; a VWAP without a traded share is None. An instance without a frozen low gets none."""
+    if instance.previous_session_low is None:
+        return None
+    to_signal = [
+        minutes[interval.start + step * MINUTE]
+        for interval in walked
+        for step in range((interval.end - interval.start) // MINUTE)
+    ]
+    with numeric_localcontext():
+        low = min(minute.low for minute in to_signal)
+        volume = sum((minute.volume for minute in to_signal), Decimal(0))
+        price_volume = sum(
+            ((minute.high + minute.low + minute.close) / 3 * minute.volume for minute in to_signal),
+            Decimal(0),
+        )
+    vwap = ratio(price_volume, volume)
+    return ReferenceLevels(
+        session_low_to_signal=quantize_contract_value(low),
+        previous_session_low=instance.previous_session_low,
+        session_vwap_to_signal=None if vwap is None else quantize_contract_value(vwap),
+    )
+
+
 def _event(
     row: WatchlistRow,
     inputs: ReclaimInputs,
     bar: DerivedBar,
     session_date: date,
     run: RunIdentity,
+    levels: ReferenceLevels | None,
 ) -> SignalEvent:
     instance = row.setup_instance
     definition_hash = inputs.snapshot.setup_definition_hash
@@ -456,6 +500,7 @@ def _event(
         idempotency_key="",
         calculation_run_id=run.calculation_run_id,
         setup_instance_id=instance.setup_instance_id,
+        reference_levels=levels,
     )
     return replace(draft, idempotency_key=signal_event_key(draft))
 

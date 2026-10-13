@@ -16,11 +16,13 @@ features (#26). Under the definition's `gates` `leader_and_market` (#36, design 
 ranking and stage 6") the prior stage it reads is stage 2 alone and the pivot distance is
 recorded but never compared: stages 1, 3 and 4 and the distance are zero-weight context, still
 evaluated and recorded for every universe member. The watchlist is then ranked by relative
-return, then id, and a row's sector relative strength and base width may be unknown. Under the
-definition's context section (#37, design 07 "Context (zero weight)") each displayed row then
-carries its zero-weight context values, computed after the ranking from the row's own bars, the
-market index's total-return bars and its sector proxy's split-adjusted and raw bars: nothing
-reads them back, so no status, reason, stage value, rank or frozen value depends on them.
+return, then id, and a row's sector relative strength and base width may be unknown; each frozen
+setup also keeps `d`'s split-adjusted low, shown beside the reclaim event only (#38, design 07
+"Stop reference levels"). Under the definition's context section (#37, design 07 "Context (zero
+weight)") each displayed row then carries its zero-weight context values, computed after the
+ranking from the row's own bars, the market index's total-return bars and its sector proxy's
+split-adjusted and raw bars: nothing reads them back, so no status, reason, stage value, rank or
+frozen value depends on them.
 
 Rules implemented (docs/design/03-funnel-and-reclaim.md; owner decisions of 2026-09-11 in
 the ADR): windows are the last n sessions of the session list and a missing session bar
@@ -303,6 +305,7 @@ class _SetupValues:
     boundary: Decimal
     epsilon: Decimal
     expires_at: datetime
+    previous_session_low: Decimal | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1257,8 +1260,17 @@ def _evaluate_setup(
         and epsilon is not None
         and next_session is not None
     ):
+        # `d`'s split-adjusted low beside each v2 event (#38): a PASS read `d`'s close, so `d`'s
+        # bar exists
+        low = None
+        if context.setup.gates is not None:
+            low = quantize_contract_value(_known(stock.levels[-1]).low)
         frozen = _SetupValues(
-            pivot=pivot, boundary=boundary, epsilon=epsilon, expires_at=next_session.close_at
+            pivot=pivot,
+            boundary=boundary,
+            epsilon=epsilon,
+            expires_at=next_session.close_at,
+            previous_session_low=low,
         )
     return evaluation, frozen
 
@@ -1284,6 +1296,7 @@ def _freeze(instrument_id: str, values: _SetupValues, context: _Context) -> Setu
         as_of=context.as_of,
         created_at=to_utc_instant(context.run.created_at),
         expires_at=values.expires_at,
+        previous_session_low=values.previous_session_low,
     )
 
 
@@ -1399,7 +1412,8 @@ def _relative_volume(series: AlignedSeries, length: int) -> Decimal | None:
 
 
 def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, CanonicalValue]:
-    """The semantic content of a snapshot: no run id, instance id or execution clock time."""
+    """The semantic content of a snapshot: no run id, instance id or execution clock time, and no
+    setup's `previous_session_low`, which only the reclaim event's document shows (#38)."""
     sectors: list[CanonicalValue] = [
         {
             "sector": s.sector,

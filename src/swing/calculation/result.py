@@ -4,9 +4,8 @@
 compare, and `canonical_result_hash` its sha256. Execution identity (run id, setup-instance
 ids, clock times) never enters it; the two evaluation cutoffs, the data, setup and bar lineage
 do. The daily part is `candidate_snapshot_document` of #3, unchanged. The contract name is the
-one the snapshot carries: `canonical-output-v2` under the `gates` `leader_and_market` (#36),
-whose watchlist values may be null and whose rows carry a context block under the context section
-(#37), else `canonical-output-v1`.
+one the snapshot carries: `canonical-output-v2` under the `gates` `leader_and_market` (#36), whose
+additions `contracts.CANONICAL_OUTPUT_V2_CONTRACT_VERSION` lists, else `canonical-output-v1`.
 """
 
 from swing.calculation.contracts import (
@@ -24,6 +23,7 @@ from swing.calculation.types import (
     EvaluationResult,
     ReclaimEvaluation,
     ReclaimSnapshot,
+    ReferenceLevels,
     SignalEvent,
 )
 
@@ -38,13 +38,15 @@ __all__ = [
 
 
 def signal_event_document(event: SignalEvent) -> dict[str, CanonicalValue]:
-    """The semantic event: identity, observation and lineage; no run or instance id."""
+    """The semantic event: identity, observation and lineage; no run or instance id. A v2 event
+    also carries its `reference_levels` (#38)."""
     expected = signal_event_key(event)
     if event.idempotency_key != expected:
         raise ContractError(
             f"the event's idempotency_key {event.idempotency_key} is not the key its identity "
             f"fields produce ({expected})"
         )
+    levels = event.reference_levels
     return {
         "event_kind": event.event_kind.value,
         "instrument_id": event.instrument_id,
@@ -70,6 +72,20 @@ def signal_event_document(event: SignalEvent) -> dict[str, CanonicalValue]:
             "content_hash": event.closing_revision_hash,
         },
         "idempotency_key": event.idempotency_key,
+        # only a v2 event writes the key, so v1 events keep their bytes
+        **({} if levels is None else {"reference_levels": _reference_levels_document(levels)}),
+    }
+
+
+def _reference_levels_document(levels: ReferenceLevels) -> dict[str, CanonicalValue]:
+    """The values beside a v2 event (#38): eight-decimal text, a null VWAP named in `missing`,
+    never 0."""
+    vwap = levels.session_vwap_to_signal
+    return {
+        "session_low_to_signal": canonical_numeric_text(levels.session_low_to_signal),
+        "previous_session_low": canonical_numeric_text(levels.previous_session_low),
+        "session_vwap_to_signal": None if vwap is None else canonical_numeric_text(vwap),
+        "missing": [] if vwap is not None else ["session_vwap_to_signal"],
     }
 
 

@@ -315,7 +315,17 @@ The files and what each pins (a file can appear under more than one bullet):
   session is complete (its close plus the completion wait, not its last bar),
   the `EventKind` vocabulary with a key the document refuses when the fields
   do not reproduce it, availability reported on rows a split or a missing
-  source stopped, and the `raw` basis refused by the engine)
+  source stopped, and the `raw` basis refused by the engine; since #38, the
+  `reference_levels` beside a v2 event: on the hand walk W, the session low
+  and `d`'s frozen low, the minute VWAP told apart from the bars' 50.28, an
+  earlier minute low and one inside the triggering interval, one silent
+  interval leaving the VWAP over the traded minutes, zero volume naming the
+  VWAP missing beside the event while the row stays PASS, a corrected minute
+  moving the low under the `sha256sum` hand key and one after the
+  completeness instant moving nothing, and byte-identical event documents
+  under another run id; on other walks, no value without an event, and the
+  low frozen at stage 5 through `evaluate_daily` from the split-adjusted bar
+  and kept against a later correction)
   and `test_replay.py` (a temporary
   raw archive of the retained inputs, the hand-hashed configuration document,
   the original evaluation's result hash against the baseline hash of

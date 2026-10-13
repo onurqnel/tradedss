@@ -5,8 +5,9 @@ above, neutral, lost, neutral, reclaimed at the fifth close; SYN-A2 first breako
 the pivot, boundary and epsilon are the hand values of `test_daily_funnel.py`; the
 idempotency key and the lineage hashes are `sha256sum` results over hand-written canonical
 documents (worklog 2026-09-13). Hand-built cases use a synthetic setup (P 50.00, epsilon 0.20,
-boundary 47.00) on a five-interval session. Nothing here derives an expectation from the
-module under test.
+boundary 47.00) on a five-interval session; since #38 the same setup marked as v2 walks W for the
+values beside its event, and one case runs the daily scan on test_daily_funnel's one-sector
+universe. Nothing here derives an expectation from the module under test.
 """
 
 import hashlib
@@ -18,6 +19,15 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from test_daily_funnel import (
+    CONTEXT_D,
+    EMA_SESSIONS,
+    GATES_AS_OF,
+    GATES_RUN,
+    _context_inputs,
+    _hand_bar,
+    _leader_reclaim_definition,
+)
 
 from swing.calculation.contracts import (
     ContractError,
@@ -29,6 +39,7 @@ from swing.calculation.contracts import (
 from swing.calculation.funnel import (
     DailyInputs,
     RunIdentity,
+    candidate_snapshot_document,
     evaluate_daily,
 )
 from swing.calculation.numeric import MarketDecimalText
@@ -812,13 +823,50 @@ def _hand_snapshot(expires_at: datetime) -> CandidateSnapshot:
     )
 
 
+type Minute = tuple[str, str, str, str]
+
+
+def _flat(close: str, volume: str = "100") -> Minute:
+    return (close, close, close, volume)
+
+
+def _minute(
+    start: datetime, row: Minute, *, instrument_id: str = "HAND", ready_at: datetime | None = None
+) -> BarRevision:
+    """A closed, `ok` raw minute on the hand feed from an (H, L, C, V) row with open = close,
+    received 65 s and ready 120 s after its start unless `ready_at` gives both (a correction)."""
+    high, low, close, volume = row
+    return make_bar_revision(
+        make_bar_key(
+            instrument_id=instrument_id,
+            feed="hand",
+            timeframe=Timeframe.MINUTE,
+            interval_start=start,
+            price_basis=PriceBasis.RAW,
+        ),
+        interval_end=start + timedelta(minutes=1),
+        open_text=MarketDecimalText(close),
+        high_text=MarketDecimalText(high),
+        low_text=MarketDecimalText(low),
+        close_text=MarketDecimalText(close),
+        volume_text=MarketDecimalText(volume),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=start + timedelta(minutes=1, seconds=5) if ready_at is None else ready_at,
+        ready_at=start + timedelta(minutes=2) if ready_at is None else ready_at,
+        raw_object_hash="0" * 64,
+    )
+
+
 def _hand_minutes(
     closes: Sequence[str | None],
     *,
     ready_after: timedelta | None = None,
     offset: timedelta = timedelta(0),
 ) -> tuple[BarRevision, ...]:
-    """Thirty flat minutes per interval at the given close; None leaves the interval empty.
+    """Thirty flat minutes per interval at the given close, 100 shares each; None leaves the
+    interval empty.
 
     `ready_after` moves every minute's `ready_at` to its start plus that delta past the
     constructor (`dataclasses.replace`): a "closed" minute usable before its own end, which
@@ -833,28 +881,7 @@ def _hand_minutes(
             continue
         for k in range(30):
             start = session.open_at + offset + timedelta(minutes=30 * number + k)
-            key = make_bar_key(
-                instrument_id="HAND",
-                feed="hand",
-                timeframe=Timeframe.MINUTE,
-                interval_start=start,
-                price_basis=PriceBasis.RAW,
-            )
-            bar = make_bar_revision(
-                key,
-                interval_end=start + timedelta(minutes=1),
-                open_text=MarketDecimalText(close),
-                high_text=MarketDecimalText(close),
-                low_text=MarketDecimalText(close),
-                close_text=MarketDecimalText(close),
-                volume_text=MarketDecimalText("100"),
-                is_closed=True,
-                quality_status=QualityStatus.OK,
-                provider_available_at=None,
-                received_at=start + timedelta(minutes=1, seconds=5),
-                ready_at=start + timedelta(minutes=2),
-                raw_object_hash="0" * 64,
-            )
+            bar = _minute(start, _flat(close))
             if ready_after is not None:
                 bar = replace(bar, received_at=start + ready_after, ready_at=start + ready_after)
             bars.append(bar)
@@ -870,9 +897,11 @@ def _hand(
     offset: timedelta = timedelta(0),
     corporate_actions: tuple[CorporateActionRevision, ...] | None = (),
     extra_bars: tuple[BarRevision, ...] = (),
+    snapshot: CandidateSnapshot | None = None,
+    run_id: str = "run-hand-2",
 ) -> ReclaimEvaluation:
     inputs = ReclaimInputs(
-        snapshot=_hand_snapshot(expires_at=sessions[-1].close_at),
+        snapshot=_hand_snapshot(expires_at=sessions[-1].close_at) if snapshot is None else snapshot,
         sessions=sessions,
         bars=(*_hand_minutes(closes, ready_after=ready_after, offset=offset), *extra_bars),
         corporate_actions=corporate_actions,
@@ -882,7 +911,7 @@ def _hand(
     evaluated = evaluate_reclaim(
         inputs,
         as_of=as_of,
-        run=RunIdentity("run-hand-2", "0" * 64, datetime(2026, 8, 28, 16, 5, tzinfo=UTC)),
+        run=RunIdentity(run_id, "0" * 64, datetime(2026, 8, 28, 16, 5, tzinfo=UTC)),
     )
     (evaluation,) = evaluated.evaluations
     return evaluation
@@ -1558,3 +1587,340 @@ def test_stage_6_reads_the_raw_minute_basis_only(
     adjusted = replace(_inputs(snapshot, minutes), price_basis=PriceBasis.SPLIT_ADJUSTED)
     with pytest.raises(ContractError, match="price_basis"):
         evaluate_reclaim(adjusted, as_of=RECLAIM_AS_OF, run=RUN)
+
+
+# --- the values beside a v2 event (issue #38) --------------------------------------------
+
+# Design 07 "Stop reference levels" and "Notation" (the session VWAP to the signal), ADR 2026-10-07
+# "Stop reference levels" and the owner's decision of 2026-10-13: one flat `reference_levels`
+# object beside the event's fields. The v2 instance is `_hand_snapshot`'s (P 50.00, epsilon 0.20,
+# boundary 47.00) marked as v2: canonical-output-v2 and `d`'s split-adjusted low 49.35 frozen. A
+# minute is (H, L, C, V) with open = close, ready 60 s after its end; a flat minute has H = L = C.
+# Walk W on 2026-08-28: interval 1 (13:30Z) 30 flat minutes at 50.40 with V 100, ABOVE; interval 2
+# (14:00Z) the minute (49.80, 49.10, 49.60, 100), then 29 flat at 49.60, LOST; interval 3 (14:30Z)
+# 30 flat at 50.50 with V 300, RECLAIMED: the trigger; interval 4 (15:00Z) the minute (50.50,
+# 48.00, 50.50, 100), above the boundary, then 29 flat at 50.50, after the trigger. By hand under
+# decimal-v1 (the worklog's probe): typical price times volume is 151,200.00 + 148,790.00 (29 x 100
+# x 49.60 + 100 x 49.50) + 454,500.00 = 754,490.00 over 15,000 shares, 50.29933333 (the three
+# 30-minute bars give 754,200 / 15,000 = 50.28000000, and interval 4 added 50.32814815); the lowest
+# minute low through the trigger is 49.10000000 (48.00000000 with interval 4, 50.50000000 for the
+# trigger bar alone).
+W: tuple[tuple[Minute, ...], ...] = (
+    (_flat("50.40"),) * 30,
+    (("49.80", "49.10", "49.60", "100"), *(_flat("49.60"),) * 29),
+    (_flat("50.50", "300"),) * 30,
+    (("50.50", "48.00", "50.50", "100"), *(_flat("50.50"),) * 29),
+)
+W_STATES = [
+    ("50.40", ReclaimState.ABOVE),
+    ("49.60", ReclaimState.LOST),
+    ("50.50", ReclaimState.RECLAIMED),
+]
+# sha256sum of the hand instance's 326-byte canonical key document {"epsilon":"0.20000000",
+# "event_kind":"reclaim_observed","expires_at":"2026-08-28T16:00:00.000000Z","instrument_id":
+# "HAND","pivot":"50.00000000","setup_as_of":"2026-08-27T20:05:00.000000Z",
+# "setup_definition_hash":"11...11" (64 ones),"setup_id":"base_reclaim","setup_version":"v1"}:
+# the frozen low is no part of it
+HAND_EVENT_KEY = "d337d5639b0b5161cd9c5eae9af7352f158a1bd74275832a71f5109275b1a6a5"
+CORRECTED_START = datetime(2026, 8, 28, 14, 0, tzinfo=UTC)  # interval 2's first minute
+CORRECTED = ("49.80", "49.05", "49.60", "100")
+
+
+def _v2_snapshot() -> CandidateSnapshot:
+    """`_hand_snapshot`'s row marked as v2: canonical-output-v2 and `d`'s low 49.35 frozen."""
+    snapshot = _hand_snapshot(HAND_EXPIRY)
+    (row,) = snapshot.watchlist
+    instance = replace(row.setup_instance, previous_session_low=Decimal("49.35000000"))
+    return replace(
+        snapshot,
+        canonical_output_contract_version="canonical-output-v2",
+        watchlist=(replace(row, setup_instance=instance),),
+    )
+
+
+def _v2_hand(
+    intervals: Sequence[Sequence[Minute]] = W,
+    *,
+    extra_bars: tuple[BarRevision, ...] = (),
+    as_of: datetime = datetime(2026, 8, 28, 16, 5, tzinfo=UTC),
+    run_id: str = "run-hand-2",
+) -> ReclaimEvaluation:
+    """`_hand` on the v2 instance, with these intervals of minutes from the 13:30Z open."""
+    opening = HAND_SESSIONS[1].open_at
+    minutes = tuple(
+        _minute(opening + timedelta(minutes=30 * number + k), row)
+        for number, rows in enumerate(intervals)
+        for k, row in enumerate(rows)
+    )
+    return _hand(
+        (), as_of=as_of, extra_bars=(*minutes, *extra_bars), snapshot=_v2_snapshot(), run_id=run_id
+    )
+
+
+def _levels(evaluation: ReclaimEvaluation) -> tuple[str, str, str | None]:
+    """The one event's session low, `d`'s low and VWAP as the engine holds them; `str` shows the
+    eight decimals of a value quantized once."""
+    (event,) = evaluation.events
+    levels = event.reference_levels
+    assert levels is not None
+    vwap = levels.session_vwap_to_signal
+    return (
+        str(levels.session_low_to_signal),
+        str(levels.previous_session_low),
+        None if vwap is None else str(vwap),
+    )
+
+
+def test_a_v2_event_carries_the_session_low_the_frozen_low_and_the_minute_vwap() -> None:
+    """Cases 1 and 2 of issue #38 (the block comment above): W reclaims once, at the end of
+    interval 3, and its event carries the session low 49.10000000, `d`'s frozen low 49.35000000
+    and the VWAP 50.29933333 of the minutes through the trigger. Interval 4's 48.00 counts in
+    neither, and the bars' typical prices would give 50.28000000."""
+    evaluation = _v2_hand()
+    assert (evaluation.state, evaluation.status, evaluation.reason_code, evaluation.missing) == (
+        ReclaimState.RECLAIMED,
+        StageStatus.PASS,
+        None,
+        (),
+    )
+    assert _observed(evaluation) == W_STATES
+    assert evaluation.events[0].interval_end == datetime(2026, 8, 28, 15, 0, tzinfo=UTC)
+    assert _levels(evaluation) == ("49.10000000", "49.35000000", "50.29933333")
+
+
+def test_an_earlier_minute_low_is_the_session_low_beside_the_same_event() -> None:
+    """Case 3 of issue #38: W with interval 1's tenth minute (13:39Z) as (50.40, 49.00, 50.40, 100)
+    gives the session low 49.00000000, below the 49.10 of intervals 2 and 3; interval 1 still
+    closes at 50.40, so the states and the event are W's but for the values beside it."""
+    first = list(W[0])
+    first[9] = ("50.40", "49.00", "50.40", "100")
+    earlier = _v2_hand((tuple(first), *W[1:]))
+    assert _observed(earlier) == W_STATES
+    assert _levels(earlier)[:2] == ("49.00000000", "49.35000000")
+    (event,), (w_event,) = earlier.events, _v2_hand().events
+    assert replace(event, reference_levels=None) == replace(w_event, reference_levels=None)
+
+
+def test_a_minute_low_inside_the_triggering_interval_is_the_session_low() -> None:
+    """The #38 review (T1): W with interval 3's first minute (14:30Z) as (50.50, 49.00, 50.50, 300)
+    gives the session low 49.00000000 from the triggering interval itself, below interval 2's
+    49.10 (the issue: "through the end of the triggering interval"); interval 3 still closes at
+    50.50, so the states are W's. That minute's typical price is 50.00, so the VWAP is 754,490.00 -
+    150.00 = 754,340.00 over 15,000 shares, 50.28933333."""
+    third = list(W[2])
+    third[0] = ("50.50", "49.00", "50.50", "300")
+    inside = _v2_hand((W[0], W[1], tuple(third), W[3]))
+    assert _observed(inside) == W_STATES
+    assert _levels(inside) == ("49.00000000", "49.35000000", "50.28933333")
+
+
+def test_a_corrected_minute_moves_the_session_low_under_the_same_key() -> None:
+    """Case 5 of issue #38: interval 2's first minute (14:00Z) corrected to low 49.05 by a revision
+    ready at 14:45Z, before the completeness instant 16:01Z that bounds what the row reads: the
+    corrected run's session low is 49.05000000, and both runs give HAND_EVENT_KEY, whose document
+    holds no level. The same correction ready at 16:30Z, after the instant, changes nothing at a
+    16:35Z cutoff: the values come from the minutes the walk read (the issue's "In scope")."""
+    w = _v2_hand()
+    early = _v2_hand(
+        extra_bars=(
+            _minute(CORRECTED_START, CORRECTED, ready_at=datetime(2026, 8, 28, 14, 45, tzinfo=UTC)),
+        )
+    )
+    assert _levels(early)[0] == "49.05000000"
+    assert [event.idempotency_key for event in (*w.events, *early.events)] == [HAND_EVENT_KEY] * 2
+    late = _v2_hand(
+        extra_bars=(
+            _minute(CORRECTED_START, CORRECTED, ready_at=datetime(2026, 8, 28, 16, 30, tzinfo=UTC)),
+        ),
+        as_of=datetime(2026, 8, 28, 16, 35, tzinfo=UTC),
+    )
+    assert late == w
+
+
+@pytest.mark.parametrize(
+    ("closes", "state", "reason"),
+    [
+        pytest.param(
+            ["50.30", "50.40", "50.50", "50.10", "50.15"],
+            ReclaimState.EXPIRED,
+            ReasonCode.SESSION_ENDED,
+            id="expired",
+        ),
+        pytest.param(
+            ["50.30", "49.70", "46.90", "50.30", "50.40"],
+            ReclaimState.INVALID,
+            ReasonCode.BASE_BROKEN,
+            id="base-broken",
+        ),
+    ],
+)
+def test_a_v2_row_that_ends_without_an_event_carries_no_value(
+    closes: list[str], state: ReclaimState, reason: ReasonCode
+) -> None:
+    """Case 6 of issue #38, which pins the rule: under the v2 instance the closes of
+    test_the_first_breakout_alone_is_not_a_reclaim end EXPIRED session_ended and those of
+    test_a_close_below_the_boundary_invalidates_and_a_later_reclaim_emits_nothing INVALID
+    base_broken, without an event, and the row's document names neither level nor the VWAP."""
+    evaluation = _v2_hand([(_flat(close),) * 30 for close in closes])
+    assert (evaluation.state, evaluation.reason_code, evaluation.events) == (state, reason, ())
+    text = canonical_json_bytes(reclaim_evaluation_document(evaluation)).decode("ascii")
+    for name in (
+        "reference_levels",
+        "session_low_to_signal",
+        "previous_session_low",
+        "session_vwap_to_signal",
+    ):
+        assert name not in text, name
+
+
+def test_no_volume_leaves_the_vwap_null_and_named_missing_beside_the_event() -> None:
+    """Case 4 of issue #38: W with V 0 on every minute through the trigger (interval 4 keeps its
+    volume, after the trigger) still reclaims with one event and case 1's levels; its VWAP is null
+    and named missing beside the event, in the `reference_levels` object, while the row stays
+    RECLAIMED PASS with `missing` () (migration 0005: a PASS row names nothing missing)."""
+    silent = tuple(tuple((high, low, close, "0") for high, low, close, _ in rows) for rows in W[:3])
+    evaluation = _v2_hand((*silent, W[3]))
+    assert (evaluation.state, evaluation.status, evaluation.missing) == (
+        ReclaimState.RECLAIMED,
+        StageStatus.PASS,
+        (),
+    )
+    assert _levels(evaluation) == ("49.10000000", "49.35000000", None)
+    assert reclaim_evaluation_document(evaluation)["missing"] == []
+    (event,) = evaluation.events
+    assert signal_event_document(event)["reference_levels"] == {
+        "session_low_to_signal": "49.10000000",
+        "previous_session_low": "49.35000000",
+        "session_vwap_to_signal": None,
+        "missing": ["session_vwap_to_signal"],
+    }
+
+
+def test_a_silent_interval_leaves_the_vwap_over_the_traded_minutes() -> None:
+    """The #38 review (T2): W with V 0 on interval 2's minutes only still has traded shares, so
+    the VWAP is known (the issue: null when the minutes' sum of V is 0): 151,200.00 + 454,500.00 =
+    605,700.00 over 12,000 shares, 50.47500000, and nothing is missing. The low reads every
+    minute, so the silent interval's 49.10 is still the session low."""
+    silent = tuple((high, low, close, "0") for high, low, close, _ in W[1])
+    evaluation = _v2_hand((W[0], silent, W[2], W[3]))
+    assert _observed(evaluation) == W_STATES
+    (event,) = evaluation.events
+    assert signal_event_document(event)["reference_levels"] == {
+        "session_low_to_signal": "49.10000000",
+        "previous_session_low": "49.35000000",
+        "session_vwap_to_signal": "50.47500000",
+        "missing": [],
+    }
+
+
+def test_the_v2_event_document_is_byte_identical_under_another_run_id() -> None:
+    """Case 8 of issue #38: W under the run ids run-hand-2 and run-hand-3 gives byte-identical
+    canonical event documents, the `reference_levels` object included with 49.35000000,
+    49.10000000 and 50.29933333 and nothing missing."""
+    (first,), (second,) = _v2_hand().events, _v2_hand(run_id="run-hand-3").events
+    assert (first.calculation_run_id, second.calculation_run_id) == ("run-hand-2", "run-hand-3")
+    body = canonical_json_bytes(signal_event_document(first))
+    assert canonical_json_bytes(signal_event_document(second)) == body
+    assert (
+        b'"reference_levels":{"missing":[],"previous_session_low":"49.35000000",'
+        b'"session_low_to_signal":"49.10000000","session_vwap_to_signal":"50.29933333"}'
+    ) in body
+
+
+# Case 7 through the daily scan: test_daily_funnel's one-sector universe under design 07's
+# definition built in code (the gates key, so v2), with the one stock L-2 on the 250 sessions
+# ending at `d` (session 298, 2026-07-26). Its split-adjusted (H, L, C) are flat at 50.00 but for
+# (50.00, 49.00, 50.00) on session 290 and (51.00, 49.35, 51.00) on `d`; the raw bars are the same
+# but for `d`'s low 49.40; the total-return bars are flat at 50.00 and 50.75 on `d`; 1,000,000
+# shares each. By hand (the worklog's probe): R60 50.75 / 50 - 1 = 0.015 against the flat proxy,
+# within the count of 3, and EMA50 2552 / 51 = 50.03921569 below 51.00, so stage 2 passes, and the
+# market passes as in that module. The 20-session base gives P = 51.00 and the boundary 49.00,
+# ATR20 (1.00 + 1.65) / 20 = 0.1325 and epsilon 0.01325000, so the band is 50.98675 to 51.01325.
+# Session 299 (2026-07-27, 14:30Z to 21:00Z) brings 30 flat minutes at 51.10, then 50.90, then
+# 51.10: ABOVE, LOST and RECLAIMED at the end of the third interval.
+
+
+def test_stage_5_freezes_the_split_adjusted_low_of_d_and_a_later_correction_leaves_it(
+    snapshot: CandidateSnapshot, reclaim: ReclaimSnapshot
+) -> None:
+    """Case 7 of issue #38 (the block comment above): the stage-5 PASS of L-2 freezes its setup
+    at P 51.00000000, boundary 49.00000000, epsilon 0.01325000 and `d`'s split-adjusted low
+    49.35000000, not the raw 49.40 or the total-return 50.75; the snapshot's document keeps v1's
+    setup object and shows the low nowhere (the issue's "In scope"). A correction of that bar to
+    low 49.20, ready an hour after the daily cutoff, is data a later daily run freezes
+    (49.20000000), yet the stage-6 run at a later cutoff, which receives it among its bars as the
+    original run does, shows 49.35000000 beside the event. A base_reclaim_v1 instance freezes no
+    low, and its event carries no values."""
+    flat = [("50.00",) * 3 + ("1000000",)] * 249
+    adjusted = [*flat[:241], ("50.00", "49.00", "50.00", "1000000"), *flat[242:]]
+    rows = {
+        PriceBasis.SPLIT_ADJUSTED: [*adjusted, ("51.00", "49.35", "51.00", "1000000")],
+        PriceBasis.RAW: [*adjusted, ("51.00", "49.40", "51.00", "1000000")],
+        PriceBasis.TOTAL_RETURN: [*flat, ("50.75",) * 3 + ("1000000",)],
+    }
+    daily = _context_inputs({"L-2": rows})
+    definition = _leader_reclaim_definition()
+    frozen = evaluate_daily(daily, definition, as_of=GATES_AS_OF, run=GATES_RUN)
+    [row] = frozen.watchlist
+    instance = row.setup_instance
+    assert row.instrument_id == "L-2"
+    assert [
+        str(value)
+        for value in (
+            instance.pivot,
+            instance.invalidation_boundary,
+            instance.epsilon,
+            instance.previous_session_low,
+        )
+    ] == ["51.00000000", "49.00000000", "0.01325000", "49.35000000"]
+    body = canonical_json_bytes(candidate_snapshot_document(frozen))
+    [watched] = json.loads(body)["watchlist"]
+    assert sorted(watched["setup"]) == [
+        "as_of",
+        "epsilon",
+        "expires_at",
+        "invalidation_boundary",
+        "pivot",
+        "setup_id",
+        "setup_version",
+    ]
+    assert b"previous_session_low" not in body and b"49.35000000" not in body
+    late = GATES_AS_OF + timedelta(hours=1)
+    correction = replace(
+        _hand_bar(
+            "L-2", CONTEXT_D, PriceBasis.SPLIT_ADJUSTED, ("51.00", "49.20", "51.00", "1000000")
+        ),
+        received_at=late,
+        ready_at=late,
+    )
+    bars = (*daily.bars, correction)
+    seen = evaluate_daily(
+        replace(daily, bars=bars), definition, as_of=late + timedelta(hours=1), run=GATES_RUN
+    )
+    assert str(seen.watchlist[0].setup_instance.previous_session_low) == "49.20000000"
+    session = EMA_SESSIONS[CONTEXT_D + 1]
+    minutes = tuple(
+        _minute(
+            session.open_at + timedelta(minutes=30 * number + k), _flat(close), instrument_id="L-2"
+        )
+        for number, close in enumerate(("51.10", "50.90", "51.10"))
+        for k in range(30)
+    )
+    stage_6 = evaluate_reclaim(
+        ReclaimInputs(
+            snapshot=frozen,
+            sessions=EMA_SESSIONS,
+            bars=(*bars, *minutes),
+            corporate_actions=(),
+            feed="hand",
+            price_basis=PriceBasis.RAW,
+        ),
+        as_of=session.close_at + timedelta(minutes=5),
+        run=GATES_RUN,
+    )
+    (event,) = stage_6.events
+    assert event.interval_end == session.open_at + timedelta(minutes=90)
+    assert event.reference_levels is not None
+    assert str(event.reference_levels.previous_session_low) == "49.35000000"
+    assert [row.setup_instance.previous_session_low for row in snapshot.watchlist] == [None, None]
+    assert [event.reference_levels for event in reclaim.events] == [None]
