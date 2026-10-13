@@ -413,7 +413,9 @@ The files and what each pins (a file can appear under more than one bullet):
   hash through the database, one event per key with both triggers reported, a
   failure leaving no row and the approval rule; since #36 a run under the
   `gates` key whose rows have no sector relative strength, refused by 0005's
-  NOT NULL at 0009 and stored and re-hashing after 0010; since #30 a result
+  NOT NULL at 0009 and stored and re-hashing after 0010, and since #37 the same
+  run with the context section, its rows' blocks stored in the result document
+  with no migration and re-hashing too; since #30 a result
   of another run, setup, daily cutoff or stage-6 cutoff is refused by
   `attach_result`, before storage, in `test_replay.py`), `test_reporting.py`
   (hand-built

@@ -36,6 +36,7 @@ from conftest import MIGRATIONS_DIR
 from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
 from test_daily_funnel import _inputs, _missing_benchmark, _switch_definition
+from test_setup_definition import CONTEXT, GATED, _with_definition_keys
 
 from swing.calculation.contracts import (
     ContractError,
@@ -47,7 +48,7 @@ from swing.calculation.contracts import (
 from swing.calculation.funnel import RunIdentity, evaluate_daily
 from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
 from swing.calculation.reclaim import STAGE6_TRIPLES
-from swing.calculation.setup import SetupDefinition
+from swing.calculation.setup import SetupDefinition, setup_definition_from_document
 from swing.calculation.types import (
     DatasetManifest,
     EvaluationResult,
@@ -682,12 +683,14 @@ def test_0009_stores_the_stage_5_market_rows_the_0008_vocabulary_refuses(
             raise _Rollback
 
 
-def _gated_run(dataset: DatasetManifest, run_id: str) -> AttachedRun:
+def _gated_run(
+    dataset: DatasetManifest, run_id: str, setup: SetupDefinition | None = None
+) -> AttachedRun:
     """X1 of issue #36 as a daily-only original run at the documented cutoff: the switch
-    definition evaluated on the fixture inputs with the benchmark id NOPE and #35's passing market
-    bars (both from test_daily_funnel), attached to a record built here that names the inputs, the
-    switch definition and `canonical-output-v2`."""
-    setup = _switch_definition()
+    definition (or `setup`, a definition with the gates key) evaluated on the fixture inputs with
+    the benchmark id NOPE and #35's passing market bars (both from test_daily_funnel), attached to
+    a record built here that names the inputs, the definition and `canonical-output-v2`."""
+    setup = _switch_definition() if setup is None else setup
     # the v1 record's configuration with the benchmark NOPE and no stage 6: the manifest below
     # is hand-built because `start_run_record` names v1 and the manifest hash is stored
     configuration = replace(
@@ -792,6 +795,63 @@ def test_0010_stores_a_gated_run_whose_rows_have_no_sector_relative_strength(
     assert document is not None
     assert _plain_hash(document[0]) == attached.record.result_hash
     assert run == ("canonical-output-v2", attached.record.result_hash)
+
+
+@pytest.mark.postgres
+def test_a_gated_run_whose_rows_carry_a_context_block_is_stored_whole(
+    db_connection: Connection[tuple[Any, ...]], tmp_path: Path
+) -> None:
+    """Issue #37 (C2 of its review, 2026-10-13): X1's run under the switch definition plus the
+    context section (test_setup_definition's GATED and CONTEXT; the record's definition hash
+    follows the definition) stores whole with no migration beyond 0010, as the block lives in the
+    stored canonical document: its 60 funnel evaluations, its two rows reading back as
+    test_0010's (a NULL sector relative strength beside the base widths 0.03012048 and
+    0.03571429), its stored document carrying the ten-entry context block on both rows and
+    re-hashing with the plain `json` module to the recorded result hash."""
+    apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
+    loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
+    ingest_dataset(db_connection, RawArchive(tmp_path / "raw"), loaded, schema_dir=SCHEMA_DIR)
+    shipped = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
+    setup = setup_definition_from_document(
+        _with_definition_keys(shipped, {**GATED, "context": CONTEXT})
+    )
+    attached = _gated_run(loaded.manifest, "run-context", setup)
+    persist_run(db_connection, attached=attached)
+    by_run = "WHERE calculation_run_id = 'run-context'"
+    with db_connection.transaction():
+        evaluations = _count(db_connection, f"SELECT count(*) FROM funnel_evaluation {by_run}")
+        rows = db_connection.execute(
+            "SELECT rank, instrument_id, sector_relative_strength, base_width FROM watchlist_row "
+            f"{by_run} ORDER BY rank"
+        ).fetchall()
+        document = db_connection.execute(
+            f"SELECT result_document FROM calculation_result {by_run}"
+        ).fetchone()
+        run = db_connection.execute(
+            "SELECT canonical_output_contract_version, canonical_result_hash, "
+            f"setup_definition_hash FROM calculation_run {by_run}"
+        ).fetchone()
+    assert evaluations == 60
+    assert rows == [
+        (1, "SYN-A1", None, Decimal("0.03012048")),
+        (2, "SYN-A2", None, Decimal("0.03571429")),
+    ]
+    assert document is not None
+    names = [
+        "adr_pct_20",
+        "atr_pct_20",
+        "distance_to_ema_21",
+        "distance_to_ema_9",
+        "largest_jump_60",
+        "largest_jump_60_date",
+        "largest_jump_60_relative_volume_50",
+        "relative_return_vs_market_60",
+        "relative_volume_50",
+        "sector_proxy_up_volume_share_20",
+    ]
+    assert [sorted(row["context"]) for row in document[0]["snapshot"]["watchlist"]] == [names] * 2
+    assert _plain_hash(document[0]) == attached.record.result_hash
+    assert run == ("canonical-output-v2", attached.record.result_hash, setup.definition_hash)
 
 
 @pytest.mark.postgres
