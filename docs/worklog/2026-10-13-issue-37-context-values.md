@@ -146,9 +146,9 @@
   non-database suite walked field by field, `context` only when set, every canonical result
   document hashed, and a sweep of dropped bars, missing proxy and benchmark, splits and setup and
   market variants on the first v1 and the first gates-only call of each funnel file) at a
-  detached worktree of HEAD and on this tree: 1,868 HEAD records (85 calls, 1,728 variants, 418
-  of them under the gates key, 46 result documents, 5 errors), 0 differing and 0 missing on the
-  tree, before and after Review 2's changes; the tree-only records (17, then 29) all come from
+  detached worktree of HEAD and on this tree: 1,868 HEAD records (85 results and 5 errors of the
+  suite's calls, 1,728 variants, 418 of them under the gates key, 46 result documents and 4 sweep
+  markers), 0 differing and 0 missing on the tree, before and after Review 2's changes; the tree-only records (17, then 29) all come from
   #37's tests. (2) The nulls a displayed row reaches under design 07's windows, by probe: a gap
   in any of the row's own windows drops the row before stage 5 (EMA50's 250 split-adjusted and
   R60's 61 total-return closes hold every own window), a sector without a proxy never reaches
@@ -165,10 +165,10 @@
   rows SYN-A1, SYN-A2 and SYN-A4, ten entries each under decision 3's names,
   `relative_return_vs_market_60` null and naming itself (no IDX total-return bars), every known
   value at eight decimals, and without the blocks the document equals the `context=False` run
-  apart from `setup_definition_hash`. SYN-A1's seven known values re-derived by hand from
-  `fixtures/demo/README.md`'s closed forms equal the engine's (0.00447586, 0.00931399,
-  0.71721311, 0.01739997, 0.01706827, 0.01020408, 1.00000000); its jump date 2026-08-20 is the
-  later of seven exact 1/98 ties. (4) The section through `load_setup_file` on temporary files
+  apart from `setup_definition_hash`. Seven of SYN-A1's values, re-derived by hand from
+  `fixtures/demo/README.md`'s closed forms, equal the engine's (0.00447586, 0.00931399,
+  0.71721311, 0.01739997, 0.01706827, 0.01020408, 1.00000000; the proxy's share of 1.00000000 not
+  re-derived), and its jump date 2026-08-20 is the later of seven exact 1/98 ties. (4) The section through `load_setup_file` on temporary files
   and through the builder, 16 cases: the schema refuses first by JSON path (`'gates' is a
   dependency of 'context'` among them), the builder by name; the full definition's bytes are the
   gates-only bytes plus one `"context":{…},` member; a window written `1.0` passes the schema and
@@ -203,7 +203,9 @@
 - **Owner decisions of Review 2 (2026-10-13, one AskUserQuestion round):** apply the nine test
   gaps, the doc and record points, the shared context check and the `contracts.py` docstring
   (which takes `contracts.py` off the prompt's unchanged list); part B with the Compose database;
-  part C's C1 (with the corrected recipe), C2, C3, C4, C7 and C8, each in its own change.
+  part C's C1 (with the corrected recipe), C2, C3, C4 (as offered in the round: the jump and
+  outcome unpacking, one read of the section in the builder, the dead proxy and close branches,
+  the test-helper folds), C7 and C8, each in its own change.
 - **Review 2's changes.** `setup.check_context(context, gates)` holds the section's rules (the
   gates key, windows of at least 1, `ema_fast` shorter than `ema_slow`); the builder calls it in
   place of its own gates check and of the context pair of its fast-and-slow loop, and
@@ -257,11 +259,17 @@ Machine-local overrides as in the #36 entry (`make -C <repo> UV=<repo>/.tools/bo
 | Review 2: `store37.py` and `e2e37.py` through `make … test` with `PYTEST_ADDOPTS` and `SWING_REQUIRE_DATABASE=1`; `swing_test_%` counted after each | 0; 0; 0; 0 | `1 passed` each; `0`; `0` |
 | Review 2: `make … check`; `make … LOAD_ENV=: test`; `uv … lock --check --offline`; `git diff --check`; `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 1200`); `swing_test_%` counted | 0; 0; 0; 0; 0; 0 | the four check lines; `1022 passed, 102 skipped in 42.18s`; `Resolved 34 packages in 0.48ms`; no output; `1124 passed in 127.71s (0:02:07)`; `0` |
 | after Review 2's last edit of this entry: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the four check lines; no output; nothing printed |
+| part B gate: `git diff --stat --` the prompt's unchanged list; `git status --porcelain`; the step-0 hashes retaken | 0; 0; – | `src/swing/calculation/contracts.py` alone, its docstring (the owner's choice); 18 lines; `git diff HEAD` `ac82278b…`, `-- src tests schemas` `ef850b20…`, this entry `da46e020…` (292 lines) |
+| part B: `git fetch origin`; `git rev-parse HEAD origin/main`; `git commit` (the code, contracts, tests and their docs, 13 files: d497c48); `git commit` (the records, 5 files: 51ffcd2) | 0; 0; 0; 0 | both `7959002`; `git status --porcelain` empty after the two commits |
+| part B: `git push origin main`; `gh run watch 38420809361 --exit-status`; `gh run view 38420809361 --json status,conclusion,headSha` | 0; 0; 0 | `7959002..51ffcd2`; `completed`, `success`, `51ffcd2…`; the log's `1022 passed, 102 skipped in 46.77s` |
+| part B: the closing comment checked against this entry by a read-only agent (12 precision points taken) and the hygiene grep; `gh repo view --json visibility`; `gh issue close 37 --reason completed --comment …`; `gh issue view 37 --json state,stateReason,closedAt,comments` | 1; 0; 0; 0 | the grep found nothing; `PRIVATE`; `Closed issue onurqnel/swing-trade#37`; `CLOSED`, `COMPLETED`, `2026-10-13T15:33:10Z`, comment `issuecomment-6149169651` |
+| part B: the M3-04 row of `docs/design/06-mvp-scope.md` set to `closed`, `–` | – | 14,517 characters, 240 lines (within 15,000) |
+| after this entry's last edit, this row included: `make … check`; `git diff --check` | 0; 0 | the four check lines; no output |
 
 ## Not done
 
-- **Commit, push and CI**: the owner's; nothing is committed.
-- **Closing #37 and flipping M3-04**: part B of the owner's review prompt.
+- **This record's own commit, push and CI** (`Record the push, CI run and close of issue #37`):
+  made after this entry's last edit, so the next entry or the session report names its run.
 - **A context value of 1e20 or more** aborts the run with decimal-v1's `NumericPolicyError` where
   the same inputs without the section return a result (the review's plausible finding): left
   as decimal-v1 rules a quantize error and as #36's zero-weight RS20 already does; real prices
