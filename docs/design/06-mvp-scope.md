@@ -69,7 +69,7 @@ The files to read per area are in the
 | M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | closed | #29 |
 | M3-03 | [#36](https://github.com/onurqnel/swing-trade/issues/36) stage 5 gated by stage 2 and the market; ranking by relative return; `canonical-output-v2` | closed | – |
 | M3-04 | [#37](https://github.com/onurqnel/swing-trade/issues/37) zero-weight context values on each watchlist row | closed | – |
-| M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | open | #36 |
+| M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | closed | – |
 | M3-06 | [#39](https://github.com/onurqnel/swing-trade/issues/39) market ids in the run configuration, fixture block and replay; v2 accepted by replay and verify | open | #35, #36 |
 | M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | open | – |
 | M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | open | #36, #37, #38 |

@@ -212,11 +212,16 @@ The database output passed through `grep -iv password`.
 | Review 2: `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 1200`); `swing_test_%` counted after | 0; 0 | `1137 passed in 132.73s (0:02:12)`, no skip; `0` |
 | Review 2, after the changes: `sweep38.py`; `sweep38b.py`; the tree dump and the comparison | 0; 0; 0; 0 | 21 of 21 killed; 8 of 8 killed; `1034 passed, 103 skipped`; 0 differing, 0 missing, the tree-only records (27) all from #38's tests |
 | Review 2, after this entry's last edit: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the four check lines and the web check; no output; nothing printed |
+| part B: `git fetch origin`; `git rev-parse HEAD origin/main`; `git commit` (the code, tests and their docs, 7 files: 9d900fa); `git commit` (the records, 5 files: 04a8d3b) | 0; 0; 0; 0 | both `c1a3d83`; `git status --porcelain` empty after the two commits |
+| part B: `gh repo view --json visibility`; `git push origin main`; `gh run watch 38467255938 --exit-status` (twice); `gh run view 38467255938 --json status,conclusion,headSha` (twice); `gh run view 38467255938 --log` (three times) | 0; 0; 1, 0; 0, 0; 1, 1, 0 | `PRIVATE`; `c1a3d83..04a8d3b`; the first watch stopped on the API's `HTTP 502`, the second ended green; `in_progress`, then `completed`, `success`, `04a8d3b…`; two log fetches hit the same 502, the third gave `All checks passed!`, `230 files already formatted`, `Success: no issues found in 88 source files` and `1034 passed, 103 skipped in 53.18s` |
+| part B: the closing comment checked against this entry and the hygiene grep; `gh repo view --json visibility`; `gh issue close 38 --reason completed --comment …`; `gh issue view 38 --json state,stateReason,closedAt,comments` | 1; 0; 0; 0 | the grep found nothing; `PRIVATE`; `Closed issue onurqnel/swing-trade#38`; `CLOSED`, `COMPLETED`, `2026-10-13T21:03:59Z`, comment `issuecomment-6155159865` |
+| part B: the work-order row M3-05 in `docs/design/06-mvp-scope.md` set to `closed`, blocked by `–` | – | 14,517 characters, within 15,000; the next open row is M3-06 (#39) |
+| part B, after this entry's last edit: `make … check`; `git diff --check` | 0; 0 | the four check lines and the web check; no output |
 
 ## Not done
 
-- **Commit, push, CI and closing #38**: the owner's to ask; the work-order row M3-05 stays open
-  until #38 closes.
+- **This record's own commit, push and CI** (`Record the push, CI run and close of issue #38`):
+  made after this entry's last edit, so the next entry or the session report names its run.
 - **The report of the values** (#41: labels, the "approximate" VWAP wording) and **the replay of a
   v2 run** (#39, #42): out of scope. `reporting/model.py`'s `_event_cell` reads the event's named
   fields only, so `report-v2` does not show the object (read in the code, not rendered).
