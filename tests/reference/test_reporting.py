@@ -38,9 +38,12 @@ from swing.calculation.reasons import (
 )
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
+    UNIT_DATE,
+    UNIT_RATIO,
     BarObservation,
     CandidateSnapshot,
     ComputedNumericResult,
+    ContextValue,
     DatasetManifest,
     EvaluationResult,
     FunnelEvaluation,
@@ -1043,3 +1046,36 @@ def test_a_replay_report_refuses_a_v2_row_with_a_null_value_too(field: str) -> N
         "replay",
         "0.05000000" if field == "sector_relative_strength" else "0.03000000",
     )
+
+
+def test_a_v2_row_context_block_changes_no_byte_of_either_report() -> None:
+    """Issue #37 (C3 of its review, 2026-10-13): until #41 renders it, report-v2 reads no context
+    value. A v2 hand snapshot whose row carries a context block (a value, a null and the jump's
+    date) renders the same `report.json` and `report.html` bytes as the same snapshot without one,
+    through the original and the replay builder; #36's refusal of a null row value still fires
+    beside a block."""
+    snapshot = replace(_snapshot(), canonical_output_contract_version="canonical-output-v2")
+    [row] = snapshot.watchlist
+    block = (
+        ContextValue("distance_to_ema_9", Decimal("0.01159420"), UNIT_RATIO),
+        ContextValue("relative_volume_50", None, UNIT_RATIO),
+        ContextValue("largest_jump_60_date", date(2026, 7, 16), UNIT_DATE),
+    )
+
+    def rendered(candidates: CandidateSnapshot) -> list[bytes]:
+        original = _original(snapshot=candidates)
+        replayed = _replay(ReplayStatus.REPRODUCED, with_result=True, snapshot=candidates)
+        return [
+            render(report)
+            for report in (original, replayed)
+            for render in (report_json_bytes, report_html_bytes)
+        ]
+
+    assert rendered(replace(snapshot, watchlist=(replace(row, context=block),))) == rendered(
+        snapshot
+    )
+    null_row = replace(row, context=block, base_width=None)
+    with pytest.raises(
+        ContractError, match="^the canonical-output-v2 row HAND-A has no base_width"
+    ):
+        _original(snapshot=replace(snapshot, watchlist=(null_row,)))

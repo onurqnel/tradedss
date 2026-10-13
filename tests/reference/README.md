@@ -426,7 +426,9 @@ The files and what each pins (a file can appear under more than one bullet):
   replay beside the recorded ids, event lineage, the replay label, a setup
   file that is not the recorded one, the display and claim-time gates, reason
   templates, import scans; since #36 a `canonical-output-v2` row with a null
-  value refused naming the version), `test_artifacts.py` (one set of one
+  value refused naming the version; since #37 a v2 row's context block
+  changing no byte of either report until #41 renders it, the refusal of a null
+  row value still firing beside one), `test_artifacts.py` (one set of one
   kind per directory, the atomic swap and its failure paths, no parent left by a
   discarded output, the verify reader's guards, the `replay-v1` status and
   result rule, a text that is not valid Unicode, and its difference listing),
