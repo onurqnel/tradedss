@@ -5,16 +5,19 @@ window with a gap never reaches these functions (see `series.py`). Results stay 
 (28 significant digits); the funnel quantizes at the contract boundary. Missing or
 undefined values are `None`, never zero, and no library default replaces a definition:
 ATR is the simple mean of true ranges, the median of an even count is the mean of the two
-middle values, flat sessions leave the accumulation proxy, and the EMA is design 07's seeded
-recursion over `5n` closes (#34). Each function enters the policy context once per window, not
-per element.
+middle values, flat sessions leave the accumulation proxy, the EMA is design 07's seeded
+recursion over `5n` closes (#34), ADR% is the mean of `H/L - 1`, and the largest one-session
+return is chosen on its eight-decimal value with a tie to the later session (#37). Each function
+enters the policy context once per window, not per element, except `largest_return`: it quantizes
+each return to compare it, as decimal-v1 compares contract values, which enters the context once
+more per return, and it still returns its own value unquantized.
 """
 
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Final
 
-from swing.calculation.numeric import numeric_localcontext
+from swing.calculation.numeric import numeric_localcontext, quantize_contract_value
 from swing.calculation.types import BarRevision
 
 
@@ -150,6 +153,31 @@ def accumulation_ratio(
         if total == 0:
             return None
         return up, down, up / total
+
+
+def average_daily_range(bars: Sequence[BarRevision]) -> Decimal | None:
+    """`ADR%`: the mean of `H / L - 1` over the bars, a fraction (design 07 "Notation"); an empty
+    window has no mean and a zero low no ratio, so either is unknown."""
+    if not bars or any(bar.low == 0 for bar in bars):
+        return None
+    with numeric_localcontext():
+        return sum((bar.high / bar.low - 1 for bar in bars), Decimal(0)) / len(bars)
+
+
+def largest_return(closes: Sequence[Decimal]) -> tuple[int, Decimal] | None:
+    """The largest one-session return `C_t / C_(t-1) - 1` over the closes, oldest first, with the
+    index in `closes` of the session it fell on. Returns are compared at their eight-decimal
+    contract values (decimal-v1) and a tie goes to the later session (#37); the return itself stays
+    unquantized. Fewer than two closes have no return, and a zero previous close leaves the window
+    unknown."""
+    if len(closes) < 2 or any(close == 0 for close in closes[:-1]):
+        return None
+    with numeric_localcontext():
+        returns = [
+            current / previous - 1 for previous, current in zip(closes, closes[1:], strict=False)
+        ]
+    best = max(range(len(returns)), key=lambda i: (quantize_contract_value(returns[i]), i))
+    return best + 1, returns[best]
 
 
 def _true_range(bar: BarRevision, previous_close: Decimal) -> Decimal:

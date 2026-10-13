@@ -42,7 +42,12 @@ decision 2).
   optional `gates` key (#36), whose one value `leader_and_market` names the
   leader stage and the market as the gates of stage 5 and so requires the
   market section (the schema's `dependentRequired`, the builder by name); a
-  file without it keeps v1's gates, ranking and output, and its hash.
+  file without it keeps v1's gates, ranking and output, and its hash; and the
+  optional `context` section (#37): eight integer windows, `ema_fast`,
+  `ema_slow`, `relative_volume_window`, `adr_window`, `atr_window`,
+  `return_window`, `jump_window` and `up_volume_window`, which requires the
+  `gates` key (only `canonical-output-v2` rows carry the values); a file
+  without it writes no context block and keeps its hash.
   Thresholds are decimal text with at most eight decimals
   (`"0.55"`, never a JSON number; the schema refuses finer text and the
   builder refuses finer or wider text), windows are integers ≥ 1,
@@ -100,6 +105,21 @@ decision 2).
   return descending, then `instrument_id`; a row's sector relative strength
   and base width are context that may be unknown (null in the row), and the
   result names `canonical-output-v2`.
+- Under the context section (#37, design 07 "Context (zero weight)"), each
+  displayed row carries a `context` block computed after the ranking, its
+  names following the windows: `distance_to_ema_<n>` for both EMA windows
+  (`C_d / EMAn − 1`), `relative_volume_<n>` (`V_d` over the mean volume of
+  the n sessions before, split-adjusted shares), `adr_pct_<n>` (the mean of
+  `H/L − 1`), `atr_pct_<n>` (`ATRn / C_d`), `relative_return_vs_market_<n>`
+  (`Rn` of the stock minus `Rn` of the run's market index, total return),
+  `largest_jump_<n>` with `largest_jump_<n>_date` and
+  `largest_jump_<n>_relative_volume_<m>` (the largest one-session total
+  return, compared at eight decimals with a tie to the later session), and
+  `sector_proxy_up_volume_share_<n>` (stage 4's formula on the row's sector
+  proxy, an up-volume share, never "money flow"). Each entry carries its
+  value (an eight-decimal number with unit `ratio`, the date with unit
+  `date`) or null with its own name in `missing`; none filters, ranks or
+  is frozen.
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
   `max_sectors`; a passing sector that an UNKNOWN sector could still outrank at
@@ -115,7 +135,7 @@ decision 2).
   split-adjusted, `returns` total-return, `dollar_volume` raw.
 - Cross-field rules the schema cannot express are enforced by the builder: a
   fast window is shorter than its slow window (`sma` in the share form,
-  `atr`, `volume`),
+  `atr`, `volume`, the context section's `ema` pair),
   `approved_by` and `approved_at` are set together, `valid_to` follows
   `valid_from`.
 

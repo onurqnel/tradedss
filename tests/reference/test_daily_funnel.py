@@ -15,6 +15,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -3218,3 +3219,679 @@ def test_an_unknown_base_width_is_context_and_written_as_null_under_the_gates_ke
     assert (v1_a1.status, v1_a1.reason_code, v1_a1.missing) == (*PRIOR_UNKNOWN, ("prior_stages",))
     assert _evaluation(v1, Stage.SETUP, "SYN-A2").reason_code is ReasonCode.PRIOR_STAGE_FAILED
     assert v1.watchlist == ()
+
+
+# --- the zero-weight context of each watchlist row (issue #37) ---------------------------------
+# Owner decisions of 2026-10-13 (the issue's proposals): the windows live in an optional `context`
+# section of the definition, which requires the `gates` key; a tie for the largest jump goes to the
+# later session, compared at eight decimals; the block is flat, one entry per value with its text
+# or null, its unit and, when null, its own name as missing (design 07 "Context (zero weight)").
+# `_leader_reclaim_definition` is design 07's setup built in code. The universes are #36's one
+# sector (stocks in S, proxy PX, benchmark BM, IDX and VOL as the market) on EMA_SESSIONS with the
+# cutoff GATES_AS_OF: `d` is session 298 (2026-07-26) and session 299, the next one, has no bar.
+# By default IDX closes 100.00 on 249 sessions and 101.00 on `d` on every basis (EMA50 5102/51 =
+# 100.03921569 below 101.00, and R60 0.01) and VOL 16.99, so the market passes; PX is flat at
+# 100.00. U1: L-1 closes 100.00 + i on the 250 sessions ending at `d` (349.00) on every basis; L-2
+# closes 50.00 on 249 sessions, then 51.00 on `d` (split-adjusted and raw) and 50.75 (total
+# return), so a value read from the wrong basis shows; high = low = close, 1,000,000 shares. R60 is
+# 349/289 - 1 = 0.20761246 and 50.75/50 - 1 = 0.015 against the flat proxy, both within the count
+# of 3, and both close above their EMA50 (324.5 and 2552/51 = 50.03921569), so L-1 ranks 1 and L-2
+# 2. RANGE is C4's L-3. Every expected value is hand arithmetic under decimal-v1 (the worklog's
+# probes).
+CONTEXT_D = 298
+LINE = [(f"{100 + i}.00",) * 3 + ("1000000",) for i in range(250)]
+STEP = [("50.00",) * 3 + ("1000000",)] * 249 + [("51.00",) * 3 + ("1000000",)]
+L2: dict[PriceBasis, Sequence[tuple[str, ...]]] = {
+    PriceBasis.SPLIT_ADJUSTED: STEP,
+    PriceBasis.RAW: STEP,
+    PriceBasis.TOTAL_RETURN: STEP[:249] + [("50.75",) * 3 + ("1000000",)],
+}
+RANGE = [("90.00",) * 3 + ("1000000",)] * 229 + [("98.50", "95.50", "97.00", "1000000")] * 21
+
+
+def _leader_reclaim_definition(*, context: bool = True) -> SetupDefinition:
+    """Design 07's leader_reclaim built in code on the shipped document: the universe floor "0"
+    over 250 sessions, the count form (60, 3, EMA50), the market section (50, "17"), the gates key,
+    `max_rows` 33 and, unless `context` is False, the context section with design 07's windows (9,
+    21, 50, 20, 20, 60, 60, 20); stages 1, 3 and 4 keep v1's values as references. The hash is
+    recomputed because it is structural, not an expected value (as `_count_form` does)."""
+    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
+    document["setup_id"] = "leader_reclaim"
+    definition = document["definition"]
+    definition["universe"].update(min_median_dollar_volume="0", min_history_sessions=250)
+    definition["leader"] = {
+        "return_window": 60,
+        "count": 3,
+        "ema_window": 50,
+        "tie_breaker": "instrument_id",
+    }
+    definition["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
+    definition["gates"] = "leader_and_market"
+    definition["ranking"]["max_rows"] = 33
+    if context:
+        definition["context"] = {
+            "ema_fast": 9,
+            "ema_slow": 21,
+            "relative_volume_window": 50,
+            "adr_window": 20,
+            "atr_window": 20,
+            "return_window": 60,
+            "jump_window": 60,
+            "up_volume_window": 20,
+        }
+    document["definition_hash"] = sha256_hex(canonical_json_bytes(definition))
+    return setup_definition_from_document(document)
+
+
+@pytest.fixture(scope="module")
+def leader_reclaim() -> SetupDefinition:
+    return _leader_reclaim_definition()
+
+
+def _every_basis(rows: Sequence[tuple[str, ...]]) -> dict[PriceBasis, Sequence[tuple[str, ...]]]:
+    return {basis: rows for basis in PriceBasis}
+
+
+def _context_bars(
+    instrument_id: str, rows: Mapping[PriceBasis, Sequence[tuple[str, ...]]]
+) -> list[BarRevision]:
+    """Closed, `ok` daily bars on the hand feed, one per (high, low, close, volume) row on each
+    basis given, open = close, the last row of each basis on `d`; ready a minute after the close."""
+    bars: list[BarRevision] = []
+    for basis, series in rows.items():
+        for offset, (high, low, close, volume) in enumerate(series):
+            session = EMA_SESSIONS[CONTEXT_D + 1 - len(series) + offset]
+            key = make_bar_key(
+                instrument_id=instrument_id,
+                feed="hand",
+                timeframe=Timeframe.DAY,
+                interval_start=session.open_at,
+                price_basis=basis,
+            )
+            bars.append(
+                make_bar_revision(
+                    key,
+                    interval_end=session.close_at,
+                    open_text=MarketDecimalText(close),
+                    high_text=MarketDecimalText(high),
+                    low_text=MarketDecimalText(low),
+                    close_text=MarketDecimalText(close),
+                    volume_text=MarketDecimalText(volume),
+                    is_closed=True,
+                    quality_status=QualityStatus.OK,
+                    provider_available_at=None,
+                    received_at=session.close_at + timedelta(minutes=1),
+                    ready_at=session.close_at + timedelta(minutes=1),
+                    raw_object_hash="0" * 64,
+                )
+            )
+    return bars
+
+
+def _context_inputs(
+    stocks: Mapping[str, Mapping[PriceBasis, Sequence[tuple[str, ...]]]],
+    *,
+    index: Mapping[PriceBasis, Sequence[tuple[str, ...]]] | None = None,
+    proxy: Mapping[PriceBasis, Sequence[tuple[str, ...]]] | None = None,
+) -> DailyInputs:
+    """The one-sector universe of the block comment above around `stocks`, with the default IDX
+    and PX unless `index` or `proxy` gives their rows."""
+    early = datetime(2025, 1, 1, tzinfo=UTC)
+    flat_index = [("100.00",) * 3 + ("1000000",)] * 249 + [("101.00",) * 3 + ("1000000",)]
+    flat_proxy = [("100.00",) * 3 + ("1000000",)] * 250
+    return DailyInputs(
+        instruments=tuple(
+            make_instrument(
+                instrument_id=name,
+                instrument_type="common_stock" if name in stocks else "etf",
+                currency="USD",
+                issuer_name=None,
+            )
+            for name in (*stocks, "PX", "BM")
+        ),
+        sector_memberships=tuple(
+            make_sector_membership(
+                instrument_id=name,
+                sector="S",
+                valid_from=early,
+                valid_to=None,
+                known_at=early,
+                source="hand",
+                mapping_version="v",
+            )
+            for name in stocks
+        ),
+        sector_proxies={"S": "PX"},
+        benchmark_instrument_id="BM",
+        sessions=EMA_SESSIONS,
+        bars=tuple(
+            [bar for name, rows in stocks.items() for bar in _context_bars(name, rows)]
+            + _context_bars("PX", _every_basis(flat_proxy) if proxy is None else proxy)
+            + _context_bars("IDX", _every_basis(flat_index) if index is None else index)
+            + _ema_bars("BM", ["100.00"] * 300)
+            + _ema_bars("VOL", ["16.99"] * 2)
+        ),
+        corporate_actions=(),
+        feed="hand",
+        index_instrument_id="IDX",
+        volatility_instrument_id="VOL",
+    )
+
+
+def _block(snapshot: CandidateSnapshot, instrument_id: str) -> dict[str, dict[str, object]]:
+    """The named row's context block as the canonical snapshot document writes it."""
+    document = json.loads(canonical_json_bytes(candidate_snapshot_document(snapshot)))
+    [row] = [row for row in document["watchlist"] if row["instrument_id"] == instrument_id]
+    block: dict[str, dict[str, object]] = row["context"]
+    return block
+
+
+def _ratio(text: str) -> dict[str, object]:
+    """A known context entry: its eight-decimal text, unit `ratio`, nothing missing."""
+    return {"value": text, "unit": "ratio", "missing": []}
+
+
+def _null(name: str) -> dict[str, object]:
+    """An unknown context entry: null, unit `ratio`, its own name missing, never 0."""
+    return {"value": None, "unit": "ratio", "missing": [name]}
+
+
+def _u1() -> DailyInputs:
+    return _context_inputs({"L-1": _every_basis(LINE), "L-2": L2})
+
+
+def test_the_distances_to_ema_9_and_21_on_a_line_and_after_one_step(
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """C1 and C2 of issue #37 (design 07: `C_d / EMAn - 1` on split-adjusted closes, the EMA over
+    `5n` closes). L-1's line: EMA9 of 305 .. 349 and EMA21 of 245 .. 349 keep the lag `(n - 1)/2`,
+    345 and 339, so the distances are 4/345 = 0.01159420 and 10/339 = 0.02949853. L-2's step: EMA9
+    = (2 x 51 + 8 x 50)/10 = 50.2 and EMA21 = 1102/22, so 0.8/50.2 = 0.01593625 and 20/1102 =
+    0.01814882, each quantized once from the unquantized EMA. L-2's total-return close of 50.75
+    would give 51/50.15 - 1 for EMA9 read from it, and 50.75/50.2 - 1 for the close read from it.
+    With L-1's raw closes at twice its line, 200.00 + 2i, the distances stay as they are, where an
+    EMA read from the raw closes gives 349/690 - 1 and a close read from them 698/345 - 1 (the #37
+    review, 2026-10-13)."""
+    snapshot = evaluate_daily(_u1(), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN)
+    assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-1"), (2, "L-2")]
+    line, step = _block(snapshot, "L-1"), _block(snapshot, "L-2")
+    assert (line["distance_to_ema_9"], line["distance_to_ema_21"]) == (
+        _ratio("0.01159420"),
+        _ratio("0.02949853"),
+    )
+    assert (step["distance_to_ema_9"], step["distance_to_ema_21"]) == (
+        _ratio("0.01593625"),
+        _ratio("0.01814882"),
+    )
+    raw = [(f"{200 + 2 * i}.00",) * 3 + ("1000000",) for i in range(250)]
+    doubled = _context_inputs({"L-1": {**_every_basis(LINE), PriceBasis.RAW: raw}, "L-2": L2})
+    line = _block(evaluate_daily(doubled, leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN), "L-1")
+    assert (line["distance_to_ema_9"], line["distance_to_ema_21"]) == (
+        _ratio("0.01159420"),
+        _ratio("0.02949853"),
+    )
+
+
+def _line_with_volumes(volumes: Sequence[str]) -> list[tuple[str, ...]]:
+    """LINE's bars with the given volumes, oldest first."""
+    return [(*bar[:3], volume) for bar, volume in zip(LINE, volumes, strict=True)]
+
+
+@pytest.mark.parametrize(
+    ("volumes", "expected"),
+    [
+        pytest.param(
+            ["1000000"] * 224 + ["1400000"] * 25 + ["1800000"],
+            _ratio("1.50000000"),
+            id="above-the-mean",
+        ),
+        pytest.param(
+            ["1000000"] * 224 + ["1400000"] * 25 + ["1000000"],
+            _ratio("0.83333333"),
+            id="below-the-mean",
+        ),
+        pytest.param(
+            ["1000000"] * 199 + ["0"] * 50 + ["1800000"],
+            _null("relative_volume_50"),
+            id="zero-mean",
+        ),
+        pytest.param(
+            ["1000000"] * 220 + ["10000000"] + ["1000000"] * 28 + ["1800000"],
+            _ratio("1.52542373"),
+            id="the-mean-not-the-median",
+        ),
+    ],
+)
+def test_relative_volume_50_and_a_zero_mean_named_missing(
+    leader_reclaim: SetupDefinition, volumes: list[str], expected: dict[str, object]
+) -> None:
+    """C3 of issue #37 (design 07 "Notation": RVOLn is `V_d` over the mean `V` of the n sessions
+    before `d`, in split-adjusted shares). U1 with L-1's split-adjusted volumes before `d` at 25
+    sessions of 1,000,000 and 25 of 1,400,000, a mean of 1,200,000: `V_d` 1,800,000 gives 1.5 and
+    1,000,000 gives 0.83333333. Fifty sessions of 0 before `d` leave a zero denominator: null, named
+    missing, and L-1 keeps rank 1 (its relative return reads the total-return bars, whose volumes
+    stay 1,000,000, as the raw ones do). One session of 10,000,000 among 49 of 1,000,000 makes the
+    mean 1,180,000 and the value 1.8/1.18 = 1.52542373, where their median would give 1.8 (the
+    #37 review, 2026-10-13)."""
+    stocks: dict[str, Mapping[PriceBasis, Sequence[tuple[str, ...]]]] = {
+        "L-1": {**_every_basis(LINE), PriceBasis.SPLIT_ADJUSTED: _line_with_volumes(volumes)},
+        "L-2": L2,
+    }
+    snapshot = evaluate_daily(
+        _context_inputs(stocks), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+    )
+    assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-1"), (2, "L-2")]
+    assert _block(snapshot, "L-1")["relative_volume_50"] == expected
+
+
+def test_adr_and_atr_pct_20_read_the_split_adjusted_range(leader_reclaim: SetupDefinition) -> None:
+    """C4 of issue #37 (design 07 "Notation": `ADR%n` is the mean of `H/L - 1` over n sessions and
+    `ATR%n = ATRn / C_d`, ATR design 03's simple mean of true range, both split-adjusted). L-3
+    closes 90.00 on 229 sessions, then 21 bars of H 98.50, L 95.50 and C 97.00 end at `d` (EMA50
+    93.97836486 below 97 and R60 97/90 - 1 against the flat proxy: the one row). Each of the last
+    20 true ranges is max(3.00, 1.50, 1.50) = 3.00, so ATR%20 = 3/97 = 0.03092784, and ADR%20 =
+    98.5/95.5 - 1 = 0.03141361. Its raw and total-return bars carry the same closes with high = low
+    = close, so a range read from them would be 0. With H 99.00 at `d - 20` and 98.20 at `d - 19`
+    the window's edges show (the #37 review, 2026-10-13): ADR%20 = (98.2/95.5 - 1 + 19 x (98.5/95.5
+    - 1))/20 = 0.03125654, where 21 sessions give 0.03151334 and 19 give 0.03141361."""
+    closes = [(close,) * 3 + (volume,) for _, _, close, volume in RANGE]
+
+    def run(split_adjusted: Sequence[tuple[str, ...]]) -> CandidateSnapshot:
+        bases = {
+            PriceBasis.SPLIT_ADJUSTED: split_adjusted,
+            PriceBasis.RAW: closes,
+            PriceBasis.TOTAL_RETURN: closes,
+        }
+        return evaluate_daily(
+            _context_inputs({"L-3": bases}), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+        )
+
+    snapshot = run(RANGE)
+    assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-3")]
+    block = _block(snapshot, "L-3")
+    assert (block["adr_pct_20"], block["atr_pct_20"]) == (
+        _ratio("0.03141361"),
+        _ratio("0.03092784"),
+    )
+    edged = [*RANGE[:229], ("99.00", "95.50", "97.00", "1000000")]
+    edged += [("98.20", "95.50", "97.00", "1000000"), *RANGE[231:]]
+    assert _block(run(edged), "L-3")["adr_pct_20"] == _ratio("0.03125654")
+
+
+def _without_context(snapshot: CandidateSnapshot) -> dict[str, Any]:
+    """The canonical snapshot document with every row's context block taken out."""
+    body = canonical_json_bytes(candidate_snapshot_document(snapshot))
+    document: dict[str, Any] = json.loads(body)
+    for row in document["watchlist"]:
+        row.pop("context", None)
+    return document
+
+
+def test_the_return_against_the_index_and_an_index_without_total_return_bars(
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """C5 of issue #37 (design 07: `R60(stock) - R60(index)` on total-return closes, the index the
+    run's market index of #35). L-5's total-return closes are 90.00 on 249 sessions and 100.00 on
+    `d` (R60 1/9 against the flat proxy: the one row), its split-adjusted and raw closes 95.00 and
+    100.00 (EMA50 4855/51 = 95.19607843 below 100; their R60 would be 100/95 - 1). IDX's
+    total-return closes are 100.00 at `d - 60` and 105.00 at `d`, beside the split-adjusted 100.00
+    and 101.00 the market gate reads: 1/9 - 0.05 = 0.06111111. Without IDX's total-return bars the
+    market still passes, the value is null and named missing, and nothing outside the block moves:
+    stage 2, the market values of stage 5 and the rank are the first run's. Two more indexes (the
+    #37 review, 2026-10-13): total-return closes of 97.00 then 100.00 give 1/9 - 3/97 = 70/873 =
+    0.08018328, quantized once, where the two returns rounded first give 0.11111111 - 0.03092784 =
+    0.08018327; closes rising 100.00 + i give 1/9 - (349/289 - 1) = -0.09650135, where 61 or 59
+    sessions of the index would give -0.10069444 or -0.09233716."""
+    l5 = [("95.00",) * 3 + ("1000000",)] * 249 + [("100.00",) * 3 + ("1000000",)]
+    l5_returns = [("90.00",) * 3 + ("1000000",)] * 249 + [("100.00",) * 3 + ("1000000",)]
+    levels = [("100.00",) * 3 + ("1000000",)] * 249 + [("101.00",) * 3 + ("1000000",)]
+    returns = [("100.00",) * 3 + ("1000000",)] * 249 + [("105.00",) * 3 + ("1000000",)]
+    stocks = {"L-5": {**_every_basis(l5), PriceBasis.TOTAL_RETURN: l5_returns}}
+    both = {PriceBasis.SPLIT_ADJUSTED: levels, PriceBasis.TOTAL_RETURN: returns}
+    with_returns = evaluate_daily(
+        _context_inputs(stocks, index=both), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+    )
+    without = evaluate_daily(
+        _context_inputs(stocks, index={PriceBasis.SPLIT_ADJUSTED: levels}),
+        leader_reclaim,
+        as_of=GATES_AS_OF,
+        run=GATES_RUN,
+    )
+    assert [(row.rank, row.instrument_id) for row in with_returns.watchlist] == [(1, "L-5")]
+    assert _block(with_returns, "L-5")["relative_return_vs_market_60"] == _ratio("0.06111111")
+    assert _block(without, "L-5")["relative_return_vs_market_60"] == _null(
+        "relative_return_vs_market_60"
+    )
+    assert _without_context(without) == _without_context(with_returns)
+    rounded = [("97.00",) * 3 + ("1000000",)] * 249 + [("100.00",) * 3 + ("1000000",)]
+    rising = [(f"{100 + i}.00",) * 3 + ("1000000",) for i in range(250)]
+    for index_returns, expected in ((rounded, "0.08018328"), (rising, "-0.09650135")):
+        index = {PriceBasis.SPLIT_ADJUSTED: levels, PriceBasis.TOTAL_RETURN: index_returns}
+        snapshot = evaluate_daily(
+            _context_inputs(stocks, index=index), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+        )
+        assert _block(snapshot, "L-5")["relative_return_vs_market_60"] == _ratio(expected)
+
+
+@pytest.mark.parametrize(
+    "jumps",
+    [pytest.param((239,), id="one-jump"), pytest.param((219, 239), id="a-tie-takes-the-later")],
+)
+def test_the_largest_jump_its_date_and_its_relative_volume(
+    leader_reclaim: SetupDefinition, jumps: tuple[int, ...]
+) -> None:
+    """C6 of issue #37 (design 07: the largest one-session return in 60 sessions with its date and
+    that day's RVOL; owner decision of 2026-10-13: a tie takes the later session). L-6's
+    total-return closes are 100.00 on the 250 sessions ending at `d`, except 112.00 at `d - 10` (row
+    239, session 288, 2026-07-16): the largest R1 is 0.12, the next session's 100/112 - 1 =
+    -0.10714286 counts for nothing, and the session's 4,000,000 split-adjusted shares after 50
+    sessions of 1,000,000 give its RVOL50 4.00000000. With a second 112.00 at `d - 30` (row 219,
+    1,000,000 shares) the two returns tie and the later one is shown. L-6's split-adjusted and raw
+    closes are 90.00, then 100.00 on `d` (EMA50 4610/51 below 100; R60 0 against the flat proxy:
+    the one row); its raw and total-return volumes stay 1,000,000 throughout. With 2,000,000
+    shares on the ten sessions before the fifty and 1,500,000 on the last twenty of them, the jump
+    day's mean is (30 x 1,000,000 + 20 x 1,500,000)/50 and its RVOL50 4/1.2 = 3.33333333, where 60
+    sessions would give 3.00000000 and 20 give 2.66666667 (the #37 review, 2026-10-13)."""
+    returns = [
+        (("112.00",) if row in jumps else ("100.00",)) * 3 + ("1000000",) for row in range(250)
+    ]
+    raw = [("90.00",) * 3 + ("1000000",)] * 249 + [("100.00",) * 3 + ("1000000",)]
+    levels = [*raw[:239], ("90.00",) * 3 + ("4000000",), *raw[240:]]
+    stocks = {
+        "L-6": {
+            PriceBasis.SPLIT_ADJUSTED: levels,
+            PriceBasis.RAW: raw,
+            PriceBasis.TOTAL_RETURN: returns,
+        }
+    }
+    snapshot = evaluate_daily(
+        _context_inputs(stocks), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+    )
+    assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-6")]
+    block = _block(snapshot, "L-6")
+    assert block["largest_jump_60"] == _ratio("0.12000000")
+    assert block["largest_jump_60_date"] == {"value": "2026-07-16", "unit": "date", "missing": []}
+    assert block["largest_jump_60_relative_volume_50"] == _ratio("4.00000000")
+    twice, more = (("90.00",) * 3 + (volume,) for volume in ("2000000", "1500000"))
+    varied = [*levels[:179], *[twice] * 10, *levels[189:219], *[more] * 20, *levels[239:]]
+    stocks["L-6"] = {**stocks["L-6"], PriceBasis.SPLIT_ADJUSTED: varied}
+    snapshot = evaluate_daily(
+        _context_inputs(stocks), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+    )
+    assert _block(snapshot, "L-6")["largest_jump_60_relative_volume_50"] == _ratio("3.33333333")
+
+
+def test_the_proxy_up_volume_share_and_a_flat_proxy_named_missing(
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """C7 of issue #37 (design 07: the sector proxy's up-volume share over 20 sessions, by design
+    03's stage-4 formula `U/(U+D)` of raw dollar volume, direction from split-adjusted closes, flat
+    days left out). PX's last 21 split-adjusted closes are 100.00, 101.00 .. 113.00, then 112.00 ..
+    106.00: 13 up and 7 down days; its raw closes stay 100.00 on 100,000 shares on the up days and
+    60,000 on the down days, so U = 13 x 10,000,000 and D = 7 x 6,000,000, and
+    130,000,000/172,000,000 = 0.75581395 on L-1's row (U1's line). With those 21 split-adjusted
+    closes all 100.00 nothing moved: null, named missing, and nothing outside the block moves, the
+    proxy's stage-2 return (`sector_return_60`, read from its flat total-return bars) included.
+    With the close at `d - 21` lowered to 99.00 the session before the window is an up day of
+    100,000,000 and the share stays 0.75581395, where 21 sessions would give 230/272 = 0.84558824
+    (the #37 review, 2026-10-13)."""
+    flat = [("100.00",) * 3 + ("1000000",)] * 250
+    directions = [f"{100 + k}.00" for k in range(14)] + [f"{113 - k}.00" for k in range(1, 8)]
+    levels = flat[:229] + [(close,) * 3 + ("1000000",) for close in directions]
+    raw = flat[:230] + [("100.00",) * 3 + ("100000",)] * 13 + [("100.00",) * 3 + ("60000",)] * 7
+    stocks = {"L-1": _every_basis(LINE)}
+
+    def run(split_adjusted: Sequence[tuple[str, ...]]) -> CandidateSnapshot:
+        proxy: dict[PriceBasis, Sequence[tuple[str, ...]]] = {
+            PriceBasis.SPLIT_ADJUSTED: split_adjusted,
+            PriceBasis.RAW: raw,
+            PriceBasis.TOTAL_RETURN: flat,
+        }
+        return evaluate_daily(
+            _context_inputs(stocks, proxy=proxy), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+        )
+
+    moved, still = run(levels), run(flat)
+    assert [(row.rank, row.instrument_id) for row in moved.watchlist] == [(1, "L-1")]
+    assert _block(moved, "L-1")["sector_proxy_up_volume_share_20"] == _ratio("0.75581395")
+    lowered = [*levels[:228], ("99.00",) * 3 + ("1000000",), *levels[229:]]
+    assert _block(run(lowered), "L-1")["sector_proxy_up_volume_share_20"] == _ratio("0.75581395")
+    assert _block(still, "L-1")["sector_proxy_up_volume_share_20"] == _null(
+        "sector_proxy_up_volume_share_20"
+    )
+    for snapshot in (moved, still):
+        assert _value(_evaluation(snapshot, Stage.LEADER, "L-1"), "sector_return_60") == (
+            "0.00000000"
+        )
+    assert _without_context(still) == _without_context(moved)
+
+
+def test_the_context_block_of_each_v2_row_by_hand(leader_reclaim: SetupDefinition) -> None:
+    """The block of issue #37 (owner decision of 2026-10-13 on open point 3) in U1's
+    canonical-output-v2 result: ten entries per row, each value's eight-decimal text with unit
+    `ratio`, the jump's session date as ISO text with unit `date`, nothing missing beside a known
+    value and its own name beside a null; the flat proxy leaves the up-volume share null. By hand:
+    L-1's line has H = L (ADR%20 0), true ranges of 1.00 (ATR%20 1/349 = 0.00286533), 1,000,000
+    shares throughout (RVOL50 1), R60 60/289 against IDX's 0.01 (0.19761246) and its largest R1,
+    1/(C - 1) at its largest, 1/289 = 0.00346021 at `d - 59` (2026-05-28); L-2's step has one true
+    range of 1.00 in 20 (ATR%20 0.05/51 = 0.00098039), a total-return R60 of 0.015 against 0.01
+    (0.005) and its one jump, 0.015, on `d` itself (2026-07-26). Every value the engine holds is
+    already at eight decimals, as decimal-v1 quantizes it once. No name, unit or missing name says
+    money flow or institution. A row built by hand with one name twice cannot write two values
+    under one name: the document refuses the row (equal EMA windows, the one way a definition
+    could name two values alike, are refused by evaluate_daily before any row exists)."""
+    snapshot = evaluate_daily(_u1(), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN)
+    body = canonical_json_bytes(
+        canonical_result_document(EvaluationResult(snapshot=snapshot, reclaim=None))
+    )
+    document = json.loads(body)
+    assert document["canonical_output_contract_version"] == "canonical-output-v2"
+    blocks = {row["instrument_id"]: row["context"] for row in document["snapshot"]["watchlist"]}
+    unknown_share = _null("sector_proxy_up_volume_share_20")
+    assert blocks == {
+        "L-1": {
+            "distance_to_ema_9": _ratio("0.01159420"),
+            "distance_to_ema_21": _ratio("0.02949853"),
+            "relative_volume_50": _ratio("1.00000000"),
+            "adr_pct_20": _ratio("0.00000000"),
+            "atr_pct_20": _ratio("0.00286533"),
+            "relative_return_vs_market_60": _ratio("0.19761246"),
+            "largest_jump_60": _ratio("0.00346021"),
+            "largest_jump_60_date": {"value": "2026-05-28", "unit": "date", "missing": []},
+            "largest_jump_60_relative_volume_50": _ratio("1.00000000"),
+            "sector_proxy_up_volume_share_20": unknown_share,
+        },
+        "L-2": {
+            "distance_to_ema_9": _ratio("0.01593625"),
+            "distance_to_ema_21": _ratio("0.01814882"),
+            "relative_volume_50": _ratio("1.00000000"),
+            "adr_pct_20": _ratio("0.00000000"),
+            "atr_pct_20": _ratio("0.00098039"),
+            "relative_return_vs_market_60": _ratio("0.00500000"),
+            "largest_jump_60": _ratio("0.01500000"),
+            "largest_jump_60_date": {"value": "2026-07-26", "unit": "date", "missing": []},
+            "largest_jump_60_relative_volume_50": _ratio("1.00000000"),
+            "sector_proxy_up_volume_share_20": unknown_share,
+        },
+    }
+    null_entry = (
+        b'"sector_proxy_up_volume_share_20":{"missing":["sector_proxy_up_volume_share_20"],'
+        b'"unit":"ratio","value":null}'
+    )
+    assert body.count(null_entry) == 2
+    held = [value.value for row in snapshot.watchlist for value in row.context or ()]
+    assert {v.as_tuple().exponent for v in held if isinstance(v, Decimal)} == {-8}
+    words = json.dumps(blocks).lower()
+    assert "money" not in words and "institution" not in words
+    line, step = snapshot.watchlist
+    assert line.context is not None
+    twice = replace(line, context=(*line.context, line.context[0]))
+    with pytest.raises(ContractError, match="duplicate context names in one row"):
+        candidate_snapshot_document(replace(snapshot, watchlist=(twice, step)))
+
+
+def test_context_values_never_move_a_status_a_rank_or_a_frozen_value(
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """Zero weight (issue #37; design 07 "Context (zero weight)": never filtering, never ranking,
+    never frozen). U1 with C4's L-3 (R60 97/90 - 1 = 0.07777778, between L-1's and L-2's) under a
+    display limit of 2, so L-2 is beyond it, evaluated under the definition with the context section
+    and without it: the two documents differ only in the rows' context blocks and the definition
+    hash. Every status, reason, stage value, threshold, missing name and stage count, the ranks,
+    `beyond_limit` and the frozen setups are the same, and no stage gains a context name."""
+
+    def limited(definition: SetupDefinition) -> SetupDefinition:
+        return replace(definition, ranking=replace(definition.ranking, max_rows=2))
+
+    inputs = _context_inputs(
+        {"L-1": _every_basis(LINE), "L-2": _every_basis(STEP), "L-3": _every_basis(RANGE)}
+    )
+    with_context = evaluate_daily(inputs, limited(leader_reclaim), as_of=GATES_AS_OF, run=GATES_RUN)
+    without = evaluate_daily(
+        inputs,
+        limited(_leader_reclaim_definition(context=False)),
+        as_of=GATES_AS_OF,
+        run=GATES_RUN,
+    )
+    assert [row.instrument_id for row in with_context.watchlist] == ["L-1", "L-3"]
+    assert with_context.beyond_limit == ("L-2",)
+    assert all(row.context is not None for row in with_context.watchlist)
+    assert all(row.context is None for row in without.watchlist)
+    masked = [_without_context(snapshot) for snapshot in (with_context, without)]
+    assert masked[0].pop("setup_definition_hash") != masked[1].pop("setup_definition_hash")
+    assert masked[0] == masked[1]
+
+
+def test_no_context_block_under_base_reclaim_v1_or_the_gates_key_alone(
+    inputs: DailyInputs,
+    snapshot: CandidateSnapshot,
+    switch_setup: SetupDefinition,
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """The invariants of issue #37: only a definition with the context section writes a block, and
+    only into canonical-output-v2 rows. The fixture's base_reclaim_v1 rows (canonical-output-v1, the
+    golden master's bytes) and the rows of #36's X1 result under the gates key alone
+    (canonical-output-v2, test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values)
+    carry no `context` key and no context values. A definition built in code with the context
+    section but no gates key, which the builder refuses in a file, would put the block into
+    canonical-output-v1 rows: evaluate_daily refuses it with the builder's words (the spec review of
+    2026-10-13)."""
+    gated = evaluate_daily(_missing_benchmark(inputs), switch_setup, as_of=AS_OF, run=RUN)
+    for result in (snapshot, gated):
+        assert [row.instrument_id for row in result.watchlist] == ["SYN-A1", "SYN-A2"]
+        assert all(row.context is None for row in result.watchlist)
+        document = json.loads(canonical_json_bytes(candidate_snapshot_document(result)))
+        assert all("context" not in row for row in document["watchlist"])
+    with pytest.raises(
+        ContractError,
+        match="^context names the windows of values only canonical-output-v2 rows carry, but the "
+        "definition has no gates key$",
+    ):
+        evaluate_daily(_u1(), replace(leader_reclaim, gates=None), as_of=GATES_AS_OF, run=GATES_RUN)
+
+
+def test_the_ema_distance_and_atr_pct_are_quantized_once(leader_reclaim: SetupDefinition) -> None:
+    """Issue #37 (decimal-v1: each value quantized once, from its unquantized parts; the #37
+    review, 2026-10-13). L-8 closes 5.00 on 249 sessions and 5.73 on `d`: EMA21 = (2 x 5.73 + 20 x
+    5)/22 = 111.46/22, so 5.73 x 22/111.46 - 1 = 14.6/111.46 = 0.13098870, where the EMA rounded
+    first to 5.06636364 gives 0.13098869. L-10 closes 5.99, then 6.00 on `d`, on bars 1.00 wide
+    (high 6.49, low 5.49; 6.50 and 5.50 on `d`), one of them 1.00000091 wide at `d - 9`: ATR20 =
+    20.00000091/20 = 1.0000000455 and ATR%20 = 0.16666667, where the ATR rounded first to
+    1.00000005 gives 0.16666668. Both rank by R60 against the flat proxy (0.146 and 1/599) and
+    close above their EMA50."""
+    l10_closes = [("5.99",) * 3 + ("1000000",)] * 249 + [("6.00",) * 3 + ("1000000",)]
+    l10 = [("6.49", "5.49", "5.99", "1000000")] * 249 + [("6.50", "5.50", "6.00", "1000000")]
+    l10[240] = ("6.49000091", "5.49", "5.99", "1000000")
+    stocks = {
+        "L-8": _every_basis([("5.00",) * 3 + ("1000000",)] * 249 + [("5.73",) * 3 + ("1000000",)]),
+        "L-10": {**_every_basis(l10_closes), PriceBasis.SPLIT_ADJUSTED: l10},
+    }
+    snapshot = evaluate_daily(
+        _context_inputs(stocks), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN
+    )
+    assert [row.instrument_id for row in snapshot.watchlist] == ["L-8", "L-10"]
+    assert _block(snapshot, "L-8")["distance_to_ema_21"] == _ratio("0.13098870")
+    assert _block(snapshot, "L-10")["atr_pct_20"] == _ratio("0.16666667")
+
+
+def test_each_value_reads_its_own_window_when_the_windows_differ(
+    leader_reclaim: SetupDefinition,
+) -> None:
+    """Issue #37 with eight distinct windows (9, 21, 50, ADR 10, ATR 14, 60, jump 30, up-volume 15):
+    design 07's repeat 20 and 60, so a value read over another value's window passed every case
+    above (the #37 review, 2026-10-13). L-9 closes 100.00 + i; its last ten split-adjusted bars
+    are 1.00 above and below the close, so ADR%10 = (2/339 + ... + 2/348)/10 = 0.00582282 and
+    ATR14 = (4 x 1 + 10 x 2)/14, ATR%14 = 24/14/349 = 0.00491199; its split-adjusted volumes are
+    1,000,000, then 2,000,000 on the ten sessions before `d` and 3,000,000 on `d`, so RVOL50 =
+    3/1.2 = 2.5. IDX's total-return closes run 200.00 + i: 60/289 - 60/389 = 0.05337081. The
+    largest R1 in 30 sessions is 320/319 - 1 = 0.00313480 on 2026-06-27 (row 220, RVOL50 1). PX's
+    split-adjusted closes fall from 100.00 to 95.00 over five sessions, rise to 100.00, dip to
+    99.00 and rise to 108.00; at 100,000 raw shares on up days and 60,000 on down days the last 15
+    sessions hold 14 up days and one down: 140/146 = 0.95890411. Over the neighbouring windows the
+    values differ (ADR over 15 sessions 0.00388188, the index over 30 0.13601341, the share over 20
+    0.79545455)."""
+    assert leader_reclaim.context is not None
+    windows = {"adr_window": 10, "atr_window": 14, "jump_window": 30, "up_volume_window": 15}
+    distinct = replace(leader_reclaim, context=replace(leader_reclaim.context, **windows))
+    volumes = ["1000000"] * 239 + ["2000000"] * 10 + ["3000000"]
+    ranged = [
+        (f"{100 + i + (i >= 240)}.00", f"{100 + i - (i >= 240)}.00", f"{100 + i}.00", volume)
+        for i, volume in enumerate(volumes)
+    ]
+    levels = [("100.00",) * 3 + ("1000000",)] * 249 + [("101.00",) * 3 + ("1000000",)]
+    rising = [(f"{200 + i}.00",) * 3 + ("1000000",) for i in range(250)]
+    closes = [100] * 230 + [99, 98, 97, 96, 95, 96, 97, 98, 99, 100, 99] + list(range(100, 109))
+    falls = [i > 0 and closes[i] < closes[i - 1] for i in range(250)]
+    proxy: dict[PriceBasis, Sequence[tuple[str, ...]]] = {
+        PriceBasis.SPLIT_ADJUSTED: [(f"{close}.00",) * 3 + ("1000000",) for close in closes],
+        PriceBasis.RAW: [("100.00",) * 3 + ("60000" if fall else "100000",) for fall in falls],
+        PriceBasis.TOTAL_RETURN: [("100.00",) * 3 + ("1000000",)] * 250,
+    }
+    inputs = _context_inputs(
+        {"L-9": {**_every_basis(LINE), PriceBasis.SPLIT_ADJUSTED: ranged}},
+        index={PriceBasis.SPLIT_ADJUSTED: levels, PriceBasis.TOTAL_RETURN: rising},
+        proxy=proxy,
+    )
+    snapshot = evaluate_daily(inputs, distinct, as_of=GATES_AS_OF, run=GATES_RUN)
+    assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-9")]
+    assert _block(snapshot, "L-9") == {
+        "distance_to_ema_9": _ratio("0.01159420"),
+        "distance_to_ema_21": _ratio("0.02949853"),
+        "relative_volume_50": _ratio("2.50000000"),
+        "adr_pct_10": _ratio("0.00582282"),
+        "atr_pct_14": _ratio("0.00491199"),
+        "relative_return_vs_market_60": _ratio("0.05337081"),
+        "largest_jump_30": _ratio("0.00313480"),
+        "largest_jump_30_date": {"value": "2026-06-27", "unit": "date", "missing": []},
+        "largest_jump_30_relative_volume_50": _ratio("1.00000000"),
+        "sector_proxy_up_volume_share_15": _ratio("0.95890411"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        pytest.param(
+            {"return_window": 0},
+            r"^context\.return_window must be at least 1, not 0$",
+            id="a-zero-window",
+        ),
+        pytest.param(
+            {"ema_slow": 9},
+            r"^context\.ema_slow must be greater than context\.ema_fast "
+            r"\(9 is not greater than 9\)$",
+            id="equal-ema-windows",
+        ),
+    ],
+)
+def test_evaluate_daily_holds_a_context_section_built_in_code_to_the_builder_rules(
+    leader_reclaim: SetupDefinition, changes: dict[str, int], message: str
+) -> None:
+    """The #37 review (2026-10-13): a definition built in code past the builder meets the context
+    section's rules again in evaluate_daily, with the builder's own words: a window of 0 would
+    publish `relative_return_vs_market_0` as 0.00000000, a return no session gave (measured on U1),
+    and equal EMA windows would name two values alike."""
+    assert leader_reclaim.context is not None
+    changed = replace(leader_reclaim, context=replace(leader_reclaim.context, **changes))
+    with pytest.raises(ContractError, match=message):
+        evaluate_daily(_u1(), changed, as_of=GATES_AS_OF, run=GATES_RUN)

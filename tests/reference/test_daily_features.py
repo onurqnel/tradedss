@@ -22,10 +22,12 @@ from swing.calculation.contracts import make_bar_key, make_bar_revision
 from swing.calculation.features import (
     EMA_WINDOW_FACTOR,
     accumulation_ratio,
+    average_daily_range,
     average_true_range,
     base_width,
     dollar_volume,
     exponential_moving_average,
+    largest_return,
     median,
     n_session_return,
     ratio,
@@ -234,3 +236,63 @@ def test_accumulation_ratio_with_only_flat_days_is_unknown() -> None:
 def test_accumulation_ratio_rejects_misaligned_inputs() -> None:
     with pytest.raises(ValueError):
         accumulation_ratio(CLOSES, [Decimal(1)] * 2)
+
+
+def test_average_daily_range_is_the_mean_of_high_over_low_minus_one() -> None:
+    """C4 of issue #37 at value level (design 07 "Notation": `ADR%n` is the mean over n sessions of
+    `H/L - 1`, a fraction, quantized once): twenty bars of H 98.50 and L 95.50 give 3/95.5 =
+    0.0314136125… -> 0.03141361; twenty of H 101 and L 99 give 2/99 -> 0.02020202; ten at H/L 1.04
+    and ten at 1.06 average to exactly 0.05. A zero low has no ratio and an empty window no mean:
+    unknown, never zero."""
+    wide = [_bar(i, ("97.00", "98.50", "95.50", "97.00", "1000")) for i in range(20)]
+    narrow = [_bar(i, ("100", "101", "99", "100", "1000")) for i in range(20)]
+    mixed = [_bar(i, ("100", "104", "100", "100", "1000")) for i in range(10)] + [
+        _bar(10 + i, ("100", "106", "100", "100", "1000")) for i in range(10)
+    ]
+    for bars, expected in ((wide, "0.03141361"), (narrow, "0.02020202"), (mixed, "0.05000000")):
+        value = average_daily_range(bars)
+        assert value is not None
+        assert canonical_numeric_text(value) == expected
+    assert average_daily_range(mixed) == Decimal("0.05")
+    assert average_daily_range([*narrow[:19], _bar(19, ("0.5", "1", "0", "0.5", "1000"))]) is None
+    assert average_daily_range([]) is None
+
+
+def test_average_daily_range_is_neither_a_ratio_of_sums_nor_a_median() -> None:
+    """ADR% is the mean of the ratios (design 07 "Notation"), which the windows above cannot tell
+    from two near misses (the #37 review, 2026-10-13). Ten bars at H 52, L 50 and ten at H 106, L
+    100 average (0.04 + 0.06)/2 = 0.05, where the sums give 1580/1500 - 1 = 0.05333333; ten ratios
+    of 0.04, five of 0.06 and five of 0.10 average 1.2/20 = 0.06, where the median of the twenty
+    is (0.04 + 0.06)/2 = 0.05."""
+    lows = [_bar(i, ("51", "52", "50", "51", "1000")) for i in range(10)] + [
+        _bar(10 + i, ("103", "106", "100", "103", "1000")) for i in range(10)
+    ]
+    skewed = (
+        [_bar(i, ("102", "104", "100", "102", "1000")) for i in range(10)]
+        + [_bar(10 + i, ("103", "106", "100", "103", "1000")) for i in range(5)]
+        + [_bar(15 + i, ("105", "110", "100", "105", "1000")) for i in range(5)]
+    )
+    assert average_daily_range(lows) == Decimal("0.05")
+    assert average_daily_range(skewed) == Decimal("0.06")
+
+
+def test_largest_return_takes_the_largest_one_session_return_and_the_later_of_a_tie() -> None:
+    """C6 of issue #37 at value level (design 07: "the largest one-session return in 60 sessions,
+    with its date"; owner decision of 2026-10-13 on open point 2: a tie goes to the later session,
+    and decimal-v1 compares the eight-decimal values). Sixty-one closes of 100.00 with 112.00 at
+    index 50: the largest `C_t / C_(t-1) - 1` is 0.12 at index 50, the session after it falls by
+    100/112 - 1 = -0.10714286 and counts for nothing, as does a fall larger than the rise, 90/112 -
+    1 = -0.19642857 (the spec review of 2026-10-13). Two exact 0.12 jumps give the later index;
+    0.120000004 before 0.120000001 tie at 0.12000000, so the later one wins, where the raw values
+    would pick the earlier (measured 2026-10-13). One close has no return, and a zero previous close
+    leaves the window unknown; a zero last close is a return of -1."""
+    jump = [Decimal("100.00")] * 50 + [Decimal("112.00")] + [Decimal("100.00")] * 10
+    assert largest_return(jump) == (50, Decimal("0.12"))
+    assert largest_return([Decimal(100), Decimal(112), Decimal(90)]) == (1, Decimal("0.12"))
+    twice = [Decimal(100), Decimal(112), Decimal(100), Decimal(112)]
+    assert largest_return(twice) == (3, Decimal("0.12"))
+    near = [Decimal(100), Decimal("112.0000004"), Decimal(100), Decimal("112.0000001")]
+    assert largest_return(near) == (3, Decimal("0.120000001"))
+    assert largest_return([Decimal(100)]) is None
+    assert largest_return([Decimal(100), Decimal(0), Decimal(50)]) is None
+    assert largest_return([Decimal(100), Decimal(0)]) == (1, Decimal(-1))

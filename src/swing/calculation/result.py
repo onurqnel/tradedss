@@ -5,7 +5,8 @@ compare, and `canonical_result_hash` its sha256. Execution identity (run id, set
 ids, clock times) never enters it; the two evaluation cutoffs, the data, setup and bar lineage
 do. The daily part is `candidate_snapshot_document` of #3, unchanged. The contract name is the
 one the snapshot carries: `canonical-output-v2` under the `gates` `leader_and_market` (#36),
-whose watchlist values may be null, else `canonical-output-v1`.
+whose watchlist values may be null and whose rows carry a context block under the context section
+(#37), else `canonical-output-v1`.
 """
 
 from swing.calculation.contracts import (

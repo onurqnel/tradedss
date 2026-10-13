@@ -34,6 +34,14 @@ The `gates` key is optional too (#36, design 07 "Stage 5, ranking and stage 6"):
 refused in a definition without the market section; stages 1, 3 and 4 and the pivot distance are
 then zero-weight context, and the watchlist is ranked by relative return. A definition without
 it builds the same canonical bytes as before.
+
+The `context` section is optional as well (#37, design 07 "Context (zero weight)"): the eight
+integer windows of the zero-weight values each watchlist row shows (`ContextRule`), with
+`ema_fast` shorter than `ema_slow` like the other fast and slow pairs. It reports no threshold,
+since nothing is compared against it, and it is refused without the gates key, since only
+canonical-output-v2 rows carry the values. `check_context` holds these rules, and
+`evaluate_daily` applies them again to a definition built in code. A definition without it builds
+the same canonical bytes as before.
 """
 
 from collections.abc import Mapping
@@ -216,6 +224,23 @@ class MarketRule:
 
 @final
 @dataclass(frozen=True, slots=True)
+class ContextRule:
+    """The optional context section (#37, design 07 "Context (zero weight)"): the windows of the
+    zero-weight values shown on each watchlist row. Nothing is compared against them, so the rule
+    reports no threshold."""
+
+    ema_fast: int
+    ema_slow: int
+    relative_volume_window: int
+    adr_window: int
+    atr_window: int
+    return_window: int
+    jump_window: int
+    up_volume_window: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class SetupDefinition:
     """One reviewed rule set; `definition_hash` identifies the thresholds, not the metadata."""
 
@@ -237,6 +262,7 @@ class SetupDefinition:
     ranking: RankingRule
     market: MarketRule | None = None
     gates: Gates | None = None
+    context: ContextRule | None = None
 
 
 _TOP_KEYS: Final = frozenset(
@@ -286,6 +312,16 @@ _SECTIONS: Final = {
     "price_bases": ("levels", "returns", "dollar_volume"),
 }
 _MARKET_KEYS: Final = ("index_ema_window", "max_volatility_close")
+_CONTEXT_KEYS: Final = (
+    "ema_fast",
+    "ema_slow",
+    "relative_volume_window",
+    "adr_window",
+    "atr_window",
+    "return_window",
+    "jump_window",
+    "up_volume_window",
+)
 _LEADER_COUNT_KEYS: Final = ("return_window", "count", "ema_window", "tie_breaker")
 # the keys each leader form has and the other has not (#34)
 _LEADER_FORMS: Final = {
@@ -335,12 +371,12 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     definition = document["definition"]
     if not isinstance(definition, Mapping):
         raise ContractError("definition must be an object")
-    # the market section (#35) and the gates key (#36) are optional: a definition without them
-    # builds the same canonical bytes as before
+    # the market section (#35), the gates key (#36) and the context section (#37) are optional: a
+    # definition without them builds the same canonical bytes as before
     _require_keys(
         "definition",
         definition,
-        frozenset(_SECTIONS) | (frozenset({"market", "gates"}) & set(definition)),
+        frozenset(_SECTIONS) | (frozenset({"market", "gates", "context"}) & set(definition)),
     )
     canonical: dict[str, CanonicalValue] = {}
     decimals: dict[tuple[str, str], Decimal] = {}
@@ -385,6 +421,10 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                 windows[name, key] = _window(f"{name}.{key}", raw_value)
                 canonical_section[key] = windows[name, key]
         canonical[name] = canonical_section
+    if "context" in definition:
+        raw_context = _section(definition, "context", _CONTEXT_KEYS)
+        for key in _CONTEXT_KEYS:
+            windows["context", key] = _window(f"context.{key}", raw_context[key])
     for section, fast, slow in _FAST_BEFORE_SLOW:
         if section == "leader" and leader_count_form:
             continue  # the count form has no SMA pair
@@ -441,6 +481,20 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                 "has no market section"
             )
         canonical["gates"] = named
+    context: ContextRule | None = None
+    if "context" in definition:
+        context = ContextRule(
+            ema_fast=windows["context", "ema_fast"],
+            ema_slow=windows["context", "ema_slow"],
+            relative_volume_window=windows["context", "relative_volume_window"],
+            adr_window=windows["context", "adr_window"],
+            atr_window=windows["context", "atr_window"],
+            return_window=windows["context", "return_window"],
+            jump_window=windows["context", "jump_window"],
+            up_volume_window=windows["context", "up_volume_window"],
+        )
+        canonical["context"] = {key: windows["context", key] for key in _CONTEXT_KEYS}
+    check_context(context, gates)
     definition_hash = sha256_hex(canonical_json_bytes(canonical))
     recorded = document["definition_hash"]
     if recorded != definition_hash:
@@ -496,7 +550,29 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         ranking=RankingRule(max_rows=windows["ranking", "max_rows"]),
         market=market,
         gates=gates,
+        context=context,
     )
+
+
+def check_context(context: ContextRule | None, gates: Gates | None) -> None:
+    """The context section's rules (#37), which the builder applies and `evaluate_daily` applies
+    again to a definition built in code: the section requires the gates key, each window is an
+    integer of at least 1, and `ema_fast` is shorter than `ema_slow`, so no two values share a
+    name."""
+    if context is None:
+        return
+    if gates is None:
+        raise ContractError(
+            "context names the windows of values only canonical-output-v2 rows carry, but the "
+            "definition has no gates key"
+        )
+    for key in _CONTEXT_KEYS:
+        _window(f"context.{key}", getattr(context, key))
+    if context.ema_fast >= context.ema_slow:
+        raise ContractError(
+            f"context.ema_slow must be greater than context.ema_fast "
+            f"({context.ema_slow} is not greater than {context.ema_fast})"
+        )
 
 
 def _leader_keys(section: Mapping[str, object]) -> tuple[str, ...]:

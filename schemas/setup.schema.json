@@ -66,7 +66,7 @@
         "ranking",
         "price_bases"
       ],
-      "dependentRequired": {"gates": ["market"]},
+      "dependentRequired": {"gates": ["market"], "context": ["gates"]},
       "properties": {
         "universe": {
           "type": "object",
@@ -224,6 +224,31 @@
           "description": "Optional (issue #36): what gates stage 5 under design 07, the leader stage and the market section, which it requires. Stages 1, 3 and 4 and the pivot distance are then zero-weight context, the watchlist is ranked by relative return and the result is canonical-output-v2. A definition without it keeps the gates and the ranking of base_reclaim_v1.",
           "type": "string",
           "enum": ["leader_and_market"]
+        },
+        "context": {
+          "description": "Optional (issue #37): the windows of design 07's zero-weight context values on each watchlist row: the distances to the two EMAs, relative volume, ADR% and ATR%, the return against the market index, the largest one-session return and the sector proxy's up-volume share. Only canonical-output-v2 rows carry them, so it requires the gates key; nothing is compared against them.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ema_fast",
+            "ema_slow",
+            "relative_volume_window",
+            "adr_window",
+            "atr_window",
+            "return_window",
+            "jump_window",
+            "up_volume_window"
+          ],
+          "properties": {
+            "ema_fast": {"$ref": "#/$defs/window"},
+            "ema_slow": {"$ref": "#/$defs/window"},
+            "relative_volume_window": {"$ref": "#/$defs/window"},
+            "adr_window": {"$ref": "#/$defs/window"},
+            "atr_window": {"$ref": "#/$defs/window"},
+            "return_window": {"$ref": "#/$defs/window"},
+            "jump_window": {"$ref": "#/$defs/window"},
+            "up_volume_window": {"$ref": "#/$defs/window"}
+          }
         }
       }
     },

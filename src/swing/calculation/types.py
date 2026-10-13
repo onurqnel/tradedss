@@ -2,8 +2,9 @@
 
 Validated construction lives in `contracts.py`, which binds the decimal-v1 and utc-v1
 policy functions at the input boundary; these classes carry fields and nothing else. Beside
-them, the `UNIT_*` strings are the one unit vocabulary of `ComputedNumericResult.unit` and
-`ThresholdValue.unit`: plain constants without behaviour (#23).
+them, the `UNIT_*` strings are the one unit vocabulary of `ComputedNumericResult.unit`,
+`ThresholdValue.unit` and `ContextValue.unit`: plain constants without behaviour (#23); `date`
+marks the context block's one non-numeric entry (#37).
 """
 
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ UNIT_SESSIONS: Final = "sessions"
 UNIT_COUNT: Final = "count"
 UNIT_FLAG: Final = "flag"
 UNIT_RANK: Final = "rank"
+UNIT_DATE: Final = "date"
 
 
 @final
@@ -440,11 +442,24 @@ class StageCounts:
 
 @final
 @dataclass(frozen=True, slots=True)
+class ContextValue:
+    """One zero-weight context value of a watchlist row (#37, design 07 "Context (zero weight)"):
+    a quantized value, the session date of the largest jump (unit `date`), or None when it cannot
+    be determined. Nothing filters, ranks or freezes it."""
+
+    name: str
+    value: Decimal | date | None
+    unit: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class WatchlistRow:
     """One ranked candidate with its frozen setup and the four ranking keys (design 01).
 
     The sector relative strength and the base width are None only under the `gates`
-    `leader_and_market` (#36), where they are context that may be unknown.
+    `leader_and_market` (#36), where they are context that may be unknown. `context` holds the
+    row's zero-weight context values under a definition with the context section (#37), else None.
     """
 
     rank: int
@@ -455,6 +470,7 @@ class WatchlistRow:
     base_width: Decimal | None
     median_dollar_volume: Decimal
     setup_instance: SetupInstance
+    context: tuple[ContextValue, ...] | None = None
 
 
 @final

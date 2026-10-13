@@ -16,7 +16,11 @@ features (#26). Under the definition's `gates` `leader_and_market` (#36, design 
 ranking and stage 6") the prior stage it reads is stage 2 alone and the pivot distance is
 recorded but never compared: stages 1, 3 and 4 and the distance are zero-weight context, still
 evaluated and recorded for every universe member. The watchlist is then ranked by relative
-return, then id, and a row's sector relative strength and base width may be unknown.
+return, then id, and a row's sector relative strength and base width may be unknown. Under the
+definition's context section (#37, design 07 "Context (zero weight)") each displayed row then
+carries its zero-weight context values, computed after the ranking from the row's own bars, the
+market index's total-return bars and its sector proxy's split-adjusted and raw bars: nothing
+reads them back, so no status, reason, stage value, rank or frozen value depends on them.
 
 Rules implemented (docs/design/03-funnel-and-reclaim.md; owner decisions of 2026-09-11 in
 the ADR): windows are the last n sessions of the session list and a missing session bar
@@ -48,10 +52,12 @@ from swing.calculation.contracts import (
 from swing.calculation.features import (
     EMA_WINDOW_FACTOR,
     accumulation_ratio,
+    average_daily_range,
     average_true_range,
     base_width,
     dollar_volumes,
     exponential_moving_average,
+    largest_return,
     median,
     n_session_return,
     ratio,
@@ -73,11 +79,13 @@ from swing.calculation.series import (
     window,
 )
 from swing.calculation.setup import (
+    ContextRule,
     CountRounding,
     Gates,
     LeaderCountRule,
     MarketRule,
     SetupDefinition,
+    check_context,
 )
 from swing.calculation.timebase import (
     TIME_POLICY_VERSION,
@@ -86,6 +94,7 @@ from swing.calculation.timebase import (
 )
 from swing.calculation.types import (
     UNIT_COUNT,
+    UNIT_DATE,
     UNIT_FLAG,
     UNIT_PRICE,
     UNIT_RANK,
@@ -95,6 +104,7 @@ from swing.calculation.types import (
     BarRevision,
     CandidateSnapshot,
     ComputedNumericResult,
+    ContextValue,
     CorporateActionRevision,
     CorporateActionType,
     FunnelEvaluation,
@@ -148,8 +158,9 @@ class DailyInputs:
     corporate-action source was supplied at all, which leaves stage 5 UNKNOWN for every stock
     no known failure decides; an empty tuple means a source that lists none.
     `index_instrument_id` and `volatility_instrument_id` name the market gate's instruments
-    (#35); only a definition with the market section reads them, and an id left None leaves
-    that leg's values unknown, as a missing bar does.
+    (#35), which only a definition with the market section reads; the context section (#37)
+    reads the index's total-return bars as well, for each row's return against the market. An
+    id left None leaves that leg's values unknown, as a missing bar does.
     """
 
     instruments: tuple[Instrument, ...]
@@ -314,6 +325,8 @@ def evaluate_daily(
         raise ContractError(
             f"as_of {canonical_instant_text(cutoff)} is outside the setup's valid range"
         )
+    # a definition built in code past the builder meets the context section's rules here (#37)
+    check_context(setup.context, setup.gates)
     sessions = validate_sessions(inputs.sessions)
     index = cutoff_index(sessions, cutoff)
     if index is None:
@@ -431,6 +444,22 @@ def evaluate_daily(
         )
 
     ranked, beyond = rank_candidates(records, max_rows=setup.ranking.max_rows, gates=setup.gates)
+    # the zero-weight context of each displayed row, after the ranking it can no longer touch (#37)
+    context_of: dict[str, tuple[ContextValue, ...]] = {}
+    if setup.context is not None:
+        member_of = {stock.instrument_id: stock for stock in members}
+        index_id = inputs.index_instrument_id
+        index_returns = () if index_id is None else series(index_id, _RETURNS)
+        for record in ranked:
+            proxy = inputs.sector_proxies.get(record.sector)
+            context_of[record.instrument_id] = _row_context(
+                member_of[record.instrument_id],
+                () if proxy is None else series(proxy, _LEVELS),
+                () if proxy is None else series(proxy, _DOLLAR),
+                index_returns,
+                closed_sessions,
+                setup.context,
+            )
     watchlist = tuple(
         WatchlistRow(
             rank=position,
@@ -443,6 +472,7 @@ def evaluate_daily(
             setup_instance=_freeze(
                 record.instrument_id, setup_values[record.instrument_id], context
             ),
+            context=context_of.get(record.instrument_id),
         )
         for position, record in enumerate(ranked, start=1)
     )
@@ -1287,6 +1317,90 @@ def rank_candidates(
     return tuple(ordered[:max_rows]), tuple(ordered[max_rows:])
 
 
+# --- zero-weight context ------------------------------------------------------------------------
+
+
+def _row_context(
+    stock: _Stock,
+    proxy_levels: AlignedSeries,
+    proxy_dollar: AlignedSeries,
+    index_returns: AlignedSeries,
+    sessions: Sequence[SessionWindow],
+    rule: ContextRule,
+) -> tuple[ContextValue, ...]:
+    """The zero-weight context values of one displayed row (#37, design 07 "Context (zero
+    weight)"), each quantized once, or None when its window is short or has a gap or its
+    denominator is zero; the names carry the section's windows. The stock's own values read its
+    split-adjusted bars, the returns its total-return bars and the index's; the sector proxy's
+    up-volume share is design 03's stage-4 formula on the proxy's bars."""
+    close = _last_close(stock.levels)
+    values: list[ContextValue] = []
+
+    def add(name: str, value: Decimal | None) -> None:
+        values.append(ContextValue(name, _optional_contract_value(value), UNIT_RATIO))
+
+    for length in (rule.ema_fast, rule.ema_slow):
+        ema = _ema(stock.levels, length)
+        # `C_d / EMA_n - 1`, the return arithmetic with its zero guard
+        add(
+            f"distance_to_ema_{length}",
+            None if ema is None or close is None else n_session_return(ema, close),
+        )
+    volume = rule.relative_volume_window
+    add(f"relative_volume_{volume}", _relative_volume(stock.levels, volume))
+    ranges = window(stock.levels, rule.adr_window)
+    add(f"adr_pct_{rule.adr_window}", None if ranges is None else average_daily_range(ranges))
+    atr = _atr(stock.levels, rule.atr_window)
+    add(f"atr_pct_{rule.atr_window}", None if atr is None or close is None else ratio(atr, close))
+    own = _window_return(stock.returns, rule.return_window)
+    market = _window_return(index_returns, rule.return_window)
+    relative = None
+    if own is not None and market is not None:
+        with numeric_localcontext():
+            relative = own - market
+    add(f"relative_return_vs_market_{rule.return_window}", relative)
+    jump_name = f"largest_jump_{rule.jump_window}"
+    closes = window(stock.returns, rule.jump_window + 1)
+    jump = None if closes is None else largest_return([bar.close for bar in closes])
+    # the jump's slot in the session-aligned series, whose last slot is `d`
+    position = None if jump is None else len(stock.returns) - rule.jump_window - 1 + jump[0]
+    add(jump_name, None if jump is None else jump[1])
+    values.append(
+        ContextValue(
+            f"{jump_name}_date",
+            None if position is None else sessions[position].session_date,
+            UNIT_DATE,
+        )
+    )
+    add(
+        f"{jump_name}_relative_volume_{volume}",
+        None if position is None else _relative_volume(stock.levels[: position + 1], volume),
+    )
+    direction = window(proxy_levels, rule.up_volume_window + 1)
+    dollar = window(proxy_dollar, rule.up_volume_window)
+    outcome = (
+        None
+        if direction is None or dollar is None
+        else accumulation_ratio([bar.close for bar in direction], dollar_volumes(dollar))
+    )
+    add(
+        f"sector_proxy_up_volume_share_{rule.up_volume_window}",
+        None if outcome is None else outcome[2],
+    )
+    return tuple(values)
+
+
+def _relative_volume(series: AlignedSeries, length: int) -> Decimal | None:
+    """`RVOLn` at the series' last session: its volume over the mean volume of the `length`
+    sessions before it, in the series' shares (design 07 "Notation"); a short or gapped window or
+    a zero mean is None."""
+    bars = window(series, length + 1)
+    if bars is None:
+        return None
+    mean = simple_moving_average([bar.volume for bar in bars[:-1]])
+    return None if mean is None else ratio(bars[-1].volume, mean)
+
+
 # --- canonical document ------------------------------------------------------------------------
 
 
@@ -1346,6 +1460,8 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
                 "as_of": canonical_instant_text(row.setup_instance.as_of),
                 "expires_at": canonical_instant_text(row.setup_instance.expires_at),
             },
+            # only a row with context writes the key, so v1 and gates-only rows keep their bytes
+            **({} if row.context is None else {"context": _context_document(row.context)}),
         }
         for row in snapshot.watchlist
     ]
@@ -1545,6 +1661,29 @@ def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, Canon
         v.feature_name: {"value": canonical_numeric_text(v.value), "unit": v.unit}
         for v in sorted(values, key=lambda v: v.feature_name)
     }
+
+
+def _context_document(values: Sequence[ContextValue]) -> dict[str, CanonicalValue]:
+    """A row's context block (#37): each value by name with its text or null, its unit and, when
+    null, its own name as missing, never 0."""
+    names = [v.name for v in values]
+    if len(set(names)) != len(names):
+        raise ContractError(f"duplicate context names in one row: {sorted(names)}")
+    return {
+        v.name: {
+            "value": _context_text(v.value),
+            "unit": v.unit,
+            "missing": [] if v.value is not None else [v.name],
+        }
+        for v in values
+    }
+
+
+def _context_text(value: Decimal | date | None) -> str | None:
+    """A context value's canonical text: eight decimals, or the ISO session date."""
+    if value is None or isinstance(value, Decimal):
+        return _optional_text(value)
+    return value.isoformat()
 
 
 def _thresholds_document(thresholds: Sequence[ThresholdValue]) -> dict[str, CanonicalValue]:

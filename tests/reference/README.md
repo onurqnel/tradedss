@@ -95,7 +95,13 @@ The files and what each pins (a file can appear under more than one bullet):
   median, base width, ratios, the accumulation proxy with a flat day and a
   zero denominator; since #34 the EMA's seed and recursion, its once-only
   quantize against a per-step one, the linear lag, its exact `5n`-close
-  contract and its own context under a hostile caller's),
+  contract and its own context under a hostile caller's; since #37 ADR% as the
+  mean of `H/L − 1` on three hand windows, with a zero low and an empty window
+  unknown, and on two that tell it from a ratio of sums and from a median, and
+  the largest one-session return, a falling session after it
+  counting for nothing even when the fall is larger than the rise, an exact tie
+  and a tie at eight decimals both taken by the later session, too few closes
+  and a zero previous close unknown),
   `test_setup_definition.py` (`setups/base_reclaim_v1.json`
   against its schema, the `sha256sum` definition hash, every threshold as a
   Decimal, rejections of a float, a malformed decimal, a zero window, an
@@ -119,7 +125,14 @@ The files and what each pins (a file can appear under more than one bullet):
   section, which builds to `Gates.LEADER_AND_MARKET` and enters the
   definition hash while a definition without it keeps its bytes, and the
   key without the market section or of another value, which the schema
-  refuses (`dependentRequired`, the enum) and the builder refuses by name)
+  refuses (`dependentRequired`, the enum) and the builder refuses by name;
+  since #37 the optional `context` section of eight windows beside the gates
+  key, which builds to `ContextRule` and enters the definition hash while a
+  definition without it keeps its bytes, eight distinct windows each in the
+  field of its own name, the section without the gates key,
+  with a missing or unknown key or a window of 0 or written as text, which the
+  schema and the builder refuse, and equal EMA windows, which only the builder
+  can refuse)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -240,6 +253,33 @@ The files and what each pins (a file can appear under more than one bullet):
   Their expected values are hand arithmetic from design 07 "Stage 5, ranking
   and stage 6" and "Context (zero weight)" and ADR "Status precedence", on
   values the fixture tests above pin.
+  Since #37 they reach the context block (C1 to C7 of the issue) through
+  `evaluate_daily` under design 07's `leader_reclaim` built in code (the count
+  form, the market section, the gates key and the context section) on
+  one-sector synthetic universes: the distances to EMA9 and EMA21 on a line
+  (4/345, 10/339) and after one step (0.8/50.2, 20/1102); RVOL50 above and
+  below a mean of 1,200,000 and a zero mean, null and named missing with the
+  rank kept; ADR%20 and ATR%20 on 21 bars of one range; the return against the
+  index (1/9 − 0.05) and an index without total-return bars, null, with
+  nothing outside the block moving; the largest jump with its date and its
+  RVOL50, alone and in a tie the later session takes; the proxy's up-volume
+  share (130/172) and a flat proxy, null, its stage-2 return unchanged; the
+  whole block of two rows by hand (units, the ISO date, nulls naming
+  themselves, no money-flow or institution word, a name written twice refused
+  by the document); zero weight, the same universe with and without the section
+  differing only in the blocks and the definition hash, a row beyond the
+  display limit included; and no block under `base_reclaim_v1` or the gates
+  key alone. The 2026-10-13 review added cases that tell each value from a
+  near miss: raw closes twice the line, the mean volume against the median, the
+  window edges of ADR%20, an index rising 100 + i and one rounded (1/9 − 3/97),
+  the jump day's RVOL and the proxy's share against longer windows, EMA21 and
+  ATR%20 quantized once (5.73 after 5.00; ranges of eight decimals), eight
+  distinct windows in one block, and a context section built in code past the
+  builder (no gates key, a window of 0, equal EMA windows) refused by
+  `evaluate_daily` in the builder's words. Their expected values are hand
+  arithmetic from design 07
+  "Notation" and "Context (zero weight)", design 03's stage-4 formula and
+  decimal-v1 (the 2026-10-13 worklog's probes).
   `test_daily_funnel_robustness.py` covers the funnel under data the fixture
   never exercises (a missing benchmark, one missing historical bar, two
   splits, non-integer split ratios, a second feed, equal windows, malformed

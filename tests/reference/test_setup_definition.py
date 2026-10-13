@@ -18,6 +18,7 @@ from jsonschema import Draft202012Validator
 from swing.calculation.contracts import ContractError, canonical_json_bytes, sha256_hex
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION
 from swing.calculation.setup import (
+    ContextRule,
     CountRounding,
     Gates,
     LeaderCountRule,
@@ -571,6 +572,142 @@ def test_a_gates_key_without_the_market_section_or_of_another_value_is_refused_b
     naming it without a market section is refused, by the schema's `dependentRequired` and by the
     builder naming the field; so is any other value. The schema messages are the ones measured
     under the locked jsonschema 4.26.0 (worklog 2026-10-12)."""
+    changed = _with_definition_keys(document, keys)
+    assert _schema_errors(changed) == schema_errors
+    with pytest.raises(ContractError, match=message):
+        setup_definition_from_document(changed)
+
+
+# The optional context section of issue #37 (owner decision of 2026-10-13 on open point 1): the
+# windows of design 07's zero-weight context values, read by hand from its "Context (zero weight)"
+# section (EMA9 and EMA21, RVOL50, ADR%20 and ATR%20, R60 against the index, the largest return in
+# 60 sessions, the proxy's up-volume share over 20). Only canonical-output-v2 rows carry the values,
+# so the section requires the `gates` key.
+CONTEXT: dict[str, Any] = {
+    "ema_fast": 9,
+    "ema_slow": 21,
+    "relative_volume_window": 50,
+    "adr_window": 20,
+    "atr_window": 20,
+    "return_window": 60,
+    "jump_window": 60,
+    "up_volume_window": 20,
+}
+GATED: dict[str, Any] = {"market": MARKET, "gates": "leader_and_market"}
+
+
+def test_the_context_section_builds_beside_the_gates_key_and_enters_the_hash(
+    document: dict[str, Any],
+) -> None:
+    """Issue #37, the accepted side: a definition with the gates key may carry a `context` section
+    of eight integer windows. It passes the schema, builds to `ContextRule`, and the section is part
+    of the hashed definition: the same document under the gates-only hash is refused. Without it
+    the definition builds as before #37, `context` None: the gates-only document under its own
+    recomputed hash and the shipped file under its pinned hash."""
+    with_context = _with_definition_keys(document, {**GATED, "context": CONTEXT})
+    assert _schema_errors(with_context) == []
+    assert setup_definition_from_document(with_context).context == ContextRule(
+        ema_fast=9,
+        ema_slow=21,
+        relative_volume_window=50,
+        adr_window=20,
+        atr_window=20,
+        return_window=60,
+        jump_window=60,
+        up_volume_window=20,
+    )
+    gates_only = _with_definition_keys(document, GATED)
+    stale = json.loads(json.dumps(with_context))
+    stale["definition_hash"] = gates_only["definition_hash"]
+    with pytest.raises(ContractError, match="does not match the definition's canonical hash"):
+        setup_definition_from_document(stale)
+    assert setup_definition_from_document(gates_only).context is None
+    shipped = setup_definition_from_document(document)
+    assert (shipped.context, shipped.definition_hash) == (None, DEFINITION_HASH)
+
+
+def test_each_context_window_builds_into_its_own_field(document: dict[str, Any]) -> None:
+    """Issue #37: CONTEXT repeats 20 and 60, so a window read into another field would pass the
+    case above (the #37 review, 2026-10-13); eight distinct windows each land in the field of
+    their own name."""
+    distinct = {
+        "ema_fast": 9,
+        "ema_slow": 21,
+        "relative_volume_window": 50,
+        "adr_window": 10,
+        "atr_window": 14,
+        "return_window": 60,
+        "jump_window": 30,
+        "up_volume_window": 15,
+    }
+    built = setup_definition_from_document(
+        _with_definition_keys(document, {**GATED, "context": distinct})
+    )
+    assert built.context == ContextRule(
+        ema_fast=9,
+        ema_slow=21,
+        relative_volume_window=50,
+        adr_window=10,
+        atr_window=14,
+        return_window=60,
+        jump_window=30,
+        up_volume_window=15,
+    )
+
+
+@pytest.mark.parametrize(
+    ("keys", "schema_errors", "message"),
+    [
+        pytest.param(
+            {"market": MARKET, "context": CONTEXT},
+            ["'gates' is a dependency of 'context'"],
+            r"^context names the windows of values only canonical-output-v2 rows carry, but the "
+            r"definition has no gates key$",
+            id="without-the-gates-key",
+        ),
+        pytest.param(
+            {**GATED, "context": {k: v for k, v in CONTEXT.items() if k != "jump_window"}},
+            ["'jump_window' is a required property"],
+            r"^context has missing keys: jump_window$",
+            id="missing-key",
+        ),
+        pytest.param(
+            {**GATED, "context": {**CONTEXT, "extra": 1}},
+            ["Additional properties are not allowed ('extra' was unexpected)"],
+            r"^context has unknown keys: extra$",
+            id="unknown-key",
+        ),
+        pytest.param(
+            {**GATED, "context": {**CONTEXT, "ema_fast": 0}},
+            ["0 is less than the minimum of 1"],
+            r"^context\.ema_fast must be at least 1, not 0$",
+            id="window-zero",
+        ),
+        pytest.param(
+            {**GATED, "context": {**CONTEXT, "ema_slow": "21"}},
+            ["'21' is not of type 'integer'"],
+            r"^context\.ema_slow must be an integer",
+            id="window-as-text",
+        ),
+        pytest.param(
+            {**GATED, "context": {**CONTEXT, "ema_slow": 9}},
+            [],
+            r"^context\.ema_slow must be greater than context\.ema_fast "
+            r"\(9 is not greater than 9\)$",
+            id="equal-ema-windows",
+        ),
+    ],
+)
+def test_a_context_section_without_the_gates_key_or_malformed_is_refused_by_name(
+    document: dict[str, Any], keys: dict[str, Any], schema_errors: list[str], message: str
+) -> None:
+    """Issue #37, the refused side: the section without the gates key (the schema's
+    `dependentRequired`), a missing or unknown key, a window of 0 or written as text, each refused
+    by the schema and again by the builder naming the field. Equal EMA windows pass the schema,
+    which cannot compare two keys, and the builder refuses them as it refuses the other fast and
+    slow pairs (setups/README.md "a fast window is shorter than its slow window"): the two distance
+    names would be one. The schema messages are the ones measured under the locked jsonschema
+    4.26.0 (worklog 2026-10-13)."""
     changed = _with_definition_keys(document, keys)
     assert _schema_errors(changed) == schema_errors
     with pytest.raises(ContractError, match=message):
