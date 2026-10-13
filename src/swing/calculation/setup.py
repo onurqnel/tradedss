@@ -421,10 +421,22 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                 windows[name, key] = _window(f"{name}.{key}", raw_value)
                 canonical_section[key] = windows[name, key]
         canonical[name] = canonical_section
+    context: ContextRule | None = None
     if "context" in definition:
         raw_context = _section(definition, "context", _CONTEXT_KEYS)
         for key in _CONTEXT_KEYS:
             windows["context", key] = _window(f"context.{key}", raw_context[key])
+        context = ContextRule(
+            ema_fast=windows["context", "ema_fast"],
+            ema_slow=windows["context", "ema_slow"],
+            relative_volume_window=windows["context", "relative_volume_window"],
+            adr_window=windows["context", "adr_window"],
+            atr_window=windows["context", "atr_window"],
+            return_window=windows["context", "return_window"],
+            jump_window=windows["context", "jump_window"],
+            up_volume_window=windows["context", "up_volume_window"],
+        )
+        canonical["context"] = {key: windows["context", key] for key in _CONTEXT_KEYS}
     for section, fast, slow in _FAST_BEFORE_SLOW:
         if section == "leader" and leader_count_form:
             continue  # the count form has no SMA pair
@@ -481,19 +493,6 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                 "has no market section"
             )
         canonical["gates"] = named
-    context: ContextRule | None = None
-    if "context" in definition:
-        context = ContextRule(
-            ema_fast=windows["context", "ema_fast"],
-            ema_slow=windows["context", "ema_slow"],
-            relative_volume_window=windows["context", "relative_volume_window"],
-            adr_window=windows["context", "adr_window"],
-            atr_window=windows["context", "atr_window"],
-            return_window=windows["context", "return_window"],
-            jump_window=windows["context", "jump_window"],
-            up_volume_window=windows["context", "up_volume_window"],
-        )
-        canonical["context"] = {key: windows["context", key] for key in _CONTEXT_KEYS}
     check_context(context, gates)
     definition_hash = sha256_hex(canonical_json_bytes(canonical))
     recorded = document["definition_hash"]

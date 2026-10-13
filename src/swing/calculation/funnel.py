@@ -451,11 +451,12 @@ def evaluate_daily(
         index_id = inputs.index_instrument_id
         index_returns = () if index_id is None else series(index_id, _RETURNS)
         for record in ranked:
-            proxy = inputs.sector_proxies.get(record.sector)
+            # a ranked row's sector has a proxy: without one stage 2 is UNKNOWN
+            proxy = _known(inputs.sector_proxies.get(record.sector))
             context_of[record.instrument_id] = _row_context(
                 member_of[record.instrument_id],
-                () if proxy is None else series(proxy, _LEVELS),
-                () if proxy is None else series(proxy, _DOLLAR),
+                series(proxy, _LEVELS),
+                series(proxy, _DOLLAR),
                 index_returns,
                 closed_sessions,
                 setup.context,
@@ -1333,7 +1334,8 @@ def _row_context(
     denominator is zero; the names carry the section's windows. The stock's own values read its
     split-adjusted bars, the returns its total-return bars and the index's; the sector proxy's
     up-volume share is design 03's stage-4 formula on the proxy's bars."""
-    close = _last_close(stock.levels)
+    # a ranked row has `d`'s split-adjusted close: stage 2's trend leg reads it
+    close = _known(_last_close(stock.levels))
     values: list[ContextValue] = []
 
     def add(name: str, value: Decimal | None) -> None:
@@ -1342,16 +1344,13 @@ def _row_context(
     for length in (rule.ema_fast, rule.ema_slow):
         ema = _ema(stock.levels, length)
         # `C_d / EMA_n - 1`, the return arithmetic with its zero guard
-        add(
-            f"distance_to_ema_{length}",
-            None if ema is None or close is None else n_session_return(ema, close),
-        )
+        add(f"distance_to_ema_{length}", None if ema is None else n_session_return(ema, close))
     volume = rule.relative_volume_window
     add(f"relative_volume_{volume}", _relative_volume(stock.levels, volume))
     ranges = window(stock.levels, rule.adr_window)
     add(f"adr_pct_{rule.adr_window}", None if ranges is None else average_daily_range(ranges))
     atr = _atr(stock.levels, rule.atr_window)
-    add(f"atr_pct_{rule.atr_window}", None if atr is None or close is None else ratio(atr, close))
+    add(f"atr_pct_{rule.atr_window}", None if atr is None else ratio(atr, close))
     own = _window_return(stock.returns, rule.return_window)
     market = _window_return(index_returns, rule.return_window)
     relative = None
@@ -1361,32 +1360,27 @@ def _row_context(
     add(f"relative_return_vs_market_{rule.return_window}", relative)
     jump_name = f"largest_jump_{rule.jump_window}"
     closes = window(stock.returns, rule.jump_window + 1)
-    jump = None if closes is None else largest_return([bar.close for bar in closes])
-    # the jump's slot in the session-aligned series, whose last slot is `d`
-    position = None if jump is None else len(stock.returns) - rule.jump_window - 1 + jump[0]
-    add(jump_name, None if jump is None else jump[1])
-    values.append(
-        ContextValue(
-            f"{jump_name}_date",
-            None if position is None else sessions[position].session_date,
-            UNIT_DATE,
-        )
-    )
-    add(
-        f"{jump_name}_relative_volume_{volume}",
-        None if position is None else _relative_volume(stock.levels[: position + 1], volume),
-    )
+    found = None if closes is None else largest_return([bar.close for bar in closes])
+    jump: Decimal | None = None
+    jump_date: date | None = None
+    jump_volume: Decimal | None = None
+    if found is not None:
+        offset, jump = found
+        # the jump's slot in the session-aligned series, whose last slot is `d`
+        position = len(stock.returns) - rule.jump_window - 1 + offset
+        jump_date = sessions[position].session_date
+        jump_volume = _relative_volume(stock.levels[: position + 1], volume)
+    add(jump_name, jump)
+    values.append(ContextValue(f"{jump_name}_date", jump_date, UNIT_DATE))
+    add(f"{jump_name}_relative_volume_{volume}", jump_volume)
     direction = window(proxy_levels, rule.up_volume_window + 1)
     dollar = window(proxy_dollar, rule.up_volume_window)
-    outcome = (
-        None
-        if direction is None or dollar is None
-        else accumulation_ratio([bar.close for bar in direction], dollar_volumes(dollar))
-    )
-    add(
-        f"sector_proxy_up_volume_share_{rule.up_volume_window}",
-        None if outcome is None else outcome[2],
-    )
+    share: Decimal | None = None
+    if direction is not None and dollar is not None:
+        outcome = accumulation_ratio([bar.close for bar in direction], dollar_volumes(dollar))
+        if outcome is not None:
+            _, _, share = outcome
+    add(f"sector_proxy_up_volume_share_{rule.up_volume_window}", share)
     return tuple(values)
 
 

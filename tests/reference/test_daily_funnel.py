@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_setup_definition import CONTEXT, COUNT_FORM, GATED, MARKET, _with_definition_keys
 
 from swing.calculation.contracts import (
     ContractError,
@@ -26,7 +27,6 @@ from swing.calculation.contracts import (
     make_bar_revision,
     make_instrument,
     make_sector_membership,
-    sha256_hex,
 )
 from swing.calculation.funnel import (
     DailyInputs,
@@ -1403,18 +1403,19 @@ def count_setup() -> SetupDefinition:
     return _count_form(ema_window=50)
 
 
-def _count_form(*, ema_window: int) -> SetupDefinition:
-    """The shipped document with the leader section in the count form. The hash is recomputed
-    because it is structural, not an expected value (as the robustness tests do)."""
+def _shipped_with(keys: dict[str, Any], **document_keys: str) -> SetupDefinition:
+    """The shipped document with these definition keys (and top-level keys) set. The hash is
+    recomputed because it is structural, not an expected value (`_with_definition_keys`, as the
+    robustness tests do)."""
     document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
-    document["definition"]["leader"] = {
-        "return_window": 60,
-        "count": 3,
-        "ema_window": ema_window,
-        "tie_breaker": "instrument_id",
-    }
-    document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
-    return setup_definition_from_document(document)
+    return setup_definition_from_document(
+        _with_definition_keys({**document, **document_keys}, keys)
+    )
+
+
+def _count_form(*, ema_window: int) -> SetupDefinition:
+    """The shipped document with the leader section in the count form."""
+    return _shipped_with({"leader": {**COUNT_FORM, "ema_window": ema_window}})
 
 
 def _count_leader(
@@ -1639,34 +1640,39 @@ def _ema_bars(
         index = first + offset
         if index == skip:
             continue
-        session = EMA_SESSIONS[index]
         for basis in PriceBasis:
             close = level if flat is None else flat.get(basis, level)
-            key = make_bar_key(
-                instrument_id=instrument_id,
-                feed="hand",
-                timeframe=Timeframe.DAY,
-                interval_start=session.open_at,
-                price_basis=basis,
-            )
-            bars.append(
-                make_bar_revision(
-                    key,
-                    interval_end=session.close_at,
-                    open_text=MarketDecimalText(close),
-                    high_text=MarketDecimalText(close),
-                    low_text=MarketDecimalText(close),
-                    close_text=MarketDecimalText(close),
-                    volume_text=MarketDecimalText("1000000"),
-                    is_closed=True,
-                    quality_status=QualityStatus.OK,
-                    provider_available_at=None,
-                    received_at=session.close_at + timedelta(minutes=1),
-                    ready_at=session.close_at + timedelta(minutes=1),
-                    raw_object_hash="0" * 64,
-                )
-            )
+            bars.append(_hand_bar(instrument_id, index, basis, (close, close, close, "1000000")))
     return bars
+
+
+def _hand_bar(instrument_id: str, index: int, basis: PriceBasis, row: Sequence[str]) -> BarRevision:
+    """A closed, `ok` daily bar on the hand feed at `EMA_SESSIONS[index]` from a (high, low,
+    close, volume) row, open = close; received and ready a minute after the close."""
+    high, low, close, volume = row
+    session = EMA_SESSIONS[index]
+    key = make_bar_key(
+        instrument_id=instrument_id,
+        feed="hand",
+        timeframe=Timeframe.DAY,
+        interval_start=session.open_at,
+        price_basis=basis,
+    )
+    return make_bar_revision(
+        key,
+        interval_end=session.close_at,
+        open_text=MarketDecimalText(close),
+        high_text=MarketDecimalText(high),
+        low_text=MarketDecimalText(low),
+        close_text=MarketDecimalText(close),
+        volume_text=MarketDecimalText(volume),
+        is_closed=True,
+        quality_status=QualityStatus.OK,
+        provider_available_at=None,
+        received_at=session.close_at + timedelta(minutes=1),
+        ready_at=session.close_at + timedelta(minutes=1),
+        raw_object_hash="0" * 64,
+    )
 
 
 def _ema_inputs(*, e1_flat: Mapping[PriceBasis, str] | None = None) -> DailyInputs:
@@ -2373,14 +2379,8 @@ SETUP_VALUE_NAMES = [
 
 def _market_definition(*, gates: bool) -> SetupDefinition:
     """The shipped document plus design 07's market section (50, "17") and, when asked, the
-    `gates` key `leader_and_market` (#36); the hash is recomputed because it is structural, not
-    an expected value (as `_count_form` does)."""
-    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
-    document["definition"]["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
-    if gates:
-        document["definition"]["gates"] = "leader_and_market"
-    document["definition_hash"] = sha256_hex(canonical_json_bytes(document["definition"]))
-    return setup_definition_from_document(document)
+    `gates` key `leader_and_market` (#36)."""
+    return _shipped_with(GATED if gates else {"market": MARKET})
 
 
 @pytest.fixture(scope="module")
@@ -2907,43 +2907,51 @@ GATES_RUN = RunIdentity(
 )
 
 
-def _gates_inputs() -> DailyInputs:
+def _one_sector_inputs(stocks: Sequence[str], bars: Iterable[BarRevision]) -> DailyInputs:
+    """The stocks as common stock in sector S with proxy PX, the benchmark BM and the market
+    instruments IDX and VOL, on EMA_SESSIONS and the hand feed, with no corporate action."""
     early = datetime(2025, 1, 1, tzinfo=UTC)
     return DailyInputs(
         instruments=tuple(
             make_instrument(
                 instrument_id=name,
-                instrument_type="common_stock" if name == "L-1" else "etf",
+                instrument_type="common_stock" if name in stocks else "etf",
                 currency="USD",
                 issuer_name=None,
             )
-            for name in ("L-1", "PX", "BM")
+            for name in (*stocks, "PX", "BM")
         ),
-        sector_memberships=(
+        sector_memberships=tuple(
             make_sector_membership(
-                instrument_id="L-1",
+                instrument_id=name,
                 sector="S",
                 valid_from=early,
                 valid_to=None,
                 known_at=early,
                 source="hand",
                 mapping_version="v",
-            ),
+            )
+            for name in stocks
         ),
         sector_proxies={"S": "PX"},
         benchmark_instrument_id="BM",
         sessions=EMA_SESSIONS,
-        bars=tuple(
-            _ema_bars("L-1", ["60.00"] * 289 + ["100.00"] + ["60.00"] * 8 + ["75.00"] * 2)
-            + _ema_bars("PX", ["100.00"] * 300)
-            + _ema_bars("BM", ["100.00"] * 300)
-            + _ema_bars("IDX", ["100.00"] * 298 + ["101.00"] * 2)
-            + _ema_bars("VOL", ["16.99"] * 2)
-        ),
+        bars=tuple(bars),
         corporate_actions=(),
         feed="hand",
         index_instrument_id="IDX",
         volatility_instrument_id="VOL",
+    )
+
+
+def _gates_inputs() -> DailyInputs:
+    return _one_sector_inputs(
+        ["L-1"],
+        _ema_bars("L-1", ["60.00"] * 289 + ["100.00"] + ["60.00"] * 8 + ["75.00"] * 2)
+        + _ema_bars("PX", ["100.00"] * 300)
+        + _ema_bars("BM", ["100.00"] * 300)
+        + _ema_bars("IDX", ["100.00"] * 298 + ["101.00"] * 2)
+        + _ema_bars("VOL", ["16.99"] * 2),
     )
 
 
@@ -3253,34 +3261,19 @@ def _leader_reclaim_definition(*, context: bool = True) -> SetupDefinition:
     """Design 07's leader_reclaim built in code on the shipped document: the universe floor "0"
     over 250 sessions, the count form (60, 3, EMA50), the market section (50, "17"), the gates key,
     `max_rows` 33 and, unless `context` is False, the context section with design 07's windows (9,
-    21, 50, 20, 20, 60, 60, 20); stages 1, 3 and 4 keep v1's values as references. The hash is
-    recomputed because it is structural, not an expected value (as `_count_form` does)."""
-    document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
-    document["setup_id"] = "leader_reclaim"
-    definition = document["definition"]
-    definition["universe"].update(min_median_dollar_volume="0", min_history_sessions=250)
-    definition["leader"] = {
-        "return_window": 60,
-        "count": 3,
-        "ema_window": 50,
-        "tie_breaker": "instrument_id",
+    21, 50, 20, 20, 60, 60, 20: test_setup_definition's `CONTEXT`); stages 1, 3 and 4 keep v1's
+    values as references."""
+    shipped = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
+    universe = {**shipped["definition"]["universe"], "min_median_dollar_volume": "0"}
+    keys: dict[str, Any] = {
+        "universe": {**universe, "min_history_sessions": 250},
+        "leader": COUNT_FORM,
+        **GATED,
+        "ranking": {**shipped["definition"]["ranking"], "max_rows": 33},
     }
-    definition["market"] = {"index_ema_window": 50, "max_volatility_close": "17"}
-    definition["gates"] = "leader_and_market"
-    definition["ranking"]["max_rows"] = 33
     if context:
-        definition["context"] = {
-            "ema_fast": 9,
-            "ema_slow": 21,
-            "relative_volume_window": 50,
-            "adr_window": 20,
-            "atr_window": 20,
-            "return_window": 60,
-            "jump_window": 60,
-            "up_volume_window": 20,
-        }
-    document["definition_hash"] = sha256_hex(canonical_json_bytes(definition))
-    return setup_definition_from_document(document)
+        keys["context"] = CONTEXT
+    return _shipped_with(keys, setup_id="leader_reclaim")
 
 
 @pytest.fixture(scope="module")
@@ -3297,35 +3290,11 @@ def _context_bars(
 ) -> list[BarRevision]:
     """Closed, `ok` daily bars on the hand feed, one per (high, low, close, volume) row on each
     basis given, open = close, the last row of each basis on `d`; ready a minute after the close."""
-    bars: list[BarRevision] = []
-    for basis, series in rows.items():
-        for offset, (high, low, close, volume) in enumerate(series):
-            session = EMA_SESSIONS[CONTEXT_D + 1 - len(series) + offset]
-            key = make_bar_key(
-                instrument_id=instrument_id,
-                feed="hand",
-                timeframe=Timeframe.DAY,
-                interval_start=session.open_at,
-                price_basis=basis,
-            )
-            bars.append(
-                make_bar_revision(
-                    key,
-                    interval_end=session.close_at,
-                    open_text=MarketDecimalText(close),
-                    high_text=MarketDecimalText(high),
-                    low_text=MarketDecimalText(low),
-                    close_text=MarketDecimalText(close),
-                    volume_text=MarketDecimalText(volume),
-                    is_closed=True,
-                    quality_status=QualityStatus.OK,
-                    provider_available_at=None,
-                    received_at=session.close_at + timedelta(minutes=1),
-                    ready_at=session.close_at + timedelta(minutes=1),
-                    raw_object_hash="0" * 64,
-                )
-            )
-    return bars
+    return [
+        _hand_bar(instrument_id, CONTEXT_D + 1 - len(series) + offset, basis, row)
+        for basis, series in rows.items()
+        for offset, row in enumerate(series)
+    ]
 
 
 def _context_inputs(
@@ -3336,45 +3305,15 @@ def _context_inputs(
 ) -> DailyInputs:
     """The one-sector universe of the block comment above around `stocks`, with the default IDX
     and PX unless `index` or `proxy` gives their rows."""
-    early = datetime(2025, 1, 1, tzinfo=UTC)
     flat_index = [("100.00",) * 3 + ("1000000",)] * 249 + [("101.00",) * 3 + ("1000000",)]
     flat_proxy = [("100.00",) * 3 + ("1000000",)] * 250
-    return DailyInputs(
-        instruments=tuple(
-            make_instrument(
-                instrument_id=name,
-                instrument_type="common_stock" if name in stocks else "etf",
-                currency="USD",
-                issuer_name=None,
-            )
-            for name in (*stocks, "PX", "BM")
-        ),
-        sector_memberships=tuple(
-            make_sector_membership(
-                instrument_id=name,
-                sector="S",
-                valid_from=early,
-                valid_to=None,
-                known_at=early,
-                source="hand",
-                mapping_version="v",
-            )
-            for name in stocks
-        ),
-        sector_proxies={"S": "PX"},
-        benchmark_instrument_id="BM",
-        sessions=EMA_SESSIONS,
-        bars=tuple(
-            [bar for name, rows in stocks.items() for bar in _context_bars(name, rows)]
-            + _context_bars("PX", _every_basis(flat_proxy) if proxy is None else proxy)
-            + _context_bars("IDX", _every_basis(flat_index) if index is None else index)
-            + _ema_bars("BM", ["100.00"] * 300)
-            + _ema_bars("VOL", ["16.99"] * 2)
-        ),
-        corporate_actions=(),
-        feed="hand",
-        index_instrument_id="IDX",
-        volatility_instrument_id="VOL",
+    return _one_sector_inputs(
+        list(stocks),
+        [bar for name, rows in stocks.items() for bar in _context_bars(name, rows)]
+        + _context_bars("PX", _every_basis(flat_proxy) if proxy is None else proxy)
+        + _context_bars("IDX", _every_basis(flat_index) if index is None else index)
+        + _ema_bars("BM", ["100.00"] * 300)
+        + _ema_bars("VOL", ["16.99"] * 2),
     )
 
 
