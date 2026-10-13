@@ -27,6 +27,7 @@ from test_daily_funnel import (
     _context_inputs,
     _hand_bar,
     _leader_reclaim_definition,
+    _passing_market,
 )
 
 from swing.calculation.contracts import (
@@ -144,11 +145,10 @@ def setup() -> SetupDefinition:
     return load_setup_file(ROOT / "setups" / "base_reclaim_v1.json", schema_dir=ROOT / "schemas")
 
 
-@pytest.fixture(scope="module")
-def snapshot(setup: SetupDefinition) -> CandidateSnapshot:
+def _daily_inputs() -> DailyInputs:
     manifest = json.loads((FIXTURE_DIR / "manifest.json").read_text(encoding="utf-8"))
     sectors = manifest["fixture"]["sectors"]
-    inputs = DailyInputs(
+    return DailyInputs(
         instruments=parse_instrument_file(
             (FIXTURE_DIR / "instruments/instruments.csv").read_bytes()
         ),
@@ -162,7 +162,11 @@ def snapshot(setup: SetupDefinition) -> CandidateSnapshot:
         corporate_actions=CORPORATE_ACTIONS,
         feed=FEED,
     )
-    return evaluate_daily(inputs, setup, as_of=DAILY_AS_OF, run=RUN)
+
+
+@pytest.fixture(scope="module")
+def snapshot(setup: SetupDefinition) -> CandidateSnapshot:
+    return evaluate_daily(_daily_inputs(), setup, as_of=DAILY_AS_OF, run=RUN)
 
 
 @pytest.fixture(scope="module")
@@ -1924,3 +1928,48 @@ def test_stage_5_freezes_the_split_adjusted_low_of_d_and_a_later_correction_leav
     assert str(event.reference_levels.previous_session_low) == "49.35000000"
     assert [row.setup_instance.previous_session_low for row in snapshot.watchlist] == [None, None]
     assert [event.reference_levels for event in reclaim.events] == [None]
+
+
+def test_the_fixture_under_design_07s_setup_carries_the_levels_beside_syn_a1s_event(
+    minutes: tuple[BarRevision, ...],
+) -> None:
+    """Follow-up C1 of the #38 review: the demo fixture under design 07's definition built in code
+    (test_daily_funnel's, with #35's passing market bars) watches SYN-A1, SYN-A2 and SYN-A4; stage 6
+    on the 2026-08-28 minutes walks SYN-A1 as under v1 to the one event at 16:00Z. By hand from the
+    fixture's CSVs (the review's plain `csv` and `decimal` read): `d`'s (2026-08-27) split-adjusted
+    low is 99.20; the lowest of the 150 minute lows from 13:30Z to 16:00Z is 99.50, at 13:49Z (the
+    first half hour's low, touched at its minute 20); every minute trades 2,000 shares, so the VWAP
+    is the minutes' mean typical price, their H + L + C summing to 45,013.90 and 45,013.90 / 450 =
+    100.03088889. SYN-A2's first breakout only ends EXPIRED, and SYN-A4, without minute bars,
+    INVALID interval_missing: neither carries a value."""
+    daily = evaluate_daily(
+        _passing_market(_daily_inputs()),
+        _leader_reclaim_definition(),
+        as_of=DAILY_AS_OF,
+        run=RUN,
+    )
+    assert [row.instrument_id for row in daily.watchlist] == ["SYN-A1", "SYN-A2", "SYN-A4"]
+    stage_6 = evaluate_reclaim(_inputs(daily, minutes), as_of=RECLAIM_AS_OF, run=RUN)
+    a1, a2, a4 = (_evaluation(stage_6, name) for name in ("SYN-A1", "SYN-A2", "SYN-A4"))
+    assert _observed(a1) == [
+        ("100.40", ReclaimState.ABOVE),
+        ("100.17", ReclaimState.ABOVE),
+        ("99.70", ReclaimState.LOST),
+        ("99.83", ReclaimState.LOST),
+        ("100.50", ReclaimState.RECLAIMED),
+    ]
+    assert a1.events[0].interval_end == datetime(2026, 8, 28, 16, 0, tzinfo=UTC)
+    assert _levels(a1) == ("99.50000000", "99.20000000", "100.03088889")
+    assert (a2.state, a2.reason_code, a2.events) == (
+        ReclaimState.EXPIRED,
+        ReasonCode.SESSION_ENDED,
+        (),
+    )
+    assert (a4.state, a4.reason_code, a4.events) == (
+        ReclaimState.INVALID,
+        ReasonCode.INTERVAL_MISSING,
+        (),
+    )
+    for evaluation in (a2, a4):
+        text = canonical_json_bytes(reclaim_evaluation_document(evaluation))
+        assert b"reference_levels" not in text, evaluation.instrument_id

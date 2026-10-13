@@ -323,9 +323,11 @@ The files and what each pins (a file can appear under more than one bullet):
   VWAP missing beside the event while the row stays PASS, a corrected minute
   moving the low under the `sha256sum` hand key and one after the
   completeness instant moving nothing, and byte-identical event documents
-  under another run id; on other walks, no value without an event, and the
-  low frozen at stage 5 through `evaluate_daily` from the split-adjusted bar
-  and kept against a later correction)
+  under another run id; on other walks, no value without an event, the low
+  frozen at stage 5 through `evaluate_daily` from the split-adjusted bar and
+  kept against a later correction, and on the demo fixture under design 07's
+  setup SYN-A1's three values by hand from its CSVs, none beside SYN-A2 or
+  SYN-A4)
   and `test_replay.py` (a temporary
   raw archive of the retained inputs, the hand-hashed configuration document,
   the original evaluation's result hash against the baseline hash of
