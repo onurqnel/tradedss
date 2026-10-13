@@ -2355,3 +2355,42 @@ or leaves Deferred. No code changed.
 
 Status: decided on 2026-10-10 ([worklog entry](worklog/2026-10-10-issue-16-closed.md)); no code
 changed; #16 closed on GitHub as not planned.
+
+## The context section and block (2026-10-13, issue #37)
+
+**Decision:** in the decision round of #37 (M3-04) on 2026-10-13 the owner took the issue's three
+proposals (one AskUserQuestion round, each the recommended option). Triggers: decisions the design
+leaves open are taken (where design 07's context windows live, which session a tied largest jump
+shows, the names and shape of the per-row context block). No fixed decision changes: the
+zero-weight context of the 2026-10-07 section ("Gates and context") is implemented as decided. No
+scope enters or leaves Deferred.
+
+- **The windows (open point 1).** An optional `context` section of the hashed definition holds
+  eight integer windows: `ema_fast`, `ema_slow`, `relative_volume_window`, `adr_window`,
+  `atr_window`, `return_window`, `jump_window` and `up_volume_window` (design 07 reads them as 9,
+  21, 50, 20, 20, 60, 60 and 20; the file's values arrive with M3-09). A changed window is a new
+  `definition_hash`, so a recorded run still replays to its result, and the value names follow
+  the windows, as `ema_<n>` does since #34. The section requires the `gates` key (the schema's
+  `dependentRequired` and the builder, by name), since only `canonical-output-v2` rows carry the
+  values, and `ema_fast` must be shorter than `ema_slow`. A definition with the gates key and no
+  section keeps #36's rows without a block; `base_reclaim_v1`, its hash and `canonical-output-v1`
+  do not move.
+- **The tie (open point 2).** The largest one-session return is chosen on its eight-decimal
+  contract value (decimal-v1), and a tie shows the later session: the jump a later pivot forms
+  after.
+- **The block (open point 3).** Each displayed row under the section carries `context`: one flat
+  entry per value, `{"value", "unit", "missing"}`, the value eight-decimal text with unit `ratio`
+  or null, `missing` empty beside a known value and the entry's own name beside a null, never 0.
+  The names: `distance_to_ema_<n>` for both EMA windows, `relative_volume_<n>`, `adr_pct_<n>`,
+  `atr_pct_<n>`, `relative_return_vs_market_<n>`, `largest_jump_<n>`, `largest_jump_<n>_date` (ISO
+  text with unit `date`, the block's one non-numeric entry), `largest_jump_<n>_relative_volume_<m>`
+  and `sector_proxy_up_volume_share_<n>`; none says "money flow" or names an institution.
+- **Computation.** After the ranking, for the displayed rows only: the distances, RVOL, ADR%, ATR%
+  and the jump day's RVOL from the row's split-adjusted bars; the return against the index and the
+  jump from its total-return bars and the run's market index's; the up-volume share from its
+  sector proxy's split-adjusted and raw bars (design 03's stage-4 formula). Each is quantized once,
+  and null when a window is short or has a gap or a denominator is zero. Nothing reads a value
+  back: no status, reason, stage value, rank, `beyond_limit` entry or frozen setup value. No
+  migration: the values live in the stored canonical document.
+
+Status: implemented on 2026-10-13 ([worklog entry](worklog/2026-10-13-issue-37-context-values.md)).

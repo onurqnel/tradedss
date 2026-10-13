@@ -269,11 +269,11 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   once per run on `d` at stage 5, a missing value making every stock UNKNOWN and a known failure
   winning (in code since M3-02 as the setup's optional market section, which the file names
   with M3-09); everything else zero-weight context, never filtering or ranking (in code since
-  M3-03 as the `gates` key), computed in code where a definition exists and never frozen (M3-04,
-  M3-05). The 30-minute reclaim, the base-low invalidation and the split
-  and next-session checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the
-  trader ([10-10][fu]). **Open:** Brent stays context until a series is defined; design 07 lists
-  the rest.
+  M3-03 as the `gates` key), computed in code where a definition exists and never frozen (in code
+  since M3-04 as the optional context section, [10-13][cx]; M3-05). The 30-minute reclaim, the
+  base-low invalidation and the split and next-session checks stay as in v1; the market cap needs
+  no gate, and "2 kez" is left to the trader ([10-10][fu]). **Open:** Brent stays context until a
+  series is defined; design 07 lists the rest.
 
 ## Stage 6, sessions and calendar
 
@@ -364,8 +364,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   are a separate zero-weight section, shown only with the display right and when ready at `as_of`.
   One fixed sentence per reason code, never "money flow" or an institution's name. The version is
   `report-v2` ([#7][c7]).
-- **Pending (M3-04, M3-05, M3-08):** context values, stop reference levels and the report for
-  `canonical-output-v2` results.
+- **Pending (M3-05, M3-08):** stop reference levels and the report for `canonical-output-v2`
+  results, whose rows carry a context block under the context section since M3-04 ([10-13][cx]).
 
 ## HTTP API
 
@@ -447,3 +447,4 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [cv]: architecture-decisions.md#current-decisions-view-2026-10-09
 [w28]: architecture-decisions.md#closed_intervals-takes-a-sessionwindow-only-test-only-aggregation-helpers-removed-2026-10-09-issue-28
 [fu]: architecture-decisions.md#fuats-follow-up-answers-and-16-closed-2026-10-10
+[cx]: architecture-decisions.md#the-context-section-and-block-2026-10-13-issue-37
