@@ -2394,3 +2394,35 @@ scope enters or leaves Deferred.
   migration: the values live in the stored canonical document.
 
 Status: implemented on 2026-10-13 ([worklog entry](worklog/2026-10-13-issue-37-context-values.md)).
+
+## The reference levels beside each v2 event (2026-10-13, issue #38)
+
+**Decision:** in the decision round of #38 (M3-05) on 2026-10-13 the owner took the issue's proposal
+for its one open point and chose this dated section over the issue's default of none (one
+AskUserQuestion round, each the recommended option). Trigger: a decision the design leaves open is
+taken (the names and placement of "the values beside each event" of design 07 "Output and data
+contracts"). No fixed decision changes: the two stop reference levels of the 2026-10-07 section, as
+the 2026-10-10 section amended its wording, and design 07's session VWAP are implemented as decided.
+No scope enters or leaves Deferred.
+
+- **The object (open point 1).** A `canonical-output-v2` event document carries one object,
+  `reference_levels`, beside its fields: `session_low_to_signal`, the lowest raw minute low from the
+  session open through the triggering interval; `previous_session_low`, `d`'s split-adjusted low
+  frozen at stage 5; `session_vwap_to_signal`, `Σ((H+L+C)/3 × V) / Σ V` over the same minutes; each
+  eight-decimal text, and `missing`, empty beside a known VWAP and `["session_vwap_to_signal"]`
+  beside a null one, when no share traded, never 0. The object's name is the agent's; the issue
+  named its three values only. The row's `missing` stays empty for a RECLAIMED PASS (migration
+  0005). An event without a frozen low writes no such key, so `canonical-output-v1` and
+  `BASELINE_RESULT_HASH` `aafd5feb…eaca5` do not move; the fixture event key `1aa36508…4a59` does
+  not either, because the values stay outside the idempotency key.
+- **Computation.** Under the gates key a stage-5 PASS freezes `d`'s split-adjusted low, quantized
+  once, on the setup instance (`previous_session_low`); its presence switches the stage-6 values
+  on, so `evaluate_reclaim` keeps its signature. At the trigger the walk reads the minutes its
+  30-minute bars were built from, the row's one selection at the earlier of the cutoff and the
+  completeness instant, so from that instant on a later cutoff cannot move them; the low and the
+  VWAP are each quantized once, a zero `Σ V` leaves the VWAP null, and the values ride on the event
+  (`SignalEvent.reference_levels`) outside its idempotency key. A row that ends without an event
+  carries none, and nothing reads them back. No migration and no column: the values live in the
+  stored canonical document.
+
+Status: implemented on 2026-10-13 ([worklog entry](worklog/2026-10-13-issue-38-reference-levels.md)).

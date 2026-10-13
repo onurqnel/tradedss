@@ -270,10 +270,10 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   winning (in code since M3-02 as the setup's optional market section, which the file names
   with M3-09); everything else zero-weight context, never filtering or ranking (in code since
   M3-03 as the `gates` key), computed in code where a definition exists and never frozen (in code
-  since M3-04 as the optional context section, [10-13][cx]; M3-05). The 30-minute reclaim, the
-  base-low invalidation and the split and next-session checks stay as in v1; the market cap needs
-  no gate, and "2 kez" is left to the trader ([10-10][fu]). **Open:** Brent stays context until a
-  series is defined; design 07 lists the rest.
+  since M3-04 as the optional context section, [10-13][cx], and beside each event since M3-05,
+  [10-13][rl]). The 30-minute reclaim, the base-low invalidation and the split and next-session
+  checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the trader
+  ([10-10][fu]). **Open:** Brent stays context until a series is defined; design 07 lists the rest.
 
 ## Stage 6, sessions and calendar
 
@@ -310,8 +310,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 - **Data-quality failures** ([#6][a6]): design 03's trigger list, design 06 criterion 4, a holiday
   and a wrong session or zone, each mapped to a test.
 - **No exits** ([10-10][fu]): no entry, stop, exit or P&L is simulated; exits and stops stay manual.
-- **Pending (M3-05):** two stop reference levels shown beside each `leader_reclaim` event: the
-  lowest minute low through the trigger and `d`'s low.
+- **Reference levels** ([10-13][rl]): beside each `leader_reclaim` event, the lowest raw minute low
+  through the trigger, `d`'s low frozen at stage 5 and those minutes' VWAP, null without volume.
 
 ## Replay and verify
 
@@ -364,8 +364,7 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   are a separate zero-weight section, shown only with the display right and when ready at `as_of`.
   One fixed sentence per reason code, never "money flow" or an institution's name. The version is
   `report-v2` ([#7][c7]).
-- **Pending (M3-05, M3-08):** stop reference levels and the report for `canonical-output-v2`
-  results, whose rows carry a context block under the context section since M3-04 ([10-13][cx]).
+- **Pending (M3-08):** the report of `canonical-output-v2` results ([10-13][cx], [10-13][rl]).
 
 ## HTTP API
 
@@ -448,3 +447,4 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [w28]: architecture-decisions.md#closed_intervals-takes-a-sessionwindow-only-test-only-aggregation-helpers-removed-2026-10-09-issue-28
 [fu]: architecture-decisions.md#fuats-follow-up-answers-and-16-closed-2026-10-10
 [cx]: architecture-decisions.md#the-context-section-and-block-2026-10-13-issue-37
+[rl]: architecture-decisions.md#the-reference-levels-beside-each-v2-event-2026-10-13-issue-38
