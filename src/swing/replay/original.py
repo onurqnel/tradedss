@@ -53,6 +53,7 @@ from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
     EvaluationResult,
+    IndexMembership,
     InputKind,
     Instrument,
     ReclaimInputs,
@@ -65,6 +66,7 @@ from swing.ingestion.market_data import (
     BarFileError,
     parse_bar_file,
     parse_corporate_actions_file,
+    parse_index_membership_file,
     parse_instrument_file,
     parse_sector_membership_file,
 )
@@ -196,6 +198,8 @@ def resolve_recorded_inputs(
 
     instruments: list[Instrument] = []
     memberships: list[SectorMembership] = []
+    # None until the record lists the kind: no index-membership source, never an empty one (#40)
+    index_memberships: list[IndexMembership] | None = None
     bars: list[BarRevision] = []
     for item in record.dataset_manifest.inputs:
         data = payloads[(item.input_kind, item.input_ref, item.content_hash)]
@@ -205,6 +209,10 @@ def resolve_recorded_inputs(
                     instruments.extend(parse_instrument_file(data))
                 case InputKind.SECTOR_MEMBERSHIP_FILE:
                     memberships.extend(parse_sector_membership_file(data))
+                case InputKind.INDEX_MEMBERSHIP_FILE:
+                    if index_memberships is None:
+                        index_memberships = []
+                    index_memberships.extend(parse_index_membership_file(data))
                 case InputKind.BAR_FILE:
                     bars.extend(
                         parse_bar_file(
@@ -259,6 +267,7 @@ def resolve_recorded_inputs(
         feed=configuration.feed,
         index_instrument_id=configuration.index_instrument_id,
         volatility_instrument_id=configuration.volatility_instrument_id,
+        index_memberships=None if index_memberships is None else tuple(index_memberships),
     )
     return RecordedInputs(daily=daily, resolved_inputs=len(payloads))
 

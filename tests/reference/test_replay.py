@@ -37,7 +37,7 @@ from typing import Any
 import pytest
 from conftest import CODE_REVISION, EMPTY_SHA256, fixed_run_context
 from golden_master import BASELINE_RESULT_HASH
-from test_daily_funnel import _market_values, _switch_definition
+from test_daily_funnel import _market_values, _shipped_with, _switch_definition
 
 import swing.calculation.aggregation
 import swing.calculation.reclaim
@@ -67,6 +67,7 @@ from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
     DatasetManifest,
     DatasetManifestInput,
+    FunnelEvaluation,
     PriceBasis,
     RunMode,
     Timeframe,
@@ -1249,6 +1250,118 @@ def test_a_leader_reclaim_run_replays_reproduced_under_another_run_id(
                 status_pair = (evaluation.status, evaluation.reason_code)
                 failed = (StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
                 assert status_pair == failed, instrument_id
+
+
+# --- a dated index-membership input replayed (#40) --------------------------------------------
+
+# Issue #40 case 8's membership file, by hand in the kind's fixture-csv-v1 columns: the ten SYN-A
+# stocks bound to IDX-NDX from 2025-01-01, open, known since then; SYN-B1 and SYN-B2 are listed
+# in no binding.
+INDEX_MEMBERSHIP_REF = "instruments/index_membership.csv"
+
+
+def _index_membership_file(numbers: range = range(1, 11)) -> bytes:
+    rows = "".join(
+        f"SYN-A{n},IDX-NDX,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,hand\n" for n in numbers
+    )
+    return ("instrument_id,index_id,valid_from,valid_to,known_at,source\n" + rows).encode()
+
+
+def _indexed_definition() -> SetupDefinition:
+    """The shipped document plus `universe.index_ids` ["IDX-NDX"] (#40), through
+    `test_daily_funnel._shipped_with`."""
+    universe = json.loads(SETUP_FILE.read_text(encoding="utf-8"))["definition"]["universe"]
+    return _shipped_with({"universe": {**universe, "index_ids": ["IDX-NDX"]}})
+
+
+def _universe(result: EvaluationResult) -> dict[str, FunnelEvaluation]:
+    return {e.instrument_id: e for e in result.snapshot.evaluations if e.stage is Stage.UNIVERSE}
+
+
+def test_an_index_membership_file_replays_and_a_dataset_without_one_has_no_source(
+    archive: RawArchive, dataset: DatasetManifest
+) -> None:
+    """Issue #40 case 8: the demo dataset plus the membership file, started through the record
+    seam under the shipped setup plus the universe key, resolves the file into its ten bindings,
+    evaluates (SYN-A2 a member, SYN-B2 in no binding FAILs the universe on the membership, checked
+    right after its type) and replays `reproduced` under another run id with the same hash. The
+    demo dataset itself, with no such input, resolves to no source (None, never an empty tuple),
+    so SYN-A2 is UNKNOWN naming only the membership, and no stock FAILs on it."""
+    indexed = _indexed_definition()
+    data = _index_membership_file()
+    archive.store(data)  # content-addressed: the shared archive gains one object
+    listed = _with_inputs(
+        dataset,
+        make_dataset_manifest_input(
+            input_kind="index_membership_file",
+            input_ref=INDEX_MEMBERSHIP_REF,
+            content_hash=hashlib.sha256(data).hexdigest(),
+        ),
+    )
+    draft = _start(listed, setup_definition_hash=indexed.definition_hash)
+    inputs = resolve_recorded_inputs(draft, read_object=archive.read)
+    assert inputs.resolved_inputs == len(listed.inputs) + 2 == 61
+    assert inputs.daily.index_memberships is not None
+    assert [m.instrument_id for m in inputs.daily.index_memberships] == [
+        f"SYN-A{n}" for n in range(1, 11)
+    ]
+    run = _run("run-original", STARTED_AT, listed.manifest_hash)
+    result = evaluate_recorded_inputs(inputs, draft, setup=indexed, run=run)
+    universe = _universe(result)
+    assert (universe["SYN-A2"].status, universe["SYN-A2"].reason_code) == (StageStatus.PASS, None)
+    assert (universe["SYN-B2"].status, universe["SYN-B2"].reason_code) == (
+        StageStatus.FAIL,
+        ReasonCode.UNIVERSE_NOT_INDEX_MEMBER,
+    )
+    record = _attach(draft, result, indexed).record
+    outcome = _replay(record, archive, indexed, run=_replay_run(listed.manifest_hash))
+    assert outcome.status is ReplayStatus.REPRODUCED and outcome.problems == ()
+    assert outcome.result_hash == record.result_hash == canonical_result_hash(result)
+
+    bare = _start(dataset, setup_definition_hash=indexed.definition_hash)
+    bare_inputs = resolve_recorded_inputs(bare, read_object=archive.read)
+    assert bare_inputs.daily.index_memberships is None
+    bare_result = evaluate_recorded_inputs(
+        bare_inputs, bare, setup=indexed, run=_run("run-original", STARTED_AT)
+    )
+    syn_a2 = _universe(bare_result)["SYN-A2"]
+    assert (syn_a2.status, syn_a2.reason_code, syn_a2.missing) == (
+        StageStatus.UNKNOWN,
+        ReasonCode.INDEX_MEMBERSHIP_UNKNOWN,
+        ("index_membership",),
+    )
+    assert ReasonCode.UNIVERSE_NOT_INDEX_MEMBER not in {
+        e.reason_code for e in bare_result.snapshot.evaluations
+    }
+
+
+def test_two_index_membership_files_of_one_record_are_both_resolved(
+    archive: RawArchive, dataset: DatasetManifest
+) -> None:
+    """Owner decision 3 of 2026-10-14: bindings come "from one source or several", so a record
+    listing two membership files resolves the rows of both, SYN-A1 to SYN-A5 from one and SYN-A6
+    to SYN-A10 from the other, never only the last file's."""
+    indexed = _indexed_definition()
+    files = {
+        "instruments/index_membership_a.csv": _index_membership_file(range(1, 6)),
+        "instruments/index_membership_b.csv": _index_membership_file(range(6, 11)),
+    }
+    extra = []
+    for ref, data in files.items():
+        archive.store(data)
+        extra.append(
+            make_dataset_manifest_input(
+                input_kind="index_membership_file",
+                input_ref=ref,
+                content_hash=hashlib.sha256(data).hexdigest(),
+            )
+        )
+    draft = _start(_with_inputs(dataset, *extra), setup_definition_hash=indexed.definition_hash)
+    inputs = resolve_recorded_inputs(draft, read_object=archive.read)
+    assert inputs.daily.index_memberships is not None
+    assert sorted(m.instrument_id for m in inputs.daily.index_memberships) == sorted(
+        f"SYN-A{n}" for n in range(1, 11)
+    )
 
 
 # --- the replay command through the fixed run context (#32) ----------------------------------

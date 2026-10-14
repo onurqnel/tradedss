@@ -63,6 +63,9 @@ MARKET_GATE_CHECKSUM = "0a62550a34a25da76866d39f3a9a9967c9e4dd91a14d9ae13cf7bb3c
 NULLABLE_WATCHLIST_VALUES_CHECKSUM = (
     "e8010cf14c665dc7e1e6c6d4bf21d29a3f2c89e34debb7d2900a332757bd99ea"
 )
+# `sha256sum migrations/0011_index_membership.sql`, worklog 2026-10-14 (issue #40): taken once the
+# SQL was final, in the same change as the file.
+INDEX_MEMBERSHIP_CHECKSUM = "03b2704b0719143d3b5b4eb1e10792e5a87a47bf8054752c3bd311ddda8171d9"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -74,6 +77,7 @@ REPOSITORY_MIGRATIONS = [
     (8, "trend_close_not_above_ema", TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM),
     (9, "market_gate", MARKET_GATE_CHECKSUM),
     (10, "nullable_watchlist_values", NULLABLE_WATCHLIST_VALUES_CHECKSUM),
+    (11, "index_membership", INDEX_MEMBERSHIP_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`
@@ -119,6 +123,9 @@ RUN_RESULTS_TABLES = {
     "watchlist_row",
     "reclaim_evaluation",
 }
+
+# migrations/0011_index_membership.sql (issue #40): the dated index bindings.
+INDEX_MEMBERSHIP_TABLES = {"index_membership"}
 
 
 def _without_comments_and_literals(sql: str) -> str:
@@ -286,7 +293,11 @@ def test_upgrade_creates_the_core_tables(db_connection: Connection[tuple[Any, ..
         (version, name, "applied") for version, name, _ in REPOSITORY_MIGRATIONS
     ]
     assert _tables(db_connection) == (
-        CORE_TABLES | INGESTION_TEXT_TABLES | RUN_RESULTS_TABLES | {"schema_migration"}
+        CORE_TABLES
+        | INGESTION_TEXT_TABLES
+        | RUN_RESULTS_TABLES
+        | INDEX_MEMBERSHIP_TABLES
+        | {"schema_migration"}
     )
     assert _applied(db_connection) == REPOSITORY_MIGRATIONS
 

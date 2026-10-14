@@ -87,6 +87,7 @@ class InputKind(StrEnum):
     INSTRUMENT_FILE = "instrument_file"
     IDENTIFIER_HISTORY_FILE = "identifier_history_file"
     SECTOR_MEMBERSHIP_FILE = "sector_membership_file"
+    INDEX_MEMBERSHIP_FILE = "index_membership_file"
     BAR_FILE = "bar_file"
     NOTE = "note"
     CLAIM = "claim"
@@ -136,6 +137,20 @@ class SectorMembership:
     known_at: datetime
     source: str
     mapping_version: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class IndexMembership:
+    """A dated index binding (#40, design 07 "Universe"); `known_at` is when it was learned and
+    the source names the list, so no mapping version is carried."""
+
+    instrument_id: str
+    index_id: str
+    valid_from: datetime
+    valid_to: datetime | None
+    known_at: datetime
+    source: str
 
 
 @final

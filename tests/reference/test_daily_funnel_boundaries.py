@@ -22,6 +22,7 @@ control), and the quotients 12/97.5 and 6/103.5 are rounded half-even at the eig
 """
 
 import functools
+import itertools
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -32,8 +33,10 @@ import pytest
 
 from swing.calculation.contracts import (
     ContractError,
+    canonical_json_bytes,
     make_bar_key,
     make_bar_revision,
+    make_index_membership,
     make_instrument,
     make_sector_membership,
 )
@@ -41,6 +44,7 @@ from swing.calculation.funnel import (
     DailyInputs,
     RunIdentity,
     SectorValues,
+    candidate_snapshot_document,
     evaluate_daily,
     evaluate_sectors,
 )
@@ -53,6 +57,7 @@ from swing.calculation.types import (
     CandidateSnapshot,
     CorporateActionRevision,
     FunnelEvaluation,
+    IndexMembership,
     PriceBasis,
     QualityStatus,
     SectorEvaluation,
@@ -884,3 +889,377 @@ def test_stage_5_reports_prior_and_corporate_action_unknowns_before_the_next_ses
     assert _outcome(stage_five) == (StageStatus.UNKNOWN, reason)
     assert set(stage_five.missing) == missing
     assert result.watchlist == ()
+
+
+# --- the dated index membership (issue #40) -----------------------------------------------
+# Design 07 "Universe": under the setup's `universe.index_ids` a stock is a universe member only
+# while it holds a binding to a named index valid and known at the cutoff (the sector-membership
+# predicate: known_at <= as_of and valid_from <= as_of < valid_to); a run with no membership
+# source at all leaves it UNKNOWN, a known universe failure winning (ADR 2026-10-07 "Universe").
+# The definition is base_reclaim_v1's plus the key naming the test index IDX-NDX, built in code;
+# the default binding is S5-PIVOT's to IDX-NDX from 2026-01-01, open, known since 2025-01-01.
+# The check comes right after the instrument type (owner decision 1 of 2026-10-14), and of the
+# rows of one binding (instrument, index, valid_from, source) known at the cutoff only the one
+# learned last counts (decision 3).
+
+INDEX_ID = "IDX-NDX"
+EXIT = datetime(2026, 7, 1, tzinfo=UTC)  # the end a later row gives the default binding
+LEARNED = datetime(2026, 7, 20, tzinfo=UTC)  # when that later row is learned, before AS_OF
+MEMBER = (StageStatus.PASS, None)
+NOT_MEMBER = (StageStatus.FAIL, ReasonCode.UNIVERSE_NOT_INDEX_MEMBER)
+
+
+def _binding(
+    *,
+    index_id: str = INDEX_ID,
+    valid_from: datetime = JANUARY_FIRST,
+    valid_to: datetime | None = None,
+    known_at: datetime = EARLY,
+    source: str = "hand",
+) -> IndexMembership:
+    return make_index_membership(
+        instrument_id="S5-PIVOT",
+        index_id=index_id,
+        valid_from=valid_from,
+        valid_to=valid_to,
+        known_at=known_at,
+        source=source,
+    )
+
+
+def _with_index_source(
+    index_memberships: tuple[IndexMembership, ...] | None,
+    instrument_ids: Sequence[str] = ("BM", "PX", "S5-PIVOT"),
+) -> DailyInputs:
+    """The given instruments, S5-PIVOT in sector S (proxy PX), under the index source given."""
+    return replace(
+        _inputs(instrument_ids, (_membership("S5-PIVOT", "S"),), {"S": "PX"}),
+        index_memberships=index_memberships,
+    )
+
+
+@pytest.fixture(scope="module")
+def indexed(setup: SetupDefinition) -> SetupDefinition:
+    return replace(setup, universe=replace(setup.universe, index_ids=(INDEX_ID,)))
+
+
+def _universe_at(
+    setup: SetupDefinition,
+    index_memberships: tuple[IndexMembership, ...] | None,
+    as_of: datetime = AS_OF,
+) -> FunnelEvaluation:
+    result = evaluate_daily(_with_index_source(index_memberships), setup, as_of=as_of, run=RUN)
+    return _evaluation(result, Stage.UNIVERSE, "S5-PIVOT")
+
+
+@pytest.mark.parametrize(
+    ("binding", "outcome"),
+    [
+        # known_at <= as_of: a binding learned at the instant as_of is known at it; one learned a
+        # microsecond later counts as none, so the stock FAILs (a sector binding not yet known
+        # leaves stage 1 UNKNOWN instead, the sector test above)
+        pytest.param(_binding(known_at=AS_OF), MEMBER, id="known-at-as_of"),
+        pytest.param(_binding(known_at=AS_OF + MICROSECOND), NOT_MEMBER, id="known-after-as_of"),
+        # valid_from <= as_of: valid from the instant as_of is valid at it
+        pytest.param(_binding(valid_from=AS_OF), MEMBER, id="valid-from-as_of"),
+        pytest.param(
+            _binding(valid_from=AS_OF + MICROSECOND), NOT_MEMBER, id="valid-from-after-as_of"
+        ),
+        # as_of < valid_to: at the instant valid_to the binding has ended (#20, for sectors)
+        pytest.param(_binding(valid_to=AS_OF), NOT_MEMBER, id="valid-to-as_of"),
+        pytest.param(_binding(valid_to=AS_OF + MICROSECOND), MEMBER, id="valid-to-after-as_of"),
+    ],
+)
+def test_the_index_membership_predicate_at_the_cutoff(
+    indexed: SetupDefinition,
+    binding: IndexMembership,
+    outcome: tuple[StageStatus, ReasonCode | None],
+) -> None:
+    # Issue #40 case 1. S5-PIVOT passes every other universe check (200 sessions, raw close
+    # 97 >= 5, and a median dollar volume of 96 x 800,000 = 76,800,000 >= 20,000,000: of the
+    # twenty close x volume values of index 180..199, five lie below it and eight above), so its
+    # universe status is the predicate's; nothing is missing either way.
+    universe = _universe_at(indexed, (binding,))
+    assert _outcome(universe) == outcome
+    assert universe.missing == ()
+
+
+def test_a_successor_binding_starting_at_as_of_keeps_the_stock_a_member(
+    indexed: SetupDefinition,
+) -> None:
+    # Issue #40 case 1, as #20's V2 for sectors: a binding ending at T and its successor starting
+    # at T are two bindings (two valid_from), one valid on each side of T.
+    rows = (_binding(valid_to=AS_OF), _binding(valid_from=AS_OF))
+    for as_of in (AS_OF, AS_OF - MICROSECOND):
+        assert _outcome(_universe_at(indexed, rows, as_of)) == MEMBER, as_of
+
+
+def test_only_a_binding_to_a_named_index_counts_and_several_are_no_ambiguity(
+    indexed: SetupDefinition,
+) -> None:
+    # Issue #40 case 2: a binding to an index the key does not name is none; two bindings to
+    # IDX-NDX from two sources, both valid at T, are two lists agreeing, not an ambiguity (a
+    # sector needs a single binding).
+    assert _outcome(_universe_at(indexed, (_binding(index_id="IDX-OTHER"),))) == NOT_MEMBER
+    two_sources = (_binding(), _binding(source="other"))
+    assert _outcome(_universe_at(indexed, two_sources)) == MEMBER
+
+
+def test_no_membership_source_is_unknown_and_an_empty_one_fails(indexed: SetupDefinition) -> None:
+    # Issue #40 case 3. No source at all (None): S5-PIVOT is UNKNOWN naming exactly the
+    # membership, reaches no stage and no row; the report reads an instrument whose last
+    # evaluation is a universe UNKNOWN as undecided, so its headline reads insufficient data
+    # (reporting/model.py `_outcome`, unchanged; HAND-B of test_reporting's headline test). A
+    # source listing none (the empty tuple): every universe evaluation is decided, S5-PIVOT FAILs.
+    none = evaluate_daily(_with_index_source(None), indexed, as_of=AS_OF, run=RUN)
+    universe = _evaluation(none, Stage.UNIVERSE, "S5-PIVOT")
+    assert _outcome(universe) == (StageStatus.UNKNOWN, ReasonCode.INDEX_MEMBERSHIP_UNKNOWN)
+    assert universe.missing == ("index_membership",)
+    assert [e.stage for e in none.evaluations if e.instrument_id == "S5-PIVOT"] == [Stage.UNIVERSE]
+    assert none.watchlist == ()
+    empty = evaluate_daily(_with_index_source(()), indexed, as_of=AS_OF, run=RUN)
+    assert _outcome(_evaluation(empty, Stage.UNIVERSE, "S5-PIVOT")) == NOT_MEMBER
+    assert {(e.stage, e.instrument_id, e.status) for e in empty.evaluations} == {
+        (Stage.UNIVERSE, name, StageStatus.FAIL) for name in ("BM", "PX", "S5-PIVOT")
+    }
+
+
+def test_a_known_universe_failure_wins_over_a_missing_membership_source(
+    indexed: SetupDefinition,
+) -> None:
+    # Issue #40 case 4. U-BOTH closes 4.00 on 1,000,000 shares: raw close 4.00 < 5 fails and the
+    # median dollar volume 4.00 x 1,000,000 = 4,000,000 is recorded; with no membership source
+    # the known failure is reported and `missing` names the membership. The benchmark BM is an
+    # etf outside `instrument_types` and reports its type with no source and with an empty one.
+    none = evaluate_daily(
+        _with_index_source(None, ("BM", "PX", "U-BOTH")), indexed, as_of=AS_OF, run=RUN
+    )
+    universe = _evaluation(none, Stage.UNIVERSE, "U-BOTH")
+    assert _value(universe, "raw_close") == "4.00000000"
+    assert _value(universe, "median_dollar_volume_20") == "4000000.00000000"
+    assert _outcome(universe) == (StageStatus.FAIL, ReasonCode.UNIVERSE_PRICE_BELOW_MIN)
+    assert universe.missing == ("index_membership",)
+    for source in (None, ()):
+        result = evaluate_daily(
+            _with_index_source(source, ("BM", "PX", "U-BOTH")), indexed, as_of=AS_OF, run=RUN
+        )
+        assert _outcome(_evaluation(result, Stage.UNIVERSE, "BM")) == (
+            StageStatus.FAIL,
+            ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED,
+        ), source
+
+
+def test_the_membership_is_checked_right_after_the_instrument_type(
+    indexed: SetupDefinition,
+) -> None:
+    # Owner decision 1 of 2026-10-14: the failing checks in the order type, membership, price,
+    # dollar volume, history; the unknown ones membership before bars_missing. U-BOTH, a
+    # non-member under an empty source whose price fails too, reports the membership. S5-PIVOT
+    # without its raw bar of index 190 has 199 sessions on all three bases (the minimum is set
+    # to 199 here) and no 20-session median dollar volume: with no source it is UNKNOWN on the
+    # membership, naming both; as a member it is UNKNOWN bars_missing as before.
+    empty = evaluate_daily(
+        _with_index_source((), ("BM", "PX", "U-BOTH")), indexed, as_of=AS_OF, run=RUN
+    )
+    assert _outcome(_evaluation(empty, Stage.UNIVERSE, "U-BOTH")) == NOT_MEMBER
+    shorter = replace(indexed, universe=replace(indexed.universe, min_history_sessions=199))
+    for source, reason, missing in (
+        (
+            None,
+            ReasonCode.INDEX_MEMBERSHIP_UNKNOWN,
+            {"index_membership", "median_dollar_volume_20"},
+        ),
+        ((_binding(),), ReasonCode.BARS_MISSING, {"median_dollar_volume_20"}),
+    ):
+        inputs = _with_index_source(source)
+        gap = replace(
+            inputs,
+            bars=tuple(
+                bar
+                for bar in inputs.bars
+                if not (
+                    bar.key.instrument_id == "S5-PIVOT"
+                    and bar.key.price_basis is PriceBasis.RAW
+                    and bar.key.interval_start == SESSIONS[190].open_at
+                )
+            ),
+        )
+        result = evaluate_daily(gap, shorter, as_of=AS_OF, run=RUN)
+        universe = _evaluation(result, Stage.UNIVERSE, "S5-PIVOT")
+        assert _value(universe, "history_sessions") == "199.00000000"
+        assert _outcome(universe) == (StageStatus.UNKNOWN, reason)
+        assert set(universe.missing) == missing
+
+
+def test_a_non_member_is_in_no_sector_and_a_member_passes_stage_1_as_before(
+    indexed: SetupDefinition,
+) -> None:
+    # Issue #40 case 5: a stock failing the check is outside every sector population (ADR
+    # "Universe gate and gap rule"): no stage 1-5 evaluation, and sector S counts no member. With
+    # its index binding beside its sector binding it passes stage 1 as today, sector S at RS20
+    # 0.01696353 with 1 member, and the stages up to the frozen setup (the pivot-distance test).
+    outside = evaluate_daily(_with_index_source(()), indexed, as_of=AS_OF, run=RUN)
+    assert [e.stage for e in outside.evaluations if e.instrument_id == "S5-PIVOT"] == [
+        Stage.UNIVERSE
+    ]
+    assert _sector(outside, "S").member_count == 0
+    inside = evaluate_daily(_with_index_source((_binding(),)), indexed, as_of=AS_OF, run=RUN)
+    sector = _sector(inside, "S")
+    assert sector.member_count == 1
+    assert sector.relative_strength is not None
+    assert canonical_numeric_text(sector.relative_strength) == "0.01696353"
+    assert _outcome(_evaluation(inside, Stage.SECTOR, "S5-PIVOT")) == (StageStatus.PASS, None)
+    assert [row.instrument_id for row in inside.watchlist] == ["S5-PIVOT"]
+
+
+def test_the_gate_records_no_value_or_threshold_of_its_own(
+    setup: SetupDefinition, indexed: SetupDefinition
+) -> None:
+    # Owner decision 2 of 2026-10-14 (open point 4): the index id is text the definition hash
+    # pins, and the reason code and the missing name carry the outcome, so a member's universe
+    # evaluation holds the values and thresholds it holds without the key. By hand, both hold
+    # S5-PIVOT's raw close 97, its median dollar volume 96 x 800,000 = 76,800,000 (the predicate
+    # test's comment) and its 200 sessions, against the shipped 5, 20,000,000 and 200.
+    assert indexed.universe.thresholds() == setup.universe.thresholds()
+    plain = _universe_at(setup, None)
+    gated = _universe_at(indexed, (_binding(),))
+    for evaluation in (plain, gated):
+        assert evaluation.status is StageStatus.PASS
+        assert {v.feature_name: canonical_numeric_text(v.value) for v in evaluation.values} == {
+            "raw_close": "97.00000000",
+            "median_dollar_volume_20": "76800000.00000000",
+            "history_sessions": "200.00000000",
+        }
+        assert {t.name: canonical_numeric_text(t.value) for t in evaluation.thresholds} == {
+            "min_raw_close": "5.00000000",
+            "min_median_dollar_volume": "20000000.00000000",
+            "min_history_sessions": "200.00000000",
+        }
+    assert (gated.status, gated.values, gated.thresholds) == (
+        plain.status,
+        plain.values,
+        plain.thresholds,
+    )
+
+
+def test_without_the_key_a_membership_source_changes_no_byte(setup: SetupDefinition) -> None:
+    # Issue #40 case 10: base_reclaim_v1 names no index, so the gate does not exist and the
+    # canonical document is one with no source, an empty one and one listing bindings.
+    documents = {
+        canonical_json_bytes(
+            candidate_snapshot_document(
+                evaluate_daily(
+                    _with_index_source(source, ("BM", "PX", "S5-PIVOT", "U-BOTH")),
+                    setup,
+                    as_of=AS_OF,
+                    run=RUN,
+                )
+            )
+        )
+        for source in (None, (), (_binding(),), (_binding(index_id="IDX-OTHER"),))
+    }
+    assert len(documents) == 1
+
+
+@pytest.mark.parametrize(
+    ("learned", "outcome"),
+    [
+        # learned by the cutoff, the closing row is the binding's last: it ended at EXIT
+        pytest.param(LEARNED, NOT_MEMBER, id="exit-learned-before-as_of"),
+        pytest.param(AS_OF, NOT_MEMBER, id="exit-learned-at-as_of"),
+        # learned after the cutoff it is not read: the open row, the last one known, holds
+        pytest.param(AS_OF + MICROSECOND, MEMBER, id="exit-learned-after-as_of"),
+    ],
+)
+def test_a_later_row_closing_a_binding_ends_it_once_learned(
+    indexed: SetupDefinition, learned: datetime, outcome: tuple[StageStatus, ReasonCode | None]
+) -> None:
+    # Owner decision 3 of 2026-10-14 (open point 5): the list first records S5-PIVOT as an open
+    # member (known 2025-01-01), then closes the same binding at EXIT = 2026-07-01 in a row
+    # learned later. Read as any row valid and known, the open row would still pass after the
+    # exit is known; only the row learned last counts, in either input order.
+    opened = _binding()
+    closed = _binding(valid_to=EXIT, known_at=learned)
+    for rows in ((opened, closed), (closed, opened)):
+        assert _outcome(_universe_at(indexed, rows)) == outcome
+
+
+def test_a_closing_row_of_one_source_leaves_another_sources_binding(
+    indexed: SetupDefinition,
+) -> None:
+    # Owner decision 3 of 2026-10-14: a binding is one (instrument, index, valid_from, source),
+    # so a later row of the source "other" closing its binding at EXIT ends that binding only;
+    # the binding of "hand", still open, keeps S5-PIVOT a member. Closed in both sources, no
+    # binding holds at the cutoff.
+    rows = (
+        _binding(),
+        _binding(source="other"),
+        _binding(source="other", valid_to=EXIT, known_at=LEARNED),
+    )
+    assert _outcome(_universe_at(indexed, rows)) == MEMBER
+    closed = (*rows, _binding(valid_to=EXIT, known_at=LEARNED))
+    assert _outcome(_universe_at(indexed, closed)) == NOT_MEMBER
+
+
+def test_a_binding_to_any_named_index_counts_and_the_index_is_part_of_the_binding(
+    setup: SetupDefinition,
+) -> None:
+    # Owner decisions 2 and 3 of 2026-10-14 under a key naming two indexes, IDX-NDX and IDX-SPX:
+    # a binding to the second alone counts; a binding is one (instrument, index, valid_from,
+    # source), so IDX-SPX's row closing at EXIT, learned later, ends no IDX-NDX binding, and two
+    # rows of the two indexes learned at one instant with different ends are no tie.
+    both = replace(setup, universe=replace(setup.universe, index_ids=(INDEX_ID, "IDX-SPX")))
+    assert _outcome(_universe_at(both, (_binding(index_id="IDX-SPX"),))) == MEMBER
+    for rows in (
+        (_binding(), _binding(index_id="IDX-SPX", valid_to=EXIT, known_at=LEARNED)),
+        (_binding(), _binding(index_id="IDX-SPX", valid_to=EXIT)),
+    ):
+        for order in (rows, rows[::-1]):
+            assert _outcome(_universe_at(both, order)) == MEMBER
+
+
+@pytest.mark.parametrize(
+    ("rows", "refused"),
+    [
+        # two rows of one binding learned at the same instant by the cutoff, ending differently
+        pytest.param(
+            (_binding(valid_to=EXIT, known_at=LEARNED), _binding(known_at=LEARNED)),
+            True,
+            id="tie-learned-last",
+        ),
+        # the pair is the violation whether or not a later row supersedes it, as #20 refuses a
+        # tie of two bar revisions
+        pytest.param(
+            (_binding(valid_to=EXIT), _binding(), _binding(valid_to=EXIT, known_at=LEARNED)),
+            True,
+            id="tie-superseded",
+        ),
+        # a pair learned after the cutoff is not read: the open row known since 2025 holds
+        pytest.param(
+            (
+                _binding(),
+                _binding(valid_to=EXIT, known_at=AS_OF + MICROSECOND),
+                _binding(known_at=AS_OF + MICROSECOND),
+            ),
+            False,
+            id="tie-learned-after-as_of",
+        ),
+        # an identical copy is the same row, no tie
+        pytest.param((_binding(), _binding()), False, id="identical-copy"),
+    ],
+)
+def test_two_rows_of_one_binding_learned_together_with_different_ends_are_refused(
+    indexed: SetupDefinition, rows: tuple[IndexMembership, ...], refused: bool
+) -> None:
+    # Owner decision 3 of 2026-10-14: which of the two would count is undecidable, so the run is
+    # refused naming the binding, as a revision tie is (ADR #20, decision 1), in every input
+    # order: a check of each row against the binding's current last row alone would miss the
+    # superseded tie whenever the later row comes first.
+    for order in itertools.permutations(rows):
+        if refused:
+            with pytest.raises(
+                ContractError, match="S5-PIVOT in IDX-NDX .* two rows learned at the same instant"
+            ):
+                evaluate_daily(_with_index_source(order), indexed, as_of=AS_OF, run=RUN)
+        else:
+            assert _outcome(_universe_at(indexed, order)) == MEMBER, order

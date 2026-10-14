@@ -17,6 +17,12 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
     ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED: (
         "The instrument type is outside the universe the setup file admits."
     ),
+    ReasonCode.UNIVERSE_NOT_INDEX_MEMBER: (
+        "The stock holds no membership of the setup's index that is valid and known at the cutoff."
+    ),
+    ReasonCode.INDEX_MEMBERSHIP_UNKNOWN: (
+        "The run has no index-membership source, so the universe cannot be decided."
+    ),
     ReasonCode.UNIVERSE_PRICE_BELOW_MIN: "The raw close is below the universe's minimum price.",
     ReasonCode.UNIVERSE_DOLLAR_VOLUME_BELOW_MIN: (
         "The median raw dollar volume is below the universe's minimum."

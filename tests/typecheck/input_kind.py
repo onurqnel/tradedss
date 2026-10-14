@@ -16,7 +16,7 @@ if TYPE_CHECKING:
         match kind:
             case InputKind.INSTRUMENT_FILE:
                 return "instruments"
-            case InputKind.SECTOR_MEMBERSHIP_FILE:
+            case InputKind.SECTOR_MEMBERSHIP_FILE | InputKind.INDEX_MEMBERSHIP_FILE:
                 return "memberships"
             case InputKind.BAR_FILE:
                 return "bars"

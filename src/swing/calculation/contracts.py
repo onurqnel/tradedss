@@ -41,6 +41,7 @@ from swing.calculation.types import (
     DatasetManifestInput,
     ExtractionRun,
     IdentifierHistory,
+    IndexMembership,
     IngestionAttempt,
     InputKind,
     Instrument,
@@ -184,6 +185,26 @@ def make_sector_membership(
         known_at=to_utc_instant(known_at),
         source=require_text("source", source),
         mapping_version=require_text("mapping_version", mapping_version),
+    )
+
+
+def make_index_membership(
+    *,
+    instrument_id: str,
+    index_id: str,
+    valid_from: datetime,
+    valid_to: datetime | None,
+    known_at: datetime,
+    source: str,
+) -> IndexMembership:
+    start, end = _validity_window(valid_from, valid_to)
+    return IndexMembership(
+        instrument_id=_require_key_text("instrument_id", instrument_id),
+        index_id=require_text("index_id", index_id),
+        valid_from=start,
+        valid_to=end,
+        known_at=to_utc_instant(known_at),
+        source=require_text("source", source),
     )
 
 

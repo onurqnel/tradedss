@@ -150,7 +150,7 @@ def test_db_upgrade_applies_to_the_isolated_database(
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     first = capsys.readouterr().out.splitlines()
     assert first[0] == "0001 core applied"
-    assert first[-1] == "0010 nullable_watchlist_values applied"
+    assert first[-1] == "0011 index_membership applied"
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     assert "0001 core skipped" in capsys.readouterr().out
 

@@ -16,6 +16,7 @@ from swing.ingestion.market_data import (
     BarFileError,
     parse_bar_file,
     parse_identifier_history_file,
+    parse_index_membership_file,
     parse_instrument_file,
     parse_sector_membership_file,
 )
@@ -266,3 +267,82 @@ def test_instrument_files_use_the_same_header_rules() -> None:
             b"instrument_id,sector,valid_from,valid_to,known_at,source,mapping_version\n"
             b"SYN-B1,SYN-B,2025-01-01T00:00:00,,2025-01-01T00:00:00Z,fixture,fixture-v1\n"
         )
+
+
+# --- the dated index-membership file (issue #40) ------------------------------------------
+
+INDEX_HEADER = "instrument_id,index_id,valid_from,valid_to,known_at,source"
+INDEX_ROW = "SYN-A1,IDX-NDX,2026-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,hand"
+
+
+def test_an_index_membership_row_is_one_dated_binding_read_by_header() -> None:
+    # Design 07 "Universe": a dated index-membership input with the sector-membership
+    # predicate's fields; an offset instant is the same instant in UTC (utc-v1), and the
+    # columns are matched by name in any order, as in every fixture-csv-v1 file.
+    (membership,) = parse_index_membership_file(_file(INDEX_ROW, header=INDEX_HEADER))
+    assert (membership.instrument_id, membership.index_id, membership.source) == (
+        "SYN-A1",
+        "IDX-NDX",
+        "hand",
+    )
+    assert membership.valid_from == datetime(2026, 1, 1, tzinfo=UTC)
+    assert membership.valid_to is None
+    assert membership.known_at == datetime(2025, 1, 1, 5, 0, tzinfo=UTC)
+    (reordered,) = parse_index_membership_file(
+        _file(
+            "hand,2025-01-01T05:00:00Z,,2026-01-01T00:00:00Z,IDX-NDX,SYN-A1",
+            header="source,known_at,valid_to,valid_from,index_id,instrument_id",
+        )
+    )
+    assert reordered == membership
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        # issue #40 case 6: a binding must end after it starts (`_validity_window`)
+        pytest.param(
+            _file(
+                "SYN-A1,IDX-NDX,2026-01-01T00:00:00Z,2026-01-01T00:00:00Z,2025-01-01T00:00:00Z,hand",
+                header=INDEX_HEADER,
+            ),
+            "^row 2: valid_to must be after valid_from$",
+            id="valid-to-equals-valid-from",
+        ),
+        pytest.param(
+            _file(
+                "SYN-A1,IDX-NDX,2026-01-01T00:00:00Z,,2025-01-01T00:00:00Z",
+                header="instrument_id,index_id,valid_from,valid_to,known_at",
+            ),
+            "the header must name exactly the columns",
+            id="missing-column",
+        ),
+        pytest.param(
+            _file(INDEX_ROW + ",SYN-A", header=INDEX_HEADER + ",sector"),
+            "the header must name exactly the columns",
+            id="unknown-column",
+        ),
+        pytest.param(
+            _file(INDEX_ROW + ",hand", header=INDEX_HEADER + ",source"),
+            "the header must name exactly the columns",
+            id="duplicate-column",
+        ),
+        pytest.param(
+            _file(header=INDEX_HEADER),
+            "^the file has a header and no rows$",
+            id="header-only",
+        ),
+        # utc-v1 never completes an offset-less instant (`timebase.parse_instant_text`)
+        pytest.param(
+            _file(
+                "SYN-A1,IDX-NDX,2026-01-01T00:00:00,,2025-01-01T00:00:00Z,hand",
+                header=INDEX_HEADER,
+            ),
+            "^row 2: utc-v1 rejects the offset-less text '2026-01-01T00:00:00'",
+            id="offset-less-instant",
+        ),
+    ],
+)
+def test_a_faulty_index_membership_file_is_rejected_whole(data: bytes, message: str) -> None:
+    with pytest.raises(BarFileError, match=message):
+        parse_index_membership_file(data)

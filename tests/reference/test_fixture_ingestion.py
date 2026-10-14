@@ -755,3 +755,92 @@ def test_ingestion_makes_no_network_or_process_call(
     report = _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     assert report.dataset_registered is True
     assert _count(migrated, "claim") == 1
+
+
+# --- the dated index-membership file (issue #40) ------------------------------------------
+
+INDEX_MEMBERSHIP_REF = "instruments/index_membership.csv"
+INDEX_HEADER = "instrument_id,index_id,valid_from,valid_to,known_at,source\n"
+INDEX_ROWS = (
+    "SYN-A1,IDX-NDX,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,hand\n"
+    "SYN-A2,IDX-NDX,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,hand\n"
+)
+# SYN-A1's binding closed at 2026-03-02 in a row learned the next day: under owner decision 3 of
+# 2026-10-14 a revision learned later, stored beside the open row rather than refused as a change
+CLOSING_ROW = "SYN-A1,IDX-NDX,2025-01-01T00:00:00Z,2026-03-02T00:00:00Z,2026-03-03T00:00:00Z,hand\n"
+
+
+def _with_index_membership(rows: str, version: str) -> Callable[[Path, dict[str, Any]], None]:
+    """A manifest mutation adding the membership file of `rows` as dataset version `version`;
+    `inputs` stays sorted by kind, reference and hash, as the contract hashes it."""
+
+    def mutate(copy: Path, document: dict[str, Any]) -> None:
+        data = (INDEX_HEADER + rows).encode("utf-8")
+        (copy / INDEX_MEMBERSHIP_REF).write_bytes(data)
+        document["dataset_version"] = version
+        added = {
+            "content_hash": hashlib.sha256(data).hexdigest(),
+            "input_kind": "index_membership_file",
+            "input_ref": INDEX_MEMBERSHIP_REF,
+        }
+        document["inputs"] = sorted(
+            [*document["inputs"], added],
+            key=lambda item: (item["input_kind"], item["input_ref"], item["content_hash"]),
+        )
+        document["fixture"]["inputs"][INDEX_MEMBERSHIP_REF] = {
+            "description": "hand index bindings (issue #40)",
+            "media_type": "text/csv",
+            "ready_at": "2025-08-14T12:00:00.000000Z",
+            "received_at": "2025-08-14T12:00:00.000000Z",
+        }
+
+    return mutate
+
+
+def test_an_index_membership_file_stores_its_rows_once_and_a_later_row_beside_them(
+    migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
+) -> None:
+    """Issue #40 case 7: the demo dataset plus a two-row membership file, ingested twice, stores
+    its rows once (the second attempt reads two existing rows); the next dataset version, the same
+    file with one row added, stores only that row. The added row closes SYN-A1's binding in a row
+    learned later, so it is a second row of the binding (owner decision 3: `known_at` is part of
+    the identity). Each attempt row names the kind."""
+    first = _manifest_copy(tmp_path / "a", _with_index_membership(INDEX_ROWS, "1"), rehash=True)
+    loads = [_ingest(migrated, archive, first, schema_dir=SCHEMA_DIR) for _ in range(2)]
+    later = _manifest_copy(
+        tmp_path / "b", _with_index_membership(INDEX_ROWS + CLOSING_ROW, "2"), rehash=True
+    )
+    loads.append(_ingest(migrated, archive, later, schema_dir=SCHEMA_DIR))
+    entries = [
+        next(entry for entry in load.inputs if entry.input_kind == "index_membership_file")
+        for load in loads
+    ]
+    assert [(e.rows_read, e.inserted, e.existing) for e in entries] == [
+        (2, 2, 0),
+        (2, 0, 2),
+        (3, 1, 2),
+    ]
+    january = datetime(2025, 1, 1, tzinfo=UTC)
+    with migrated.transaction():
+        stored = migrated.execute(
+            "SELECT instrument_id, index_id, valid_from, valid_to, known_at, source "
+            "FROM index_membership ORDER BY index_membership_id"
+        ).fetchall()
+        attempts = migrated.execute(
+            "SELECT input_kind, status FROM ingestion_attempt WHERE raw_object_hash = ANY(%s) "
+            "ORDER BY ingestion_attempt_id",
+            (sorted({entry.content_hash for entry in entries}),),
+        ).fetchall()
+    assert stored == [
+        ("SYN-A1", "IDX-NDX", january, None, january, "hand"),
+        ("SYN-A2", "IDX-NDX", january, None, january, "hand"),
+        (
+            "SYN-A1",
+            "IDX-NDX",
+            january,
+            datetime(2026, 3, 2, tzinfo=UTC),
+            datetime(2026, 3, 3, tzinfo=UTC),
+            "hand",
+        ),
+    ]
+    assert attempts == [("index_membership_file", "succeeded")] * 3

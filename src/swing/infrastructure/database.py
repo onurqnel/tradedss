@@ -21,6 +21,7 @@ from swing.calculation.types import (
     DatasetManifest,
     ExtractionRun,
     IdentifierHistory,
+    IndexMembership,
     IngestionAttempt,
     Instrument,
     LLMExtractedRawData,
@@ -107,6 +108,14 @@ _ENSURED_TABLES: Final = (
         ("instrument_id", "sector", "valid_from", "mapping_version"),
         ("valid_to", "known_at", "source"),
         "ON CONSTRAINT sector_membership_binding",
+    ),
+    # issue #40, owner decision 3: a binding's row learned later is another row, so `known_at`
+    # is part of the identity and only the end is compared; the source names the list
+    EnsuredTable(
+        "index_membership",
+        ("instrument_id", "index_id", "valid_from", "source", "known_at"),
+        ("valid_to",),
+        "ON CONSTRAINT index_membership_binding",
     ),
     EnsuredTable(
         "source",
@@ -287,6 +296,23 @@ def insert_sector_membership(
             to_utc_instant(membership.known_at),
             membership.source,
         ),
+    )
+
+
+def insert_index_membership(
+    connection: Connection[tuple[Any, ...]], membership: IndexMembership
+) -> bool:
+    return _ensure(
+        connection,
+        ENSURED["index_membership"],
+        key=(
+            membership.instrument_id,
+            membership.index_id,
+            to_utc_instant(membership.valid_from),
+            membership.source,
+            to_utc_instant(membership.known_at),
+        ),
+        content=(to_optional_utc_instant(membership.valid_to),),
     )
 
 

@@ -50,6 +50,7 @@ from swing.infrastructure.database import (
     insert_claim,
     insert_dataset_manifest,
     insert_identifier_history,
+    insert_index_membership,
     insert_ingestion_attempt,
     insert_raw_object,
     insert_sector_membership,
@@ -62,6 +63,7 @@ from swing.ingestion.market_data import (
     parse_bar_file,
     parse_calendar_date,
     parse_identifier_history_file,
+    parse_index_membership_file,
     parse_instrument_file,
     parse_sector_membership_file,
 )
@@ -90,6 +92,7 @@ INPUT_KINDS: Final[Mapping[InputKind, InputKindSpec]] = {
     InputKind.INSTRUMENT_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
     InputKind.IDENTIFIER_HISTORY_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
     InputKind.SECTOR_MEMBERSHIP_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
+    InputKind.INDEX_MEMBERSHIP_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
     InputKind.BAR_FILE: InputKindSpec("text/csv", BAR_FILE_GRAMMAR_VERSION),
     InputKind.NOTE: InputKindSpec("text/markdown", NOTE_GRAMMAR_VERSION),
     InputKind.CLAIM: InputKindSpec("application/json", None),
@@ -602,6 +605,13 @@ def _loader_for(
                 [
                     insert_sector_membership(connection, row)
                     for row in parse_sector_membership_file(data)
+                ]
+            )
+        case InputKind.INDEX_MEMBERSHIP_FILE:
+            return lambda connection, data, _hash: _counts(
+                [
+                    insert_index_membership(connection, row)
+                    for row in parse_index_membership_file(data)
                 ]
             )
         case InputKind.BAR_FILE:

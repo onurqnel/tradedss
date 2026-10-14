@@ -2,13 +2,18 @@
 
 `evaluate_daily` is the single entry point for the live scan and for replay (#4). It is pure:
 it receives every bar revision it may consider, the ordered session list, point-in-time
-sector memberships, the corporate actions known so far, the typed setup definition, the
+sector and index memberships, the corporate actions known so far, the typed setup definition, the
 information cutoff `as_of` and the run identity, and returns an immutable
 `CandidateSnapshot`. It reads no clock, file, database or network. Beside it, the rules a
 stage applies to its inputs are public and testable without the engine: `evaluate_sectors`
 (stage 1), `evaluate_leaders` (stage 2), `corporate_action_status`, `market_verdict` and
 `setup_verdict` (stage 5) and `rank_candidates` (the watchlist order); `output_contract_version`
 names the result form a definition's runs carry, for the run manifest and the replay too (#39).
+
+Under the definition's `universe.index_ids` (#40, design 07 "Universe") the universe checks a
+stock's dated index membership right after its instrument type: without a binding to a named
+index valid and known at the cutoff it fails, and a run with no membership source leaves it
+unknown unless a known universe failure decides it.
 
 Stage 5 checks, in this order: the prior stages; the market gate, under a definition with the
 market section only, decided once per run from the cutoff session's index and volatility bars
@@ -111,6 +116,7 @@ from swing.calculation.types import (
     CorporateActionRevision,
     CorporateActionType,
     FunnelEvaluation,
+    IndexMembership,
     Instrument,
     PriceBasis,
     SectorEvaluation,
@@ -135,6 +141,8 @@ MISSING_SECTOR_SELECTION: Final = "sector_selection"
 """Named in `missing` when an UNKNOWN sector could still outrank the stock's sector at the cut."""
 MISSING_EXPIRES_AT: Final = "expires_at"
 """Named in `missing` when no session follows the cutoff, so stage 5 has no expiry."""
+MISSING_INDEX_MEMBERSHIP: Final = "index_membership"
+"""Named in `missing` when a definition naming indexes runs with no membership source (#40)."""
 
 
 @final
@@ -163,7 +171,9 @@ class DailyInputs:
     `index_instrument_id` and `volatility_instrument_id` name the market gate's instruments
     (#35), which only a definition with the market section reads; the context section (#37)
     reads the index's total-return bars as well, for each row's return against the market. An
-    id left None leaves that leg's values unknown, as a missing bar does.
+    id left None leaves that leg's values unknown, as a missing bar does. `index_memberships`
+    are the dated index bindings only a definition with `universe.index_ids` reads (#40): as
+    for corporate actions, None means no source at all and an empty tuple a source listing none.
     """
 
     instruments: tuple[Instrument, ...]
@@ -176,6 +186,7 @@ class DailyInputs:
     feed: str
     index_instrument_id: str | None = None
     volatility_instrument_id: str | None = None
+    index_memberships: tuple[IndexMembership, ...] | None = None
 
 
 @final
@@ -285,6 +296,7 @@ class _Stock:
     levels: AlignedSeries
     returns: AlignedSeries
     dollar: AlignedSeries
+    index_member: bool | None  # read under `universe.index_ids` only; None: no source (#40)
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,6 +367,12 @@ def evaluate_daily(
         return align(selected.get((instrument_id, basis)), closed_sessions)
 
     memberships = _memberships_by_instrument(inputs.sector_memberships)
+    index_ids = setup.universe.index_ids
+    index_members = (
+        None
+        if index_ids is None or inputs.index_memberships is None
+        else _index_members_at(inputs.index_memberships, index_ids, cutoff)
+    )
     stocks = tuple(
         _Stock(
             instrument_id=instrument.instrument_id,
@@ -363,6 +381,9 @@ def evaluate_daily(
             levels=series(instrument.instrument_id, _LEVELS),
             returns=series(instrument.instrument_id, _RETURNS),
             dollar=series(instrument.instrument_id, _DOLLAR),
+            index_member=(
+                None if index_members is None else instrument.instrument_id in index_members
+            ),
         )
         for instrument in sorted(inputs.instruments, key=lambda item: item.instrument_id)
     )
@@ -523,6 +544,15 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> _StageOutcome:
     if stock.instrument_type not in rule.instrument_types:
         fail = ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
 
+    # the index gate, right after the type (#40, owner decision 1 of 2026-10-14)
+    unknown: ReasonCode | None = None
+    if rule.index_ids is not None:
+        if stock.index_member is None:
+            missing.append(MISSING_INDEX_MEMBERSHIP)
+            unknown = ReasonCode.INDEX_MEMBERSHIP_UNKNOWN
+        elif not stock.index_member:
+            fail = fail or ReasonCode.UNIVERSE_NOT_INDEX_MEMBER
+
     raw_close = record("raw_close", _last_close(stock.dollar), UNIT_PRICE)
     if raw_close is not None and raw_close < rule.min_raw_close:
         fail = fail or ReasonCode.UNIVERSE_PRICE_BELOW_MIN
@@ -546,7 +576,8 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> _StageOutcome:
         fail = fail or ReasonCode.UNIVERSE_HISTORY_SHORT
 
     thresholds = rule.thresholds()
-    unknown = ReasonCode.BARS_MISSING if missing else None
+    if unknown is None and missing:
+        unknown = ReasonCode.BARS_MISSING
     evaluation = _evaluation(
         Stage.UNIVERSE, stock, _status(fail, unknown), values, thresholds, missing
     )
@@ -1534,6 +1565,44 @@ def _membership_at(memberships: Iterable[SectorMembership], as_of: datetime) -> 
         and (m.valid_to is None or as_of < m.valid_to)
     }
     return next(iter(sectors)) if len(sectors) == 1 else None
+
+
+type _Binding = tuple[str, str, datetime, str]
+"""One index binding: instrument, index, `valid_from` and source (#40)."""
+
+
+def _index_members_at(
+    memberships: Iterable[IndexMembership], index_ids: tuple[str, ...], as_of: datetime
+) -> frozenset[str]:
+    """The instruments holding a binding to a named index at `as_of` (#40, design 07 "Universe").
+
+    A binding is one (instrument, index, `valid_from`, source), valid on `[valid_from, valid_to)`
+    as a sector binding is (#20). Of its rows known at `as_of` only the one learned last counts,
+    so a later row closing it ends it from when it is learned (owner decision 3 of 2026-10-14);
+    two of its rows learned at one instant with different ends are refused, as a revision tie is
+    (#20), whether or not a later row supersedes them.
+    """
+    learned: dict[tuple[_Binding, datetime], IndexMembership] = {}
+    for row in memberships:
+        if row.index_id not in index_ids or row.known_at > as_of:
+            continue
+        binding = (row.instrument_id, row.index_id, row.valid_from, row.source)
+        held = learned.setdefault((binding, row.known_at), row)
+        if held.valid_to != row.valid_to:
+            raise ContractError(
+                f"the index membership of {row.instrument_id} in {row.index_id} from "
+                f"{canonical_instant_text(row.valid_from)} ({row.source}) has two rows learned at "
+                f"the same instant {canonical_instant_text(row.known_at)} with different valid_to"
+            )
+    latest: dict[_Binding, IndexMembership] = {}
+    for (binding, _), row in learned.items():
+        if binding not in latest or row.known_at > latest[binding].known_at:
+            latest[binding] = row
+    return frozenset(
+        row.instrument_id
+        for row in latest.values()
+        if row.valid_from <= as_of and (row.valid_to is None or as_of < row.valid_to)
+    )
 
 
 def _last_close(series: AlignedSeries) -> Decimal | None:

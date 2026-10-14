@@ -20,6 +20,7 @@ from swing.calculation.contracts import (
     make_bar_revision,
     make_corporate_action_revision,
     make_identifier_history,
+    make_index_membership,
     make_instrument,
     make_sector_membership,
 )
@@ -31,6 +32,7 @@ from swing.calculation.types import (
     CorporateActionRevision,
     CorporateActionType,
     IdentifierHistory,
+    IndexMembership,
     Instrument,
     PriceBasis,
     QualityStatus,
@@ -76,6 +78,14 @@ SECTOR_MEMBERSHIP_COLUMNS: Final = (
     "known_at",
     "source",
     "mapping_version",
+)
+INDEX_MEMBERSHIP_COLUMNS: Final = (
+    "instrument_id",
+    "index_id",
+    "valid_from",
+    "valid_to",
+    "known_at",
+    "source",
 )
 CORPORATE_ACTION_COLUMNS: Final = (
     "instrument_id",
@@ -163,6 +173,14 @@ def parse_sector_membership_file(data: bytes) -> tuple[SectorMembership, ...]:
     return tuple(
         _guard(number, row, _sector_membership)
         for number, row in _rows(data, SECTOR_MEMBERSHIP_COLUMNS)
+    )
+
+
+def parse_index_membership_file(data: bytes) -> tuple[IndexMembership, ...]:
+    """Read a dated index-membership file (#40, design 07 "Universe") into its contract."""
+    return tuple(
+        _guard(number, row, _index_membership)
+        for number, row in _rows(data, INDEX_MEMBERSHIP_COLUMNS)
     )
 
 
@@ -275,6 +293,17 @@ def _sector_membership(row: Mapping[str, str]) -> SectorMembership:
         known_at=_instant(row["known_at"]),
         source=row["source"],
         mapping_version=row["mapping_version"],
+    )
+
+
+def _index_membership(row: Mapping[str, str]) -> IndexMembership:
+    return make_index_membership(
+        instrument_id=row["instrument_id"],
+        index_id=row["index_id"],
+        valid_from=_instant(row["valid_from"]),
+        valid_to=_optional_instant(row["valid_to"]),
+        known_at=_instant(row["known_at"]),
+        source=row["source"],
     )
 
 

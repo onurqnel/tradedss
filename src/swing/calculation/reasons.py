@@ -32,6 +32,11 @@ class ReasonCode(StrEnum):
     BARS_MISSING = "bars_missing"
     # Initial universe.
     UNIVERSE_INSTRUMENT_TYPE_EXCLUDED = "universe_instrument_type_excluded"
+    # The dated index membership under the setup's `universe.index_ids`, checked right after the
+    # instrument type (#40, design 07 "Universe"): no binding to a named index valid and known at
+    # the cutoff, or no membership source at all.
+    UNIVERSE_NOT_INDEX_MEMBER = "universe_not_index_member"
+    INDEX_MEMBERSHIP_UNKNOWN = "index_membership_unknown"
     UNIVERSE_PRICE_BELOW_MIN = "universe_price_below_min"
     UNIVERSE_DOLLAR_VOLUME_BELOW_MIN = "universe_dollar_volume_below_min"
     UNIVERSE_HISTORY_SHORT = "universe_history_short"

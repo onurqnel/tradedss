@@ -42,6 +42,11 @@ since nothing is compared against it, and it is refused without the gates key, s
 canonical-output-v2 rows carry the values. `check_context` holds these rules, and
 `evaluate_daily` applies them again to a definition built in code. A definition without it builds
 the same canonical bytes as before.
+
+The universe section's `index_ids` is optional too (#40, design 07 "Universe"): a non-empty list of
+distinct index ids, kept in file order as `instrument_types` is, under which a universe member must
+hold a binding to one of them. It reports no threshold, and a definition without it builds the same
+canonical bytes as before.
 """
 
 from collections.abc import Mapping
@@ -96,11 +101,15 @@ class Gates(StrEnum):
 @final
 @dataclass(frozen=True, slots=True)
 class UniverseRule:
+    """`index_ids` (#40, design 07 "Universe") names the indexes a binding to any of which makes
+    a stock a universe member; None, the key absent, means no such gate. It is no threshold."""
+
     instrument_types: tuple[str, ...]
     min_raw_close: Decimal
     dollar_volume_window: int
     min_median_dollar_volume: Decimal
     min_history_sessions: int
+    index_ids: tuple[str, ...] | None = None
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
         return (
@@ -383,11 +392,16 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     windows: dict[tuple[str, str], int] = {}
     rounding: CountRounding | None = None
     instrument_types: tuple[str, ...] = ()
+    index_ids: tuple[str, ...] | None = None
     leader_count_form = False
     for name, keys in _SECTIONS.items():
         if name == "leader" and isinstance(definition[name], Mapping):
             keys = _leader_keys(definition[name])
             leader_count_form = keys == _LEADER_COUNT_KEYS
+        elif name == "universe" and isinstance(definition[name], Mapping):
+            # the optional index key (#40): a definition without it keeps its canonical bytes
+            if "index_ids" in definition[name]:
+                keys = (*keys, "index_ids")
         raw_section = _section(definition, name, keys)
         canonical_section: dict[str, CanonicalValue] = {}
         for key in keys:
@@ -403,6 +417,9 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             elif (name, key) == ("universe", "instrument_types"):
                 instrument_types = _text_tuple(f"{name}.{key}", raw_value)
                 canonical_section[key] = list(instrument_types)
+            elif (name, key) == ("universe", "index_ids"):
+                index_ids = _text_tuple(f"{name}.{key}", raw_value)
+                canonical_section[key] = list(index_ids)
             elif (name, key) == ("leader", "count_rounding"):
                 if not isinstance(raw_value, str) or raw_value not in CountRounding:
                     raise ContractError(
@@ -517,6 +534,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             dollar_volume_window=windows["universe", "dollar_volume_window"],
             min_median_dollar_volume=decimals["universe", "min_median_dollar_volume"],
             min_history_sessions=windows["universe", "min_history_sessions"],
+            index_ids=index_ids,
         ),
         sector=SectorRule(
             return_window=windows["sector", "return_window"],

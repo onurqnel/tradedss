@@ -18,6 +18,7 @@ from swing.calculation.contracts import (
     make_dataset_manifest_input,
     make_extraction_run,
     make_identifier_history,
+    make_index_membership,
     make_instrument,
     make_raw_object_ref,
     make_sector_membership,
@@ -37,6 +38,7 @@ from swing.infrastructure.database import (
     insert_bar_revisions,
     insert_dataset_manifest,
     insert_identifier_history,
+    insert_index_membership,
     insert_raw_object,
     insert_sector_membership,
     registered_manifest_hash,
@@ -254,6 +256,9 @@ COMPARED_COLUMNS = {
     "instrument": ("instrument_type", "currency", "issuer_name"),
     "identifier_history": ("valid_to", "known_at", "source"),
     "sector_membership": ("valid_to", "known_at", "source"),
+    # issue #40, owner decision 3: a binding's row learned later is another row, so `known_at`
+    # joins the identity and only the end is compared
+    "index_membership": ("valid_to",),
     "source": (
         "platform",
         "platform_user_id",
@@ -296,6 +301,7 @@ KEY_COLUMNS = {
     "instrument": ("instrument_id",),
     "identifier_history": ("instrument_id", "symbol", "exchange", "valid_from", "mapping_version"),
     "sector_membership": ("instrument_id", "sector", "valid_from", "mapping_version"),
+    "index_membership": ("instrument_id", "index_id", "valid_from", "source", "known_at"),
     "source": ("source_id",),
     "content_revision": ("content_revision_id",),
     "extraction_run": ("extraction_run_id",),
@@ -336,6 +342,19 @@ def _membership(**changes: Any) -> Any:
     }
     fields.update(changes)
     return make_sector_membership(**fields)
+
+
+def _index_membership(**changes: Any) -> Any:
+    fields: dict[str, Any] = {
+        "instrument_id": "AAPL-SYN",
+        "index_id": "IDX-NDX",
+        "valid_from": KNOWN_AT,
+        "valid_to": None,
+        "known_at": KNOWN_AT,
+        "source": "fixture",
+    }
+    fields.update(changes)
+    return make_index_membership(**fields)
 
 
 def _source(**changes: Any) -> Any:
@@ -420,6 +439,12 @@ def test_identity_addressed_rows_are_compared_on_conflict_column_by_column(
             "valid_to",
         ),
         (insert_sector_membership, _membership(), _membership(source="other"), "source"),
+        (
+            insert_index_membership,
+            _index_membership(),
+            _index_membership(valid_to=later),
+            "valid_to",
+        ),
         (ensure_source, _source(), _source(rights_storage=False), "rights_storage"),
         (
             ensure_content_revision,

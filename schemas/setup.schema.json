@@ -88,7 +88,13 @@
             "min_raw_close": {"$ref": "#/$defs/decimal"},
             "dollar_volume_window": {"$ref": "#/$defs/window"},
             "min_median_dollar_volume": {"$ref": "#/$defs/decimal"},
-            "min_history_sessions": {"$ref": "#/$defs/window"}
+            "min_history_sessions": {"$ref": "#/$defs/window"},
+            "index_ids": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/text"}
+            }
           }
         },
         "sector": {

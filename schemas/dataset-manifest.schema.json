@@ -33,6 +33,7 @@
         "instrument_file",
         "identifier_history_file",
         "sector_membership_file",
+        "index_membership_file",
         "bar_file",
         "note",
         "claim"

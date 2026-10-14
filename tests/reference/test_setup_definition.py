@@ -714,6 +714,65 @@ def test_a_context_section_without_the_gates_key_or_malformed_is_refused_by_name
         setup_definition_from_document(changed)
 
 
+# The universe key of issue #40 (owner decision 2 of 2026-10-14, the issue's names): an optional
+# `universe.index_ids`, a non-empty list of distinct index ids a binding to any of which makes a
+# stock a universe member (design 07 "Universe"); without it the gate does not exist.
+
+
+def _with_universe_key(document: dict[str, Any], key: str, value: object) -> dict[str, Any]:
+    """A copy with `definition.universe.<key>` set and the hash recomputed, through
+    `_with_definition_keys`, so that only the key can refuse the document."""
+    universe = {**document["definition"]["universe"], key: value}
+    return _with_definition_keys(document, {"universe": universe})
+
+
+def test_the_universe_key_names_the_indexes_and_enters_the_hash(document: dict[str, Any]) -> None:
+    """Issue #40, the key: `universe.index_ids` ["IDX-NDX"] passes the schema, builds into
+    `UniverseRule.index_ids` and adds no threshold (owner decision 2, open point 4); it is part of
+    the hashed definition, so the document under the shipped hash is refused. The shipped file
+    has no key and builds with `index_ids` None under its pinned hash, as before #40."""
+    changed = _with_universe_key(document, "index_ids", ["IDX-NDX"])
+    assert _schema_errors(changed) == []
+    built = setup_definition_from_document(changed)
+    shipped = setup_definition_from_document(document)
+    assert built.universe.index_ids == ("IDX-NDX",)
+    assert built.universe.thresholds() == shipped.universe.thresholds()
+    stale = json.loads(json.dumps(changed))
+    stale["definition_hash"] = DEFINITION_HASH
+    with pytest.raises(ContractError, match="does not match the definition's canonical hash"):
+        setup_definition_from_document(stale)
+    assert (shipped.universe.index_ids, shipped.definition_hash) == (None, DEFINITION_HASH)
+
+
+@pytest.mark.parametrize(
+    ("index_ids", "message"),
+    [
+        pytest.param([], r"^universe\.index_ids must be a non-empty list of strings$", id="empty"),
+        pytest.param(
+            "IDX-NDX", r"^universe\.index_ids must be a non-empty list of strings$", id="a-text"
+        ),
+        pytest.param(
+            ["IDX-NDX", "IDX-NDX"], r"^universe\.index_ids must not repeat a value$", id="repeated"
+        ),
+        pytest.param([""], r"^universe\.index_ids must be a non-empty string$", id="empty-id"),
+    ],
+)
+def test_a_malformed_universe_key_is_refused_by_name(
+    document: dict[str, Any], index_ids: object, message: str
+) -> None:
+    """Issue #40, the key's refused side: an empty list, a text instead of a list, a repeated id
+    and an empty id. The schema refuses each document and the builder refuses it again naming the
+    key, as it does `instrument_types`; a misspelled key is an unknown key of the section."""
+    changed = _with_universe_key(document, "index_ids", index_ids)
+    assert _schema_errors(changed) != []
+    with pytest.raises(ContractError, match=message):
+        setup_definition_from_document(changed)
+    misspelled = _with_universe_key(document, "index_id", ["IDX-NDX"])
+    assert _schema_errors(misspelled) != []
+    with pytest.raises(ContractError, match=r"^universe has unknown keys: index_id$"):
+        setup_definition_from_document(misspelled)
+
+
 def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:
     broken = tmp_path / "broken.json"
     broken.write_text('{"setup_id": "x"}', encoding="utf-8")
