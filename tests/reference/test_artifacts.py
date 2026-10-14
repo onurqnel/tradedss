@@ -64,7 +64,9 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _record_document(result_hash: str | None, run_id: str) -> dict[str, Any]:
+def _record_document(
+    result_hash: str | None, run_id: str, version: str = CANONICAL_OUTPUT_CONTRACT_VERSION
+) -> dict[str, Any]:
     dataset = make_dataset_manifest(
         dataset_id="hand",
         dataset_version="1",
@@ -104,7 +106,7 @@ def _record_document(result_hash: str | None, run_id: str) -> dict[str, Any]:
         time_policy_version="utc-v1",
         calendar_version="nyse-v1",
         tzdata_version="2026c",
-        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+        canonical_output_contract_version=version,
     )
     record = make_run_record(
         manifest=manifest,
@@ -121,10 +123,17 @@ def _record_document(result_hash: str | None, run_id: str) -> dict[str, Any]:
     return document
 
 
-def _demo_set(directory: Path, result: dict[str, Any], *, run_id: str = "run-left") -> None:
+def _demo_set(
+    directory: Path,
+    result: dict[str, Any],
+    *,
+    run_id: str = "run-left",
+    version: str = CANONICAL_OUTPUT_CONTRACT_VERSION,
+) -> None:
     body = _canonical(result)
     directory.mkdir(parents=True)
-    (directory / "run.json").write_bytes(_canonical(_record_document(_sha256(body), run_id)))
+    record = _record_document(_sha256(body), run_id, version)
+    (directory / "run.json").write_bytes(_canonical(record))
     (directory / "result.json").write_bytes(body)
 
 
@@ -567,6 +576,31 @@ def test_equal_sets_verify_in_either_order_and_between_two_demo_runs(tmp_path: P
         outcome = run_verify(tmp_path / left, tmp_path / right)
         assert outcome.equal is True
         assert outcome.lines[-1] == f"equal: canonical-output-v1 {_sha256(_canonical(RESULT))}"
+
+
+def test_verify_prints_the_output_version_the_compared_documents_name(tmp_path: Path) -> None:
+    """Issue #39 case 9: two sets holding the same v2 document print that version with its hash;
+    a v1 set against a v2 set is different at the version's path. A document naming no version,
+    which no engine writes, prints MISSING rather than a version it does not name."""
+    v2 = {**RESULT, "canonical_output_contract_version": "canonical-output-v2"}
+    _demo_set(tmp_path / "demo", v2, version="canonical-output-v2")  # run.json names v2 too
+    _replay_set(tmp_path / "replay", v2)
+    outcome = run_verify(tmp_path / "demo", tmp_path / "replay")
+    assert outcome.equal is True
+    assert outcome.lines[-1] == f"equal: canonical-output-v2 {_sha256(_canonical(v2))}"
+    _demo_set(tmp_path / "v1", RESULT, run_id="run-v1")
+    outcome = run_verify(tmp_path / "v1", tmp_path / "demo")
+    assert outcome.equal is False
+    assert "different: 1 difference(s)" in outcome.lines
+    assert (
+        'canonical_output_contract_version: left="canonical-output-v1" '
+        'right="canonical-output-v2"' in outcome.lines
+    )
+    bare = {key: RESULT[key] for key in ("snapshot", "reclaim")}
+    _demo_set(tmp_path / "bare", bare, run_id="run-bare")
+    _replay_set(tmp_path / "bare-replay", bare)
+    outcome = run_verify(tmp_path / "bare", tmp_path / "bare-replay")
+    assert outcome.lines[-1] == f"equal: MISSING {_sha256(_canonical(bare))}"
 
 
 def test_a_consistent_but_different_side_lists_the_path_with_both_values(tmp_path: Path) -> None:

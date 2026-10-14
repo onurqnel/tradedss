@@ -58,7 +58,8 @@ from swing.calculation.types import (
 )
 
 CANONICAL_OUTPUT_CONTRACT_VERSION: Final = "canonical-output-v1"
-"""Names the canonical result form (#5/#6 compare it); pinned in every run manifest."""
+"""Names the canonical result form (#5/#6 compare it) of a definition without the `gates` key;
+a run manifest names the version its result carries, this one or v2 below (#39)."""
 CANONICAL_OUTPUT_V2_CONTRACT_VERSION: Final = "canonical-output-v2"
 """The result form under the `gates` `leader_and_market` (#36, design 07 "Output and data
 contracts"): v1's document with nullable watchlist values, the reference levels beside each event

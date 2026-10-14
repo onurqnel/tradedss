@@ -701,8 +701,8 @@ def _gated_run(
     passes them."""
     setup = _switch_definition() if setup is None else setup
     # the v1 record's configuration with the benchmark NOPE and, unless `stage_6`, no stage 6:
-    # the manifest below is hand-built because `start_run_record` names v1 and the manifest hash
-    # is stored
+    # the manifest below is hand-built, as written under #36, when `start_run_record` still named
+    # v1 for every run
     v1 = _record(run_id).configuration
     configuration = replace(
         v1, benchmark_instrument_id="NOPE", reclaim=v1.reclaim if stage_6 else None
@@ -1039,6 +1039,7 @@ def _record(run_id: str) -> RunRecord:
         setup_id="base_reclaim",
         setup_version="v1",
         setup_definition_hash=SETUP_DEFINITION_HASH,
+        canonical_output_contract_version="canonical-output-v1",
         code_revision=CODE_REVISION,
         code_revision_dirty=False,
         dependency_lock_hash=LOCK_HASH,

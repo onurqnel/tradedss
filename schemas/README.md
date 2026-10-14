@@ -18,7 +18,10 @@ issue #37)
 and `calendar.schema.json` the envelope of the versioned session calendars under
 `calendars/`; each is checked in code again after the schema, and the manifest
 and definition hashes are recomputed by the contracts, never trusted from the
-file.
+file. The manifest's `fixture` block, outside the hash, may carry an optional
+`market_instruments` block naming the market gate's `index` and `volatility`
+ids (issue #39), each non-empty; `swing demo` records each id in the run
+configuration only when it is given.
 
 `make config-check` validates the schema syntax with the locally installed JSON
 Schema implementation, and checks each payload listed in `PAYLOAD_PATHS` of

@@ -14,6 +14,13 @@ Since #32 the replay command `swing.runs.run_replay` runs here too, without git 
 run ids, code identity and lock hash as hand inputs, so its `replay.json` is compared byte for
 byte with a `replay-v1` document written by hand from those inputs, its recorded manifest hash
 read from the record the test wrote (a relation).
+
+Since #39 the record carries the market ids and the replay accepts each output version against
+its setup. The 470-byte configuration document naming them is written by hand and hashed with
+`sha256sum`; the `leader_reclaim` run of case 7 reads two hand market files, MKT-IDX (the
+fixture's SECT-A split-adjusted file under another id) and a one-row MKT-VOL, whose stage-5
+values 75.90, 73.45 and 16.99 follow from the files and design 07's EMA (a linear series lags by
+(n - 1) / 2 steps), and its watchlist and statuses follow design 07's stage-5 rule.
 """
 
 import ast
@@ -30,6 +37,7 @@ from typing import Any
 import pytest
 from conftest import CODE_REVISION, EMPTY_SHA256, fixed_run_context
 from golden_master import BASELINE_RESULT_HASH
+from test_daily_funnel import _market_values, _switch_definition
 
 import swing.calculation.aggregation
 import swing.calculation.reclaim
@@ -48,7 +56,8 @@ from swing.calculation.contracts import (
     make_dataset_manifest,
     make_dataset_manifest_input,
 )
-from swing.calculation.funnel import RunIdentity
+from swing.calculation.funnel import RunIdentity, output_contract_version
+from swing.calculation.reasons import ReasonCode, Stage, StageStatus
 from swing.calculation.result import (
     EvaluationResult,
     canonical_result_document,
@@ -122,6 +131,19 @@ CONFIGURATION_BYTES = (
     + CORPORATE_ACTIONS_HASH.encode()
     + b'","feed":"fixture","reclaim":{"completion_wait_seconds":60,"price_basis":"raw",'
     b'"timeframe":"30m"},'
+    b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},'
+    b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
+)
+# sha256sum of the hand-written 470-byte document below (issue #39, 2026-10-14): the document above
+# with the market instruments MKT-IDX and MKT-VOL between the feed and the reclaim block
+MARKET_CONFIGURATION_HASH = "c4aae56073a783b8790180c28bcc74fc782f381906e4d5fa12bdda8a383d48b2"
+MARKET_CONFIGURATION_BYTES = (
+    b'{"benchmark_instrument_id":"BENCH","calendar_hash":"'
+    + CALENDAR_HASH.encode()
+    + b'","corporate_actions_hash":"'
+    + CORPORATE_ACTIONS_HASH.encode()
+    + b'","feed":"fixture","market_instruments":{"index":"MKT-IDX","volatility":"MKT-VOL"},'
+    b'"reclaim":{"completion_wait_seconds":60,"price_basis":"raw","timeframe":"30m"},'
     b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},'
     b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
@@ -209,6 +231,13 @@ def _configuration(
         calendar_hash=CALENDAR_HASH,
         corporate_actions_hash=corporate_actions_hash,
         reclaim=reclaim,
+    )
+
+
+def _market_configuration() -> RunConfiguration:
+    """`_configuration()` naming the index MKT-IDX and the volatility MKT-VOL (issue #39)."""
+    return replace(
+        _configuration(), index_instrument_id="MKT-IDX", volatility_instrument_id="MKT-VOL"
     )
 
 
@@ -331,6 +360,66 @@ def test_the_configuration_hash_is_the_sha256_of_the_hand_written_document() -> 
     assert run_configuration_hash(_configuration(corporate_actions_hash=None)) != CONFIGURATION_HASH
 
 
+def test_a_configuration_naming_the_market_ids_hashes_the_hand_written_document(
+    dataset: DatasetManifest,
+) -> None:
+    """Issue #39 case 2: the market key sits between the feed and the reclaim block, 470 bytes,
+    and the draft the record seam starts carries its hash; case 1, a configuration naming no
+    market id, is the 406-byte document above, which has no market key."""
+    configuration = _market_configuration()
+    document = canonical_json_bytes(run_configuration_document(configuration))
+    assert document == MARKET_CONFIGURATION_BYTES
+    assert len(MARKET_CONFIGURATION_BYTES) == 470
+    assert run_configuration_hash(configuration) == MARKET_CONFIGURATION_HASH
+    draft = _start(dataset, configuration=configuration)
+    assert draft.manifest.configuration_hash == MARKET_CONFIGURATION_HASH
+
+
+def test_the_market_ids_round_trip_and_a_deleted_or_added_market_key_is_refused(
+    dataset: DatasetManifest,
+) -> None:
+    """Issue #39 cases 3 and 4: the fixture record, the market record and a record naming the
+    index alone each round-trip as `run-record-v3`, the last writing that id only (owner
+    decision 2); the market record's document with its market key deleted, and the fixture
+    record's (the demo `run.json`'s configuration) with one added, no longer hash to the
+    recorded configuration hash; an empty id is refused, naming it."""
+    fixture = _record(dataset, result_hash="a" * 64)
+    market = _record(dataset, result_hash="a" * 64, configuration=_market_configuration())
+    index_only = _record(
+        dataset,
+        result_hash="a" * 64,
+        configuration=replace(_configuration(), index_instrument_id="MKT-IDX"),
+    )
+    for record in (fixture, market, index_only):
+        document = run_record_document(record)
+        assert document["record_version"] == "run-record-v3"
+        assert run_record_from_document(json.loads(canonical_json_bytes(document))) == record
+    one: dict[str, Any] = copy.deepcopy(run_record_document(index_only))
+    assert one["configuration"]["market_instruments"] == {"index": "MKT-IDX"}
+    market_document: dict[str, Any] = copy.deepcopy(run_record_document(market))
+    assert market_document["configuration"]["market_instruments"] == {
+        "index": "MKT-IDX",
+        "volatility": "MKT-VOL",
+    }
+    del market_document["configuration"]["market_instruments"]
+    with pytest.raises(RecordError, match="configuration_hash"):
+        run_record_from_document(market_document)
+    fixture_document: dict[str, Any] = copy.deepcopy(run_record_document(fixture))
+    assert "market_instruments" not in fixture_document["configuration"]
+    fixture_document["configuration"]["market_instruments"] = {
+        "index": "MKT-IDX",
+        "volatility": "MKT-VOL",
+    }
+    with pytest.raises(RecordError, match="configuration_hash"):
+        run_record_from_document(fixture_document)
+    for empty, named in (
+        (replace(_market_configuration(), index_instrument_id=""), "index_instrument_id"),
+        (replace(_market_configuration(), volatility_instrument_id=""), "volatility_instrument_id"),
+    ):
+        with pytest.raises(RecordError, match=f"{named} must be a non-empty string"):
+            _record(dataset, configuration=empty)
+
+
 def test_the_run_record_document_round_trips_and_rejects_tampering(
     dataset: DatasetManifest, tmp_path: Path
 ) -> None:
@@ -426,6 +515,8 @@ def _start(
     configuration: RunConfiguration | None = None,
     as_of: datetime = RECLAIM_AS_OF,
     code_revision: str = CODE_REVISION,
+    setup_definition_hash: str = SETUP_DEFINITION_HASH,
+    contract_version: str = CANONICAL_OUTPUT_CONTRACT_VERSION,
 ) -> RunRecord:
     """A draft started through the record seam from `_record`'s hand values."""
     return start_run_record(
@@ -434,7 +525,8 @@ def _start(
         as_of=as_of,
         setup_id="base_reclaim",
         setup_version="v1",
-        setup_definition_hash=SETUP_DEFINITION_HASH,
+        setup_definition_hash=setup_definition_hash,
+        canonical_output_contract_version=contract_version,
         code_revision=code_revision,
         code_revision_dirty=False,
         dependency_lock_hash=EMPTY_SHA256,
@@ -448,8 +540,9 @@ def _start(
 def test_a_draft_started_from_its_inputs_is_the_hand_assembled_record(
     dataset: DatasetManifest,
 ) -> None:
-    """Issue #31 E1: the seam fills the configuration hash, the run mode and the three versions
-    itself; the draft equals `_record`'s hand assembly field by field."""
+    """Issue #31 E1: the seam fills the configuration hash, the run mode and the numeric and
+    time versions itself, and names the output version its caller passes (#39); the draft equals
+    `_record`'s hand assembly field by field."""
     draft = _start(dataset)
     assert draft == _record(dataset)
     document = run_record_document(draft)
@@ -583,6 +676,20 @@ def test_damaged_evidence_is_non_reproducible(
     outcome = _replay(_record(dataset), damaged, setup)
     assert outcome.status is ReplayStatus.NON_REPRODUCIBLE and outcome.result is None
     assert any(CALENDAR_HASH in problem and "calendar" in problem for problem in outcome.problems)
+
+
+def test_the_recorded_market_ids_fill_the_market_roles_of_the_inputs(
+    archive: RawArchive, dataset: DatasetManifest
+) -> None:
+    """Issue #39 case 4: `resolve_recorded_inputs`, which the original run and the replay share,
+    takes the market roles from the record's configuration: MKT-IDX and MKT-VOL for the market
+    record, none for the fixture record."""
+    market = resolve_recorded_inputs(
+        _record(dataset, configuration=_market_configuration()), read_object=archive.read
+    ).daily
+    assert (market.index_instrument_id, market.volatility_instrument_id) == ("MKT-IDX", "MKT-VOL")
+    fixture = resolve_recorded_inputs(_record(dataset), read_object=archive.read).daily
+    assert (fixture.index_instrument_id, fixture.volatility_instrument_id) == (None, None)
 
 
 def test_the_replay_derives_the_fixture_sessions_from_the_recorded_calendar(
@@ -791,6 +898,26 @@ def test_an_incompatible_setup_or_contract_version_is_reported(
     assert any("canonical_output_contract_version" in problem for problem in outcome.problems)
 
 
+def test_a_record_replays_only_under_a_setup_producing_its_output_version(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #39 case 8: a manifest naming `canonical-output-v2` replayed with base_reclaim_v1,
+    and a manifest naming `canonical-output-v1` replayed with the `leader_reclaim` definition
+    (#36's switch definition, whose identity the record names), are each `incompatible` with one
+    problem, which names both versions; design 07 "Output and data contracts": v2 under the gates
+    key, v1 otherwise. The fixture replay stays `reproduced`
+    (test_a_replay_under_another_run_id_reproduces_the_recorded_hash)."""
+    switch = _switch_definition()
+    for record, definition in (
+        (_record(dataset, contract_version="canonical-output-v2"), setup),
+        (_record(dataset, setup_definition_hash=switch.definition_hash), switch),
+    ):
+        outcome = _replay(record, archive, definition)
+        assert outcome.status is ReplayStatus.INCOMPATIBLE and outcome.result is None
+        [problem] = outcome.problems
+        assert "'canonical-output-v1'" in problem and "'canonical-output-v2'" in problem
+
+
 def test_a_wrong_recorded_hash_is_diverged_and_none_is_unverified(
     original: EvaluationResult,
     archive: RawArchive,
@@ -991,6 +1118,137 @@ def test_attaching_to_a_record_naming_another_result_hash_is_refused(
     draft = _record(dataset, result_hash=BASELINE_RESULT_HASH)
     attached = _attach(draft, original, setup)
     assert attached.record.result_hash == BASELINE_RESULT_HASH
+
+
+def test_attaching_a_result_of_another_output_version_is_refused(
+    original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Owner decision 3 of issue #39, the check #36's review left to it: a record names the
+    output version its result carries, so a draft naming v2 is refused the fixture's v1 result,
+    and the fixture's v1 draft a result whose snapshot names v2."""
+    with pytest.raises(
+        ContractError,
+        match="names the output contract canonical-output-v2, the result carries "
+        "canonical-output-v1",
+    ):
+        _attach(_record(dataset, contract_version="canonical-output-v2"), original, setup)
+    snapshot = replace(original.snapshot, canonical_output_contract_version="canonical-output-v2")
+    with pytest.raises(
+        ContractError,
+        match="names the output contract canonical-output-v1, the result carries "
+        "canonical-output-v2",
+    ):
+        _attach(_record(dataset), replace(original, snapshot=snapshot), setup)
+
+
+# --- a leader_reclaim run replayed (#39) ------------------------------------------------------
+
+# Issue #39 case 7's two market files, by hand in BAR_FILE_HEADER's grammar. MKT-IDX is the
+# fixture's SECT-A split-adjusted daily file under another id: 260 closes from 50.00 up by 0.10
+# to 75.90 on 2026-08-27, ready 20:01Z, so design 07's EMA50 over the last 250 lags the close by
+# (50 - 1) / 2 steps, 75.90 - 2.45 = 73.45 (exact fractions, 2026-10-14), and the index passes.
+# MKT-VOL is one row closing at 16.99, below 17, on 2026-08-27, ready 20:01Z.
+MARKET_INDEX_REF = "bars/daily/MKT-IDX.split_adjusted.csv"
+MARKET_VOLATILITY_REF = "bars/daily/MKT-VOL.split_adjusted.csv"
+
+
+def _market_files() -> dict[str, bytes]:
+    index = (FIXTURE_DIR / "bars/daily/SECT-A.split_adjusted.csv").read_text(encoding="utf-8")
+    volatility = BAR_FILE_HEADER + (
+        "MKT-VOL,1d,split_adjusted,2026-08-27T13:30:00Z,2026-08-27T20:00:00Z,16.99,16.99,16.99,"
+        "16.99,0,true,,2026-08-27T20:00:05Z,2026-08-27T20:01:00Z\n"
+    )
+    return {
+        MARKET_INDEX_REF: index.replace("SECT-A,", "MKT-IDX,").encode("utf-8"),
+        MARKET_VOLATILITY_REF: volatility.encode("utf-8"),
+    }
+
+
+LEADERS = ("SYN-A1", "SYN-A2")
+INDEX_VALUES = {"market_index_close": "75.90000000", "market_index_ema_50": "73.45000000"}
+
+
+@pytest.mark.parametrize(
+    ("volatility", "watchlist", "leader_stage_5", "leader_market"),
+    [
+        pytest.param(
+            "MKT-VOL",
+            LEADERS,
+            (StageStatus.PASS, None, ()),
+            {**INDEX_VALUES, "volatility_close": "16.99000000"},
+            id="both-ids",
+        ),
+        pytest.param(
+            "MKT-NONE",
+            (),
+            (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING, ("volatility_close",)),
+            INDEX_VALUES,
+            id="volatility-without-bars",
+        ),
+    ],
+)
+def test_a_leader_reclaim_run_replays_reproduced_under_another_run_id(
+    archive: RawArchive,
+    dataset: DatasetManifest,
+    volatility: str,
+    watchlist: tuple[str, ...],
+    leader_stage_5: tuple[StageStatus, ReasonCode | None, tuple[str, ...]],
+    leader_market: dict[str, str],
+) -> None:
+    """Issue #39 case 7: an in-memory `leader_reclaim` run, #36's switch definition (#35's market
+    section and the gates key) over the demo dataset plus the two market files, started through
+    the record seam under the version the definition produces, evaluated as `swing demo` does
+    and attached. Its run manifest names `canonical-output-v2`, the version its result document
+    carries, and a replay under another run id is `reproduced` with the same hash. In both runs
+    the seven members beyond SYN-A's two leaders (ceil(0.20 x 9)) keep their known stage-2
+    failure. With both ids the market passes on 75.90, 73.45 and 16.99 and the watchlist is the
+    two leaders. A record naming a volatility id with no bars replays `reproduced` too, a result
+    rather than missing evidence: the volatility close is unknown, so the two leaders are stage-5
+    UNKNOWN bars_missing naming it (design 07: a known failure wins, an unknown market leaves
+    the rest unknown) beside the index's known values."""
+    switch = _switch_definition()
+    files = _market_files()
+    market_dataset = _with_inputs(
+        dataset,
+        *(
+            make_dataset_manifest_input(
+                input_kind="bar_file", input_ref=ref, content_hash=hashlib.sha256(data).hexdigest()
+            )
+            for ref, data in sorted(files.items())
+        ),
+    )
+    for data in files.values():
+        archive.store(data)  # content-addressed: the shared archive gains two objects
+    draft = _start(
+        market_dataset,
+        configuration=replace(_market_configuration(), volatility_instrument_id=volatility),
+        setup_definition_hash=switch.definition_hash,
+        contract_version=output_contract_version(switch),
+    )
+    inputs = resolve_recorded_inputs(draft, read_object=archive.read)
+    run = _run("run-original", STARTED_AT, market_dataset.manifest_hash)
+    result = evaluate_recorded_inputs(inputs, draft, setup=switch, run=run)
+    record = _attach(draft, result, switch).record
+    assert record.manifest.canonical_output_contract_version == "canonical-output-v2"
+    document = canonical_result_document(result)
+    assert document["canonical_output_contract_version"] == "canonical-output-v2"
+    outcome = _replay(record, archive, switch, run=_replay_run(market_dataset.manifest_hash))
+    assert outcome.status is ReplayStatus.REPRODUCED and outcome.problems == ()
+    assert outcome.result_hash == record.result_hash == canonical_result_hash(result)
+    assert outcome.result is not None
+    for snapshot in (result.snapshot, outcome.result.snapshot):
+        assert tuple(row.instrument_id for row in snapshot.watchlist) == watchlist
+        stage_5 = {e.instrument_id: e for e in snapshot.evaluations if e.stage is Stage.SETUP}
+        assert len(stage_5) == 9
+        for instrument_id, evaluation in stage_5.items():
+            if instrument_id in LEADERS:
+                status = (evaluation.status, evaluation.reason_code, evaluation.missing)
+                assert status == leader_stage_5, instrument_id
+                assert _market_values(evaluation) == leader_market, instrument_id
+            else:
+                status_pair = (evaluation.status, evaluation.reason_code)
+                failed = (StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
+                assert status_pair == failed, instrument_id
 
 
 # --- the replay command through the fixed run context (#32) ----------------------------------

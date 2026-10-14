@@ -18,33 +18,52 @@ holding only the claim is refused as a command error that names the note's hash.
 of their kind or a second note is listed. The demo's instants coincide, so a copy of its `fixture`
 block sets them apart and each fact is read from its own field; a note that is not UTF-8 is a
 command error too.
+
+Since issue #39 the fixture block's optional `market_instruments` is pinned here: a copy of the
+demo manifest carrying it loads with both ids and the demo's manifest hash, and an empty id, an
+empty block or a misspelled role is refused. Two `postgres` tests run `swing.runs.run_demo` and
+`run_replay` with `fixed_run_context` on a throwaway database: the copy's run records both ids and
+test_replay's hand configuration hash beside the baseline result hash (case 6), and the demo's own
+run names no market key, test_replay's 406-byte hash and the output version its setup produces, v1,
+or v2 under #36's switch definition, in run.json as in result.json (owner decision 3).
 """
 
 import hashlib
 import json
 import os
+import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import plain_manifest_hash
+from conftest import DEMO_MANIFEST_HASH, MIGRATIONS_DIR, fixed_run_context, plain_manifest_hash
+from golden_master import BASELINE_RESULT_HASH
+from test_replay import CONFIGURATION_HASH, MARKET_CONFIGURATION_HASH
+from test_setup_definition import GATED, _with_definition_keys
 
 from swing.calculation.types import LLMExtractedRawData
 from swing.infrastructure.archive import RawArchive
+from swing.infrastructure.database import connect
+from swing.infrastructure.migrations import apply_migrations, discover_migrations
+from swing.infrastructure.settings import DatabaseSettings
 from swing.ingestion.dataset import IngestionError, load_manifest
+from swing.replay.original import ReplayStatus
 from swing.reporting.model import NoteInput
-from swing.runs import CommandError, note_input
+from swing.runs import CommandError, note_input, run_demo, run_replay
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "fixtures" / "demo" / "manifest.json"
 TEXT_DIR = ROOT / "fixtures" / "demo" / "text"
 SCHEMA_DIR = ROOT / "schemas"
+SETUP = ROOT / "setups" / "base_reclaim_v1.json"
+CALENDAR = ROOT / "calendars" / "nyse-v1.json"
 # sha256sum fixtures/demo/corporate_actions.csv (worklog 2026-09-13)
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
 # sha256sum fixtures/demo/text/note-0001.md (worklog 2026-10-10)
 NOTE_SHA256 = "8c203c156360b5dc78712f81b4e8f3e19ee28160c0bc9f22ad5d9d8fdf59d1dd"
+MARKET_BLOCK = {"index": "MKT-IDX", "volatility": "MKT-VOL"}
 
 
 def test_the_loaded_manifest_carries_the_typed_run_defaults() -> None:
@@ -55,6 +74,125 @@ def test_the_loaded_manifest_carries_the_typed_run_defaults() -> None:
     assert defaults.reclaim_as_of == datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
     assert defaults.corporate_actions.input_ref == "corporate_actions.csv"
     assert defaults.corporate_actions.content_hash == CORPORATE_ACTIONS_HASH
+
+
+def _with_market_block(document: dict[str, Any]) -> None:
+    # issue #39: neither id is among the demo's instrument_ids, which no check reads (open point 3)
+    document["fixture"]["market_instruments"] = MARKET_BLOCK
+
+
+def test_a_market_block_outside_the_hash_names_the_market_ids(tmp_path: Path) -> None:
+    """Issue #39 case 5: a copy of the demo manifest with the market block loads with both ids
+    in its run defaults and the demo's manifest hash, since the fixture block lies outside the
+    hash; the demo manifest itself names no market id."""
+    demo = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
+    defaults = demo.run_defaults
+    assert (defaults.index_instrument_id, defaults.volatility_instrument_id) == (None, None)
+    document = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    _with_market_block(document)
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    loaded = load_manifest(path, schema_dir=SCHEMA_DIR)
+    defaults = loaded.run_defaults
+    assert (defaults.index_instrument_id, defaults.volatility_instrument_id) == (
+        "MKT-IDX",
+        "MKT-VOL",
+    )
+    assert loaded.manifest.manifest_hash == demo.manifest.manifest_hash == DEMO_MANIFEST_HASH
+
+
+@pytest.mark.postgres
+def test_the_demo_records_the_market_ids_of_its_fixture_block(
+    isolated_database: DatabaseSettings, tmp_path: Path
+) -> None:
+    """Issue #39 case 6: `swing demo` on a copy of the fixture whose manifest carries the market
+    block, under base_reclaim_v1, records both ids in run.json and test_replay's case-2 hash,
+    since the demo's run defaults are that configuration's values (BENCH, the two proxies, the
+    feed fixture, the calendar and corporate-action hashes, 2026-08-27T20:05Z). It still yields
+    the baseline result hash, because v1 reads no market role, and its replay is `reproduced`."""
+    with connect(isolated_database) as connection:
+        apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
+    fixture = tmp_path / "fixture"
+    shutil.copytree(MANIFEST.parent, fixture)
+    document = json.loads((fixture / "manifest.json").read_text(encoding="utf-8"))
+    _with_market_block(document)
+    (fixture / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+    context = fixed_run_context()
+    demo = run_demo(
+        manifest=fixture / "manifest.json",
+        output=tmp_path / "demo",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=SETUP,
+        calendar_path=CALENDAR,
+        settings=isolated_database,
+        context=context,
+    )
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    assert record["configuration"]["market_instruments"] == MARKET_BLOCK
+    assert record["manifest"]["configuration_hash"] == MARKET_CONFIGURATION_HASH
+    assert demo.result_hash == record["result_hash"] == BASELINE_RESULT_HASH
+    replay = run_replay(
+        run_manifest=tmp_path / "demo" / "run.json",
+        output=tmp_path / "replay",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=None,
+        context=context,
+    )
+    assert (replay.status, replay.problems) == (ReplayStatus.REPRODUCED, ())
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    ("keys", "version"),
+    [
+        pytest.param({}, "canonical-output-v1", id="base_reclaim_v1"),
+        pytest.param(GATED, "canonical-output-v2", id="switch-definition"),
+    ],
+)
+def test_the_demo_names_the_output_version_its_setup_produces(
+    isolated_database: DatabaseSettings, tmp_path: Path, keys: dict[str, Any], version: str
+) -> None:
+    """Issue #39's invariant and owner decision 3: `swing demo` on the demo manifest writes a
+    run.json with no market key and test_replay's 406-byte configuration hash, naming
+    `canonical-output-v1` under base_reclaim_v1's definition and `canonical-output-v2` under
+    #36's switch definition, each the version its result.json carries, and each run's replay
+    through its own setup.json is `reproduced`. The setup file is the shipped document with
+    `keys` added and its hash recomputed, as test_setup_definition does; one database each,
+    since both definitions keep the shipped setup id and version, which a database stores
+    under one definition hash."""
+    with connect(isolated_database) as connection:
+        apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
+    setup = tmp_path / "setup.json"
+    shipped = json.loads(SETUP.read_text(encoding="utf-8"))
+    setup.write_text(json.dumps(_with_definition_keys(shipped, keys)), encoding="utf-8")
+    context = fixed_run_context()
+    run_demo(
+        manifest=MANIFEST,
+        output=tmp_path / "demo",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=setup,
+        calendar_path=CALENDAR,
+        settings=isolated_database,
+        context=context,
+    )
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
+    assert "market_instruments" not in record["configuration"]
+    assert record["manifest"]["configuration_hash"] == CONFIGURATION_HASH
+    assert record["manifest"]["canonical_output_contract_version"] == version
+    assert result["canonical_output_contract_version"] == version
+    replay = run_replay(
+        run_manifest=tmp_path / "demo" / "run.json",
+        output=tmp_path / "replay",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=None,
+        context=context,
+    )
+    assert (replay.status, replay.problems) == (ReplayStatus.REPRODUCED, ())
 
 
 def _reclaim_before_snapshot(document: dict[str, Any]) -> None:
@@ -74,6 +212,19 @@ def _corporate_actions_undeclared(document: dict[str, Any]) -> None:
     document["fixture"]["corporate_actions_file"] = "corrections/SYN-B1.2026-08-27.csv"
 
 
+def _market_id_empty(document: dict[str, Any]) -> None:
+    document["fixture"]["market_instruments"] = {"index": "MKT-IDX", "volatility": ""}
+
+
+def _market_block_empty(document: dict[str, Any]) -> None:
+    document["fixture"]["market_instruments"] = {}
+
+
+def _market_role_misspelled(document: dict[str, Any]) -> None:
+    # without `additionalProperties` false the block would load with no index id
+    document["fixture"]["market_instruments"] = {"Index": "MKT-IDX", "volatility": "MKT-VOL"}
+
+
 @pytest.mark.parametrize(
     ("edit", "named"),
     [
@@ -81,6 +232,14 @@ def _corporate_actions_undeclared(document: dict[str, Any]) -> None:
         (_reclaim_missing, "suggested_reclaim_as_of"),
         (_reclaim_malformed, "suggested_reclaim_as_of"),
         (_corporate_actions_undeclared, "corporate_actions_file"),
+        # issue #39: the schema's text rule and minProperties, as for the benchmark and sectors,
+        # and additionalProperties false (#39 review 2)
+        (_market_id_empty, "market_instruments.volatility: '' should be non-empty"),
+        (_market_block_empty, r"market_instruments: \{\} should be non-empty"),
+        (
+            _market_role_misspelled,
+            r"market_instruments: Additional properties are not allowed \('Index' was unexpected\)",
+        ),
     ],
 )
 def test_a_faulty_run_default_is_refused_when_the_manifest_is_loaded(

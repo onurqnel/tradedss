@@ -171,7 +171,9 @@ the dataset's coverage, in New York time read from the locked `tzdata` package;
 `run.json` records `calendar_version` and `tzdata_version` (the package's IANA
 release, for example `2026c` for tzdata 2026.3). The daily and the stage-6
 cutoff default to the manifest's `fixture.cutoff` block; `--snapshot-as-of` and
-`--as-of` override them. A second run stores a second run but no second event:
+`--as-of` override them. The run configuration names the market gate's index and
+volatility ids only when the fixture block's optional `market_instruments` names
+them (#39); the demo's names none. A second run stores a second run but no second event:
 the report names the run that recorded the event first.
 
 `swing replay` needs no database and no `.env`: its evidence is `run.json`, the
@@ -179,16 +181,19 @@ setup file and the raw archive, so pass the same `--raw-dir` as the demo. The
 setup file is the `setup.json` beside the given `run.json`, the bytes the run
 froze, unless `--setup` names another; without either the replay is refused,
 naming the missing `setup.json`, and never falls back to `setups/`. A setup file
-that is not the recorded one makes the replay `incompatible`. The replay
-re-derives the sessions from the calendar the record pins by hash. It is
-`non_reproducible` when the archive lacks that calendar (naming its hash) or
-when the retained calendar or the installed tzdata release is not the recorded
-version (naming both values). The retained calendar is read as the demo reads
-its file: strict UTF-8 JSON in which no object repeats a key, so a copy with a
-byte-order mark or a second `holidays` key is `non_reproducible` too. A
-`run-record-v1` or `run-record-v2` file, or a record without the two versions,
-is refused before any replay, naming the file. It writes its set in every status and exits 0 only for `reproduced`. `swing verify` exits 0 when
-the two `result.json` documents are equal and 1 otherwise, printing every
+that is not the recorded one makes the replay `incompatible`, as does a record
+naming another output contract than the loaded setup produces (v2 under a
+`gates` key, else v1; #39). The replay re-derives the sessions from the calendar
+the record pins by hash. It is `non_reproducible` when the archive lacks that
+calendar (naming its hash) or when the retained calendar or the installed tzdata
+release is not the recorded version (naming both values). The retained calendar
+is read as the demo reads its file: strict UTF-8 JSON in which no object repeats
+a key, so a copy with a byte-order mark or a second `holidays` key is
+`non_reproducible` too. A `run-record-v1` or `run-record-v2` file, or a record
+without the two versions, is refused before any replay, naming the file. It
+writes its set in every status and exits 0 only for `reproduced`. `swing verify`
+exits 0 when the two `result.json` documents are equal, printing the output
+contract version they name and their hash (#39), and 1 otherwise, printing every
 differing path with both values (at most 50, then a count) or the status and
 problems of a side that has no result. `make demo` rewrites an older local set
 that verify and replay refuse.
@@ -219,8 +224,8 @@ These are the files the acceptance tests read (`test_cli_demo.py`,
 
 | File | Set | Contract |
 |---|---|---|
-| `run.json` | demo | `run-record-v3`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived, and `reclaim.completion_wait_seconds`, the 60 s completion wait), `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR: [original replay](architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4), [session calendar](architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7) and [stage-6 completeness instant](architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13)); a `run-record-v1` or `run-record-v2` file is refused by name |
-| `result.json` | both | `canonical-output-v1` (`canonical-output-v2` under a setup's `gates` key, #36) in canonical JSON bytes whose sha256 is the recorded result hash (ADR: [original replay](architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4)); absent from a replay set without a result |
+| `run.json` | demo | `run-record-v3`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived, `reclaim.completion_wait_seconds`, the 60 s completion wait, and `market_instruments` only when the run names a market id, #39), `dataset_manifest`, `result_hash`; every hash is recomputed on load (ADR: [original replay](architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4), [session calendar](architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7) and [stage-6 completeness instant](architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13)); a `run-record-v1` or `run-record-v2` file is refused by name |
+| `result.json` | both | `canonical-output-v1` (`canonical-output-v2` under a setup's `gates` key, #36; the run manifest names the same version, #39) in canonical JSON bytes whose sha256 is the recorded result hash (ADR: [original replay](architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4)); absent from a replay set without a result |
 | `replay.json` | replay | `replay-v1`: `replay_version`; `status` (`reproduced`, `diverged`, `unverified`, `non_reproducible`, `incompatible`); `problems` (texts); `recorded` (`calculation_run_id`, `run_manifest_hash`, `result_hash`); `replay` (`calculation_run_id`, `started_at`, `finished_at`, `code_revision`, `code_revision_dirty`, `dependency_lock_hash`); `result_hash` (null without a result); `resolved_inputs` (int); `code_revision_matches` and `dependency_lock_matches` (bool or null); a result (a `result_hash` and a `result.json`) exactly when `status` is `reproduced`, `diverged` or `unverified`, a `reproduced` `result_hash` equals `recorded.result_hash`, a `diverged` one differs from a non-null `recorded.result_hash`, and an `unverified` replay has a null `recorded.result_hash` |
 | `report.json` | both | `report-v2` (`run` names `calendar_hash`, `calendar_version` and `tzdata_version`; ADR [session calendar](architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7)): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash` |
 | `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |

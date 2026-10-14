@@ -5,9 +5,11 @@ boundary, so the stage-6 cutoff when stage 6 ran), the execution metadata kept a
 clock times), the run configuration whose canonical sha256 is the manifest's
 `configuration_hash` (the daily cutoff `snapshot_as_of`, the feed, the benchmark, the sector
 proxies, the content hashes of the session calendar file and the corporate-action file, the
-stage-6 timeframe, price basis and completion wait), the dataset manifest's hashed fields
-inline, and the original run's canonical result hash. The manifest names the calendar and tzdata
-versions the sessions were derived with (issue #7). `run-record-v3` is the document form #5
+stage-6 timeframe, price basis and completion wait, and, only when named, the market gate's
+index and volatility instruments, #39), the dataset manifest's hashed fields inline, and the
+original run's canonical result hash. The manifest names the calendar and tzdata versions the
+sessions were derived with (issue #7) and the output contract its result carries, the one the
+run's setup produces (#39). `run-record-v3` is the document form #5
 writes as `run.json` (#7 replaced the session-list hash with the calendar hash and #13 added the
 completion wait, so `run-record-v1` and `run-record-v2` documents are refused by name); every
 hash in a loaded document is recomputed and a mismatch is a `RecordError`, never trusted.
@@ -21,7 +23,6 @@ from pathlib import Path
 from typing import Final, final
 
 from swing.calculation.contracts import (
-    CANONICAL_OUTPUT_CONTRACT_VERSION,
     CanonicalValue,
     ContractError,
     calculation_run_manifest_document,
@@ -30,6 +31,7 @@ from swing.calculation.contracts import (
     make_calculation_run_manifest,
     make_dataset_manifest,
     make_dataset_manifest_input,
+    optional_text,
     require_run_id,
     require_sha256,
     require_text,
@@ -87,7 +89,9 @@ class RunConfiguration:
     """The engine inputs beyond the dataset: hashed as the manifest's `configuration_hash`.
 
     `snapshot_as_of` is the daily cutoff at which the setups were frozen; it never lies after
-    the manifest's `as_of`. `reclaim=None` records a daily-only run.
+    the manifest's `as_of`. `reclaim=None` records a daily-only run. The market gate's index and
+    volatility instruments (#39) are recorded as given and enter the document only when set,
+    under `market_instruments`, so a configuration naming neither keeps its earlier bytes.
     """
 
     snapshot_as_of: datetime
@@ -97,6 +101,8 @@ class RunConfiguration:
     calendar_hash: str
     corporate_actions_hash: str | None
     reclaim: ReclaimConfiguration | None
+    index_instrument_id: str | None = None
+    volatility_instrument_id: str | None = None
 
 
 @final
@@ -133,7 +139,7 @@ def run_configuration_document(configuration: RunConfiguration) -> dict[str, Can
     proxies: dict[str, CanonicalValue] = {
         sector: proxy for sector, proxy in sorted(configuration.sector_proxies.items())
     }
-    return {
+    document: dict[str, CanonicalValue] = {
         "snapshot_as_of": canonical_instant_text(configuration.snapshot_as_of),
         "feed": configuration.feed,
         "benchmark_instrument_id": configuration.benchmark_instrument_id,
@@ -142,6 +148,17 @@ def run_configuration_document(configuration: RunConfiguration) -> dict[str, Can
         "corporate_actions_hash": configuration.corporate_actions_hash,
         "reclaim": reclaim,
     }
+    market: dict[str, CanonicalValue] = {
+        role: instrument_id
+        for role, instrument_id in (
+            ("index", configuration.index_instrument_id),
+            ("volatility", configuration.volatility_instrument_id),
+        )
+        if instrument_id is not None
+    }
+    if market:
+        document["market_instruments"] = market
+    return document
 
 
 def run_configuration_hash(configuration: RunConfiguration) -> str:
@@ -161,6 +178,8 @@ def make_run_record(
     try:
         require_text("feed", configuration.feed)
         require_text("benchmark_instrument_id", configuration.benchmark_instrument_id)
+        optional_text("index_instrument_id", configuration.index_instrument_id)
+        optional_text("volatility_instrument_id", configuration.volatility_instrument_id)
         for sector, proxy in configuration.sector_proxies.items():
             require_text("sector", sector)
             require_text("sector proxy", proxy)
@@ -250,6 +269,7 @@ def start_run_record(
     setup_id: str,
     setup_version: str,
     setup_definition_hash: str,
+    canonical_output_contract_version: str,
     code_revision: str,
     code_revision_dirty: bool,
     dependency_lock_hash: str,
@@ -261,10 +281,13 @@ def start_run_record(
     """The draft record of an original run, started from its inputs (issue #31): not finished,
     no result hash, until `swing.replay.original.attach_result` finishes it.
 
-    The configuration hash, the run mode and the numeric, time and output contract versions are
-    filled here, never taken from the caller. No rule is added and no error wrapped: a refusal is
-    the configuration hash's (a naive `snapshot_as_of`) or one of the two makers'. `started_at`
-    is recorded as given: a naive start is `make_run_record`'s `RecordError`, and a start with
+    The configuration hash, the run mode and the numeric and time contract versions are filled
+    here, never taken from the caller. The output contract version is the one the run's setup
+    produces (`swing.calculation.funnel.output_contract_version`), named by the caller like the
+    setup triple, so this module reads no setup definition; `attach_result` refuses a result
+    that carries another (#39). No rule is added and no error wrapped: a refusal is the
+    configuration hash's (a naive `snapshot_as_of`) or one of the two makers'. `started_at` is
+    recorded as given: a naive start is `make_run_record`'s `RecordError`, and a start with
     another offset keeps it on the record object while its document text is UTC.
     """
     manifest = make_calculation_run_manifest(
@@ -282,7 +305,7 @@ def start_run_record(
         time_policy_version=TIME_POLICY_VERSION,
         calendar_version=calendar_version,
         tzdata_version=tzdata_version,
-        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+        canonical_output_contract_version=canonical_output_contract_version,
     )
     return make_run_record(
         manifest=manifest,
@@ -447,6 +470,11 @@ def _from_document(document: Mapping[str, object]) -> RunRecord:
             ),
         )
     proxies_block = _mapping(configuration_block["sector_proxies"], "sector_proxies")
+    # present only when the run named a market instrument; absent, both roles read back as None
+    market_value = configuration_block.get("market_instruments")
+    market_block: Mapping[str, object] = (
+        {} if market_value is None else _mapping(market_value, "market_instruments")
+    )
     configuration = RunConfiguration(
         snapshot_as_of=_instant(configuration_block["snapshot_as_of"], "snapshot_as_of"),
         feed=_text(configuration_block["feed"], "feed"),
@@ -462,6 +490,10 @@ def _from_document(document: Mapping[str, object]) -> RunRecord:
             configuration_block["corporate_actions_hash"], "corporate_actions_hash"
         ),
         reclaim=reclaim,
+        index_instrument_id=_optional_text(market_block.get("index"), "market_instruments.index"),
+        volatility_instrument_id=_optional_text(
+            market_block.get("volatility"), "market_instruments.volatility"
+        ),
     )
     dataset_block = _mapping(document["dataset_manifest"], "dataset_manifest")
     inputs_value = dataset_block["inputs"]

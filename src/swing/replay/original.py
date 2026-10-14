@@ -3,19 +3,21 @@
 Run mode 1 of design 02. The record names every retained input by content hash; the bytes come
 from the raw archive through the injected `read_object` (`RawArchive.read` verifies the hash),
 so a later correction or a future input can never be substituted: it is simply not in the
-record. Missing or damaged evidence, an incompatible setup or contract version and a contract
-violation while evaluating are explicit outcomes, never a partial or "latest data" result. The
-note and claim inputs are resolved like every other input and never used; no model, provider,
-network or notification is involved. The sessions are re-derived from the calendar file the
-record pins by hash, over the dataset's coverage, and only when the retained calendar and the
-installed tzdata are the versions the manifest names (issue #7); otherwise the recorded time
-data is unavailable and the replay is `non_reproducible`, never run on other data. Every
-retained object is read and parsed once under its own content hash, keyed by (kind, ref, hash),
-so two revisions listed under one ref both count (issue #12). The caller's run identity must
-name the record's dataset manifest. The code and lock identity of the current checkout are
-compared when the caller supplies them and reported beside the result, never inside it; a
-record made from a dirty tree matches no revision. `attach_result` attaches the original run's
-result to its draft record before `persist_run` stores the run (#30).
+record; the run parameters (the benchmark, the proxies, the feed and the market instruments,
+#39) come from the record's configuration alone. Missing or damaged evidence, an incompatible
+setup or contract version (the output contract must be the one the loaded setup produces,
+#39) and a contract violation while evaluating are explicit outcomes, never a partial or
+"latest data" result. The note and claim inputs are resolved like every other input and never used;
+no model, provider, network or notification is involved. The sessions are re-derived from the
+calendar file the record pins by hash, over the dataset's coverage, and only when the retained
+calendar and the installed tzdata are the versions the manifest names (issue #7); otherwise the
+recorded time data is unavailable and the replay is `non_reproducible`, never run on other data.
+Every retained object is read and parsed once under its own content hash, keyed by (kind, ref,
+hash), so two revisions listed under one ref both count (issue #12). The caller's run identity must
+name the record's dataset manifest. The code and lock identity of the current checkout are compared
+when the caller supplies them and reported beside the result, never inside it; a record made from a
+dirty tree matches no revision. `attach_result` attaches the original run's result to its draft
+record before `persist_run` stores the run (#30).
 """
 
 from collections.abc import Callable, Sequence
@@ -24,8 +26,13 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Final, assert_never, final
 
-from swing.calculation.contracts import CANONICAL_OUTPUT_CONTRACT_VERSION, ContractError
-from swing.calculation.funnel import DailyInputs, RunIdentity, evaluate_daily
+from swing.calculation.contracts import ContractError
+from swing.calculation.funnel import (
+    DailyInputs,
+    RunIdentity,
+    evaluate_daily,
+    output_contract_version,
+)
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION, NumericPolicyError
 from swing.calculation.reclaim import evaluate_reclaim
 from swing.calculation.result import canonical_result_hash
@@ -140,11 +147,12 @@ def compatibility_problems(
         problems.append(
             f"time_policy_version {manifest.time_policy_version!r} is not {TIME_POLICY_VERSION!r}"
         )
-    if manifest.canonical_output_contract_version != CANONICAL_OUTPUT_CONTRACT_VERSION:
+    produced = output_contract_version(setup)
+    if manifest.canonical_output_contract_version != produced:
         problems.append(
             f"canonical_output_contract_version "
-            f"{manifest.canonical_output_contract_version!r} is not "
-            f"{CANONICAL_OUTPUT_CONTRACT_VERSION!r}"
+            f"{manifest.canonical_output_contract_version!r} is not {produced!r}, the version "
+            "the loaded setup produces"
         )
     if (setup.setup_id, setup.setup_version) != (manifest.setup_id, manifest.setup_version):
         problems.append(
@@ -249,6 +257,8 @@ def resolve_recorded_inputs(
         bars=tuple(bars),
         corporate_actions=actions,
         feed=configuration.feed,
+        index_instrument_id=configuration.index_instrument_id,
+        volatility_instrument_id=configuration.volatility_instrument_id,
     )
     return RecordedInputs(daily=daily, resolved_inputs=len(payloads))
 
@@ -313,12 +323,13 @@ def attach_result(
     """Attach a result to the draft record it was evaluated under and finish the record.
 
     The record, the result and the setup must describe one run, refused before any storage
-    (review finding A1-1 of #5): one run id, the record's setup and dataset, its daily cutoff, a
-    stage-6 part exactly when the record names one (#30) at its stage-6 cutoff, and this
-    result's hash when the record already names one. Each mismatch is a `ContractError`. The
-    record is then finished through `make_run_record` with the result hash and `finished_at` in
-    UTC, so a finish before the start is a `RecordError`; a naive `finished_at` is a
-    `TimePolicyError` (utc-v1), raised before the record is built.
+    (review finding A1-1 of #5): one run id, the record's setup and dataset, the output
+    contract its result carries (#39), its daily cutoff, a stage-6 part exactly when the record
+    names one (#30) at its stage-6 cutoff, and this result's hash when the record already names
+    one. Each mismatch is a `ContractError`. The record is then finished through
+    `make_run_record` with the result hash and `finished_at` in UTC, so a finish before the
+    start is a `RecordError`; a naive `finished_at` is a `TimePolicyError` (utc-v1), raised
+    before the record is built.
     """
     run_id = record.execution.calculation_run_id
     ids = {result.snapshot.calculation_run_id}
@@ -354,6 +365,11 @@ def attach_result(
             f"the result was evaluated under the setup {snapshot.setup_id}/"
             f"{snapshot.setup_version} ({snapshot.setup_definition_hash}), the record names "
             f"{manifest.setup_id}/{manifest.setup_version} ({manifest.setup_definition_hash})"
+        )
+    if manifest.canonical_output_contract_version != snapshot.canonical_output_contract_version:
+        raise ContractError(
+            f"the record names the output contract {manifest.canonical_output_contract_version}, "
+            f"the result carries {snapshot.canonical_output_contract_version}"
         )
     daily_cutoff = to_utc_instant(snapshot.as_of)
     snapshot_as_of = to_utc_instant(record.configuration.snapshot_as_of)

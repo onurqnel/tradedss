@@ -190,14 +190,18 @@ class DataOnlyFile:
 @dataclass(frozen=True, slots=True)
 class FixtureRunDefaults:
     """The run parameters of the fixture block `swing demo` uses (issue #5): the benchmark,
-    the sector proxies, the daily and stage-6 cutoffs and the corporate-action file. Outside the
-    hash like the rest of the block, and validated when the manifest is loaded."""
+    the sector proxies, the daily and stage-6 cutoffs and the corporate-action file, and since
+    #39 the market instruments of the optional `market_instruments` block, None when not named.
+    Outside the hash like the rest of the block, and validated when the manifest is loaded; like
+    the benchmark and the proxies, no id is checked against `instrument_ids`."""
 
     benchmark_instrument_id: str
     sector_proxies: Mapping[str, str]
     snapshot_as_of: datetime
     reclaim_as_of: datetime
     corporate_actions: DataOnlyFile
+    index_instrument_id: str | None = None
+    volatility_instrument_id: str | None = None
 
 
 @final
@@ -333,12 +337,15 @@ def _run_defaults(fixture: Mapping[str, Any], path: Path) -> FixtureRunDefaults:
         return DataOnlyFile(input_ref=ref, content_hash=declared[ref])
 
     proxies = {sector: spec["proxy"] for sector, spec in sorted(fixture["sectors"].items())}
+    market = fixture.get("market_instruments", {})
     return FixtureRunDefaults(
         benchmark_instrument_id=fixture["benchmark"],
         sector_proxies=proxies,
         snapshot_as_of=snapshot_as_of,
         reclaim_as_of=reclaim_as_of,
         corporate_actions=data_only("corporate_actions_file"),
+        index_instrument_id=market.get("index"),
+        volatility_instrument_id=market.get("volatility"),
     )
 
 

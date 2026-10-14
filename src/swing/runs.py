@@ -28,12 +28,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, final
 
-from swing.calculation.contracts import (
-    CANONICAL_OUTPUT_CONTRACT_VERSION,
-    ContractError,
-    canonical_json_bytes,
-)
-from swing.calculation.funnel import RunIdentity
+from swing.calculation.contracts import ContractError, canonical_json_bytes
+from swing.calculation.funnel import RunIdentity, output_contract_version
 from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.result import canonical_result_document, canonical_result_hash
 from swing.calculation.setup import SetupDefinition
@@ -226,6 +222,8 @@ def _demo(
         calendar_hash=hashlib.sha256(calendar_bytes).hexdigest(),
         corporate_actions_hash=defaults.corporate_actions.content_hash,
         reclaim=ReclaimConfiguration(),
+        index_instrument_id=defaults.index_instrument_id,
+        volatility_instrument_id=defaults.volatility_instrument_id,
     )
     archive = RawArchive(raw_dir)
     for data in (calendar_bytes, actions_bytes):
@@ -241,6 +239,7 @@ def _demo(
             setup_id=setup.setup_id,
             setup_version=setup.setup_version,
             setup_definition_hash=setup.definition_hash,
+            canonical_output_contract_version=output_contract_version(setup),
             code_revision=context.code_identity.revision,
             code_revision_dirty=context.code_identity.dirty,
             dependency_lock_hash=context.dependency_lock_hash,
@@ -516,7 +515,10 @@ def run_verify(left: Path, right: Path) -> VerifyOutcome:
     assert left_document is not None and right_document is not None  # checked above
     differences = compare_documents(left_document, right_document)
     if not differences:
-        lines.append(f"equal: {CANONICAL_OUTPUT_CONTRACT_VERSION} {sides[0][1].result_hash}")
+        # the version the equal documents name (#39), a text of the sets like the paths below
+        version = left_document.get("canonical_output_contract_version", MISSING)
+        named = printable_text(version) if isinstance(version, str) else _shown(version)
+        lines.append(f"equal: {named} {sides[0][1].result_hash}")
         return VerifyOutcome(equal=True, lines=tuple(lines))
     lines.append(f"different: {len(differences)} difference(s)")
     for difference in differences[:MAX_DIFFERENCES]:

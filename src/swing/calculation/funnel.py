@@ -7,7 +7,8 @@ information cutoff `as_of` and the run identity, and returns an immutable
 `CandidateSnapshot`. It reads no clock, file, database or network. Beside it, the rules a
 stage applies to its inputs are public and testable without the engine: `evaluate_sectors`
 (stage 1), `evaluate_leaders` (stage 2), `corporate_action_status`, `market_verdict` and
-`setup_verdict` (stage 5) and `rank_candidates` (the watchlist order).
+`setup_verdict` (stage 5) and `rank_candidates` (the watchlist order); `output_contract_version`
+names the result form a definition's runs carry, for the run manifest and the replay too (#39).
 
 Stage 5 checks, in this order: the prior stages; the market gate, under a definition with the
 market section only, decided once per run from the cutoff session's index and volatility bars
@@ -320,6 +321,15 @@ class _Market:
 # --- entry point -----------------------------------------------------------------------------
 
 
+def output_contract_version(setup: SetupDefinition) -> str:
+    """The result form a definition's runs carry (design 07 "Output and data contracts"):
+    `canonical-output-v2` under the `gates` key (#36), else `canonical-output-v1`. The snapshot
+    names it, and so do the run manifest and the replay's compatibility check (#39)."""
+    if setup.gates is None:
+        return CANONICAL_OUTPUT_CONTRACT_VERSION
+    return CANONICAL_OUTPUT_V2_CONTRACT_VERSION
+
+
 def evaluate_daily(
     inputs: DailyInputs, setup: SetupDefinition, *, as_of: datetime, run: RunIdentity
 ) -> CandidateSnapshot:
@@ -499,9 +509,7 @@ def evaluate_daily(
         stage_counts=_counts(ordered),
         watchlist=watchlist,
         beyond_limit=tuple(record.instrument_id for record in beyond),
-        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION
-        if setup.gates is None
-        else CANONICAL_OUTPUT_V2_CONTRACT_VERSION,
+        canonical_output_contract_version=output_contract_version(setup),
     )
 
 

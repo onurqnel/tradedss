@@ -362,24 +362,37 @@ The files and what each pins (a file can appear under more than one bullet):
   `conftest.py`, on a hand `run.json` with its frozen `setup.json` and the
   module archive: the whole `replay.json` against a hand `replay-v1`
   document, the report's replay execution block and match flags, and
-  `result.json` at the baseline hash). Expected values are the fixture's
-  definition, shell `sha256sum` results and hand instants recorded in the
-  2026-09-13 worklog; for #30, the case literal each refusal must name, in the
-  texts `persist_run` raised before (measured on the unchanged tree, worklog
-  entry `2026-10-10-issue-30-attach-result.md`), and the two stage-6 texts the
-  owner chose; for #31, `_record`'s hand assembly the draft is compared
-  with, the module literal `CONFIGURATION_HASH` (the shell `sha256sum` of
-  the hand-written `CONFIGURATION_BYTES`) and the hand-written run mode 1,
-  three version texts and start-instant text; for #32, the fixed context's
-  hand inputs (2026-09-01T09:00:00Z and one second more at each reading, the
-  ids `run-fixed-1`, `run-fixed-2`, …, `CODE_REVISION`, `OTHER_REVISION`,
-  `EMPTY_SHA256` and `"f" * 64`), which the documents must carry back
-  unchanged, the recorded manifest hash read from the record the test wrote,
-  the 60 resolved inputs (the manifest's 58, the calendar and the corporate
-  actions), `replay_original_run`'s match rule; and the baseline hash. That
-  hash is the one expected value the engine itself produced, a regression
-  pin: a new `BASELINE_RESULT_HASH` literal is accepted only in its own
-  change, apart from the code that moves it, and only after the owner has
+  `result.json` at the baseline hash; since #39, the market ids of the run
+  configuration: the hand 470-byte document, the round trips of the fixture
+  and market records and of one naming the index alone, which writes that id
+  only, a market key deleted or added and an empty index or volatility id
+  refused, the ids filling the inputs' market roles, a v2 manifest under
+  base_reclaim_v1 and a v1 manifest under #36's switch definition each
+  `incompatible`, a result of another output version refused by
+  `attach_result`, and an in-memory `leader_reclaim` run on two hand market
+  files, its manifest naming `canonical-output-v2`, replayed `reproduced`
+  with both ids and with a volatility id that has no bars). Expected values
+  are the fixture's definition, shell `sha256sum` results and hand instants
+  recorded in the 2026-09-13 worklog; for #30, the case literal each refusal
+  must name, in the texts `persist_run` raised before (measured on the
+  unchanged tree, worklog entry `2026-10-10-issue-30-attach-result.md`), and
+  the two stage-6 texts the owner chose; for #31, `_record`'s hand assembly
+  the draft is compared with, the module literal `CONFIGURATION_HASH` (the
+  shell `sha256sum` of the hand-written `CONFIGURATION_BYTES`) and the
+  hand-written run mode 1, three version texts and start-instant text; for
+  #32, the fixed context's hand inputs (2026-09-01T09:00:00Z and one second
+  more at each reading, the ids `run-fixed-1`, `run-fixed-2`, …,
+  `CODE_REVISION`, `OTHER_REVISION`, `EMPTY_SHA256` and `"f" * 64`), which the
+  documents must carry back unchanged, the recorded manifest hash read from
+  the record the test wrote, the 60 resolved inputs (the manifest's 58, the
+  calendar and the corporate actions), `replay_original_run`'s match rule; for
+  #39, the shell `sha256sum` of the hand-written `MARKET_CONFIGURATION_BYTES`,
+  the market values 75.90, 73.45 (design 07's EMA50 lag on SECT-A's linear
+  closes) and 16.99, and design 07's rule for the volatility id without bars
+  (the two leaders UNKNOWN, the seven stage-2 failures FAIL); and the baseline
+  hash. That hash is the one expected value the engine itself produced, a
+  regression pin: a new `BASELINE_RESULT_HASH` literal is accepted only in its
+  own change, apart from the code that moves it, and only after the owner has
   reviewed the `compare_documents` difference between the old and the new
   fixture document (ADR "Pre-feed decision round", 2026-09-30).
 
@@ -410,7 +423,14 @@ The files and what each pins (a file can appear under more than one bullet):
   instants differ, an archive without the note or with a note that is not
   UTF-8 refused as a command error, and the `fixture.text` bindings it
   looks up refused at load when they name no input of their kind or a
-  second note is listed),
+  second note is listed; since #39, the optional market block outside the
+  hash, its ids in the run defaults where the demo has none, an empty id, an
+  empty block or a misspelled role refused, and, `postgres`, `swing demo` on
+  a copy carrying the block recording both ids with test_replay's hand
+  configuration hash beside the baseline result hash, and on the demo
+  manifest no market key, the 406-byte hash and the output version its setup
+  produces in run.json as in result.json, v1, or v2 under #36's switch
+  definition, each replayed `reproduced`),
   `test_provenance.py` (the code revision and dirty
   flag from git in a throwaway repository with an isolated environment, a file
   name git prints raw and not as UTF-8, the lock hash against the FIPS sha256
@@ -448,7 +468,8 @@ The files and what each pins (a file can appear under more than one bullet):
   `test_artifacts.py` (one set of one
   kind per directory, the atomic swap and its failure paths, no parent left by a
   discarded output, the verify reader's guards, the `replay-v1` status and
-  result rule, a text that is not valid Unicode, and its difference listing),
+  result rule, a text that is not valid Unicode, and its difference listing;
+  since #39, the output version an equal pair names, `MISSING` when none),
   `test_preview.py` (the loopback server serves complete sets only, never a
   symlink or a FIFO, a result only when the checked record names it, 404
   elsewhere, a port in use as one line on stderr) and `test_cli_demo.py`

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:swing-trade:schema:dataset-manifest:v1",
   "title": "Dataset manifest file",
-  "description": "The hashed dataset-manifest fields of the 2026-09-10 core-contracts decision (with the feed hashed since 2026-09-13, issue #11) plus the manifest hash and a descriptive fixture block that stays outside the hash. Payload validity is checked by scripts/check_scaffold.py and the ingestion loader; the hash itself is recomputed with the contract.",
+  "description": "The hashed dataset-manifest fields of the 2026-09-10 core-contracts decision (with the feed hashed since 2026-09-13, issue #11) plus the manifest hash and a descriptive fixture block that stays outside the hash, with the run parameters swing demo reads (the cutoffs, the corporate-action file, the sector proxies, the benchmark and, optionally since issue #39, the market instruments). Payload validity is checked by scripts/check_scaffold.py and the ingestion loader; the hash itself is recomputed with the contract.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -145,6 +145,13 @@
           }
         },
         "benchmark": {"$ref": "#/$defs/text"},
+        "market_instruments": {
+          "description": "Optional (issue #39): the market gate's index and volatility instruments, run parameters like the benchmark; each id is recorded in the run configuration only when given.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {"index": {"$ref": "#/$defs/text"}, "volatility": {"$ref": "#/$defs/text"}}
+        },
         "instruments": {
           "type": "object",
           "minProperties": 1,
