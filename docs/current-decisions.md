@@ -320,15 +320,15 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   never enters it. A rule change that adds no field keeps the version; a stored run reaching the
   changed case then replays as `diverged`.
   - `leader_reclaim` results are `canonical-output-v2` (in code since M3-03); v1 results stay
-    byte-identical. **Pending (M3-06):** replay and verify accept each version against its setup.
+    byte-identical. Replay and verify accept each version against its setup (in code since M3-06).
 - **Run record** ([#4][s4], [#7][c7], [#13][c13]). `run-record-v3`, refusing v1 and v2 by name.
   `RunConfiguration` (`snapshot_as_of`, feed, benchmark, proxies, `calendar_hash`, the
   corporate-action hash, the stage-6 constants) gives the `configuration_hash` (fixture: 406 bytes,
   `b8f4452e…c156`). The manifest's `as_of`, the stage-6 cutoff when stage 6 ran, is the run's whole
   information boundary. Every recorded hash is recomputed on load; a configuration feed other than
   the dataset's is refused ([#11][r11]).
-  - **Pending (M3-06):** the index and volatility ids, present only when set, so v3 and its
-    configuration hold.
+  - The index and volatility ids ([10-07][lr]), present only when set, so v3 and its
+    configuration hold (in code since M3-06).
 - **Outcomes** ([#4][s4], [#7][c7]). `incompatible`, `non_reproducible` (a missing or damaged
   object, a parse or contract error, another calendar or tzdata release; nothing substituted),
   `reproduced`, `diverged`, `unverified`. A dirty tree matches no revision ([#12][r12]).
@@ -348,10 +348,10 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   row, with the run's clock as `created_at`. Provenance reads HEAD and the dirty state with git, the
   only spawned process, and never makes up a revision.
 - **Artifacts** ([#5][d5], [#13][c13], [#7][c7]). Code contracts: `run-record-v3`,
-  `canonical-output-v1`, `replay-v1`, `report-v2` ([`development.md`](development.md) "Artifact
-  contract"). An output directory holds one set of one kind; `verify` reads only canonical bytes
-  that hash to the record. The demo's ≤ 10 s target is measured under emulation ([#6][a6]).
-- **Pending (M3-06):** the index and volatility ids in the run configuration and the fixture block.
+  `canonical-output-v1` and `-v2`, `replay-v1`, `report-v2` ([`development.md`](development.md)
+  "Artifact contract"). An output directory holds one set of one kind; `verify` reads only canonical
+  bytes that hash to the record. The demo's ≤ 10 s target is measured under emulation ([#6][a6]).
+- **Market ids** ([10-07][lr]). `swing demo` takes them from the fixture block (since M3-06).
 
 ## Reporting and artifacts
 
