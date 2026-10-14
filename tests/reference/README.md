@@ -37,7 +37,9 @@ The files and what each pins (a file can appear under more than one bullet):
   logical-key separator by every constructor that names one; that a manifest
   nested too deeply to decode is an `IngestionError` naming the file; and that
   a manifest input and an ingestion attempt carry the `InputKind` member, with
-  `bar_files` refused by both constructors.
+  `bar_files` refused by both constructors. Since #40 the vocabulary's hand
+  literal names a seventh kind, `index_membership_file`, changed before the
+  code.
 - `test_database_settings.py`, `test_migrations.py`, `test_core_storage.py`
   and `test_cli.py` verify the environment-only settings, the migration
   runner, the schema's round trips and constraints, and the `swing` entry
@@ -72,23 +74,25 @@ The files and what each pins (a file can appear under more than one bullet):
 - Fixtures, raw archive and ingestion: `test_raw_archive.py`
   (content-addressed store, `sha256sum` values), `test_bar_csv_grammar.py`
   (the `fixture-csv-v1` grammar, reordered columns, every rejection, the core
-  contracts' reference bar hash), `test_text_fixture.py` (the shipped note and
-  claim, every out-of-schema or unverifiable payload, the import scan of the
-  ingestion path), `test_demo_fixture_manifest.py` (the manifest against its
-  schema and the core manifest contract, file hashes, the session window, row
-  counts, price bases, minute/daily consistency, universe thresholds and the
-  two traps), `test_fixture_reference_examples.py` (the hand-derived
-  closed-form values for the daily funnel and stage 6, checked by plain
-  `Decimal` arithmetic over the fixture rows, never by the engine),
-  `test_demo_fixture_generator.py` (the drift check that the checked-in tree
-  equals the generator's output) and the `postgres` suite
-  `test_fixture_ingestion.py` (identical bytes twice, changed bytes as a second
-  revision, archive-to-row links, a rejected file, the open-bar snapshot loaded
-  in receipt order, symbol and offset round trips, no network or process call
-  during ingestion, the refused feed change and re-hashed identity, metadata
-  and rights faults refused before any write, NUL, oversized and backdated
-  files as single rejected attempts, a role-named schema and a backwards clock
-  step).
+  contracts' reference bar hash; since #40 an index-membership row read by
+  header and the file's six rejections), `test_text_fixture.py` (the shipped
+  note and claim, every out-of-schema or unverifiable payload, the import scan
+  of the ingestion path), `test_demo_fixture_manifest.py` (the manifest against
+  its schema and the core manifest contract, file hashes, the session window,
+  row counts, price bases, minute/daily consistency, universe thresholds and the
+  two traps), `test_fixture_reference_examples.py` (the hand-derived closed-form
+  values for the daily funnel and stage 6, checked by plain `Decimal` arithmetic
+  over the fixture rows, never by the engine), `test_demo_fixture_generator.py`
+  (the drift check that the checked-in tree equals the generator's output) and
+  the `postgres` suite `test_fixture_ingestion.py` (identical bytes twice,
+  changed bytes as a second revision, archive-to-row links, a rejected file, the
+  open-bar snapshot loaded in receipt order, symbol and offset round trips, no
+  network or process call during ingestion, the refused feed change and
+  re-hashed identity, metadata and rights faults refused before any write, NUL,
+  oversized and backdated files as single rejected attempts, a role-named schema
+  and a backwards clock step; since #40 an index-membership file stored once
+  over two loads and the next dataset version adding one row, a closing row
+  learned later stored beside the open one, each attempt naming the kind).
 
 - Daily features, setup definition and funnel: `test_daily_features.py` (six
   hand-written bars: true range, ATR and its warm-up, returns, SMA, even/odd
@@ -132,7 +136,9 @@ The files and what each pins (a file can appear under more than one bullet):
   field of its own name, the section without the gates key,
   with a missing or unknown key or a window of 0 or written as text, which the
   schema and the builder refuse, and equal EMA windows, which only the builder
-  can refuse)
+  can refuse; since #40 the optional `universe.index_ids`, which enters the
+  definition hash and reports no threshold, refused when empty, a text,
+  repeated, holding an empty id or misspelled)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -371,30 +377,34 @@ The files and what each pins (a file can appear under more than one bullet):
   `incompatible`, a result of another output version refused by
   `attach_result`, and an in-memory `leader_reclaim` run on two hand market
   files, its manifest naming `canonical-output-v2`, replayed `reproduced`
-  with both ids and with a volatility id that has no bars). Expected values
-  are the fixture's definition, shell `sha256sum` results and hand instants
-  recorded in the 2026-09-13 worklog; for #30, the case literal each refusal
-  must name, in the texts `persist_run` raised before (measured on the
-  unchanged tree, worklog entry `2026-10-10-issue-30-attach-result.md`), and
-  the two stage-6 texts the owner chose; for #31, `_record`'s hand assembly
-  the draft is compared with, the module literal `CONFIGURATION_HASH` (the
-  shell `sha256sum` of the hand-written `CONFIGURATION_BYTES`) and the
-  hand-written run mode 1, three version texts and start-instant text; for
-  #32, the fixed context's hand inputs (2026-09-01T09:00:00Z and one second
-  more at each reading, the ids `run-fixed-1`, `run-fixed-2`, …,
-  `CODE_REVISION`, `OTHER_REVISION`, `EMPTY_SHA256` and `"f" * 64`), which the
-  documents must carry back unchanged, the recorded manifest hash read from
-  the record the test wrote, the 60 resolved inputs (the manifest's 58, the
-  calendar and the corporate actions), `replay_original_run`'s match rule; for
-  #39, the shell `sha256sum` of the hand-written `MARKET_CONFIGURATION_BYTES`,
-  the market values 75.90, 73.45 (design 07's EMA50 lag on SECT-A's linear
-  closes) and 16.99, and design 07's rule for the volatility id without bars
-  (the two leaders UNKNOWN, the seven stage-2 failures FAIL); and the baseline
-  hash. That hash is the one expected value the engine itself produced, a
-  regression pin: a new `BASELINE_RESULT_HASH` literal is accepted only in its
-  own change, apart from the code that moves it, and only after the owner has
-  reviewed the `compare_documents` difference between the old and the new
-  fixture document (ADR "Pre-feed decision round", 2026-09-30).
+  with both ids and with a volatility id that has no bars; since #40 the demo
+  dataset plus a hand index-membership file under base_reclaim_v1 and the
+  universe key, resolved into its bindings and replayed `reproduced`, the
+  dataset without it resolving to no source, its members UNKNOWN, and two
+  such files resolving the rows of both). Expected
+  values are the fixture's definition, shell `sha256sum` results and hand
+  instants recorded in the 2026-09-13 worklog; for #30, the case literal each
+  refusal must name, in the texts `persist_run` raised before (measured on the
+  unchanged tree, worklog entry `2026-10-10-issue-30-attach-result.md`), and the
+  two stage-6 texts the owner chose; for #31, `_record`'s hand assembly the
+  draft is compared with, the module literal `CONFIGURATION_HASH` (the shell
+  `sha256sum` of the hand-written `CONFIGURATION_BYTES`) and the hand-written
+  run mode 1, three version texts and start-instant text; for #32, the fixed
+  context's hand inputs (2026-09-01T09:00:00Z and one second more at each
+  reading, the ids `run-fixed-1`, `run-fixed-2`, …, `CODE_REVISION`,
+  `OTHER_REVISION`, `EMPTY_SHA256` and `"f" * 64`), which the documents must
+  carry back unchanged, the recorded manifest hash read from the record the test
+  wrote, the 60 resolved inputs (the manifest's 58, the calendar and the
+  corporate actions), `replay_original_run`'s match rule; for #39, the shell
+  `sha256sum` of the hand-written `MARKET_CONFIGURATION_BYTES`, the market
+  values 75.90, 73.45 (design 07's EMA50 lag on SECT-A's linear closes) and
+  16.99, and design 07's rule for the volatility id without bars (the two
+  leaders UNKNOWN, the seven stage-2 failures FAIL); and the baseline hash. That
+  hash is the one expected value the engine itself produced, a regression pin: a
+  new `BASELINE_RESULT_HASH` literal is accepted only in its own change, apart
+  from the code that moves it, and only after the owner has reviewed the
+  `compare_documents` difference between the old and the new fixture document
+  (ADR "Pre-feed decision round", 2026-09-30).
 
 - Revision selection: `test_revision_selection.py` (the SYN-A2
   2026-08-28T19:59:00Z pair, whose open snapshot carries the higher
@@ -439,8 +449,8 @@ The files and what each pins (a file can appear under more than one bullet):
   declared triples, the 0002 constructors and the migration text: the
   eleven stage-6 finality triples in code and in the
   `reclaim_evaluation_finality` CHECK (created by 0005, replaced by 0006), the
-  reason vocabularies (since #35 those of 0009, with 0008's, 0007's and 0005's
-  funnel lists as the superseded ones), the status rules of both evaluation
+  reason vocabularies (since #40 those of 0011, with 0009's, 0008's, 0007's and
+  0005's funnel lists as the superseded ones), the status rules of both evaluation
   tables, the attached fixture run stored whole and re-hashing to the baseline
   hash through the database, one event per key with both triggers reported, a
   failure leaving no row and the approval rule; since #36 a run under the
@@ -597,7 +607,15 @@ The files and what each pins (a file can appear under more than one bullet):
     session list ending at the cutoff); since #26 pivot distance 0.03 and the
     stage-5 precedence are also pinned on values alone at `setup_verdict` in
     `test_daily_funnel.py`, with the nearest value on the other side (0.03000001
-    fails)
+    fails); since #40, under base_reclaim_v1 plus `universe.index_ids` naming
+    IDX-NDX, an index binding known, valid from or ending exactly at `as_of`
+    and a microsecond the other side, a successor starting there, another
+    index, two sources, no source and an empty one, a known failure and the
+    type before the membership, a non-member in no sector, no value or
+    threshold of its own (the member's hand values and thresholds), no byte
+    moved without the key, a closing row learned before, at and after the
+    cutoff, one of another source, a key naming two indexes, and a tie refused
+    in every input order
   - `test_daily_funnel_robustness.py` and `test_daily_funnel.py`: a split
     known exactly at the cutoff, effective on the cutoff session or on the
     first listed session, a difference equal to the tolerance, and a display
@@ -623,15 +641,19 @@ The files and what each pins (a file can appear under more than one bullet):
     vocabulary of the migration files against the code vocabulary it mirrors
     (since #19 the funnel reasons of 0007 with 0005's list as the superseded
     one, since #34 those of 0008 with 0007's superseded too, and since #35
-    those of 0009 with 0008's superseded as well), the finality
+    those of 0009 with 0008's superseded as well, and since #40 those of 0011
+    with 0009's superseded too), the finality
     CHECK of 0006 (and the superseded one of 0005) against `stage6_finality`,
     and since #27 the stage-6 triples `reclaim.py` declares against the hand
     finality triples; with a database, the stage-1 row `sector_cut_unknown`
     refused at 0006 and stored after 0007, the stage-2 row
     `trend_close_not_above_ema` refused at 0007 and stored after 0008, the two
-    stage-5 market rows refused at 0008 and stored after 0009 (each test's
-    second apply stops at the migration under test), and the last file's pin
-    (0010 since #36) in `test_migrations.py` and `test_cli.py`
+    stage-5 market rows refused at 0008 and stored after 0009, the two
+    universe rows refused at 0010 and stored after 0011 (each test's second
+    apply stops at the migration under test, the 0010 test's since #40), and
+    the last file's pin (0011 since #40) in `test_migrations.py` and
+    `test_cli.py`, where `test_core_storage.py` pins the `index_membership`
+    identity with `known_at` and its compared `valid_to`
 
   Expected values are hand arithmetic and the quoted words, shown beside each
   test; the edges were found by flipping each comparison in memory (worklog

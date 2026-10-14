@@ -142,8 +142,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   feeds refuse `|`; a run id (`run-` plus a uuid4 hex) refuses `:`, so `<run id>:<instrument id>` is
   injective ([#5][d5]). The schema owns NULL-ness, vocabularies, ordering and ranges; the
   constructors own non-empty text, the decimal-v1 quantum and the hash texts.
-- **Input kinds** ([#14][ik]). `types.InputKind` owns the six kinds; every dispatch over it is an
-  exhaustive `match` ending in `assert_never`, with mypy's `exhaustive-match` on.
+- **Input kinds** ([#14][ik], [#40][im]). `types.InputKind` owns the seven kinds; every dispatch
+  over it is an exhaustive `match` ending in `assert_never`, with mypy's `exhaustive-match` on.
 
 ## Storage, settings and migrations
 
@@ -161,13 +161,13 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   advisory lock `7233001` throughout, checks the recorded history before any file runs, and applies
   each file with its record in one transaction; `swing db upgrade` is the only caller.
 - **One idempotency policy per addressing scheme** ([#11][r11]). `database.ENSURED` names each
-  table's identity, compared columns and first-observation metadata; `_ensure` inserts
-  `ON CONFLICT DO NOTHING`, raising `StoredRecordConflict` if the stored row differs. `raw_object`
-  compares size and media type, `bar_revision` its `interval_end`, `quality_status` and values,
-  never receipt metadata; `claim` and `signal_event` compare nothing; identity rows compare every
-  non-key column, `setup_version` only `definition_hash` ([#5][d5]). A dataset identity known under
-  another hash is refused before writing. Revisions are selected by `series.select_bars`'s rule,
-  never by id.
+  table's identity, compared columns and first-observation metadata; `_ensure` inserts `ON CONFLICT
+  DO NOTHING`, raising `StoredRecordConflict` if the stored row differs. `raw_object` compares size
+  and media type, `bar_revision` its `interval_end`, `quality_status` and values, never receipt
+  metadata; `claim` and `signal_event` compare nothing; identity rows compare every non-key column,
+  `setup_version` only `definition_hash` ([#5][d5]). A dataset identity known under another hash is
+  refused before writing. Revisions are selected by `series.select_bars`'s rule, never by id.
+  `index_membership` keys on `known_at` too, so a later row is a revision ([#40][im]).
 - **Results** ([#5][d5]). `0005` adds the result and evaluation tables; `persist_run` writes one run
   in one transaction and re-hashes the stored document, which holds values and thresholds. CHECKs
   hold the status rules, the finality (0006, [#13][c13]) and the funnel reasons (0007, [#19][s19]);
@@ -187,7 +187,6 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 - **Errors** ([#11][r11]). Manifest, schema and infrastructure failures are an `IngestionError`
   naming the input; only a file's own faults become its `rejected` attempt.
 - **One feed per run** ([#10][r10]): a bar of another feed is never a revision of the same bar.
-- **Pending (M3-07):** the dated Nasdaq-100 membership, a new input kind with its own ADR section.
 
 ## Untrusted text and claims
 
@@ -229,7 +228,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   is outside every sector population, so one stock's missing data can move another's status. A
   missing session bar inside a window makes that feature UNKNOWN ([#3][fun]).
   - **Open** ([10-10][fu]): both reopen with a later setup-research issue's survivorship decision.
-  - **Pending (M3-07):** a dated Nasdaq-100 gate for `leader_reclaim`; v1 keeps NYSE + NASDAQ.
+  - Under `universe.index_ids` ([#40][im]): a binding counts when its last row known at `as_of` is
+    valid then; v1 names none and keeps NYSE + NASDAQ.
 - **Price bases** ([#3][fun]). Raw for the universe close and dollar volume; split-adjusted for
   close, SMA, EMA ([10-07][lr]), ATR, base, pivot, boundary, width, volume ratio and direction;
   total-return for R20/R60 and the relative-strength differences. Derived ratios are quantized
@@ -260,17 +260,17 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   field orders, the re-derived hash. A `hypothesis` file is recorded as such, never refused, until
   the owner approves it. `base_reclaim_v1` stays byte-identical (`definition_hash` `ffaaf7a9…ca61`)
   for the demo and the golden master ([10-07][lr]).
-- **`leader_reclaim`** is the project's main setup ([10-07][lr]); its rules are in
-  [design 07](design/07-leader-reclaim.md), whose Gates table names each gate's row. Pending: raw
-  close at least $5, common stock and 250 sessions, the $20M floor at 0, in
-  `setups/leader_reclaim_v1.json` (M3-09); a Nasdaq-100 member (M3-07); top 3 per sector and close
-  above EMA50, the EMA as design 07 defines it (in code since M3-01 as the leader section's count
-  form, which the file names with M3-09); the market gate, QQQ above its EMA50 and VIX below 17,
-  once per run on `d` at stage 5, a missing value making every stock UNKNOWN and a known failure
-  winning (in code since M3-02 as the setup's optional market section, which the file names
-  with M3-09); everything else zero-weight context, never filtering or ranking (in code since
-  M3-03 as the `gates` key), computed in code where a definition exists and never frozen (in code
-  since M3-04 as the optional context section, [10-13][cx], and beside each event since M3-05,
+- **`leader_reclaim`** is the project's main setup ([10-07][lr]); its rules are in [design
+  07](design/07-leader-reclaim.md), whose Gates table names each gate's row. Pending: raw close at
+  least $5, common stock and 250 sessions, the $20M floor at 0, in `setups/leader_reclaim_v1.json`
+  (M3-09); a Nasdaq-100 member (in code since M3-07 as the universe key the file names with M3-09);
+  top 3 per sector and close above EMA50, the EMA as design 07 defines it (in code since M3-01 as
+  the leader section's count form, which the file names with M3-09); the market gate, QQQ above its
+  EMA50 and VIX below 17, once per run on `d` at stage 5, a missing value making every stock UNKNOWN
+  and a known failure winning (in code since M3-02 as the setup's optional market section, which the
+  file names with M3-09); everything else zero-weight context, never filtering or ranking (in code
+  since M3-03 as the `gates` key), computed in code where a definition exists and never frozen (in
+  code since M3-04 as the optional context section, [10-13][cx], and beside each event since M3-05,
   [10-13][rl]). The 30-minute reclaim, the base-low invalidation and the split and next-session
   checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the trader
   ([10-10][fu]). **Open:** Brent stays context until a series is defined; design 07 lists the rest.
@@ -283,12 +283,11 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   (`timebase.packaged_zone`, never `TZPATH`), the one file read inside `calculation/`;
   `timebase.local_instant` is the one wall-clock entry.
 - **Bars** ([#4][s4], [#12][r12], [#28][w28]). Intervals come from a `SessionWindow`: 13 for a
-  regular session, 7 for a 13:00 early close, none for a holiday, which has no window; a span
-  that is not a whole number of them is a `ContractError`. A 30-minute bar exists only when
-  every minute has a closed revision and the interval ends by the cutoff
-  (`interval_bars_from_minutes`); no partial bar. `RECLAIM_TIMEFRAME`,
-  `RECLAIM_PRICE_BASIS` (`raw`) and `RECLAIM_COMPLETION_WAIT` (60 s) are contract constants
-  ([#13][c13]).
+  regular session, 7 for a 13:00 early close, none for a holiday, which has no window; a span that
+  is not a whole number of them is a `ContractError`. A 30-minute bar exists only when every minute
+  has a closed revision and the interval ends by the cutoff (`interval_bars_from_minutes`); no
+  partial bar. `RECLAIM_TIMEFRAME`, `RECLAIM_PRICE_BASIS` (`raw`) and `RECLAIM_COMPLETION_WAIT`
+  (60 s) are contract constants ([#13][c13]).
 - **State machine** ([#4][s4]). Strict inequalities: above P + ε, below P − ε, then above P + ε
   again is RECLAIMED with one event; a close below the invalidation boundary is INVALID
   `base_broken`; RECLAIMED and INVALID are terminal; no event in the walk is EXPIRED.
@@ -448,3 +447,4 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [fu]: architecture-decisions.md#fuats-follow-up-answers-and-16-closed-2026-10-10
 [cx]: architecture-decisions.md#the-context-section-and-block-2026-10-13-issue-37
 [rl]: architecture-decisions.md#the-reference-levels-beside-each-v2-event-2026-10-13-issue-38
+[im]: architecture-decisions.md#the-dated-index-membership-and-the-universe-gate-2026-10-14-issue-40

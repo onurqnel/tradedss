@@ -103,7 +103,15 @@ gate added, `market_index_not_above_ema` and `market_volatility_not_below_max`;
 the new list contains 0008's. `0010_nullable_watchlist_values.sql` (issue #36)
 drops the NOT NULL that 0005 put on `watchlist_row.sector_relative_strength`
 and `base_width`: under a setup's `gates` key both are context that may be
-unknown, stored as NULL; every stored row satisfies the weaker rule. Add
+unknown, stored as NULL; every stored row satisfies the weaker rule.
+`0011_index_membership.sql` (issue #40) adds `index_membership`, the dated
+index bindings of the `index_membership_file` input kind, keyed on
+(`instrument_id`, `index_id`, `valid_from`, `source`, `known_at`) with
+`index_membership_validity` (`valid_to` after `valid_from`): a binding's row
+learned later is a second row, never a change of the first, and `valid_to`
+is the compared column (`database.ENSURED`). It replaces the reason CHECK once
+more under the same name with the universe reasons `universe_not_index_member`
+and `index_membership_unknown` added; the new list contains 0009's. Add
 another table of the data model only
 when an issue's work requires it, as a new numbered file.
 

@@ -59,7 +59,10 @@ decision 2).
   (another value is refused on load, so changing one needs a code change, not
   only a new setup file), and `universe.instrument_types` is the list of
   instrument types the universe admits (every other type fails with
-  `universe_instrument_type_excluded`). The "positive RS20" rule is the
+  `universe_instrument_type_excluded`); the optional `universe.index_ids`
+  (#40) is a non-empty list of distinct index ids, and a file without it,
+  such as `base_reclaim_v1.json`, has no index gate and keeps its hash. The
+  "positive RS20" rule is the
   threshold `sector.min_relative_strength` (strictly above it) and nothing
   about the rules lives in code. Four thresholds are reported in the
   canonical output under names other than their file keys:
@@ -83,6 +86,16 @@ decision 2).
   file's `count`, cut by the same rule, and the trend check is the one strict
   leg `C > EMA_n`, with `EMA_n` design 07's seeded recursion over `5n` closes;
   an EMA that cannot be computed is UNKNOWN.
+- Under `universe.index_ids` (#40, design 07 "Universe"), the universe
+  checks right after the instrument type that the stock holds a binding to
+  a named index valid and known at `as_of` (`known_at ≤ as_of`,
+  `valid_from ≤ as_of < valid_to`), of each binding's rows the one learned
+  last; without one it fails with `universe_not_index_member`, and a run
+  with no index-membership source leaves it UNKNOWN
+  `index_membership_unknown` naming `index_membership`, unless a known
+  universe failure decides it. Two rows of one binding learned by the cutoff
+  at the same instant with different ends are refused. The key records no value and
+  reports no threshold.
 - Under the market section (#35, design 07 "Market gate"), stage 5 checks
   right after the prior stages that the index closes above its
   `EMA_index_ema_window` and the volatility index below

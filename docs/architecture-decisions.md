@@ -2426,3 +2426,85 @@ No scope enters or leaves Deferred.
   stored canonical document.
 
 Status: implemented on 2026-10-13 ([worklog entry](worklog/2026-10-13-issue-38-reference-levels.md)).
+
+## The dated index membership and the universe gate (2026-10-14, issue #40)
+
+**Decision:** issue #40 (M3-07) implements the "Universe" bullet of the 2026-10-07 section: a dated
+index membership, read from a new input kind, gates the universe of a definition that names
+indexes. The issue's five open points and the test seams were put to the owner on 2026-10-14 in one
+AskUserQuestion round, each taken as the recommended option (decisions 1–4 below). Triggers:
+decisions the design leaves open are taken (the check's place in the universe order, the names, the
+storage key, how a revised binding is read), and a parameter of a fixed decision changes (the #14
+section's six input kinds become seven). No scope enters or leaves Deferred: the `universe_snapshot`
+table and the as-of read adapters stay deferred, and the engine reads no membership from the
+database. `setups/base_reclaim_v1.json` (`definition_hash` `ffaaf7a9…ca61`), `canonical-output-v1`,
+`BASELINE_RESULT_HASH` (`aafd5feb…eaca5`), `fixtures/demo` with its manifest hash `de0b542f…50b8`
+and the 406-byte configuration document `b8f4452e…c156` do not move.
+
+- **The seventh kind.** `InputKind.INDEX_MEMBERSHIP_FILE` (`index_membership_file`), spelled in the
+  enum, the schema enum, `INPUT_KINDS` (loaded after the instruments its rows reference) and both
+  exhaustive dispatches; the demo generator writes no such file and is unchanged. The static case
+  `tests/typecheck/input_kind.py` names the kind beside the sector memberships and still omits
+  `claim` alone: mypy reports nothing new when a second kind goes missing there (measured), so that
+  rule is kept by hand. Measured before the code: the member renders as its value in `json.dumps`,
+  an f-string and `str()`; with it added, mypy 1.20.2 reports `_loader_for` and
+  `resolve_recorded_inputs` (`assert_never`, `[arg-type]`) and a `match` without a wildcard
+  (`[exhaustive-match]`).
+- **The contract and the file (decision 2).** `IndexMembership` (`instrument_id`, `index_id`,
+  `valid_from`, `valid_to`, `known_at`, `source`) through `make_index_membership`: utc-v1 instants,
+  `valid_to` None for an open binding and else after `valid_from`, and no mapping version, since the
+  source names the list. `parse_index_membership_file` reads fixture-csv-v1 by header, so a missing,
+  unknown or duplicate column, a header without rows, an offset-less instant and an empty validity
+  window each reject the whole file.
+- **The key (decision 2).** An optional `universe.index_ids`, a non-empty list of distinct ids
+  kept in file order, a binding to any of which counts. It reports no threshold and records no value
+  (open point 4): the index id is text the definition hash pins, and the reason code and the missing
+  name carry the outcome. A definition without the key has no gate and keeps its canonical bytes.
+- **The check (decision 1).** It comes right after the instrument type: the failing checks run
+  type, membership, price, dollar volume, history, and the unknown ones membership before
+  `bars_missing`. Under the key a stock PASSes with a binding to a named index whose
+  `known_at ≤ as_of` and `valid_from ≤ as_of < valid_to`; it FAILs `universe_not_index_member`
+  without one, an empty source included, since a binding not yet known counts as none; and in a run
+  with no source at all (`DailyInputs.index_memberships` None) it is UNKNOWN
+  `index_membership_unknown` naming `index_membership`, unless a known universe failure decides it.
+  A stock failing the check is outside every sector population, as any universe failure is. The
+  report sentences: "The stock holds no membership of the setup's index that is valid and known at
+  the cutoff." and "The run has no index-membership source, so the universe cannot be decided."
+- **A revised binding (decision 3).** A binding is one (`instrument_id`, `index_id`, `valid_from`,
+  `source`); of its rows known at `as_of` only the one with the greatest `known_at` counts, so a
+  later row closing an open binding ends it from the instant it is learned, and a run before that
+  instant still reads the open row. Two rows of one binding to a named index, learned by the cutoff
+  at the same instant with different ends, are refused, a `ContractError` naming the binding,
+  whether or not a later row supersedes them, as #20 refuses a revision tie. Ceiling: a corrected
+  `valid_from` is another binding and cannot supersede the old start's row. Several bindings to
+  named indexes, from one source or several, are no ambiguity, unlike a sector, which needs a single
+  binding.
+- **Storage (decision 3).** `0011_index_membership.sql` adds `index_membership`, keyed on
+  (`instrument_id`, `index_id`, `valid_from`, `source`, `known_at`) and comparing `valid_to`
+  (`database.ENSURED`), so identical bytes add no row and a revision learned later is a second row;
+  it replaces `funnel_evaluation_reason_code_check` under the same name with the two reasons added
+  (checksum `03b2704b…71d9`). Ingestion records an attempt per file naming the kind.
+- **Replay.** `resolve_recorded_inputs` parses the kind into the recorded inputs; a record without
+  such an input resolves to no source (None), never to an empty tuple, so no stock FAILs
+  `universe_not_index_member` and one without a known universe failure is UNKNOWN
+  `index_membership_unknown`.
+- **Test seams (decision 4).** The vocabulary literal of `test_manifest_contract.py` gained the kind
+  first and was seen red before any code changed, a hunk of that file alone, kept for its own
+  commit; `test_daily_funnel_boundaries.py` holds cases 1–5 and 10 and the cases of decisions 1–3 on
+  its hand universe (base_reclaim_v1 plus the key naming `IDX-NDX`, built in code);
+  `test_bar_csv_grammar.py` case 6; `test_fixture_ingestion.py` case 7, whose later file adds a
+  closing row stored beside the open one; `test_replay.py` case 8; `test_setup_definition.py` the
+  key; `test_migrations.py`, `test_results_persistence.py`, `test_core_storage.py` and `test_cli.py`
+  the 0011 pins. Three pins followed beyond the issue's three: the 0010 case's second apply stops at
+  0010, as the 0007–0009 cases do, the expected table set gains `index_membership`, and the
+  `ENSURED` specification of `test_core_storage.py` gains the table's key and compared column.
+- **Replaced sentences.** The #14 section's "the six dataset input kinds are the members of
+  `types.InputKind`" is superseded, the kinds being seven, and so is its "The resolver parses
+  `instrument_file`, `sector_membership_file` and `bar_file`", the resolver parsing
+  `index_membership_file` as well; that section's text stays as written. The
+  2026-10-07 section's "Universe" bullet ("a new input kind, which gets its own dated section with
+  M3-07") is this section. The "Manifest file" bullet of the "Synthetic fixtures" section describes
+  `fixtures/demo/manifest.json`, which keeps its six kinds, and stands.
+
+Status: implemented on 2026-10-14 ([worklog entry](worklog/2026-10-14-issue-40-index-membership.md));
+`setups/leader_reclaim_v1.json` names the key with M3-09 (#42).
