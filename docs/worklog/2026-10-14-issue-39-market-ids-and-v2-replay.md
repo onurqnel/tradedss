@@ -230,11 +230,16 @@ after each database run.
 | Review 2 verification set: `make … check`; `make … LOAD_ENV=: test`; `uv … lock --check --offline`; `git diff --check` | 0; 0; 0; 0 | the four check lines and the web check; `1049 passed, 107 skipped in 48.37s`; `Resolved 34 packages in 1ms`; no output |
 | `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 1500`) | 0 | `1156 passed in 153.47s (0:02:33)`, no skip; `swing_test_%` 0 before and after |
 | after Review 2's last edit of this entry: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | the four check lines and the web check; no output; nothing printed |
+| part B: `git fetch origin`; `git rev-parse HEAD origin/main`; `gh repo view --json visibility`; `git commit` (the code, contracts, tests and `docs/development.md`, 14 files: b437580); `git commit` (the records, 4 files: 23594b1) | 0; 0; 0; 0; 0 | both `2847e03`; `PRIVATE`; `git status --porcelain` empty after the two commits |
+| part B: `git push origin main`; `gh run watch 38587037175 --exit-status`; `gh run view 38587037175 --json status,conclusion,headSha`; `gh run view 38587037175 --log` | 0; 0; 0; 0 | `2847e03..23594b1`; green; `completed`, `success`, `23594b1…`; `All checks passed!`, `235 files already formatted`, `Success: no issues found in 88 source files` and `1049 passed, 107 skipped in 83.84s` |
+| part B: the closing comment checked against this entry and the logs by a read-only agent (seven precision points taken), the hygiene grep before and after them; `gh repo view --json visibility`; `gh issue close 39 --reason completed --comment …`; `gh issue view 39 --json state,stateReason,closedAt,comments`; the posted body against the checked file | 1, 1; 0; 0; 0; 0 | the grep found nothing; `PRIVATE`; `Closed issue onurqnel/swing-trade#39`; `CLOSED`, `COMPLETED`, `2026-10-14T15:21:56Z`, comment `issuecomment-6171796062`; identical |
+| part B: the work-order row M3-06 in `docs/design/06-mvp-scope.md` set to `closed`, blocked by `–` | – | 14,512 characters, within 15,000; the next open row is M3-07 (#40), with no blocker |
+| part B, after this entry's last edit: `make … check`; `git diff --check` | 0; 0 | the four check lines and the web check; no output |
 
 ## Not done
 
-- **Commit, push, CI, closing #39 and setting the M3-06 row to `closed`**: the owner's, as the
-  root "Working protocol" says.
+- **This record's own commit, push and CI** (`Record the push, CI run and close of issue #39`):
+  made after this entry's last edit, so the next entry or the session report names its run.
 - **A strict reader of the market block** (Spec review): `_from_document` reads `{}`, null, a
   null role or an unknown role key as "no market id", as it ignores any unread configuration
   key; the configuration hash covers exactly what the engine reads, so such a block cannot
