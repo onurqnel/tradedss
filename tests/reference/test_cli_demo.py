@@ -23,8 +23,16 @@ from typing import Any
 
 import psycopg
 import pytest
-from conftest import CODE_REVISION, EMPTY_SHA256, MIGRATIONS_DIR, fixed_run_context
+from conftest import (
+    CODE_REVISION,
+    EMPTY_SHA256,
+    MIGRATIONS_DIR,
+    fixed_run_context,
+    plain_manifest_hash,
+)
 from golden_master import BASELINE_RESULT_HASH
+from test_replay import MARKET_CONFIGURATION_HASH, _market_files
+from test_setup_definition import GATED, _with_definition_keys
 
 import swing.cli
 import swing.runs
@@ -379,6 +387,132 @@ def test_the_commands_take_their_execution_identity_from_the_cli_context(
     assert record["manifest"]["code_revision_dirty"] is True
     assert _stored_runs(sets.settings, "run-fixed-3") == 1
     assert _count(sets.settings, "SELECT count(*) FROM signal_event") == 1
+
+
+# --- a gated run with market ids, end to end (#39 follow-up C1) --------------------------------
+
+# the two market instruments of test_replay's case 7, as etf rows the universe never ranks
+MARKET_INSTRUMENT_ROWS = (
+    "MKT-IDX,etf,USD,Synthetic Market Index Trust\n",
+    "MKT-VOL,etf,USD,Synthetic Market Volatility Index\n",
+)
+SECT_A_FILE = "bars/daily/SECT-A.split_adjusted.csv"
+
+
+def _market_fixture(root: Path) -> Path:
+    """A copy of the demo fixture naming the market instruments (#39 review 2, item 2):
+    test_replay's two hand market files under bars/daily/, MKT-IDX and MKT-VOL as rows of the
+    instrument file (a stored bar's instrument must exist), in `instrument_ids` and
+    `fixture.instruments`, the bar files' receipts copied from SECT-A's (a row is never ready
+    after its raw object), `inputs` sorted by (kind, ref, hash), the market block and the manifest
+    hash recomputed with the plain json module. Returns the manifest path."""
+    fixture = root / "fixture"
+    shutil.copytree(MANIFEST.parent, fixture)
+    files = _market_files()
+    for ref, data in files.items():
+        (fixture / ref).write_bytes(data)
+    instruments = fixture / "instruments" / "instruments.csv"
+    header, *rows = instruments.read_text(encoding="utf-8").splitlines(keepends=True)
+    rows = sorted([*rows, *MARKET_INSTRUMENT_ROWS])
+    instruments.write_text(header + "".join(rows), encoding="utf-8")
+    document = json.loads((fixture / "manifest.json").read_text(encoding="utf-8"))
+    document["instrument_ids"] = sorted([*document["instrument_ids"], "MKT-IDX", "MKT-VOL"])
+    for item in document["inputs"]:
+        if item["input_ref"] == "instruments/instruments.csv":
+            item["content_hash"] = hashlib.sha256(instruments.read_bytes()).hexdigest()
+    block = document["fixture"]
+    for ref, data in files.items():
+        instrument_id = ref.removeprefix("bars/daily/").split(".")[0]
+        block["instruments"][instrument_id] = {
+            **block["instruments"]["BENCH"],
+            "role": "market instrument (#39)",
+            "series": "test_replay._market_files()",
+            "symbol": instrument_id,
+        }
+        block["inputs"][ref] = {**block["inputs"][SECT_A_FILE], "description": f"{ref} (#39)"}
+        document["inputs"].append(
+            {
+                "content_hash": hashlib.sha256(data).hexdigest(),
+                "input_kind": "bar_file",
+                "input_ref": ref,
+            }
+        )
+    document["inputs"].sort(
+        key=lambda item: (item["input_kind"], item["input_ref"], item["content_hash"])
+    )
+    block["market_instruments"] = {"index": "MKT-IDX", "volatility": "MKT-VOL"}
+    document["manifest_hash"] = plain_manifest_hash(document)
+    (fixture / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+    return fixture / "manifest.json"
+
+
+@pytest.mark.postgres
+def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_verify(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#39 follow-up C1, the first v2 run through the commands: `swing demo` on the market copy
+    under the shipped definition with `GATED` added (its hash recomputed), then `swing replay`
+    and `swing verify`. Expected values are hand ones: the watchlist SYN-A1 and SYN-A2 and the
+    market values 75.90, 73.45 and 16.99 of test_replay's case 7 (SECT-A's linear closes, an EMA50
+    lagging (50 - 1) / 2 steps of 0.10; a one-row volatility close below 17), the issue's
+    `canonical-output-v2` and test_replay's hand configuration hash of the two ids; the result
+    hash is a relation between run.json, result.json, replay.json and verify's line. Its own
+    database: the gated file keeps the shipped setup id and version, which `sets`'s database
+    stores under base_reclaim_v1's definition hash."""
+    _configure(monkeypatch, isolated_database)
+    context = fixed_run_context()
+    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    setup = tmp_path / "setup.json"
+    shipped = json.loads(SETUP.read_text(encoding="utf-8"))
+    setup.write_text(json.dumps(_with_definition_keys(shipped, GATED)), encoding="utf-8")
+    demo = _demo(tmp_path / "demo", tmp_path / "raw", _market_fixture(tmp_path))
+    demo[demo.index("--setup") + 1] = str(setup)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    assert swing.cli.main(demo) == 0
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
+    assert record["manifest"]["canonical_output_contract_version"] == "canonical-output-v2"
+    assert result["canonical_output_contract_version"] == "canonical-output-v2"
+    assert record["configuration"]["market_instruments"] == {
+        "index": "MKT-IDX",
+        "volatility": "MKT-VOL",
+    }
+    assert record["manifest"]["configuration_hash"] == MARKET_CONFIGURATION_HASH
+    watchlist = [row["instrument_id"] for row in result["snapshot"]["watchlist"]]
+    assert watchlist == ["SYN-A1", "SYN-A2"]
+    for evaluation in result["snapshot"]["evaluations"]:
+        if evaluation["stage"] == "setup" and evaluation["instrument_id"] in watchlist:
+            market = {
+                name: evaluation["values"][name]["value"]
+                for name in ("market_index_close", "market_index_ema_50", "volatility_close")
+            }
+            assert market == {
+                "market_index_close": "75.90000000",
+                "market_index_ema_50": "73.45000000",
+                "volatility_close": "16.99000000",
+            }
+    assert record["result_hash"] == _sha256(tmp_path / "demo" / "result.json")
+    with connect(isolated_database) as connection:
+        stored = connection.execute(
+            "SELECT canonical_output_contract_version, canonical_result_hash FROM calculation_run"
+        ).fetchall()
+    assert stored == [("canonical-output-v2", record["result_hash"])]
+    report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
+    assert report["run"]["canonical_output_contract_version"] == "canonical-output-v2"
+    assert [row["instrument_id"] for row in report["candidates"]] == watchlist
+    replay_arguments = _replay(
+        tmp_path / "demo" / "run.json", tmp_path / "replay", tmp_path / "raw", setup=False
+    )
+    assert swing.cli.main(replay_arguments) == 0
+    replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
+    assert (replay["status"], replay["result_hash"]) == ("reproduced", record["result_hash"])
+    capsys.readouterr()
+    assert swing.cli.main(_verify(tmp_path / "demo", tmp_path / "replay")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == f"equal: canonical-output-v2 {record['result_hash']}"
 
 
 # --- verify: differences and missing evidence ------------------------------------------------

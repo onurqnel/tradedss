@@ -481,12 +481,19 @@ The files and what each pins (a file can appear under more than one bullet):
   fixed run context: a demo and its replay whose execution blocks, code
   identity and match flags are hand values, and a dirty demo recording its
   flag; since #33 a claim schema that breaks before the note projection, which
-  ends as the stored run's one-line error naming the file, exit 1). Expected
-  values are hand literals,
-  `hashlib`/`sha256sum` values and the baseline hash of `golden_master.py`,
-  measured before #5 existed and recorded in the 2026-09-13 worklog; the
-  2026-09-14 review additions are derived in that day's entry; the #32 fixed
-  instants and ids are the adapter's hand inputs, in the 2026-10-11 entry.
+  ends as the stored run's one-line error naming the file, exit 1; since #39,
+  on its own database, a copy of the fixture with test_replay's market files
+  and block under the gated definition: the watchlist SYN-A1 and SYN-A2 with
+  the market values 75.90, 73.45 and 16.99, `canonical-output-v2` in
+  `run.json`, `result.json`, the stored run and the report's run header, both
+  ids and test_replay's hand configuration hash, the replay `reproduced` and
+  `equal: canonical-output-v2` with the recorded hash). Expected values are
+  hand literals, `hashlib`/`sha256sum` values and the baseline hash of
+  `golden_master.py`, measured before #5 existed and recorded in the
+  2026-09-13 worklog; the 2026-09-14 review additions are derived in that
+  day's entry; the #32 fixed instants and ids are the adapter's hand inputs,
+  in the 2026-10-11 entry; the #39 market values are test_replay's case 7
+  derivation (worklog 2026-10-14).
 
 - End-to-end acceptance: `test_mvp_acceptance.py`, a `postgres` suite, covers:
   - the SYN-B1 correction appended to the database and the archive after the
