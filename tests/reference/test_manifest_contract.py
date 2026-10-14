@@ -160,12 +160,14 @@ def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
 
 def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() -> None:
     """Issue #12: one vocabulary; a loaded record cannot bypass it. Since #14 the vocabulary
-    is `types.InputKind`, pinned here against the schema enum and the ingestion table."""
+    is `types.InputKind`, pinned here against the schema enum and the ingestion table; #40
+    adds the dated index-membership file (design 07 "Universe")."""
     kinds = frozenset(
         {
             "instrument_file",
             "identifier_history_file",
             "sector_membership_file",
+            "index_membership_file",
             "bar_file",
             "note",
             "claim",
