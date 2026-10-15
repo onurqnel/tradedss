@@ -30,10 +30,10 @@
 | `make … LOAD_ENV=: test`; `SWING_REQUIRE_DATABASE=1 make … test` | 0; 0 | `1117 passed, 113 skipped`; `1230 passed` |
 | `uv … lock --check --offline`; `git diff --check`; new files' `--no-index --check` | 0; 0; 1 | `Resolved 34 packages`; no output |
 | `make … web-build`; `web-test`; `compose-check`; `gh repo view --json visibility`; Compose db `up --wait`; `stop` | 0; 0; 0; 0; 0; 0 | built; `12 passed`; quiet; `PRIVATE`; Healthy; Exited |
+| commit `126318b` (code, dataset, tests, docs) and `851a433` (records); `git push`; CI 38813138346; `gh issue close 42`; M3-09 row | 0; 0; 0; 0; 0 | two commits; `db1983c..851a433`; `success`; closed `completed`; `06-mvp-scope.md` 14,494 characters |
 
 ## Not done
 
-- **Commit, push, closing #42, the M3-09 row**: the owner's.
 - **`LEADER_RECLAIM_RESULT_HASH`** (open point 1): its own change, after the owner's review.
 - **`make demo`**: rewrites `artifacts/demo`; its command runs green in `test_cli_demo.py`.
 - **Not taken (review 1)**: S2/P5 the design index (16,209 characters, over 15,000; #43 cuts it);

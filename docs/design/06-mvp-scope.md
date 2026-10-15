@@ -73,7 +73,7 @@ The files to read per area are in the
 | M3-06 | [#39](https://github.com/onurqnel/swing-trade/issues/39) market ids in the run configuration, fixture block and replay; v2 accepted by replay and verify | closed | – |
 | M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | closed | – |
 | M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | closed | – |
-| M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | open | #39, #40, #41 |
+| M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | closed | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
 "M3 leader_reclaim". The owner set the row order on 2026-10-08: M3-01 and
