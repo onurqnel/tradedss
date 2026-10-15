@@ -9,6 +9,7 @@ a claim never reaches a computed cell, a data shortage is never reported as an e
 """
 
 import ast
+import hashlib
 import json
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -17,6 +18,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from golden_master import BASELINE_RESULT_HASH
+from test_replay import EVENT_KEY as DEMO_EVENT_KEY
+from test_replay import FIXTURE_DIR, STARTED_AT, _fill, _run
+from test_replay import _record as _demo_record
 
 import swing.reporting.model
 import swing.reporting.render
@@ -36,6 +41,7 @@ from swing.calculation.reasons import (
     Stage,
     StageStatus,
 )
+from swing.calculation.result import canonical_result_hash
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.types import (
     UNIT_DATE,
@@ -61,8 +67,15 @@ from swing.calculation.types import (
     Timeframe,
     WatchlistRow,
 )
+from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.setups import load_setup_file
-from swing.replay.original import ReplayOutcome, ReplayStatus
+from swing.ingestion.dataset import load_manifest
+from swing.replay.original import (
+    ReplayOutcome,
+    ReplayStatus,
+    evaluate_recorded_inputs,
+    resolve_recorded_inputs,
+)
 from swing.replay.record import (
     ReclaimConfiguration,
     RunConfiguration,
@@ -363,7 +376,7 @@ def _reclaim(*, with_row: bool = True) -> ReclaimSnapshot:
     )
 
 
-def _record() -> RunRecord:
+def _record(contract_version: str = CANONICAL_OUTPUT_CONTRACT_VERSION) -> RunRecord:
     configuration = RunConfiguration(
         snapshot_as_of=AS_OF,
         feed="fixture",
@@ -388,7 +401,7 @@ def _record() -> RunRecord:
         time_policy_version="utc-v1",
         calendar_version="nyse-v1",
         tzdata_version="2026c",
-        canonical_output_contract_version=CANONICAL_OUTPUT_CONTRACT_VERSION,
+        canonical_output_contract_version=contract_version,
     )
     return make_run_record(
         manifest=manifest,
@@ -468,8 +481,9 @@ def _replay(
     execution: ReplayExecution = REPLAYER,
     snapshot: CandidateSnapshot | None = None,
     reclaim: ReclaimSnapshot | None = None,
+    record: RunRecord | None = None,
 ) -> Report:
-    record = _record()
+    record = _record() if record is None else record
     result = (
         EvaluationResult(
             snapshot=_snapshot() if snapshot is None else snapshot,
@@ -1124,3 +1138,759 @@ def test_the_reference_levels_beside_a_v2_event_change_no_byte_of_either_report(
         ]
 
     assert rendered(leveled) == rendered(reclaim)
+
+
+# --- the v1 report keeps its bytes (issue #41 case 9) -------------------------------------------
+
+# The demo's two stage-6 rows are final (fixtures/demo/README.md: SYN-A1 reclaims at 16:00:00Z,
+# SYN-A2 never closes below the band and expires) and SYN-A1's event key is the fixture's; the
+# stored ids and the one raw input are hand values, as in `PROVENANCE`.
+DEMO_PROVENANCE = Provenance(
+    raw_inputs={"SYN-A1": (RawInput("bar_file", "bars/daily/SYN-A1.raw.csv", HASH_A),)},
+    finality={"SYN-A1": True, "SYN-A2": True},
+    finality_stored=True,
+    events={
+        DEMO_EVENT_KEY: StoredEventView(
+            signal_event_id=1,
+            recorded_by_run="run-original",
+            recorded_here=True,
+            triggering_bar_revision_id=101,
+            event_time=datetime(2026, 8, 28, 16, 0, tzinfo=UTC),
+            observed_bar_revision_id=101,
+        )
+    },
+)
+# sha256 of `_demo_report`'s report.json (77,446 bytes) and report.html (79,233 bytes), measured on
+# 8777def before #41 changed reporting (worklog 2026-10-15): a regression pin of report-v2's bytes,
+# as the golden master pins the result, not a value derived by hand
+DEMO_REPORT_JSON_SHA256 = "6fd7ec83eac5dff2a3f56f7cf28a58574d55c98ecb92321bf715e849064064c0"
+DEMO_REPORT_HTML_SHA256 = "61608168ac512380a75a40326f4131bef3d6aa0c7aa857ce566f935e80b7a336"
+
+
+def _demo_report(archive_dir: Path) -> Report:
+    """The demo fixture's original report from fixed inputs: `test_replay`'s record (run
+    `run-original` and its instants) and archive, the shipped setup and `DEMO_PROVENANCE`."""
+    dataset = load_manifest(FIXTURE_DIR / "manifest.json", schema_dir=ROOT / "schemas").manifest
+    archive = RawArchive(archive_dir)
+    _fill(archive, dataset)
+    record = _demo_record(dataset)
+    result = evaluate_recorded_inputs(
+        resolve_recorded_inputs(record, read_object=archive.read),
+        record,
+        setup=SETUP,
+        run=_run("run-original", STARTED_AT),
+    )
+    assert canonical_result_hash(result) == BASELINE_RESULT_HASH
+    return build_original_report(
+        record=record, result=result, setup=SETUP, provenance=DEMO_PROVENANCE, note=None
+    )
+
+
+def test_the_demo_fixtures_v1_report_keeps_report_v2_and_its_bytes(tmp_path: Path) -> None:
+    """Issue #41 case 9: a run recorded as `canonical-output-v1` keeps `report-v2` and every byte
+    of both renderings. The report is built from the golden-master result (its hash is
+    `BASELINE_RESULT_HASH`, so the fixture, the setup, the configuration and the event key are the
+    pinned ones) and pinned by sha256; the watchlist SYN-A1, SYN-A2 is the fixture README's."""
+    report = _demo_report(tmp_path)
+    document = _document(report)
+    assert document["report_version"] == "report-v2"
+    assert [row["instrument_id"] for row in document["candidates"]] == ["SYN-A1", "SYN-A2"]
+    assert hashlib.sha256(report_json_bytes(report)).hexdigest() == DEMO_REPORT_JSON_SHA256
+    assert hashlib.sha256(report_html_bytes(report)).hexdigest() == DEMO_REPORT_HTML_SHA256
+
+
+# --- canonical-output-v2 results: report-v3 (issue #41) -----------------------------------------
+
+V2 = "canonical-output-v2"
+# A v2 stage-5 evaluation's thresholds: the market section's ceiling, then the setup rule's (the
+# v1 references 0.03 and 0.1), each quantised once at the contract boundary (17 -> 17.00000000).
+SETUP_THRESHOLDS = (
+    ThresholdValue("max_volatility_close", Decimal("17.00000000"), "price"),
+    ThresholdValue("max_pivot_distance", Decimal("0.03000000"), "ratio"),
+    ThresholdValue("epsilon_atr_multiple", Decimal("0.10000000"), "ratio"),
+)
+# Case 1's market, design 07's definitions: the index closes 249 sessions at 100.00, then 101.00,
+# so its EMA50 (seeded with the SMA of the first 50 of the last 250 closes, all 100) takes one step
+# off 100: (2 x 101 + 49 x 100) / 51 = 5102 / 51 = 100.0392156862... -> 100.03921569; the
+# volatility index closes at 16.99, below 17.
+PASSING_MARKET = (
+    ("market_index_close", "101.00000000"),
+    ("market_index_ema_50", "100.03921569"),
+    ("volatility_close", "16.99000000"),
+)
+NO_MARKET_REASON = (
+    "No stage-5 evaluation records a market reason: a passing market records none, and a reason "
+    "that takes precedence in stage 5 can hide one."
+)
+MARKET_HEADING = "<h2>Market gate (stage 5, once per run)</h2>"
+# the section `PASSING_MARKET` gives (cases 1 and 8), typed from the values above
+PASSING_MARKET_SECTION = {
+    "statement": NO_MARKET_REASON,
+    "index": {
+        "value": {"name": "market_index_close", "unit": "price", "value": "101.00000000"},
+        "edge": "strictly above",
+        "reference": {"name": "market_index_ema_50", "unit": "price", "value": "100.03921569"},
+        "missing": [],
+    },
+    "volatility": {
+        "value": {"name": "volatility_close", "unit": "price", "value": "16.99000000"},
+        "edge": "strictly below",
+        "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
+        "missing": [],
+    },
+    "reason_code": None,
+    "reason_text": None,
+}
+
+
+def _setup_stage(
+    status: StageStatus = StageStatus.PASS,
+    reason: ReasonCode | None = None,
+    *,
+    instrument_id: str = "HAND-A",
+    market: tuple[tuple[str, str], ...] = PASSING_MARKET,
+    missing: tuple[str, ...] = (),
+) -> FunnelEvaluation:
+    """A v2 stage-5 evaluation: the market values first, as the engine records them (#35), then
+    the pivot distance (0.01, inside the 0.03 reference); a market value the caller leaves out
+    of `market` it names in `missing`."""
+    return FunnelEvaluation(
+        stage=Stage.SETUP,
+        instrument_id=instrument_id,
+        status=status,
+        reason_code=reason,
+        values=(
+            *(_value(name, text, "price", instrument_id) for name, text in market),
+            _value("pivot_distance", "0.01000000", "ratio", instrument_id),
+        ),
+        thresholds=SETUP_THRESHOLDS,
+        missing=missing,
+    )
+
+
+def _v2_snapshot(*evaluations: FunnelEvaluation, **changes: Any) -> CandidateSnapshot:
+    """`_snapshot()` as a `canonical-output-v2` result with these evaluations after its two
+    universe rows, in the engine's order (stage, then instrument id), and these changes."""
+    snapshot = _snapshot()
+    return replace(
+        snapshot,
+        canonical_output_contract_version=V2,
+        evaluations=(*snapshot.evaluations, *evaluations),
+        **changes,
+    )
+
+
+def _v2_original(snapshot: CandidateSnapshot, **changes: Any) -> Report:
+    """The original report of a run recorded as `canonical-output-v2`."""
+    return _original(snapshot=snapshot, record=_record(V2), **changes)
+
+
+def _market_html(report: Report) -> str:
+    """The page's market section: from its heading to the outcome's, which follows it."""
+    page = report_html_bytes(report).decode()
+    return page[page.index(MARKET_HEADING) : page.index("<h2>Outcome</h2>")]
+
+
+def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> None:
+    """Issue #41 case 1: a run recorded as `canonical-output-v2` reports `report-v3`, whose market
+    section shows stage 5's four market values as recorded, each edge a fixed word, right after
+    the banner. No stage-5 evaluation records a market reason (a passing market records none), so
+    the section says so and gives no verdict. The same result under a run recorded as v1 keeps
+    `report-v2` with no market section: the layout follows the recorded contract version."""
+    snapshot = _v2_snapshot(_setup_stage())
+    report = _v2_original(snapshot)
+    document = _document(report)
+    assert document["report_version"] == "report-v3"
+    assert document["market"] == PASSING_MARKET_SECTION
+    page = report_html_bytes(report).decode()
+    assert page.rindex('class="banner"') < page.index(MARKET_HEADING)
+    section = _market_html(report)
+    for text in (
+        "market_index_close = 101.00000000 price",
+        "strictly above",
+        "market_index_ema_50 = 100.03921569 price",
+        "volatility_close = 16.99000000 price",
+        "strictly below",
+        "max_volatility_close = 17.00000000 price",
+        "and a reason that takes precedence in stage 5 can hide one.",
+    ):
+        assert text in section
+    recorded_v1 = _original(snapshot=snapshot)
+    assert _document(recorded_v1)["report_version"] == "report-v2"
+    assert "market" not in _document(recorded_v1)
+    assert "Market gate" not in report_html_bytes(recorded_v1).decode()
+
+
+def test_a_failed_market_leg_shows_the_reason_stage_5_recorded() -> None:
+    """Issue #41 case 2: the index closes at 100.00 on an EMA50 of 100.00 (250 closes of 100.00:
+    equal, so not above), and stage 5 records #35's index reason. The section shows that code and
+    its sentence beside the values, and no text the engine did not record: no statement that no
+    reason was recorded."""
+    failed = _setup_stage(
+        StageStatus.FAIL,
+        ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA,
+        market=(
+            ("market_index_close", "100.00000000"),
+            ("market_index_ema_50", "100.00000000"),
+            ("volatility_close", "16.99000000"),
+        ),
+    )
+    report = _v2_original(_v2_snapshot(failed, watchlist=()), reclaim=_reclaim(with_row=False))
+    market = _document(report)["market"]
+    sentence = "The market index does not close above its exponential moving average."
+    assert (market["statement"], market["reason_code"], market["reason_text"]) == (
+        None,
+        "market_index_not_above_ema",
+        sentence,
+    )
+    assert market["index"] == {
+        "value": {"name": "market_index_close", "unit": "price", "value": "100.00000000"},
+        "edge": "strictly above",
+        "reference": {"name": "market_index_ema_50", "unit": "price", "value": "100.00000000"},
+        "missing": [],
+    }
+    section = _market_html(report)
+    assert "<code>market_index_not_above_ema</code>" in section
+    assert sentence in section
+    assert "records a market reason" not in section
+
+
+def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_value() -> None:
+    """Issue #41 case 3: the volatility index's bar for `d` is not ready at `as_of`, so stage 5
+    records no volatility close, names it missing and gives #35's UNKNOWN reason `bars_missing`.
+    The section shows the missing name and the reason's sentence in that leg's place, never 0
+    and never an earlier session's close, beside the index's known values."""
+    unknown = _setup_stage(
+        StageStatus.UNKNOWN,
+        ReasonCode.BARS_MISSING,
+        market=PASSING_MARKET[:2],
+        missing=("volatility_close",),
+    )
+    report = _v2_original(_v2_snapshot(unknown, watchlist=()), reclaim=_reclaim(with_row=False))
+    market = _document(report)["market"]
+    sentence = "A closed, ready bar this stage needs is missing at the cutoff."
+    assert (market["statement"], market["reason_code"], market["reason_text"]) == (
+        None,
+        "bars_missing",
+        sentence,
+    )
+    assert market["volatility"] == {
+        "value": None,
+        "edge": "strictly below",
+        "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
+        "missing": ["volatility_close"],
+    }
+    assert market["index"]["missing"] == []
+    section = _market_html(report)
+    assert "missing: volatility_close" in section
+    assert sentence in section
+    assert "<div>volatility_close =" not in section
+
+
+def test_a_v2_run_without_a_stage_5_evaluation_says_the_market_was_not_recorded() -> None:
+    """Issue #41 case 4: every instrument of a v2 run fails the universe, so no stage-5
+    evaluation exists and none recorded the market values. The section says so and shows no
+    value, no edge and no reason."""
+    failed = replace(
+        _snapshot(with_row=False, hand_b=StageStatus.FAIL), canonical_output_contract_version=V2
+    )
+    report = _v2_original(failed, reclaim=_reclaim(with_row=False))
+    assert _document(report)["market"] == {
+        "statement": "No stage-5 evaluation recorded the market values in this run.",
+        "index": None,
+        "volatility": None,
+        "reason_code": None,
+        "reason_text": None,
+    }
+    section = _market_html(report)
+    assert "<p>No stage-5 evaluation recorded the market values in this run.</p>" in section
+    assert "strictly" not in section and "<table>" not in section
+
+
+CONTEXT_LABEL = "Context, zero weight: not a filter and not a rank."
+REFERENCE_LABEL = "v1 reference values: compared for context, never a gate."
+
+
+def _context_snapshot() -> CandidateSnapshot:
+    """A v2 result whose watchlisted HAND-A fails stage 3 `base_too_wide` (the issue's base width
+    0.24615385, as 16/65 = 0.246153846... quantised, against the v1 reference 0.12) beside its
+    passing gates: stage 2 and stage 5. Under the gates key stages 1, 3 and 4 are context, so the
+    failure is no contradiction (design 07, "Context (zero weight)")."""
+
+    def stage(
+        name: Stage,
+        status: StageStatus,
+        value: tuple[str, str],
+        threshold: tuple[str, str, str],
+        reason: ReasonCode | None = None,
+    ) -> FunnelEvaluation:
+        return FunnelEvaluation(
+            stage=name,
+            instrument_id="HAND-A",
+            status=status,
+            reason_code=reason,
+            values=(_value(*value, "ratio", "HAND-A"),),
+            thresholds=(ThresholdValue(threshold[0], Decimal(threshold[1]), threshold[2]),),
+            missing=(),
+        )
+
+    passed = StageStatus.PASS
+    return _v2_snapshot(
+        stage(
+            Stage.SECTOR,
+            passed,
+            ("sector_relative_strength_20", "0.05000000"),
+            ("min_sector_relative_strength", "0.00000000", "ratio"),
+        ),
+        stage(
+            Stage.LEADER,
+            passed,
+            ("relative_return_60", "0.10000000"),
+            ("max_leaders", "3.00000000", "count"),
+        ),
+        stage(
+            Stage.CONSOLIDATION,
+            StageStatus.FAIL,
+            ("base_width", "0.24615385"),
+            ("max_width", "0.12000000", "ratio"),
+            ReasonCode.BASE_TOO_WIDE,
+        ),
+        stage(
+            Stage.ACCUMULATION,
+            passed,
+            ("accumulation_ratio_20", "0.60000000"),
+            ("min_accumulation_ratio", "0.55000000", "ratio"),
+        ),
+        _setup_stage(),
+        stage_counts=(
+            StageCounts(Stage.UNIVERSE, passed=1, failed=0, unknown=1),
+            StageCounts(Stage.SECTOR, passed=1, failed=0, unknown=0),
+            StageCounts(Stage.LEADER, passed=1, failed=0, unknown=0),
+            StageCounts(Stage.CONSOLIDATION, passed=0, failed=1, unknown=0),
+            StageCounts(Stage.ACCUMULATION, passed=1, failed=0, unknown=0),
+            StageCounts(Stage.SETUP, passed=1, failed=0, unknown=0),
+        ),
+        sectors=(
+            replace(
+                _snapshot().sectors[0],
+                thresholds=(
+                    ThresholdValue("min_sector_relative_strength", Decimal("0.00000000"), "ratio"),
+                    ThresholdValue("min_breadth_share", Decimal("0.55000000"), "ratio"),
+                ),
+            ),
+        ),
+    )
+
+
+def test_a_v2_rows_context_stages_carry_the_label_and_their_thresholds_the_reference() -> None:
+    """Issue #41 case 6: in a run recorded as v2, stages 1, 3 and 4 (the candidate's and every
+    instrument's cells, the sector rows, the stage counts) carry the context label, and their
+    thresholds the v1 reference label, shown in the page as their column's header. The stage-2
+    gate carries neither; in stage 5 only the pivot distance and its `max_pivot_distance`
+    reference are labelled, never the market values or ceiling. The same result recorded as v1
+    shows neither label anywhere."""
+    snapshot = _context_snapshot()
+    report = _v2_original(snapshot)
+    document = _document(report)
+    [candidate] = document["candidates"]
+    stages = {cell["stage"]: cell for cell in candidate["stages"]}
+    assert stages["consolidation"] == {
+        "stage": "consolidation",
+        "status": "fail",
+        "reason_code": "base_too_wide",
+        "reason_text": "The base is wider than the setup allows.",
+        "values": [{"name": "base_width", "unit": "ratio", "value": "0.24615385"}],
+        "thresholds": [
+            {"label": REFERENCE_LABEL, "name": "max_width", "unit": "ratio", "value": "0.12000000"}
+        ],
+        "missing": [],
+        "context": CONTEXT_LABEL,
+    }
+    assert [name for name, cell in stages.items() if "context" in cell] == [
+        "sector",
+        "consolidation",
+        "accumulation",
+    ]
+    assert stages["sector"]["context"] == stages["accumulation"]["context"] == CONTEXT_LABEL
+    for name in ("sector", "accumulation"):
+        assert [cell["label"] for cell in stages[name]["thresholds"]] == [REFERENCE_LABEL]
+    for name in ("universe", "leader"):
+        assert all("label" not in cell for cell in stages[name]["values"])
+        assert all("label" not in cell for cell in stages[name]["thresholds"])
+    setup = stages["setup"]
+    assert [(cell["name"], cell.get("label")) for cell in setup["values"]] == [
+        ("market_index_close", None),
+        ("market_index_ema_50", None),
+        ("volatility_close", None),
+        ("pivot_distance", CONTEXT_LABEL),
+    ]
+    assert [(cell["name"], cell.get("label")) for cell in setup["thresholds"]] == [
+        ("max_volatility_close", None),
+        ("max_pivot_distance", REFERENCE_LABEL),
+        ("epsilon_atr_multiple", None),
+    ]
+    hand_a = next(row for row in document["instruments"] if row["instrument_id"] == "HAND-A")
+    assert hand_a["stages"] == candidate["stages"]
+    counts = document["stage_counts"]  # an object: canonical JSON sorts its keys
+    assert [name for name, cell in counts.items() if "context" in cell] == [
+        "accumulation",
+        "consolidation",
+        "sector",
+    ]
+    assert counts["consolidation"] == {"context": CONTEXT_LABEL, "fail": 1, "pass": 0, "unknown": 0}
+    [sector] = document["sectors"]
+    assert sector["context"] == CONTEXT_LABEL
+    assert [cell["label"] for cell in sector["thresholds"]] == [REFERENCE_LABEL, REFERENCE_LABEL]
+    page = report_html_bytes(report).decode()
+    assert f"<td>consolidation<div>{CONTEXT_LABEL}</div></td>" in page
+    assert f"<div>{REFERENCE_LABEL}</div><div>max_width = 0.12000000 ratio</div>" in page
+    assert "<td>leader</td>" in page and "<td>leader<div>" not in page
+    assert f"<div>pivot_distance = 0.01000000 ratio — {CONTEXT_LABEL}</div>" in page
+    assert f"<div>max_pivot_distance = 0.03000000 ratio — {REFERENCE_LABEL}</div>" in page
+    assert "<div>market_index_close = 101.00000000 price</div>" in page
+    assert "<div>max_volatility_close = 17.00000000 price</div>" in page
+    assert f"<td>accumulation<div>{CONTEXT_LABEL}</div></td><td>1</td>" in page
+    assert f"<h3>HAND (proxy HAND-P)</h3><p>{CONTEXT_LABEL}</p>" in page
+    assert (
+        f"<tr><th>thresholds</th><td><div>{REFERENCE_LABEL}</div>"
+        "<div>min_sector_relative_strength = 0.00000000 ratio</div>"
+        "<div>min_breadth_share = 0.55000000 ratio</div></td></tr>"
+    ) in page
+    recorded_v1 = _original(snapshot=snapshot)
+    for rendered in (report_json_bytes(recorded_v1), report_html_bytes(recorded_v1)):
+        assert CONTEXT_LABEL.encode() not in rendered
+        assert REFERENCE_LABEL.encode() not in rendered
+
+
+PROXY_LABEL = (
+    "Up-volume share of the sector proxy: up-day dollar volume over all directional dollar volume."
+)
+
+
+def test_a_v2_rows_context_block_and_null_row_value_show_their_missing_names() -> None:
+    """Issue #41 case 5: a v2 row's #37 block is shown under the context label, name, value or
+    missing name, unit, in the block's own order. The distances come from closes 100 + i over 250
+    sessions (design 07's EMA of a linear series lags by (n - 1) / 2): EMA9 = 345, so 349 / 345 - 1
+    = 4/345 = 0.0115942028... -> 0.01159420; EMA21 = 339, so 10/339 = 0.0294985250... ->
+    0.02949853. RVOL50 is unknown: its missing name, never 0. The jump's session is ISO text, and
+    the sector proxy's value carries the up-volume label. The same row with a null sector relative
+    strength, or a null base width, shows that value's missing name, never 0."""
+    snapshot = _v2_snapshot(_setup_stage())
+    [row] = snapshot.watchlist
+    block = (
+        ContextValue("distance_to_ema_9", Decimal("0.01159420"), UNIT_RATIO),
+        ContextValue("distance_to_ema_21", Decimal("0.02949853"), UNIT_RATIO),
+        ContextValue("relative_volume_50", None, UNIT_RATIO),
+        ContextValue("largest_jump_60_date", date(2026, 7, 16), UNIT_DATE),
+        ContextValue("sector_proxy_up_volume_share_20", Decimal("0.60000000"), UNIT_RATIO),
+    )
+    nulled = replace(row, context=block, sector_relative_strength=None)
+    report = _v2_original(replace(snapshot, watchlist=(nulled,)))
+    [candidate] = _document(report)["candidates"]
+    assert candidate["context"] == {
+        "label": CONTEXT_LABEL,
+        "values": [
+            {"missing": [], "name": "distance_to_ema_9", "unit": "ratio", "value": "0.01159420"},
+            {"missing": [], "name": "distance_to_ema_21", "unit": "ratio", "value": "0.02949853"},
+            {
+                "missing": ["relative_volume_50"],
+                "name": "relative_volume_50",
+                "unit": "ratio",
+                "value": None,
+            },
+            {"missing": [], "name": "largest_jump_60_date", "unit": "date", "value": "2026-07-16"},
+            {
+                "label": PROXY_LABEL,
+                "missing": [],
+                "name": "sector_proxy_up_volume_share_20",
+                "unit": "ratio",
+                "value": "0.60000000",
+            },
+        ],
+    }
+    assert candidate["ranking"] == {
+        "base_width": "0.03000000",
+        "median_dollar_volume": "25000000.00000000",
+        "missing": ["sector_relative_strength"],
+        "relative_return": "0.10000000",
+        "sector_relative_strength": None,
+    }
+    page = report_html_bytes(report).decode()
+    assert f"<p>{CONTEXT_LABEL}</p>" in page
+    assert "<tr><td>distance_to_ema_9</td><td>0.01159420</td><td>ratio</td><td></td></tr>" in page
+    assert "<tr><td>distance_to_ema_21</td><td>0.02949853</td><td>ratio</td><td></td></tr>" in page
+    assert (
+        "<tr><td>relative_volume_50</td><td></td><td>ratio</td>"
+        '<td><div class="withheld">missing: relative_volume_50</div></td></tr>'
+    ) in page
+    assert "<td>2026-07-16</td><td>date</td>" in page
+    assert f"<td>sector_proxy_up_volume_share_20<div>{PROXY_LABEL}</div></td>" in page
+    assert (
+        "<tr><th>sector relative strength</th>"
+        '<td><div class="withheld">missing: sector_relative_strength</div></td></tr>'
+    ) in page
+    known = _document(_v2_original(snapshot))
+    [plain] = known["candidates"]
+    assert plain["ranking"]["missing"] == [] and "context" not in plain
+    narrow = _v2_original(replace(snapshot, watchlist=(replace(row, base_width=None),)))
+    [bare] = _document(narrow)["candidates"]
+    assert (bare["ranking"]["base_width"], bare["ranking"]["missing"]) == (None, ["base_width"])
+    assert (
+        '<tr><th>base width</th><td><div class="withheld">missing: base_width</div></td></tr>'
+    ) in report_html_bytes(narrow).decode()
+
+
+LEVELS_LABEL = "Reference levels for the trader's stop; no trade is simulated."
+VWAP_LABEL = "Approximate session VWAP, not a traded VWAP."
+
+
+def _leveled(reclaim: ReclaimSnapshot, levels: ReferenceLevels) -> ReclaimSnapshot:
+    """`reclaim` with `levels` beside each event, in its rows and in its event list alike."""
+    return replace(
+        reclaim,
+        events=tuple(replace(event, reference_levels=levels) for event in reclaim.events),
+        evaluations=tuple(
+            replace(row, events=tuple(replace(e, reference_levels=levels) for e in row.events))
+            for row in reclaim.evaluations
+        ),
+    )
+
+
+@pytest.mark.parametrize("vwap", [Decimal("101.00000000"), None], ids=["vwap", "no-volume"])
+def test_a_v2_event_shows_its_stop_reference_levels_and_session_vwap(vwap: Decimal | None) -> None:
+    """Issue #41 case 7: beside a v2 reclaim event, the two stop reference levels of #38 carry
+    their label and the session VWAP its own. From the minutes (H, L, C, V) = (101, 99, 100, 100),
+    (102, 100, 101, 200), (103, 101, 102, 100): the session low is 99.00; the typical prices are
+    100, 101 and 102, so the VWAP is (100 x 100 + 101 x 200 + 102 x 100) / 400 = 40400 / 400 =
+    101.00000000; `d`'s low is 99.35. With no share traded the VWAP is null: its missing name is
+    shown, and both levels still are."""
+    levels = ReferenceLevels(
+        session_low_to_signal=Decimal("99.00000000"),
+        previous_session_low=Decimal("99.35000000"),
+        session_vwap_to_signal=vwap,
+    )
+    report = _v2_original(_v2_snapshot(_setup_stage()), reclaim=_leveled(_reclaim(), levels))
+    [event] = _document(report)["stage_6"]["rows"][0]["events"]
+    assert event["reference_levels"] == {
+        "label": LEVELS_LABEL,
+        "missing": [] if vwap is not None else ["session_vwap_to_signal"],
+        "previous_session_low": "99.35000000",
+        "session_low_to_signal": "99.00000000",
+        "session_vwap_to_signal": None if vwap is None else "101.00000000",
+        "vwap_label": VWAP_LABEL,
+    }
+    page = report_html_bytes(report).decode()
+    assert (
+        "<tr><th>stop reference levels</th><td><div>session_low_to_signal = 99.00000000</div>"
+        "<div>previous_session_low = 99.35000000</div>"
+        "<div>Reference levels for the trader&#x27;s stop; no trade is simulated.</div></td></tr>"
+    ) in page
+    shown = (
+        '<div class="withheld">missing: session_vwap_to_signal</div>'
+        if vwap is None
+        else "<div>session_vwap_to_signal = 101.00000000</div>"
+    )
+    assert f"<tr><th>session VWAP</th><td>{shown}<div>{VWAP_LABEL}</div></td></tr>" in page
+
+
+def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observation() -> None:
+    """Issue #41 case 8: the replay report of a v2 run shows the market section, the context
+    labels, the row's block and null value and the values beside the event exactly as the
+    original report does (cases 1 and 5 to 7 pin those by hand), under the replay label "not a
+    live entry signal". A v2 replay that produced no result is still report-v3, its market
+    null: no stage-5 evaluation exists to read, and nothing is substituted."""
+    context = _context_snapshot()
+    [row] = context.watchlist
+    block = (
+        ContextValue("distance_to_ema_9", Decimal("0.01159420"), UNIT_RATIO),
+        ContextValue("relative_volume_50", None, UNIT_RATIO),
+    )
+    snapshot = replace(
+        context, watchlist=(replace(row, context=block, sector_relative_strength=None),)
+    )
+    levels = ReferenceLevels(
+        Decimal("99.00000000"), Decimal("99.35000000"), Decimal("101.00000000")
+    )
+    reclaim = _leveled(_reclaim(), levels)
+    original = _document(_v2_original(snapshot, reclaim=reclaim))
+    report = _replay(
+        ReplayStatus.REPRODUCED,
+        with_result=True,
+        snapshot=snapshot,
+        reclaim=reclaim,
+        record=_record(V2),
+    )
+    replayed = _document(report)
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v3", "replay")
+    assert replayed["market"] == original["market"] == PASSING_MARKET_SECTION
+    [candidate], [recorded] = replayed["candidates"], original["candidates"]
+    for key in ("ranking", "stages", "context"):
+        assert candidate[key] == recorded[key]
+    assert candidate["context"]["values"][1]["missing"] == ["relative_volume_50"]
+    assert replayed["stage_counts"] == original["stage_counts"]
+    assert replayed["sectors"][0]["context"] == CONTEXT_LABEL
+    [event] = replayed["stage_6"]["rows"][0]["events"]
+    assert event["reference_levels"] == {
+        "label": LEVELS_LABEL,
+        "missing": [],
+        "previous_session_low": "99.35000000",
+        "session_low_to_signal": "99.00000000",
+        "session_vwap_to_signal": "101.00000000",
+        "vwap_label": VWAP_LABEL,
+    }
+    assert (
+        event["reference_levels"] == original["stage_6"]["rows"][0]["events"][0]["reference_levels"]
+    )
+    assert event["label"].startswith(f"Replay observation of run {RUN_ID} — not a live entry")
+    page = report_html_bytes(report).decode()
+    assert f"Replay observation of run {RUN_ID} — not a live entry signal" in page
+    for text in (MARKET_HEADING, CONTEXT_LABEL, REFERENCE_LABEL, VWAP_LABEL):
+        assert text in page
+    failure = _replay(ReplayStatus.NON_REPRODUCIBLE, with_result=False, record=_record(V2))
+    document = _document(failure)
+    assert (document["report_version"], document["market"]) == ("report-v3", None)
+    assert MARKET_HEADING not in report_html_bytes(failure).decode()
+
+
+def test_every_new_label_is_a_sentence_that_claims_no_money_flow_and_escapes_a_name() -> None:
+    """Issue #41 case 10: the wording test's two-word check and its final "." rule, applied to
+    every fixed text report-v3 added to `templates.py` (the edge words are words, not sentences,
+    so they take the two-word check only); a new text in that module fails here until it is
+    listed. A context value named `<script>` renders as escaped text, never as a tag."""
+    sentences = {
+        swing.reporting.templates.CONTEXT_LABEL,
+        swing.reporting.templates.REFERENCE_LABEL,
+        swing.reporting.templates.PROXY_LABEL,
+        swing.reporting.templates.LEVELS_LABEL,
+        swing.reporting.templates.VWAP_LABEL,
+        swing.reporting.templates.MARKET_NO_REASON,
+        swing.reporting.templates.MARKET_NOT_RECORDED,
+    }
+    words = {swing.reporting.templates.EDGE_ABOVE, swing.reporting.templates.EDGE_BELOW}
+    texts = {
+        value
+        for name, value in vars(swing.reporting.templates).items()
+        if name.isupper() and isinstance(value, str)
+    }
+    assert texts == sentences | words
+    for text in sentences | words:
+        assert "money flow" not in text.lower(), text
+        assert "institution" not in text.lower(), text
+    for text in sentences:
+        assert text.endswith("."), text
+    hostile = "<script>alert(1)</script>"
+    snapshot = _v2_snapshot(_setup_stage())
+    [row] = snapshot.watchlist
+    block = (ContextValue(hostile, Decimal("1.00000000"), UNIT_RATIO),)
+    report = _v2_original(replace(snapshot, watchlist=(replace(row, context=block),)))
+    page = report_html_bytes(report).decode()
+    assert "<td>&lt;script&gt;alert(1)&lt;/script&gt;</td><td>1.00000000</td>" in page
+    assert "<script" not in page.lower()
+    [candidate] = _document(report)["candidates"]
+    assert candidate["context"]["values"][0]["name"] == hostile
+
+
+def test_an_instant_in_a_context_block_is_refused_never_written_as_a_date() -> None:
+    """Issue #41 review (utc-v1): `computed_text` writes a session the engine chose as its ISO
+    date, and to Python a `datetime` is a `date`; an instant there would be written in
+    `isoformat()`'s offset form, never utc-v1's canonical text, so the report refuses it."""
+    snapshot = _v2_snapshot(_setup_stage())
+    [row] = snapshot.watchlist
+    instant = datetime(2026, 7, 16, 20, 0, tzinfo=UTC)
+    block = (ContextValue("largest_jump_60_date", instant, UNIT_DATE),)
+    with pytest.raises(
+        ContractError, match="^a computed cell takes a session date, not an instant"
+    ):
+        _v2_original(replace(snapshot, watchlist=(replace(row, context=block),)))
+
+
+# --- the review's market-section cases (issue #41 review, 2026-10-15) ---------------------------
+
+
+def test_a_failed_volatility_leg_shows_the_reason_stage_5_recorded() -> None:
+    """Issue #41 review: the volatility index closes at 17.00 on a ceiling of 17.00 (equal, so not
+    below), and stage 5 records #35's volatility reason. The section shows that code and its
+    sentence beside the values, with no statement. A mutant dropping the volatility reason from
+    the market reasons survived the file's other tests."""
+    failed = _setup_stage(
+        StageStatus.FAIL,
+        ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX,
+        market=(
+            ("market_index_close", "101.00000000"),
+            ("market_index_ema_50", "100.03921569"),
+            ("volatility_close", "17.00000000"),
+        ),
+    )
+    market = _document(_v2_original(_v2_snapshot(failed)))["market"]
+    assert (market["statement"], market["reason_code"], market["reason_text"]) == (
+        None,
+        "market_volatility_not_below_max",
+        "The volatility index does not close below the setup's maximum.",
+    )
+    assert market["volatility"]["value"] == {
+        "name": "volatility_close",
+        "unit": "price",
+        "value": "17.00000000",
+    }
+
+
+def test_a_bars_missing_that_names_no_market_value_is_not_the_markets_reason() -> None:
+    """Issue #41 review: stage 5 records `bars_missing` naming only the stock's own `pivot` (a
+    short base window) while every market value is recorded, so the section gives the statement,
+    no reason and no missing name in either leg."""
+    unknown = _setup_stage(StageStatus.UNKNOWN, ReasonCode.BARS_MISSING, missing=("pivot",))
+    market = _document(_v2_original(_v2_snapshot(unknown)))["market"]
+    assert (market["statement"], market["reason_code"]) == (NO_MARKET_REASON, None)
+    assert market["index"]["missing"] == [] and market["volatility"]["missing"] == []
+
+
+def test_the_market_reason_is_read_from_any_stage_5_row() -> None:
+    """Issue #41 review: the first stage-5 row by instrument id reads `prior_stage_failed`, which
+    precedes the market's reason in stage 5's order, and the second records the index reason.
+    The section reports that reason: the scan reads every stage-5 row, not the first alone."""
+    hidden = _setup_stage(StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
+    shown = _setup_stage(
+        StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, instrument_id="HAND-B"
+    )
+    market = _document(_v2_original(_v2_snapshot(hidden, shown)))["market"]
+    assert (market["statement"], market["reason_code"]) == (None, "market_index_not_above_ema")
+
+
+def test_a_missing_index_leg_shows_both_missing_names_and_no_value() -> None:
+    """Issue #41 review: the index's bar for `d` is not ready, so stage 5 records neither the
+    close nor the EMA, names both missing and gives `bars_missing`. The index leg shows both
+    names, no value and no reference; the volatility leg is complete."""
+    unknown = _setup_stage(
+        StageStatus.UNKNOWN,
+        ReasonCode.BARS_MISSING,
+        market=(("volatility_close", "16.99000000"),),
+        missing=("market_index_close", "market_index_ema_50"),
+    )
+    market = _document(_v2_original(_v2_snapshot(unknown)))["market"]
+    assert market["index"] == {
+        "value": None,
+        "edge": "strictly above",
+        "reference": None,
+        "missing": ["market_index_close", "market_index_ema_50"],
+    }
+    assert market["reason_code"] == "bars_missing"
+    assert market["volatility"]["missing"] == []
+
+
+def test_the_ema_reference_follows_the_setups_window_by_name() -> None:
+    """Issue #41 review: a definition with `index_ema_window` 21 records `market_index_ema_21`;
+    the section's reference is that value, found by the engine's name prefix, so another window
+    needs no reporting change."""
+    passed = _setup_stage(
+        market=(
+            ("market_index_close", "101.00000000"),
+            ("market_index_ema_21", "100.50000000"),
+            ("volatility_close", "16.99000000"),
+        )
+    )
+    market = _document(_v2_original(_v2_snapshot(passed)))["market"]
+    assert market["index"]["reference"] == {
+        "name": "market_index_ema_21",
+        "unit": "price",
+        "value": "100.50000000",
+    }

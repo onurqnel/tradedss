@@ -1,11 +1,12 @@
 """Deterministic JSON and HTML renderings of a `Report` (issue #5).
 
-The JSON form is the `report-v2` document in the #1 canonical JSON (sorted keys, no whitespace,
-ASCII escapes): computed values are decimal-v1 text and a missing value is null beside its
-names. The HTML page is built by one escaping element builder: every text that enters it passes
-`html.escape` with quotes, tag names and class names are constants of this module, the style is
-inline, and the page carries no script, link, image, source or hyperlink, so nothing it shows
-can run or fetch anything. The same report renders to the same bytes.
+The JSON form is the `report-v2` document, or for a run recorded as `canonical-output-v2` the
+`report-v3` one (#41), in the #1 canonical JSON (sorted keys, no whitespace, ASCII escapes):
+computed values are decimal-v1 text and a missing value is null beside its names. The HTML page
+is built by one escaping element builder: every text that enters it passes `html.escape` with
+quotes, tag names and class names are constants of this module, the style is inline, and the
+page carries no script, link, image, source or hyperlink, so nothing it shows can run or fetch
+anything. The same report renders to the same bytes.
 """
 
 import html
@@ -15,13 +16,17 @@ from typing import Final, NewType
 from swing.calculation.contracts import CanonicalValue, canonical_json_bytes
 from swing.calculation.timebase import canonical_instant_text
 from swing.reporting.model import (
-    REPORT_VERSION,
+    REPORT_V3_VERSION,
     BeyondLimitRow,
     CandidateRow,
     ClaimSection,
     ComputedBy,
+    ContextBlock,
     EventCell,
     InstrumentRow,
+    LevelsCell,
+    MarketLeg,
+    MarketSection,
     RawInput,
     ReclaimRow,
     ReclaimSection,
@@ -54,9 +59,10 @@ _STYLE: Final = (
 
 def report_document(report: Report) -> dict[str, CanonicalValue]:
     """The `report-v2` document (#7: the run block names `calendar_hash`, where `report-v1`
-    named `session_list_hash`); the renderer adds no value the report does not hold."""
-    return {
-        "report_version": REPORT_VERSION,
+    named `session_list_hash`), or for a run recorded as `canonical-output-v2` the `report-v3`
+    one, the same document plus keys (#41); the renderer adds no value the report does not hold."""
+    document: dict[str, CanonicalValue] = {
+        "report_version": report.version,
         "kind": report.kind.value,
         "banner": list(report.banner),
         "run": _run_document(report.run),
@@ -67,7 +73,12 @@ def report_document(report: Report) -> dict[str, CanonicalValue]:
             "notices": list(report.outcome.notices),
         },
         "stage_counts": {
-            count.stage: {"pass": count.passed, "fail": count.failed, "unknown": count.unknown}
+            count.stage: {
+                "pass": count.passed,
+                "fail": count.failed,
+                "unknown": count.unknown,
+                **_optional_key("context", count.context),
+            }
             for count in report.stage_counts
         },
         "candidates": [_candidate_document(row) for row in report.candidates],
@@ -84,6 +95,10 @@ def report_document(report: Report) -> dict[str, CanonicalValue]:
         "stage_6": None if report.stage_6 is None else _reclaim_document(report.stage_6),
         "source_note": _note_document(report.source_note),
     }
+    if report.version == REPORT_V3_VERSION:
+        # a report-v2 writes none of report-v3's keys, so its bytes stay
+        document["market"] = None if report.market is None else _market_document(report.market)
+    return document
 
 
 def report_json_bytes(report: Report) -> bytes:
@@ -101,8 +116,43 @@ def _raw_inputs(inputs: Iterable[RawInput]) -> list[CanonicalValue]:
     ]
 
 
+def _optional_key(key: str, value: CanonicalValue) -> dict[str, CanonicalValue]:
+    """A report-v3 key (#41), written only when it holds a value, so a report-v2 keeps its bytes."""
+    return {} if value is None else {key: value}
+
+
+def _cell(cell: ValueCell) -> dict[str, CanonicalValue]:
+    return {
+        "name": cell.name,
+        "value": cell.value,
+        "unit": cell.unit,
+        **_optional_key("label", cell.label),
+    }
+
+
 def _cells(cells: Iterable[ValueCell]) -> list[CanonicalValue]:
-    return [{"name": cell.name, "value": cell.value, "unit": cell.unit} for cell in cells]
+    return [_cell(cell) for cell in cells]
+
+
+def _leg_document(leg: MarketLeg | None) -> CanonicalValue:
+    if leg is None:
+        return None
+    return {
+        "value": None if leg.value is None else _cell(leg.value),
+        "edge": leg.edge,
+        "reference": None if leg.reference is None else _cell(leg.reference),
+        "missing": list(leg.missing),
+    }
+
+
+def _market_document(market: MarketSection) -> dict[str, CanonicalValue]:
+    return {
+        "statement": market.statement,
+        "index": _leg_document(market.index),
+        "volatility": _leg_document(market.volatility),
+        "reason_code": market.reason_code,
+        "reason_text": market.reason_text,
+    }
 
 
 def _stage_document(cell: StageCell) -> dict[str, CanonicalValue]:
@@ -114,6 +164,7 @@ def _stage_document(cell: StageCell) -> dict[str, CanonicalValue]:
         "values": _cells(cell.values),
         "thresholds": _cells(cell.thresholds),
         "missing": list(cell.missing),
+        **_optional_key("context", cell.context),
     }
 
 
@@ -149,17 +200,35 @@ def _computed_by_document(computed_by: ComputedBy | None) -> CanonicalValue:
     }
 
 
+def _context_block_document(block: ContextBlock) -> dict[str, CanonicalValue]:
+    values: list[CanonicalValue] = [
+        {
+            "name": cell.name,
+            "value": cell.value,
+            "unit": cell.unit,
+            "missing": list(cell.missing),
+            **_optional_key("label", cell.label),
+        }
+        for cell in block.values
+    ]
+    return {"label": block.label, "values": values}
+
+
 def _candidate_document(row: CandidateRow) -> dict[str, CanonicalValue]:
+    ranking: dict[str, CanonicalValue] = {
+        "sector_relative_strength": row.sector_relative_strength,
+        "relative_return": row.relative_return,
+        "base_width": row.base_width,
+        "median_dollar_volume": row.median_dollar_volume,
+    }
+    if row.ranking_missing is not None:  # report-v3 (#41)
+        ranking["missing"] = list(row.ranking_missing)
+    block = None if row.context is None else _context_block_document(row.context)
     return {
         "rank": row.rank,
         "instrument_id": row.instrument_id,
         "sector": row.sector,
-        "ranking": {
-            "sector_relative_strength": row.sector_relative_strength,
-            "relative_return": row.relative_return,
-            "base_width": row.base_width,
-            "median_dollar_volume": row.median_dollar_volume,
-        },
+        "ranking": ranking,
         "setup": {
             "setup_instance_id": row.setup_instance_id,
             "pivot": row.pivot,
@@ -170,6 +239,7 @@ def _candidate_document(row: CandidateRow) -> dict[str, CanonicalValue]:
         },
         "stages": [_stage_document(cell) for cell in row.stages],
         "provenance": _provenance_document(row.provenance),
+        **_optional_key("context", block),
     }
 
 
@@ -196,10 +266,23 @@ def _sector_document(row: SectorRow) -> dict[str, CanonicalValue]:
         "above_count": row.above_count,
         "thresholds": _cells(row.thresholds),
         "provenance": _provenance_document(row.provenance),
+        **_optional_key("context", row.context),
+    }
+
+
+def _levels_document(levels: LevelsCell) -> dict[str, CanonicalValue]:
+    return {
+        "session_low_to_signal": levels.session_low_to_signal,
+        "previous_session_low": levels.previous_session_low,
+        "session_vwap_to_signal": levels.session_vwap_to_signal,
+        "missing": list(levels.missing),
+        "label": levels.label,
+        "vwap_label": levels.vwap_label,
     }
 
 
 def _event_document(event: EventCell) -> dict[str, CanonicalValue]:
+    levels = event.reference_levels
     stored: CanonicalValue = None
     if event.stored is not None:
         stored = {
@@ -227,6 +310,7 @@ def _event_document(event: EventCell) -> dict[str, CanonicalValue]:
             "content_hash": event.closing_revision_hash,
         },
         "stored": stored,
+        **_optional_key("reference_levels", None if levels is None else _levels_document(levels)),
     }
 
 
@@ -406,7 +490,32 @@ def _code(value: str | None) -> Markup:
 
 
 def _cells_markup(cells: Iterable[ValueCell]) -> Markup:
-    return _join(_el("div", _text(f"{cell.name} = {cell.value} {cell.unit}")) for cell in cells)
+    """One line per cell; a label every cell carries heads the column, any other label follows
+    its cell on the same line (#41)."""
+    listed = tuple(cells)
+    labels = {cell.label for cell in listed}
+    heading = labels.pop() if len(labels) == 1 else None
+    lines = (
+        _el(
+            "div",
+            _text(
+                f"{cell.name} = {cell.value} {cell.unit}"
+                + ("" if heading is not None or cell.label is None else f" — {cell.label}")
+            ),
+        )
+        for cell in listed
+    )
+    return _join((*(() if heading is None else (_el("div", _text(heading)),)), *lines))
+
+
+def _labelled(name: str, label: str | None) -> Markup:
+    """A name with its report-v3 label on the line below (#41), or the name alone."""
+    return _join((_text(name), *(() if label is None else (_el("div", _text(label)),))))
+
+
+def _cell_markup(cell: ValueCell | None) -> Markup:
+    """One cell's line, or nothing for a value stage 5 named missing instead."""
+    return _cells_markup(() if cell is None else (cell,))
 
 
 def _missing_markup(missing: Iterable[str]) -> Markup:
@@ -421,7 +530,7 @@ def _stages_table(stages: Iterable[StageCell]) -> Markup:
         ("stage", "status", "reason", "values", "thresholds", "missing"),
         (
             (
-                _text(cell.stage),
+                _labelled(cell.stage, cell.context),
                 _text(cell.status),
                 _join(
                     (
@@ -485,15 +594,40 @@ def _provenance_markup(provenance: RowProvenance) -> Markup:
     return _el("details", _el("summary", _text("provenance")), _pairs(pairs))
 
 
+def _value_or_missing(value: str | None, name: str) -> Markup:
+    """A row value, or in a report-v3 the missing name of a null one, never 0 (#41)."""
+    return _missing_markup((name,)) if value is None else _text(value)
+
+
+def _context_block_markup(block: ContextBlock | None) -> Markup:
+    if block is None:
+        return _text("")
+    rows = (
+        (
+            _labelled(cell.name, cell.label),
+            _text(cell.value or ""),
+            _text(cell.unit),
+            _missing_markup(cell.missing),
+        )
+        for cell in block.values
+    )
+    return _join(
+        (_el("p", _text(block.label)), _table(("context value", "value", "unit", "missing"), rows))
+    )
+
+
 def _candidate_markup(row: CandidateRow) -> Markup:
     return _el(
         "article",
         _el("h3", _text(f"#{row.rank} {row.instrument_id} ({row.sector})")),
         _pairs(
             (
-                ("sector relative strength", _text(row.sector_relative_strength)),
+                (
+                    "sector relative strength",
+                    _value_or_missing(row.sector_relative_strength, "sector_relative_strength"),
+                ),
                 ("relative return", _text(row.relative_return)),
-                ("base width", _text(row.base_width)),
+                ("base width", _value_or_missing(row.base_width, "base_width")),
                 ("median dollar volume", _text(row.median_dollar_volume)),
                 ("setup instance", _code(row.setup_instance_id)),
                 ("pivot", _text(row.pivot)),
@@ -503,6 +637,7 @@ def _candidate_markup(row: CandidateRow) -> Markup:
                 ("expires at", _code(row.expires_at)),
             )
         ),
+        _context_block_markup(row.context),
         _stages_table(row.stages),
         _provenance_markup(row.provenance),
     )
@@ -529,6 +664,40 @@ def _event_markup(event: EventCell) -> Markup:
                 ("triggering bar revision", _code(str(stored.triggering_bar_revision_id))),
                 ("this run's closing revision", _code(str(stored.observed_bar_revision_id))),
                 ("trigger moved since recorded", _optional(stored.trigger_moved)),
+            )
+        )
+    levels = event.reference_levels
+    if levels is not None:
+        vwap = levels.session_vwap_to_signal
+        pairs.extend(
+            (
+                (
+                    "stop reference levels",
+                    _join(
+                        (
+                            _el(
+                                "div",
+                                _text(f"session_low_to_signal = {levels.session_low_to_signal}"),
+                            ),
+                            _el(
+                                "div",
+                                _text(f"previous_session_low = {levels.previous_session_low}"),
+                            ),
+                            _el("div", _text(levels.label)),
+                        )
+                    ),
+                ),
+                (
+                    "session VWAP",
+                    _join(
+                        (
+                            _missing_markup(levels.missing)
+                            if vwap is None
+                            else _el("div", _text(f"session_vwap_to_signal = {vwap}")),
+                            _el("div", _text(levels.vwap_label)),
+                        )
+                    ),
+                ),
             )
         )
     return _pairs(pairs)
@@ -639,6 +808,7 @@ def _sectors_markup(rows: Iterable[SectorRow]) -> Markup:
             _el(
                 "article",
                 _el("h3", _text(f"{row.sector} (proxy {row.proxy_instrument_id or 'none'})")),
+                *(() if row.context is None else (_el("p", _text(row.context)),)),
                 _pairs(
                     (
                         ("status", _text(row.status)),
@@ -759,6 +929,29 @@ def _run_markup(run: RunSection) -> Markup:
     )
 
 
+def _market_markup(market: MarketSection) -> Markup:
+    parts: list[Markup] = [_el("h2", _text("Market gate (stage 5, once per run)"))]
+    if market.statement is not None:
+        parts.append(_el("p", _text(market.statement)))
+    rows = [
+        (
+            _text(name),
+            _cell_markup(leg.value),
+            _text(leg.edge),
+            _cell_markup(leg.reference),
+            _missing_markup(leg.missing),
+        )
+        for name, leg in (("index", market.index), ("volatility", market.volatility))
+        if leg is not None
+    ]
+    if rows:
+        parts.append(_table(("leg", "value", "edge", "reference", "missing"), rows))
+    if market.reason_code is not None:
+        reason = _join((_code(market.reason_code), _text(" "), _optional(market.reason_text)))
+        parts.append(_pairs((("reason recorded by stage 5", reason),)))
+    return _el("section", *parts)
+
+
 def _replay_markup(replay: ReplaySection) -> Markup:
     execution = replay.execution
     return _el(
@@ -795,7 +988,7 @@ def _page(report: Report) -> str:
         ("stage", "pass", "fail", "unknown"),
         (
             (
-                _text(count.stage),
+                _labelled(count.stage, count.context),
                 _optional(count.passed),
                 _optional(count.failed),
                 _optional(count.unknown),
@@ -806,14 +999,18 @@ def _page(report: Report) -> str:
     body: list[Markup] = [
         _el("h1", _text(title)),
         _join(_el("p", _text(line), css="banner") for line in report.banner),
+    ]
+    if report.market is not None:
+        body.append(_market_markup(report.market))
+    body.append(
         _el(
             "section",
             _el("h2", _text("Outcome")),
             _el("p", _text(report.outcome.headline)),
             _el("ul", *(_el("li", _text(notice)) for notice in report.outcome.notices)),
-        ),
-        _run_markup(report.run),
-    ]
+        )
+    )
+    body.append(_run_markup(report.run))
     if report.replay is not None:
         body.append(_replay_markup(report.replay))
     body.append(

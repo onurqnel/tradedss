@@ -2,7 +2,8 @@
 
 A demo set is `run.json` (the `run-record-v3` document), `result.json` (the
 `canonical-output-v1` document, `canonical-output-v2` under a setup's `gates` key, #36),
-`report.json` (`report-v2`), `report.html` and `setup.json`
+`report.json` (`report-v2`, `report-v3` for a run recorded as `canonical-output-v2`, #41),
+`report.html` and `setup.json`
 (the exact bytes of the setup file the run froze). A replay set is `replay.json` (`replay-v1`),
 `result.json` only when the replay produced a result, `report.json`, `report.html` and
 `setup.json`. An output directory holds one set of one kind and nothing else: a symlink, a

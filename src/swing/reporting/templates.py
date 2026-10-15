@@ -1,4 +1,5 @@
-"""Fixed English sentences for the reason codes (issue #5): the human side of "why here".
+"""Fixed English sentences for the reason codes (issue #5): the human side of "why here", and
+the fixed labels of `report-v3` (#41).
 
 Each code maps to one sentence without a number; the report shows the computed values and the
 applied thresholds beside it, so a sentence never restates or recomputes a value (design 01:
@@ -115,6 +116,29 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
         "fall outside that session."
     ),
 }
+
+
+# The fixed texts of a `report-v3` (#41, the owner's round of 2026-10-15): like the sentences above,
+# none restates or recomputes a value, says "money flow" or names an institution.
+MARKET_NO_REASON: Final = (
+    "No stage-5 evaluation records a market reason: a passing market records none, and a reason "
+    "that takes precedence in stage 5 can hide one."
+)
+MARKET_NOT_RECORDED: Final = "No stage-5 evaluation recorded the market values in this run."
+# stages 1, 3 and 4, the pivot distance and the per-row block are context under the gates key
+# (design 07, "Context (zero weight)"); their thresholds stay as base_reclaim_v1's references
+CONTEXT_LABEL: Final = "Context, zero weight: not a filter and not a rank."
+REFERENCE_LABEL: Final = "v1 reference values: compared for context, never a gate."
+# design 07 shows the proxy's value only as an up-volume share (stage 4's formula on its bars)
+PROXY_LABEL: Final = (
+    "Up-volume share of the sector proxy: up-day dollar volume over all directional dollar volume."
+)
+# beside each v2 reclaim event (design 07, "Stop reference levels", "Notation"): shown only, since
+# no entry, stop, exit or P&L is simulated
+LEVELS_LABEL: Final = "Reference levels for the trader's stop; no trade is simulated."
+VWAP_LABEL: Final = "Approximate session VWAP, not a traded VWAP."
+EDGE_ABOVE: Final = "strictly above"
+EDGE_BELOW: Final = "strictly below"
 
 
 def reason_text(code: ReasonCode | None) -> str | None:

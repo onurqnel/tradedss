@@ -472,9 +472,24 @@ The files and what each pins (a file can appear under more than one bullet):
   file that is not the recorded one, the display and claim-time gates, reason
   templates, import scans; since #36 a `canonical-output-v2` row with a null
   value refused naming the version; since #37 a v2 row's context block
-  changing no byte of either report until #41 renders it, the refusal of a null
-  row value still firing beside one; since #38 an event's reference levels,
-  with a known or a null VWAP, changing no byte of either report either),
+  changing no byte of either report, the refusal of a null row value still
+  firing beside one; since #38 an event's reference levels, with a known or a
+  null VWAP, changing no byte of either report either (since #41 these three
+  pin a v2 result under a run recorded as v1, which keeps `report-v2`); since
+  #41 the `report-v3` of a run recorded as v2: the market section from stage
+  5's recorded values and reason (a passing market, a failed leg, a missing
+  leg, no stage-5 evaluation), the context and reference labels on stages 1,
+  3 and 4 and on stage 5's pivot distance only, the row's block and null value
+  as missing names, the values beside an event with a known and a null VWAP,
+  the same in the replay report, every new label's wording and an escaped
+  `<script>` name, and an instant refused in a context block; and the demo
+  fixture's v1 `report.json` and `report.html` pinned by sha256, measured
+  before #41, regression pins the renderer produced, which the root rule on
+  independent expected values does not cover, like the baseline hash: a new
+  value of either only in its own change, after the owner has reviewed the byte
+  difference; and the review's five market-section cases: the volatility
+  reason, `bars_missing` naming no market value, a reason recorded on a later
+  stage-5 row alone, a missing index leg and the EMA reference by name),
   `test_artifacts.py` (one set of one
   kind per directory, the atomic swap and its failure paths, no parent left by a
   discarded output, the verify reader's guards, the `replay-v1` status and

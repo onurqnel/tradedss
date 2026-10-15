@@ -14,22 +14,34 @@ with a recorded display right and once it was ready at the run's information cut
 only once the claim and its extraction were, and a claim's text never becomes a computed cell
 (`ComputedText` is minted from computed values only). A replay report is labelled an
 observation, never a live entry signal, and a data failure is never an empty result.
+
+A run recorded as `canonical-output-v2` gets `report-v3` (#41), report-v2 plus keys: the market
+gate as stage 5 recorded it, with the engine's own reason and no comparison made here; the
+context label on stages 1, 3 and 4 and the pivot distance, the v1 reference label on their
+thresholds; a row's block and null values as missing names; the values beside each event. The
+layout follows the recorded contract version, never the setup's id.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final, NewType, TypedDict, final
 
-from swing.calculation.contracts import ContractError, bar_logical_key_text
+from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_V2_CONTRACT_VERSION,
+    ContractError,
+    bar_logical_key_text,
+)
 from swing.calculation.numeric import canonical_numeric_text
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
 from swing.calculation.setup import SetupDefinition
 from swing.calculation.timebase import canonical_instant_text
 from swing.calculation.types import (
+    CandidateSnapshot,
     ComputedNumericResult,
+    ContextValue,
     EvaluationResult,
     FunnelEvaluation,
     LLMExtractedRawData,
@@ -41,9 +53,39 @@ from swing.calculation.types import (
 )
 from swing.replay.original import ReplayOutcome, ReplayStatus
 from swing.replay.record import RunRecord
-from swing.reporting.templates import REASON_TEXT, reason_text
+from swing.reporting.templates import (
+    CONTEXT_LABEL,
+    EDGE_ABOVE,
+    EDGE_BELOW,
+    LEVELS_LABEL,
+    MARKET_NO_REASON,
+    MARKET_NOT_RECORDED,
+    PROXY_LABEL,
+    REASON_TEXT,
+    REFERENCE_LABEL,
+    VWAP_LABEL,
+    reason_text,
+)
 
 REPORT_VERSION: Final = "report-v2"
+# the report of a run recorded as `canonical-output-v2` (#41): report-v2's document plus keys
+REPORT_V3_VERSION: Final = "report-v3"
+# the names stage 5 records the market under (funnel `_evaluate_setup`, #35); the EMA's name carries
+# the setup's window
+MARKET_INDEX_CLOSE: Final = "market_index_close"
+MARKET_INDEX_EMA_PREFIX: Final = "market_index_ema_"
+VOLATILITY_CLOSE: Final = "volatility_close"
+MAX_VOLATILITY_CLOSE: Final = "max_volatility_close"
+_MARKET_REASONS: Final = frozenset(
+    {ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX}
+)
+# what a v2 run computes as zero-weight context (design 07): stages 1, 3 and 4, and in stage 5 the
+# pivot distance with its v1 reference
+_CONTEXT_STAGES: Final = frozenset({Stage.SECTOR, Stage.CONSOLIDATION, Stage.ACCUMULATION})
+PIVOT_DISTANCE: Final = "pivot_distance"
+MAX_PIVOT_DISTANCE: Final = "max_pivot_distance"
+# the block's name for the sector proxy's value (funnel `_row_context`, #37), its window last
+PROXY_SHARE_PREFIX: Final = "sector_proxy_up_volume_share_"
 FINALITY_STORED: Final = "stored"
 FINALITY_DERIVED: Final = "derived, not stored"
 REPLAY_NOTE_STATEMENT: Final = (
@@ -53,11 +95,17 @@ REPLAY_NOTE_STATEMENT: Final = (
 NO_NOTE_STATEMENT: Final = "The dataset carries no source note."
 
 ComputedText = NewType("ComputedText", str)
-"""Decimal-v1 text of a value the engine computed; never the text of a claim."""
+"""Decimal-v1 text of a value the engine computed, or the ISO text of a session it chose; never the
+text of a claim."""
 
 
-def computed_text(value: ComputedNumericResult | ThresholdValue | Decimal) -> ComputedText:
-    """The decimal-v1 text of a computed value; the only way a computed cell is made."""
+def computed_text(value: ComputedNumericResult | ThresholdValue | Decimal | date) -> ComputedText:
+    """The decimal-v1 text of a computed value, or the ISO text of a session the engine chose
+    (#41: the largest jump's date); the only way a computed cell is made."""
+    if isinstance(value, datetime):  # a `datetime` is a `date`: utc-v1 owns an instant's text
+        raise ContractError(f"a computed cell takes a session date, not an instant: {value!r}")
+    if isinstance(value, date):
+        return ComputedText(value.isoformat())
     number = value if isinstance(value, Decimal) else value.value
     return ComputedText(canonical_numeric_text(number))
 
@@ -153,6 +201,8 @@ class ValueCell:
     name: str
     value: ComputedText
     unit: str
+    # a report-v3's label on a context value or a v1 reference value (#41), else None
+    label: str | None = None
 
 
 @final
@@ -165,6 +215,8 @@ class StageCell:
     values: tuple[ValueCell, ...]
     thresholds: tuple[ValueCell, ...]
     missing: tuple[str, ...]
+    # the context label of a report-v3's stage 1, 3 or 4 (#41), else None
+    context: str | None
 
 
 @final
@@ -207,14 +259,38 @@ class RowProvenance:
 
 @final
 @dataclass(frozen=True, slots=True)
+class ContextCell:
+    """One value of a report-v3 row's context block (#37, #41): eight-decimal text, an ISO date
+    or None beside its own name in `missing`, never 0; `label` names what the proxy's value is."""
+
+    name: str
+    value: ComputedText | None
+    unit: str
+    missing: tuple[str, ...]
+    label: str | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class ContextBlock:
+    label: str
+    values: tuple[ContextCell, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class CandidateRow:
     rank: int
     instrument_id: str
     sector: str
-    sector_relative_strength: ComputedText
+    # None only in a report-v3, its name then in `ranking_missing` (#36, #41)
+    sector_relative_strength: ComputedText | None
     relative_return: ComputedText
-    base_width: ComputedText
+    base_width: ComputedText | None
     median_dollar_volume: ComputedText
+    # report-v3's names of the row's null values (#41), None in a report-v2
+    ranking_missing: tuple[str, ...] | None
+    context: ContextBlock | None
     setup_instance_id: str
     pivot: ComputedText
     invalidation_boundary: ComputedText
@@ -259,6 +335,7 @@ class SectorRow:
     above_count: int | None
     thresholds: tuple[ValueCell, ...]
     provenance: RowProvenance
+    context: str | None
 
 
 @final
@@ -268,6 +345,7 @@ class StageCountCell:
     passed: int
     failed: int
     unknown: int
+    context: str | None
 
 
 @final
@@ -293,6 +371,20 @@ class StoredEventCell:
 
 @final
 @dataclass(frozen=True, slots=True)
+class LevelsCell:
+    """The values beside a report-v3's reclaim event (#38, #41): reference levels for the trader's
+    stop, never a simulated trade; the VWAP is None, named in `missing`, when no share traded."""
+
+    session_low_to_signal: ComputedText
+    previous_session_low: ComputedText
+    session_vwap_to_signal: ComputedText | None
+    missing: tuple[str, ...]
+    label: str
+    vwap_label: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class EventCell:
     event_kind: str
     label: str
@@ -307,6 +399,7 @@ class EventCell:
     closing_revision_key: str
     closing_revision_hash: str
     stored: StoredEventCell | None
+    reference_levels: LevelsCell | None
 
 
 @final
@@ -431,12 +524,40 @@ class Outcome:
 
 @final
 @dataclass(frozen=True, slots=True)
+class MarketLeg:
+    """One leg of the market gate as stage 5 recorded it (#41): its value and reference, each
+    None when stage 5 named it in `missing` instead, and the leg's fixed edge word."""
+
+    value: ValueCell | None
+    edge: str
+    reference: ValueCell | None
+    missing: tuple[str, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class MarketSection:
+    """The market gate of a `report-v3` (#41): the values stage 5 recorded once per run and the
+    engine's own verdict, a market reason it recorded; the report compares nothing."""
+
+    statement: str | None
+    index: MarketLeg | None
+    volatility: MarketLeg | None
+    reason_code: str | None
+    reason_text: str | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class Report:
     kind: ReportKind
+    version: str
     banner: tuple[str, ...]
     run: RunSection
     replay: ReplaySection | None
     outcome: Outcome
+    # None in a report-v2, and in a report-v3 whose replay produced no result
+    market: MarketSection | None
     stage_counts: tuple[StageCountCell, ...]
     candidates: tuple[CandidateRow, ...]
     beyond_limit: tuple[BeyondLimitRow, ...]
@@ -465,6 +586,7 @@ def build_original_report(
     )
     return Report(
         kind=ReportKind.ORIGINAL,
+        version=_report_version(run),
         banner=(
             f"Original run {run.calculation_run_id} over dataset {run.dataset_id} "
             f"{run.dataset_version} (feed {run.feed}).",
@@ -522,10 +644,12 @@ def build_replay_report(
         )
         return Report(
             kind=ReportKind.REPLAY,
+            version=_report_version(run),
             banner=banner,
             run=run,
             replay=replay,
             outcome=failure,
+            market=None,
             stage_counts=(),
             candidates=(),
             beyond_limit=(),
@@ -551,6 +675,7 @@ def build_replay_report(
     )
     return Report(
         kind=ReportKind.REPLAY,
+        version=_report_version(run),
         banner=banner,
         run=run,
         replay=replay,
@@ -583,6 +708,14 @@ def _setup_line(run: RunSection) -> str:
 
 def _instant(value: datetime) -> str:
     return canonical_instant_text(value)
+
+
+def _report_version(run: RunSection) -> str:
+    """`report-v3` for a run recorded as `canonical-output-v2` (#41), else `report-v2`: the layout
+    follows the recorded contract version, never the setup's id."""
+    if run.canonical_output_contract_version == CANONICAL_OUTPUT_V2_CONTRACT_VERSION:
+        return REPORT_V3_VERSION
+    return REPORT_VERSION
 
 
 def _run_section(record: RunRecord, setup: SetupDefinition) -> RunSection:
@@ -671,24 +804,45 @@ def _row_provenance(
     )
 
 
-def _stage_cell(evaluation: FunnelEvaluation) -> StageCell:
+def _stage_cell(evaluation: FunnelEvaluation, *, v3: bool = False) -> StageCell:
+    """One stage of one instrument; in a report-v3 (#41) the context stages carry the context
+    label and their thresholds the reference label, and in stage 5 only the pivot distance and its
+    `max_pivot_distance` do."""
+    context = v3 and evaluation.stage in _CONTEXT_STAGES
+    setup = v3 and evaluation.stage is Stage.SETUP
     return StageCell(
         stage=evaluation.stage.value,
         status=evaluation.status.value,
         reason_code=None if evaluation.reason_code is None else evaluation.reason_code.value,
         reason_text=reason_text(evaluation.reason_code),
         values=tuple(
-            ValueCell(value.feature_name, computed_text(value), value.unit)
+            ValueCell(
+                value.feature_name,
+                computed_text(value),
+                value.unit,
+                CONTEXT_LABEL if setup and value.feature_name == PIVOT_DISTANCE else None,
+            )
             for value in evaluation.values
         ),
-        thresholds=_thresholds(evaluation.thresholds),
+        thresholds=_thresholds(
+            evaluation.thresholds,
+            lambda name: context or (setup and name == MAX_PIVOT_DISTANCE),
+        ),
         missing=evaluation.missing,
+        context=CONTEXT_LABEL if context else None,
     )
 
 
-def _thresholds(thresholds: Sequence[ThresholdValue]) -> tuple[ValueCell, ...]:
+def _thresholds(
+    thresholds: Sequence[ThresholdValue], reference: Callable[[str], bool]
+) -> tuple[ValueCell, ...]:
     return tuple(
-        ValueCell(threshold.name, computed_text(threshold), threshold.unit)
+        ValueCell(
+            threshold.name,
+            computed_text(threshold),
+            threshold.unit,
+            REFERENCE_LABEL if reference(threshold.name) else None,
+        )
         for threshold in thresholds
     )
 
@@ -698,6 +852,8 @@ def _sector_row(
     run: RunSection,
     provenance: Provenance,
     computed_by: ComputedBy | None,
+    *,
+    v3: bool,
 ) -> SectorRow:
     proxy = sector.proxy_instrument_id
     return SectorRow(
@@ -714,16 +870,18 @@ def _sector_row(
         breadth=None if sector.breadth is None else computed_text(sector.breadth),
         member_count=sector.member_count,
         above_count=sector.above_count,
-        thresholds=_thresholds(sector.thresholds),
+        thresholds=_thresholds(sector.thresholds, lambda _: v3),
         provenance=_row_provenance(
             run, () if proxy is None else provenance.raw_inputs.get(proxy, ()), computed_by
         ),
+        context=CONTEXT_LABEL if v3 else None,
     )
 
 
 class _ResultParts(TypedDict):
     """The sections every report with a result shares, as keyword arguments of `Report`."""
 
+    market: MarketSection | None
     stage_counts: tuple[StageCountCell, ...]
     candidates: tuple[CandidateRow, ...]
     beyond_limit: tuple[BeyondLimitRow, ...]
@@ -742,22 +900,23 @@ def _result_parts(
 ) -> _ResultParts:
     """Build the shared sections from the result and the provenance, computing nothing."""
     snapshot = result.snapshot
+    v3 = _report_version(run) == REPORT_V3_VERSION
     stages_of: dict[str, list[StageCell]] = {}
     for evaluation in snapshot.evaluations:  # already in stage order, then instrument id
-        stages_of.setdefault(evaluation.instrument_id, []).append(_stage_cell(evaluation))
+        stages_of.setdefault(evaluation.instrument_id, []).append(_stage_cell(evaluation, v3=v3))
 
     def row_provenance(instrument_id: str) -> RowProvenance:
         return _row_provenance(run, provenance.raw_inputs.get(instrument_id, ()), computed_by)
 
-    def row_value(row: WatchlistRow, name: str, value: Decimal | None) -> ComputedText:
-        # report-v2 has no null row value; only a canonical-output-v2 result carries one, and its
-        # report arrives with #41, so it is refused rather than shown (#36 decision 3)
-        if value is None:
+    def row_value(row: WatchlistRow, name: str, value: Decimal | None) -> ComputedText | None:
+        # report-v3 shows a null as its missing name (#41); report-v2 has no null row value, so a
+        # canonical-output-v2 result under a run recorded as v1 is refused (#36 decision 3)
+        if value is None and not v3:
             raise ContractError(
                 f"the {snapshot.canonical_output_contract_version} row {row.instrument_id} has no "
                 f"{name}; {REPORT_VERSION} renders no null watchlist value"
             )
-        return computed_text(value)
+        return None if value is None else computed_text(value)
 
     candidates = tuple(
         CandidateRow(
@@ -770,6 +929,17 @@ def _result_parts(
             relative_return=computed_text(row.relative_return),
             base_width=row_value(row, "base_width", row.base_width),
             median_dollar_volume=computed_text(row.median_dollar_volume),
+            ranking_missing=tuple(
+                name
+                for name, value in (
+                    ("sector_relative_strength", row.sector_relative_strength),
+                    ("base_width", row.base_width),
+                )
+                if value is None
+            )
+            if v3
+            else None,
+            context=None if row.context is None or not v3 else _context_block(row.context),
             setup_instance_id=row.setup_instance.setup_instance_id,
             pivot=computed_text(row.setup_instance.pivot),
             invalidation_boundary=computed_text(row.setup_instance.invalidation_boundary),
@@ -798,11 +968,17 @@ def _result_parts(
         for instrument_id, stages in sorted(stages_of.items())
     )
     sectors = tuple(
-        _sector_row(sector, run, provenance, computed_by)
+        _sector_row(sector, run, provenance, computed_by, v3=v3)
         for sector in sorted(snapshot.sectors, key=lambda s: s.sector)
     )
     counts = tuple(
-        StageCountCell(count.stage.value, count.passed, count.failed, count.unknown)
+        StageCountCell(
+            count.stage.value,
+            count.passed,
+            count.failed,
+            count.unknown,
+            CONTEXT_LABEL if v3 and count.stage in _CONTEXT_STAGES else None,
+        )
         for count in snapshot.stage_counts
     )
     instance_of = {
@@ -811,9 +987,10 @@ def _result_parts(
     stage_6 = (
         None
         if result.reclaim is None
-        else _reclaim_section(result.reclaim, instance_of, provenance, label, row_provenance)
+        else _reclaim_section(result.reclaim, instance_of, provenance, label, row_provenance, v3=v3)
     )
     return {
+        "market": _market_section(snapshot) if v3 else None,
         "stage_counts": counts,
         "candidates": candidates,
         "beyond_limit": beyond_limit,
@@ -823,12 +1000,87 @@ def _result_parts(
     }
 
 
+def _context_block(values: tuple[ContextValue, ...]) -> ContextBlock:
+    """A row's #37 block in the engine's order; a null value stays null beside its own name."""
+    return ContextBlock(
+        label=CONTEXT_LABEL,
+        values=tuple(
+            ContextCell(
+                name=value.name,
+                value=None if value.value is None else computed_text(value.value),
+                unit=value.unit,
+                missing=(value.name,) if value.value is None else (),
+                label=PROXY_LABEL if value.name.startswith(PROXY_SHARE_PREFIX) else None,
+            )
+            for value in values
+        ),
+    )
+
+
+def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
+    """The market gate as stage 5 recorded it, once per run, so every stage-5 evaluation carries
+    the same values; reporting compares none of them."""
+    setups = [e for e in snapshot.evaluations if e.stage is Stage.SETUP]
+    if not setups:  # no instrument passed the universe: stage 5 runs for every member
+        return MarketSection(
+            statement=MARKET_NOT_RECORDED,
+            index=None,
+            volatility=None,
+            reason_code=None,
+            reason_text=None,
+        )
+    first = _stage_cell(setups[0])
+
+    def is_close(name: str) -> bool:
+        return name == MARKET_INDEX_CLOSE
+
+    def is_ema(name: str) -> bool:
+        return name.startswith(MARKET_INDEX_EMA_PREFIX)
+
+    def is_volatility(name: str) -> bool:
+        return name == VOLATILITY_CLOSE
+
+    def pick(cells: tuple[ValueCell, ...], named: Callable[[str], bool]) -> ValueCell | None:
+        return next((cell for cell in cells if named(cell.name)), None)
+
+    def records_market(evaluation: FunnelEvaluation) -> bool:
+        if evaluation.reason_code in _MARKET_REASONS:
+            return True
+        # an unknown market value is `bars_missing` naming it (#35)
+        return evaluation.reason_code is ReasonCode.BARS_MISSING and any(
+            is_close(name) or is_ema(name) or is_volatility(name) for name in evaluation.missing
+        )
+
+    # the engine's own verdict: a market reason one of them recorded (a passing market records
+    # none; an earlier stage's reason, or a later known failure such as a split's, hides one)
+    reason = next((e.reason_code for e in setups if records_market(e)), None)
+    return MarketSection(
+        statement=MARKET_NO_REASON if reason is None else None,
+        index=MarketLeg(
+            value=pick(first.values, is_close),
+            edge=EDGE_ABOVE,
+            reference=pick(first.values, is_ema),
+            missing=tuple(name for name in first.missing if is_close(name) or is_ema(name)),
+        ),
+        volatility=MarketLeg(
+            value=pick(first.values, is_volatility),
+            edge=EDGE_BELOW,
+            reference=pick(first.thresholds, lambda name: name == MAX_VOLATILITY_CLOSE),
+            missing=tuple(name for name in first.missing if is_volatility(name)),
+        ),
+        reason_code=None if reason is None else reason.value,
+        reason_text=reason_text(reason),
+    )
+
+
 def _reclaim_section(
     reclaim: ReclaimSnapshot,
     instance_of: Mapping[str, str],
     provenance: Provenance,
     label: str,
     row_provenance: Callable[[str], RowProvenance],
+    *,
+    v3: bool,
 ) -> ReclaimSection:
     rows: list[ReclaimRow] = []
     for evaluation in sorted(reclaim.evaluations, key=lambda e: (e.rank, e.instrument_id)):
@@ -864,7 +1116,7 @@ def _reclaim_section(
                     for bar in evaluation.bars
                 ),
                 events=tuple(
-                    _event_cell(event, provenance.events.get(event.idempotency_key), label)
+                    _event_cell(event, provenance.events.get(event.idempotency_key), label, v3=v3)
                     for event in evaluation.events
                 ),
                 provenance=row_provenance(evaluation.instrument_id),
@@ -880,7 +1132,11 @@ def _reclaim_section(
     )
 
 
-def _event_cell(event: SignalEvent, stored: StoredEventView | None, label: str) -> EventCell:
+def _event_cell(
+    event: SignalEvent, stored: StoredEventView | None, label: str, *, v3: bool
+) -> EventCell:
+    levels = event.reference_levels
+    vwap = None if levels is None else levels.session_vwap_to_signal
     return EventCell(
         event_kind=event.event_kind.value,
         label=label,
@@ -904,6 +1160,16 @@ def _event_cell(event: SignalEvent, stored: StoredEventView | None, label: str) 
             observed_bar_revision_id=stored.observed_bar_revision_id,
             event_time=_instant(stored.event_time),
             trigger_moved=stored.triggering_bar_revision_id != stored.observed_bar_revision_id,
+        ),
+        reference_levels=None
+        if levels is None or not v3
+        else LevelsCell(
+            session_low_to_signal=computed_text(levels.session_low_to_signal),
+            previous_session_low=computed_text(levels.previous_session_low),
+            session_vwap_to_signal=None if vwap is None else computed_text(vwap),
+            missing=("session_vwap_to_signal",) if vwap is None else (),
+            label=LEVELS_LABEL,
+            vwap_label=VWAP_LABEL,
         ),
     )
 
