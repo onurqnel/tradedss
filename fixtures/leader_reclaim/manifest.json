@@ -1,0 +1,596 @@
+{
+  "coverage_end": "2026-08-14",
+  "coverage_start": "2025-08-15",
+  "dataset_id": "leader_reclaim",
+  "dataset_version": "1",
+  "feed": "fixture",
+  "fixture": {
+    "bar_file_grammar": "fixture-csv-v1",
+    "benchmark": "BENCH",
+    "corporate_actions_file": "corporate_actions.csv",
+    "cutoff": {
+      "next_session_date": "2026-08-14",
+      "session_date": "2026-08-13",
+      "suggested_as_of": "2026-08-13T20:20:00.000000Z",
+      "suggested_reclaim_as_of": "2026-08-14T20:05:00.000000Z"
+    },
+    "data_only_files": [
+      {
+        "content_hash": "63818ea141c855c1dccc7d7766ebc016b6cc85bca328a783dcd47444008a7251",
+        "description": "The fixture's own session list (dates, kinds, UTC bounds); not loaded, calendars/nyse-v1.json reproduces it.",
+        "input_ref": "sessions.csv"
+      },
+      {
+        "content_hash": "e4fb47792c6f2c3a08bfc195cb755b960d2616bb2a0cd08b5354b85faed28a32",
+        "description": "One cash dividend of LR-Z, an id outside the dataset: it moves no series, and a header-only file is refused.",
+        "input_ref": "corporate_actions.csv"
+      }
+    ],
+    "generator": {
+      "script": "scripts/generate_leader_reclaim_fixtures.py",
+      "version": "leader-reclaim-fixtures-v1"
+    },
+    "inputs": {
+      "bars/daily/BENCH.raw.csv": {
+        "description": "daily bars of BENCH on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/BENCH.split_adjusted.csv": {
+        "description": "daily bars of BENCH on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/BENCH.total_return.csv": {
+        "description": "daily bars of BENCH on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-1.raw.csv": {
+        "description": "daily bars of LR-1 on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-1.split_adjusted.csv": {
+        "description": "daily bars of LR-1 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-1.total_return.csv": {
+        "description": "daily bars of LR-1 on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-2.raw.csv": {
+        "description": "daily bars of LR-2 on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-2.split_adjusted.csv": {
+        "description": "daily bars of LR-2 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-2.total_return.csv": {
+        "description": "daily bars of LR-2 on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-3.raw.csv": {
+        "description": "daily bars of LR-3 on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-3.split_adjusted.csv": {
+        "description": "daily bars of LR-3 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-3.total_return.csv": {
+        "description": "daily bars of LR-3 on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-4.raw.csv": {
+        "description": "daily bars of LR-4 on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-4.split_adjusted.csv": {
+        "description": "daily bars of LR-4 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-4.total_return.csv": {
+        "description": "daily bars of LR-4 on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-5.raw.csv": {
+        "description": "daily bars of LR-5 on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-5.split_adjusted.csv": {
+        "description": "daily bars of LR-5 on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-5.total_return.csv": {
+        "description": "daily bars of LR-5 on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-X.raw.csv": {
+        "description": "daily bars of LR-X on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-X.split_adjusted.csv": {
+        "description": "daily bars of LR-X on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/LR-X.total_return.csv": {
+        "description": "daily bars of LR-X on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/MKT-IDX.raw.csv": {
+        "description": "daily bars of MKT-IDX on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/MKT-IDX.split_adjusted.csv": {
+        "description": "daily bars of MKT-IDX on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/MKT-IDX.total_return.csv": {
+        "description": "daily bars of MKT-IDX on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/MKT-VOL.raw.csv": {
+        "description": "daily bars of MKT-VOL on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:16:00.000000Z",
+        "received_at": "2026-08-13T20:16:00.000000Z"
+      },
+      "bars/daily/MKT-VOL.split_adjusted.csv": {
+        "description": "daily bars of MKT-VOL on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:16:00.000000Z",
+        "received_at": "2026-08-13T20:16:00.000000Z"
+      },
+      "bars/daily/MKT-VOL.total_return.csv": {
+        "description": "daily bars of MKT-VOL on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:16:00.000000Z",
+        "received_at": "2026-08-13T20:16:00.000000Z"
+      },
+      "bars/daily/PROXY-T.raw.csv": {
+        "description": "daily bars of PROXY-T on the raw basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/PROXY-T.split_adjusted.csv": {
+        "description": "daily bars of PROXY-T on the split_adjusted basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/daily/PROXY-T.total_return.csv": {
+        "description": "daily bars of PROXY-T on the total_return basis, sessions 2025-08-15 to 2026-08-13",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-13T20:01:00.000000Z",
+        "received_at": "2026-08-13T20:01:00.000000Z"
+      },
+      "bars/minute/LR-1.2026-08-14.csv": {
+        "description": "minute bars of LR-1 on the reclaim session 2026-08-14",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-14T20:01:00.000000Z",
+        "received_at": "2026-08-14T20:01:00.000000Z"
+      },
+      "bars/minute/LR-3.2026-08-14.csv": {
+        "description": "minute bars of LR-3 on the reclaim session 2026-08-14",
+        "media_type": "text/csv",
+        "ready_at": "2026-08-14T20:01:00.000000Z",
+        "received_at": "2026-08-14T20:01:00.000000Z"
+      },
+      "instruments/identifier_history.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "instruments/index_membership.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "instruments/instruments.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "instruments/sector_membership.csv": {
+        "description": "reference data as of the day before the first session",
+        "media_type": "text/csv",
+        "ready_at": "2025-08-14T12:00:00.000000Z",
+        "received_at": "2025-08-14T12:00:00.000000Z"
+      },
+      "text/note-0001.claim.json": {
+        "description": "one prepared raw-claim payload (extractor_type=fixture on the run, not in the payload)",
+        "media_type": "application/json",
+        "ready_at": "2026-08-14T01:13:00.000000Z",
+        "received_at": "2026-08-14T01:13:00.000000Z"
+      },
+      "text/note-0001.md": {
+        "description": "one owner note about LR-1; zero weight",
+        "media_type": "text/markdown",
+        "ready_at": "2026-08-14T01:12:00.000000Z",
+        "received_at": "2026-08-14T01:12:00.000000Z"
+      }
+    },
+    "instruments": {
+      "BENCH": {
+        "instrument_type": "etf",
+        "role": "benchmark (the demo's instrument and identifier rows)",
+        "sector": null,
+        "series": "flat: C = 100",
+        "symbol": "BNCH"
+      },
+      "LR-1": {
+        "instrument_type": "common_stock",
+        "role": "sector T, nasdaq-100 member: R60 0.30, the first watchlist row; reclaimed on 2026-08-14",
+        "sector": "T",
+        "series": "flat 100, then O 128.50 H 131 L 128 C 130 on 3,000,000",
+        "symbol": "LR-1"
+      },
+      "LR-2": {
+        "instrument_type": "common_stock",
+        "role": "sector T, nasdaq-100 member: R60 0.10, position 2, fails the EMA50 leg",
+        "sector": "T",
+        "series": "linear: C = 100 + i to 348, then 317.90",
+        "symbol": "LR-2"
+      },
+      "LR-3": {
+        "instrument_type": "common_stock",
+        "role": "sector T, nasdaq-100 member: R60 0.05, the second watchlist row; expires on 2026-08-14",
+        "sector": "T",
+        "series": "flat 100, then O 101 H 106 L 100.50 C 105",
+        "symbol": "LR-3"
+      },
+      "LR-4": {
+        "instrument_type": "common_stock",
+        "role": "sector T, nasdaq-100 member: R60 0.04, position 4, below the cut of 3",
+        "sector": "T",
+        "series": "flat 100, then 104",
+        "symbol": "LR-4"
+      },
+      "LR-5": {
+        "instrument_type": "common_stock",
+        "role": "sector T, nasdaq-100 member: R60 0.02, position 5, below the cut of 3",
+        "sector": "T",
+        "series": "flat 100, then 102",
+        "symbol": "LR-5"
+      },
+      "LR-X": {
+        "instrument_type": "common_stock",
+        "role": "sector T, no nasdaq-100 binding: R60 0.50, outside the universe",
+        "sector": "T",
+        "series": "flat 100, then 150",
+        "symbol": "LR-X"
+      },
+      "MKT-IDX": {
+        "instrument_type": "etf",
+        "role": "the market gate's index: close 649 above its EMA50 624.50",
+        "sector": null,
+        "series": "linear: C = 400 + i",
+        "symbol": "MKT-IDX"
+      },
+      "MKT-VOL": {
+        "instrument_type": "etf",
+        "role": "the market gate's volatility index: close 15.50 below 17; ready 16 min after a close",
+        "sector": null,
+        "series": "flat: C = 15.50, volume 0",
+        "symbol": "MKT-VOL"
+      },
+      "PROXY-T": {
+        "instrument_type": "etf",
+        "role": "proxy of sector T",
+        "sector": null,
+        "series": "flat: C = 100",
+        "symbol": "PROXY-T"
+      }
+    },
+    "later_revisions": [],
+    "market_instruments": {
+      "index": "MKT-IDX",
+      "volatility": "MKT-VOL"
+    },
+    "receipt_rule": {
+      "description": "Simulated live collection: every bar is received 5 s and ready 60 s after its interval end, except MKT-VOL's daily bars, received 905 s and ready 960 s after the close (a VIX close is published about 16:15 ET); a raw object is received when its last row is ready. Nothing is backdated.",
+      "ready_after_interval_end_seconds": 60,
+      "received_after_interval_end_seconds": 5
+    },
+    "sectors": {
+      "T": {
+        "proxy": "PROXY-T"
+      }
+    },
+    "sessions_file": "sessions.csv",
+    "text": {
+      "content_revision": {
+        "content_revision_id": "lr-note-0001-r1",
+        "edited_at": null,
+        "input_ref": "text/note-0001.md",
+        "language": "en",
+        "platform_content_id": "lr-note-0001",
+        "published_at": "2026-08-14T01:10:00.000000Z",
+        "ready_at": "2026-08-14T01:12:00.000000Z",
+        "received_at": "2026-08-14T01:12:00.000000Z",
+        "retention_until": null
+      },
+      "extraction_run": {
+        "claim_ref": "text/note-0001.claim.json",
+        "extraction_run_id": "xr-lr-0001",
+        "extractor_type": "fixture",
+        "finished_at": "2026-08-14T01:13:00.000000Z",
+        "model_identity": null,
+        "prompt_version": null,
+        "schema_version": "urn:swing-trade:schema:extracted-raw-data:v1",
+        "started_at": "2026-08-14T01:13:00.000000Z"
+      },
+      "source": {
+        "display_name": "Owner notes",
+        "platform": "owner_note",
+        "platform_user_id": "owner",
+        "rights": {
+          "collection": true,
+          "decided_at": "2026-08-14T01:00:00.000000Z",
+          "display": true,
+          "model_transmission": false,
+          "note": "Original note by the owner: collection, storage and display permitted; no model transmission while no model is called (design 04, step 1).",
+          "storage": true
+        },
+        "source_id": "lr-owner-notes"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "content_hash": "01b382bf54dd4f81a44f68ebaf853517def68610bb992654e9912900637bdb8b",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/BENCH.raw.csv"
+    },
+    {
+      "content_hash": "95c1105a0bed93632d095c7fe2d1826c27099a8d5d11f03ee2799cb015212211",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/BENCH.split_adjusted.csv"
+    },
+    {
+      "content_hash": "0b1d1efe5d7051f985446c3a47b612ca00967a7d7edfc5d189bd6e3db38c8b35",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/BENCH.total_return.csv"
+    },
+    {
+      "content_hash": "e27ccb4db97fa39e823bcfebafec0855cf3cc6bf0e6d3a4319901cad9ad17ec7",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-1.raw.csv"
+    },
+    {
+      "content_hash": "37c49b2c312163217686dc8782eb6c67b8e0a3fb2470b0391c6757e8542273f0",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-1.split_adjusted.csv"
+    },
+    {
+      "content_hash": "028fad4ced428a9da017f634cc19aba0e040ea03db8c6be3b45da041df941753",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-1.total_return.csv"
+    },
+    {
+      "content_hash": "35bd07a5dbc9ba04348af7e098d207b19098eaea2753f960cf09fe67dae458da",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-2.raw.csv"
+    },
+    {
+      "content_hash": "2978d975a700c8147501659c06472ad9c2b672bca87fd3625a7eb612a937b380",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-2.split_adjusted.csv"
+    },
+    {
+      "content_hash": "2f72960164849490e640631715ad65cfd85dbae2af1ca9b85c75887caed6e1d8",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-2.total_return.csv"
+    },
+    {
+      "content_hash": "9c07ac1f2963ba4882d9011020b1644c9414b204b2b4f7f68949807031903493",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-3.raw.csv"
+    },
+    {
+      "content_hash": "5f6c9f928a0924f48ed0480e4691d396c8727f30032b8a3bf737262285951bc4",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-3.split_adjusted.csv"
+    },
+    {
+      "content_hash": "619aa53fa5c363a5fe91a95cb3dc7c4be3fa4eff625121bb4e7515e40e8746bd",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-3.total_return.csv"
+    },
+    {
+      "content_hash": "8c18adff87dccf970efccab0ff6aeb838789489636528ebf51bd94288a26e493",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-4.raw.csv"
+    },
+    {
+      "content_hash": "516c54b05457385f841d52a10ee7537e882fe788bbf1cfc08db500ee7024d044",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-4.split_adjusted.csv"
+    },
+    {
+      "content_hash": "d39c09abd7d16f849cbefbfdfdcbe055341748bcf2c097e44288818a3ef77540",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-4.total_return.csv"
+    },
+    {
+      "content_hash": "e7b47440c7727cd8f6d2a00c9e211fc631f5af546528f84b6580588da5d4c41e",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-5.raw.csv"
+    },
+    {
+      "content_hash": "0d6981ba5586ca323a3c65585c8aeccb0233cbf37ff824d128bcab4c3dd2d26c",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-5.split_adjusted.csv"
+    },
+    {
+      "content_hash": "5d7c99f31a6fc3a8a1271c1f705fe49388cc2f16db33f60a1c3fc938b932ac41",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-5.total_return.csv"
+    },
+    {
+      "content_hash": "385bbd6c59449c65c475163c7887465f4f99917579a6f95b021a8627f23c6a5d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-X.raw.csv"
+    },
+    {
+      "content_hash": "384d3bffc1ca80784658533e2546a1289ad6b3a984ddb2dd831d3a746e1003e6",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-X.split_adjusted.csv"
+    },
+    {
+      "content_hash": "5be700d15060fd259ff32d6a8a07c1fa8c0a2eac16413ada2792ae42226bc3de",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/LR-X.total_return.csv"
+    },
+    {
+      "content_hash": "52a980832f77d77cc94879e7a9c566299510ca4cb0b91699cc0d53c26a793678",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/MKT-IDX.raw.csv"
+    },
+    {
+      "content_hash": "954de0991e84ceb2c5f65dcb07c29918acc73805c448941404a70e3ff609d15d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/MKT-IDX.split_adjusted.csv"
+    },
+    {
+      "content_hash": "cf4099e1d05fa5df69c79ef4595851cf3ccf8e951efe758b0f88d1fc6e68d98c",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/MKT-IDX.total_return.csv"
+    },
+    {
+      "content_hash": "29933e6e99c4c958bb6a3413adcca29b09d62729ea1a0097729fac73d454b3ee",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/MKT-VOL.raw.csv"
+    },
+    {
+      "content_hash": "59c42349625d0d288ec62e77e88d845ba2c4177493e75efb0cceec2599edc3c7",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/MKT-VOL.split_adjusted.csv"
+    },
+    {
+      "content_hash": "b4f8ae1e7c66b38cc80a838b8e45af21b0753d9150accdd6fdf0f34882c59641",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/MKT-VOL.total_return.csv"
+    },
+    {
+      "content_hash": "e04290226ccaabceae2ac9647f64a59d5d4d67149443f7e9fef9faca7c064a65",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/PROXY-T.raw.csv"
+    },
+    {
+      "content_hash": "eace63716d33a3f61c8d166f0f184c04e1e2e9af425de70ff703650a897ffc2c",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/PROXY-T.split_adjusted.csv"
+    },
+    {
+      "content_hash": "c30a8c21eee8dbc5c765466abd366ea7c818a619b5f4fa50fc635de933992e5a",
+      "input_kind": "bar_file",
+      "input_ref": "bars/daily/PROXY-T.total_return.csv"
+    },
+    {
+      "content_hash": "035f842f9cc4ef2e06caa1d39c9399582bd04ca62fa70a577d933b92fae4bb74",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/LR-1.2026-08-14.csv"
+    },
+    {
+      "content_hash": "23f50c68abbe6ad28e9e7dc12804857946680c9b9f091110513464b73f47e49d",
+      "input_kind": "bar_file",
+      "input_ref": "bars/minute/LR-3.2026-08-14.csv"
+    },
+    {
+      "content_hash": "cfba587dbbfc92fa9610e9ca49dc02209a8423a0e5808e2fcdf72772a31229ef",
+      "input_kind": "claim",
+      "input_ref": "text/note-0001.claim.json"
+    },
+    {
+      "content_hash": "1acb7855c59656a188fb5d50f23d9ba8215be8afb04f3c6ac0ad16fc300edb07",
+      "input_kind": "identifier_history_file",
+      "input_ref": "instruments/identifier_history.csv"
+    },
+    {
+      "content_hash": "80c68d46b8fa1da5771f0b9207e4bd3617ba347317e582948004acbb050b2a64",
+      "input_kind": "index_membership_file",
+      "input_ref": "instruments/index_membership.csv"
+    },
+    {
+      "content_hash": "3d1a9d532217de13a15cf89ba9b7d54555ac9a8d83db8d87f5c5463ee57e5157",
+      "input_kind": "instrument_file",
+      "input_ref": "instruments/instruments.csv"
+    },
+    {
+      "content_hash": "551d0ae51e05ce54da1ca50f5250d4a8d9bbc5b32a9e9d2a96472c86ac5f3a5f",
+      "input_kind": "note",
+      "input_ref": "text/note-0001.md"
+    },
+    {
+      "content_hash": "283dc8101750cf68d0942352c6ea87e8c7f01059fa4dcf6fb308272ae91eedaa",
+      "input_kind": "sector_membership_file",
+      "input_ref": "instruments/sector_membership.csv"
+    }
+  ],
+  "instrument_ids": [
+    "BENCH",
+    "LR-1",
+    "LR-2",
+    "LR-3",
+    "LR-4",
+    "LR-5",
+    "LR-X",
+    "MKT-IDX",
+    "MKT-VOL",
+    "PROXY-T"
+  ],
+  "manifest_hash": "ef3813aa1a37b6c82f18017ce1f66b0eabadeddae7138fafd5ad036923468be1",
+  "numeric_policy_version": "decimal-v1",
+  "time_policy_version": "utc-v1"
+}

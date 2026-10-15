@@ -745,6 +745,123 @@ def test_a_definition_naming_an_index_runs_from_demo_to_verify(
         assert sentence in html.unescape(page), side
 
 
+# --- the shipped leader_reclaim file on its own dataset, end to end (#42) -----------------------
+
+LEADER_RECLAIM_MANIFEST = ROOT / "fixtures" / "leader_reclaim" / "manifest.json"
+LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
+# the hand values of fixtures/leader_reclaim/README.md: MKT-IDX closes 649 over its EMA50 624.50
+# (400 + i lags 24.5), MKT-VOL 15.50 under the file's 17; LR-1's event levels 130.20, 128 and
+# 15,717,000 / 120,000; the texts are report-v3's (#41), as in GATED_MARKET_SECTION above
+LEADER_RECLAIM_MARKET_SECTION = {
+    "statement": GATED_MARKET_SECTION["statement"],
+    "index": {
+        "value": {"name": "market_index_close", "unit": "price", "value": "649.00000000"},
+        "edge": "strictly above",
+        "reference": {"name": "market_index_ema_50", "unit": "price", "value": "624.50000000"},
+        "missing": [],
+    },
+    "volatility": {
+        "value": {"name": "volatility_close", "unit": "price", "value": "15.50000000"},
+        "edge": "strictly below",
+        "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
+        "missing": [],
+    },
+    "reason_code": None,
+    "reason_text": None,
+}
+LR_1_LEVELS = {
+    "label": "Reference levels for the trader's stop; no trade is simulated.",
+    "missing": [],
+    "previous_session_low": "128.00000000",
+    "session_low_to_signal": "130.20000000",
+    "session_vwap_to_signal": "130.97500000",
+    "vwap_label": "Approximate session VWAP, not a traded VWAP.",
+}
+
+
+@pytest.mark.postgres
+def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Issue #42 case 5: `swing demo --setup setups/leader_reclaim_v1.json --manifest
+    fixtures/leader_reclaim/manifest.json` stores a `canonical-output-v2` run, `swing replay`
+    reproduces it and `swing verify` prints `equal: canonical-output-v2` with the sha256 of the
+    result.json; the report is report-v3 (#41): report-v2's 13 keys and `market`, the market
+    section with the README's values, the watchlist LR-1 then LR-3, the context and reference
+    labels as `_assert_report_v3_labels` reads them, LR-1's pivot distance 1/131 labelled context
+    in the page, LR-1's one event with its levels, and the replay's report the same under its
+    observation label. Its own database: one database per definition (#39's note)."""
+    _configure(monkeypatch, isolated_database)
+    context = fixed_run_context()
+    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    demo = _demo(tmp_path / "demo", tmp_path / "raw", LEADER_RECLAIM_MANIFEST)
+    demo[demo.index("--setup") + 1] = str(LEADER_RECLAIM_SETUP)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    assert swing.cli.main(demo) == 0
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
+    result_hash = _sha256(tmp_path / "demo" / "result.json")
+    assert record["result_hash"] == result_hash
+    assert record["manifest"]["canonical_output_contract_version"] == "canonical-output-v2"
+    assert result["canonical_output_contract_version"] == "canonical-output-v2"
+    assert record["configuration"]["market_instruments"] == {
+        "index": "MKT-IDX",
+        "volatility": "MKT-VOL",
+    }
+    assert [row["instrument_id"] for row in result["snapshot"]["watchlist"]] == ["LR-1", "LR-3"]
+    assert (tmp_path / "demo" / "setup.json").read_bytes() == LEADER_RECLAIM_SETUP.read_bytes()
+    with connect(isolated_database) as connection:
+        stored = connection.execute(
+            "SELECT setup_id, canonical_output_contract_version, canonical_result_hash "
+            "FROM calculation_run"
+        ).fetchall()
+    assert stored == [("leader_reclaim", "canonical-output-v2", result_hash)]
+    report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
+    assert set(report) == REPORT_KEYS | {"market"}
+    assert (report["report_version"], report["outcome"]["kind"]) == ("report-v3", "candidates")
+    assert report["market"] == LEADER_RECLAIM_MARKET_SECTION
+    assert [row["instrument_id"] for row in report["candidates"]] == ["LR-1", "LR-3"]
+    for row in report["candidates"]:
+        _assert_report_v3_labels(row["stages"], watchlisted=True)
+    for row in report["instruments"]:
+        _assert_report_v3_labels(row["stages"], watchlisted=False)
+    counts = report["stage_counts"]
+    assert [name for name, cell in counts.items() if "context" in cell] == [
+        "accumulation",
+        "consolidation",
+        "sector",
+    ]
+    assert [row["context"] for row in report["sectors"]] == [CONTEXT_LABEL]
+    [event] = [e for row in report["stage_6"]["rows"] for e in row["events"]]
+    assert (event["instrument_id"], event["reference_levels"]) == ("LR-1", LR_1_LEVELS)
+    page = (tmp_path / "demo" / "report.html").read_text(encoding="utf-8")
+    assert page.index("<h2>Market gate (stage 5, once per run)</h2>") < page.index(
+        "<h2>Outcome</h2>"
+    )
+    assert "<div>pivot_distance = 0.00763359 ratio — " + CONTEXT_LABEL + "</div>" in page
+    replay_arguments = _replay(
+        tmp_path / "demo" / "run.json", tmp_path / "replay", tmp_path / "raw", setup=False
+    )
+    assert swing.cli.main(replay_arguments) == 0
+    replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
+    assert (replay["status"], replay["result_hash"]) == ("reproduced", result_hash)
+    replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v3", "replay")
+    assert replayed["market"] == LEADER_RECLAIM_MARKET_SECTION
+    [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
+    assert observed["reference_levels"] == LR_1_LEVELS
+    assert observed["label"].startswith(
+        "Replay observation of run run-fixed-1 — not a live entry signal"
+    )
+    capsys.readouterr()
+    assert swing.cli.main(_verify(tmp_path / "demo", tmp_path / "replay")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == f"equal: canonical-output-v2 {result_hash}"
+
+
 # --- verify: differences and missing evidence ------------------------------------------------
 
 

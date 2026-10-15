@@ -5,7 +5,9 @@ whitespace) recorded in the 2026-09-11 worklog; the threshold literals are the d
 starting hypotheses from docs/design/03-funnel-and-reclaim.md.
 """
 
+import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,13 +20,19 @@ from jsonschema import Draft202012Validator
 from swing.calculation.contracts import ContractError, canonical_json_bytes, sha256_hex
 from swing.calculation.numeric import NUMERIC_POLICY_VERSION
 from swing.calculation.setup import (
+    AccumulationRule,
+    ConsolidationRule,
     ContextRule,
     CountRounding,
     Gates,
     LeaderCountRule,
     LeaderRule,
     MarketRule,
+    RankingRule,
+    SectorRule,
     SetupDefinition,
+    SetupRule,
+    UniverseRule,
     setup_definition_from_document,
 )
 from swing.infrastructure.schemas import SchemaFileError
@@ -808,3 +816,167 @@ def test_a_setup_schema_that_does_not_load_is_a_setup_file_error_naming_it_once(
         f"{schema}: cannot load the JSON schema: $.type: 12 is not valid under any of the given "
         "schemas"
     )
+
+
+# --- setups/leader_reclaim_v1.json, the main setup's file (#42) ----------------------------------
+
+LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
+# sha256sum of the hand-written canonical definition bytes (1111 bytes, worklog 2026-10-15): the
+# issue's values under the key names #34 to #40 landed
+LEADER_RECLAIM_DEFINITION_HASH = "f49d231ffdac36dca26930c39675b9e6ffd308988447137bb1f76ac3b0b2e4cf"
+# sha256sum of setups/base_reclaim_v1.json itself (issue #42 case 6: the file stays byte-identical)
+V1_FILE_SHA256 = "1c08062f2aeea8695d351538a27a202621a8974030b15c9840ed1d0ecde59e81"
+# Each value of the definition with its source as the approval note writes it, by hand from the
+# issue's In scope list and design 07's Gates, Context and "kept, changed, dropped" tables: F<n> is
+# Fuat's clause (docs/meetings/2026-10-07-fuat-answer.md), E an engine hypothesis; every context
+# window is E, as the issue and design 07 ("Its windows are E") label them.
+LEADER_RECLAIM_SOURCES = (
+    ("universe.instrument_types", "common_stock", "E"),
+    ("universe.min_raw_close", "5", "F2"),
+    ("universe.dollar_volume_window", "20", "E"),
+    ("universe.min_median_dollar_volume", "0", "E"),
+    ("universe.min_history_sessions", "250", "E"),
+    ("universe.index_ids", "nasdaq-100", "F1"),
+    ("sector.return_window", "20", "E"),
+    ("sector.max_sectors", "3", "E"),
+    ("sector.min_relative_strength", "0", "E"),
+    ("sector.min_breadth_share", "0.55", "E"),
+    ("sector.breadth_sma_window", "50", "E"),
+    ("leader.return_window", "60", "E"),
+    ("leader.count", "3", "F9"),
+    ("leader.ema_window", "50", "F5, F10, F11"),
+    ("consolidation.window", "20", "E"),
+    ("consolidation.max_width", "0.12", "E"),
+    ("consolidation.atr_fast", "5", "E"),
+    ("consolidation.atr_slow", "20", "E"),
+    ("consolidation.max_atr_ratio", "0.75", "E"),
+    ("consolidation.volume_fast", "5", "E"),
+    ("consolidation.volume_slow", "20", "E"),
+    ("consolidation.max_volume_ratio", "0.8", "E"),
+    ("accumulation.window", "20", "E"),
+    ("accumulation.min_ratio", "0.55", "E"),
+    ("setup.base_window", "20", "E"),
+    ("setup.atr_window", "20", "E"),
+    ("setup.epsilon_atr_multiple", "0.1", "E"),
+    ("setup.max_pivot_distance", "0.03", "E"),
+    ("ranking.max_rows", "33", "E"),
+    ("market.index_ema_window", "50", "F4, F8, F11"),
+    ("market.max_volatility_close", "17", "F8, F11"),
+    ("gates", "leader_and_market", "F8"),
+    ("context.ema_fast", "9", "E"),
+    ("context.ema_slow", "21", "E"),
+    ("context.relative_volume_window", "50", "E"),
+    ("context.adr_window", "20", "E"),
+    ("context.atr_window", "20", "E"),
+    ("context.return_window", "60", "E"),
+    ("context.jump_window", "60", "E"),
+    ("context.up_volume_window", "20", "E"),
+)
+DECIMAL_TEXT = re.compile(r"(0|[1-9][0-9]*)(\.[0-9]{1,8})?")
+
+
+@pytest.fixture(scope="module")
+def leader_reclaim_document() -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads(LEADER_RECLAIM_SETUP.read_text(encoding="utf-8"))
+    return loaded
+
+
+def test_the_shipped_v1_file_stays_byte_identical() -> None:
+    """Issue #42 case 6: adding the second file leaves the first one's bytes as they are."""
+    assert hashlib.sha256(SETUP_FILE.read_bytes()).hexdigest() == V1_FILE_SHA256
+
+
+def test_leader_reclaim_v1_loads_as_an_unapproved_hypothesis_under_its_hand_hash(
+    leader_reclaim_document: dict[str, Any],
+) -> None:
+    """Issue #42 case 1: the file passes the schema, loads through `load_setup_file` and carries
+    the `sha256sum` of the hand-written canonical definition, which the loader recomputes; it is
+    a `hypothesis` with no approval, valid from v1's start (open point 5)."""
+    assert _schema_errors(leader_reclaim_document) == []
+    setup = load_setup_file(LEADER_RECLAIM_SETUP, schema_dir=SCHEMA_DIR)
+    assert (setup.setup_id, setup.setup_version) == ("leader_reclaim", "v1")
+    assert setup.definition_hash == LEADER_RECLAIM_DEFINITION_HASH
+    assert leader_reclaim_document["definition_hash"] == LEADER_RECLAIM_DEFINITION_HASH
+    assert (setup.status, setup.approved_by, setup.approved_at) == ("hypothesis", None, None)
+    assert leader_reclaim_document["approval"]["approved_by"] is None
+    assert (setup.valid_from, setup.valid_to) == (datetime(2025, 8, 15, tzinfo=UTC), None)
+
+
+def test_leader_reclaim_v1_holds_the_issue_values(leader_reclaim_document: dict[str, Any]) -> None:
+    """Issue #42 case 1, the values of its In scope list read into each rule: v1's universe with
+    the $20M floor at 0, 250 sessions and the `nasdaq-100` index (open point 3); the count form
+    (3 leaders, EMA50); the market section (EMA50, 17); the gates key; stages 1, 3 and 4 and the
+    pivot distance at v1's values as context references; 33 rows; design 07's context windows."""
+    setup = setup_definition_from_document(leader_reclaim_document)
+    assert setup.universe == UniverseRule(
+        instrument_types=("common_stock",),
+        min_raw_close=Decimal("5"),
+        dollar_volume_window=20,
+        min_median_dollar_volume=Decimal("0"),
+        min_history_sessions=250,
+        index_ids=("nasdaq-100",),
+    )
+    assert setup.sector == SectorRule(
+        return_window=20,
+        max_sectors=3,
+        min_relative_strength=Decimal("0"),
+        min_breadth_share=Decimal("0.55"),
+        breadth_sma_window=50,
+    )
+    assert setup.leader == LeaderCountRule(return_window=60, count=3, ema_window=50)
+    assert setup.consolidation == ConsolidationRule(
+        window=20,
+        max_width=Decimal("0.12"),
+        atr_fast=5,
+        atr_slow=20,
+        max_atr_ratio=Decimal("0.75"),
+        volume_fast=5,
+        volume_slow=20,
+        max_volume_ratio=Decimal("0.8"),
+    )
+    assert setup.accumulation == AccumulationRule(window=20, min_ratio=Decimal("0.55"))
+    assert setup.setup == SetupRule(
+        base_window=20,
+        atr_window=20,
+        epsilon_atr_multiple=Decimal("0.1"),
+        max_pivot_distance=Decimal("0.03"),
+    )
+    assert setup.ranking == RankingRule(max_rows=33)
+    assert setup.market == MarketRule(index_ema_window=50, max_volatility_close=Decimal("17"))
+    assert setup.gates is Gates.LEADER_AND_MARKET
+    assert setup.context == ContextRule(
+        ema_fast=9,
+        ema_slow=21,
+        relative_volume_window=50,
+        adr_window=20,
+        atr_window=20,
+        return_window=60,
+        jump_window=60,
+        up_volume_window=20,
+    )
+    assert leader_reclaim_document["definition"]["price_bases"] == {
+        "levels": "split_adjusted",
+        "returns": "total_return",
+        "dollar_volume": "raw",
+    }
+
+
+def test_the_approval_note_names_a_source_for_every_number(
+    leader_reclaim_document: dict[str, Any],
+) -> None:
+    """Issue #42 case 1: every number of the definition (an integer window or a decimal text) is
+    in the hand list with the file's value, and the approval note writes each entry of it as
+    `<key> <value> (<source>)`."""
+    definition = leader_reclaim_document["definition"]
+    numbers = {
+        (f"{section}.{key}", str(value))
+        for section, body in definition.items()
+        if isinstance(body, dict)
+        for key, value in body.items()
+        if isinstance(value, int) or (isinstance(value, str) and DECIMAL_TEXT.fullmatch(value))
+    }
+    # the file's value, not only its key, must be the hand list's; the note then names it
+    assert numbers <= {(path, value) for path, value, _ in LEADER_RECLAIM_SOURCES}
+    note = leader_reclaim_document["approval"]["note"]
+    for path, value, source in LEADER_RECLAIM_SOURCES:
+        assert f"{path} {value} ({source})" in note, path

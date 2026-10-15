@@ -142,7 +142,9 @@ never in the payload, and a claim's text is never turned into a number.
 
 The dataset, its parameters, traps and expected examples are described in
 [`fixtures/demo/README.md`](../fixtures/demo/README.md); the generator is
-`scripts/generate_demo_fixtures.py`.
+`scripts/generate_demo_fixtures.py`. The `leader_reclaim` dataset (#42) is
+described in [`fixtures/leader_reclaim/README.md`](../fixtures/leader_reclaim/README.md),
+and its generator is `scripts/generate_leader_reclaim_fixtures.py`.
 
 ## The demo, replay and verify
 
@@ -175,6 +177,18 @@ cutoff default to the manifest's `fixture.cutoff` block; `--snapshot-as-of` and
 volatility ids only when the fixture block's optional `market_instruments` names
 them (#39); the demo's names none. A second run stores a second run but no second event:
 the report names the run that recorded the event first.
+
+The main setup runs on its own dataset (#42), with `.env` exported as in
+[Loading the demo dataset](#loading-the-demo-dataset):
+
+```sh
+uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json \
+  --manifest fixtures/leader_reclaim/manifest.json --output artifacts/leader_reclaim
+```
+
+Its setup names the `gates` key, so the run is `canonical-output-v2` and its report
+`report-v3`, and its fixture block names both market ids; replay and verify it as above,
+with its own directories.
 
 `swing replay` needs no database and no `.env`: its evidence is `run.json`, the
 setup file and the raw archive, so pass the same `--raw-dir` as the demo. The

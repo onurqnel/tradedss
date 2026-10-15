@@ -18,7 +18,10 @@ GIT_OUTPUT_DENY_RULES = (
 PAYLOAD_PATHS = (
     ("fixtures/demo/manifest.json", "dataset-manifest.schema.json"),
     ("fixtures/demo/text/note-0001.claim.json", "extraction.schema.json"),
+    ("fixtures/leader_reclaim/manifest.json", "dataset-manifest.schema.json"),
+    ("fixtures/leader_reclaim/text/note-0001.claim.json", "extraction.schema.json"),
     ("setups/base_reclaim_v1.json", "setup.schema.json"),
+    ("setups/leader_reclaim_v1.json", "setup.schema.json"),
     ("calendars/nyse-v1.json", "calendar.schema.json"),
 )
 

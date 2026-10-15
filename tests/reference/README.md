@@ -83,7 +83,11 @@ The files and what each pins (a file can appear under more than one bullet):
   two traps), `test_fixture_reference_examples.py` (the hand-derived closed-form
   values for the daily funnel and stage 6, checked by plain `Decimal` arithmetic
   over the fixture rows, never by the engine), `test_demo_fixture_generator.py`
-  (the drift check that the checked-in tree equals the generator's output) and
+  (the drift check that the checked-in tree equals the generator's output),
+  `test_leader_reclaim_fixture.py` (#42: the same drift check for
+  `fixtures/leader_reclaim/`, its manifest, file hashes, masked ids and market
+  ids, and the README's hand table for the daily funnel and stage 6 under
+  `setups/leader_reclaim_v1.json`, through the replay's two calls, offline) and
   the `postgres` suite `test_fixture_ingestion.py` (identical bytes twice,
   changed bytes as a second revision, archive-to-row links, a rejected file, the
   open-bar snapshot loaded in receipt order, symbol and offset round trips, no
@@ -138,7 +142,11 @@ The files and what each pins (a file can appear under more than one bullet):
   schema and the builder refuse, and equal EMA windows, which only the builder
   can refuse; since #40 the optional `universe.index_ids`, which enters the
   definition hash and reports no threshold, refused when empty, a text,
-  repeated, holding an empty id or misspelled)
+  repeated, holding an empty id or misspelled; since #42
+  `setups/leader_reclaim_v1.json` under the `sha256sum` hash of its 1111
+  hand-written canonical bytes, an unapproved `hypothesis`, the issue's values
+  in each rule, a note naming a source for every number, and the sha256 of
+  `base_reclaim_v1.json` itself)
   and `test_daily_funnel.py` (the fixture dataset at the documented cutoff:
   universe statuses and values, sector RS20 and breadth, the leader ranking on
   the total-return basis with its tie, stage 3-5 values, the watchlist order
@@ -525,7 +533,12 @@ The files and what each pins (a file can appear under more than one bullet):
   3 and 4 cells, on the two sector rows and the three stage counts, stage 5's
   `pivot_distance` and `max_pivot_distance` alone, `ranking.missing` empty,
   SYN-A1's event with #38's three levels, the market heading before the
-  outcome's, and the replay's report the same under its observation label).
+  outcome's, and the replay's report the same under its observation label;
+  since #42, on its own database, the shipped `leader_reclaim_v1.json` on
+  `fixtures/leader_reclaim/`: a stored `canonical-output-v2` run, the watchlist
+  LR-1 and LR-3, `report-v3` with 14 keys, the README's market values and
+  LR-1's levels, `reproduced` and `equal: canonical-output-v2` with the
+  result.json's sha256).
   Expected values are hand literals, `hashlib`/`sha256sum` values
   and the baseline hash of `golden_master.py`, measured before #5 existed and
   recorded in the 2026-09-13 worklog; the 2026-09-14 review additions are
@@ -534,7 +547,8 @@ The files and what each pins (a file can appear under more than one bullet):
   test_replay's case 7 derivation (worklog 2026-10-14); the #40 rows follow
   from the issue's rule and the fixture's bindings and SYN-A8's gap; the #41
   pins are #39's market values, the texts of the ADR section "`report-v3`
-  (2026-10-15, issue #41)" and #38's hand levels.
+  (2026-10-15, issue #41)" and #38's hand levels; the #42 values are the hand
+  table of `fixtures/leader_reclaim/README.md`.
 
 - End-to-end acceptance: `test_mvp_acceptance.py`, a `postgres` suite, covers:
   - the SYN-B1 correction appended to the database and the archive after the

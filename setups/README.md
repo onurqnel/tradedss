@@ -3,7 +3,11 @@
 `base_reclaim_v1.json` is the first versioned setup
 ([`docs/design/03-funnel-and-reclaim.md`](../docs/design/03-funnel-and-reclaim.md);
 ADR ["Daily funnel and `base_reclaim_v1`"](../docs/architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11)).
-Every tunable number of the initial universe and stages 1-5 lives in this file,
+`leader_reclaim_v1.json` (#42) is the second, the main setup of
+[design 07](../docs/design/07-leader-reclaim.md): a `hypothesis` under every
+optional key below, whose approval note names each number's source, with its
+own dataset `fixtures/leader_reclaim/`.
+Every tunable number of the initial universe and stages 1-5 lives in these files,
 never in code, a prompt or an instruction file; the engine reads it through
 `swing.infrastructure.setups.load_setup_file`, which validates the file against
 [`schemas/setup.schema.json`](../schemas/setup.schema.json) and then
@@ -23,12 +27,12 @@ decision 2).
 
 ## File format
 
-- Identity: `setup_id` (`base_reclaim`) and `setup_version` (`v1`); the file is
-  named `<setup_id>_<setup_version>.json`. `SetupInstance` and every computed
-  value carry these two names.
+- Identity: `setup_id` (`base_reclaim`, `leader_reclaim`) and `setup_version`
+  (`v1`); the file is named `<setup_id>_<setup_version>.json`. `SetupInstance`
+  and every computed value carry these two names.
 - Approval metadata: `status` (`hypothesis`, `approved`, `retired`) and an
   `approval` block with `approved_by`, `approved_at` (both null until the owner
-  reviews) and a note. `base_reclaim_v1.json` is an unreviewed hypothesis; the
+  reviews) and a note. Both shipped files are unreviewed hypotheses; the
   engine records the status and does not refuse it.
 - Validity bounds: `validity.valid_from` and `valid_to` (instant text under
   utc-v1); `evaluate_daily` rejects an `as_of` outside `[valid_from, valid_to)`.
@@ -177,8 +181,8 @@ does with it:
   original run ([`src/swing/replay/CLAUDE.md`](../src/swing/replay/CLAUDE.md)).
 - `make config-check` validates only the payloads named in `PAYLOAD_PATHS` of
   `scripts/check_scaffold.py` ([`schemas/README.md`](../schemas/README.md)),
-  and `tests/reference/test_setup_definition.py` pins v1's file and hash, so
-  a new file is covered by neither until they name it; its tests follow the
+  and `tests/reference/test_setup_definition.py` pins each shipped file and its
+  hash, so a new file is covered by neither until they name it; its tests follow the
   root [`CLAUDE.md`](../CLAUDE.md) "Tests and evidence".
 
 The rules that bind the new values: no threshold, window or pivot is

@@ -1,0 +1,11 @@
+instrument_id,instrument_type,currency,issuer_name
+BENCH,etf,USD,Synthetic Benchmark Trust
+PROXY-T,etf,USD,Synthetic Sector T Proxy Trust
+MKT-IDX,etf,USD,Synthetic Market Index Trust
+MKT-VOL,etf,USD,Synthetic Market Volatility Index
+LR-1,common_stock,USD,Synthetic Leader One Inc.
+LR-2,common_stock,USD,Synthetic Leader Two Inc.
+LR-3,common_stock,USD,Synthetic Leader Three Inc.
+LR-4,common_stock,USD,Synthetic Leader Four Inc.
+LR-5,common_stock,USD,Synthetic Leader Five Inc.
+LR-X,common_stock,USD,Synthetic Leader X Inc.

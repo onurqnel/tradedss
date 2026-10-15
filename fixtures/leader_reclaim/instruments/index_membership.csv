@@ -1,0 +1,6 @@
+instrument_id,index_id,valid_from,valid_to,known_at,source
+LR-1,nasdaq-100,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,fixture
+LR-2,nasdaq-100,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,fixture
+LR-3,nasdaq-100,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,fixture
+LR-4,nasdaq-100,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,fixture
+LR-5,nasdaq-100,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,fixture

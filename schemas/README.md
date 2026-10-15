@@ -7,7 +7,8 @@ validation rules are [design 04,
 step 5](../docs/design/04-source-ingestion.md#text-pipeline-six-steps),
 checked in code by `src/swing/ingestion/text.py`.
 
-`dataset-manifest.schema.json` is the envelope of `fixtures/demo/manifest.json`,
+`dataset-manifest.schema.json` is the envelope of `fixtures/demo/manifest.json`
+and `fixtures/leader_reclaim/manifest.json` (#42),
 `setup.schema.json` the envelope of the versioned setup files under `setups/`
 (its leader section a `oneOf` of the share form and the count form, #34, and
 an optional `market` section with `index_ema_window` and
