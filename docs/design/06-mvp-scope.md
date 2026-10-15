@@ -71,7 +71,7 @@ The files to read per area are in the
 | M3-04 | [#37](https://github.com/onurqnel/swing-trade/issues/37) zero-weight context values on each watchlist row | closed | – |
 | M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | closed | – |
 | M3-06 | [#39](https://github.com/onurqnel/swing-trade/issues/39) market ids in the run configuration, fixture block and replay; v2 accepted by replay and verify | closed | – |
-| M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | open | – |
+| M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | closed | – |
 | M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | open | #36, #37, #38 |
 | M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | open | #39, #40, #41 |
 

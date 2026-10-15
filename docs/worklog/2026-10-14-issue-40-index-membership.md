@@ -139,11 +139,12 @@
   refuted. The lead's evidence, by the prompt's items:
   1. A dump plugin (#39's, with `index_ids` walked only when set) over the non-database suite at a
      detached worktree of HEAD (1049 passed, 108 skipped) and on this tree (1084 passed, 110
-     skipped): 5,043 HEAD records, 0 missing and 0 differing on the tree, the 112 tree-only
-     records all from 23 new test ids of #40. A quiet pass on the tree re-ran each of the 124
-     calls whose definition names no index under four sources (empty; every instrument bound to
-     IDX-NDX; to IDX-OTHER; a tie and a closing row): 496 of 496 identical, so base_reclaim_v1
-     and every definition built in code (count form, market, gates, context) keep their bytes.
+     skipped): 5,043 HEAD records (5,041 compared, the two bookkeeping records skipped), 0 missing
+     and 0 differing on the tree, the 112 tree-only records all from 23 new test ids of #40. A quiet
+     pass on the tree re-ran each of the 124 calls whose definition names no index under four
+     sources (empty; every instrument bound to IDX-NDX; to IDX-OTHER; a tie and a closing row): 496
+     of 496 identical, so base_reclaim_v1 and every definition built in code (count form, market,
+     gates, context) keep their bytes.
   2. The kind end to end through `swing.cli.main` with `fixed_run_context`, each case on its own
      throwaway database: a copy of the demo fixture plus a hand file binding SYN-A1 to SYN-A10
      (its entry sorted into `inputs`, the sector file's receipt, the manifest hash recomputed:
@@ -263,12 +264,18 @@ through `grep -iv password`; `swing_test_%` was counted before and after each da
 | Review 2 verification set: `make … check`; `make … LOAD_ENV=: test`; `uv … lock --check --offline`; `git diff --check`; `git diff --no-index --check /dev/null` on 0011 | 0; 0; 0; 0; 1 | `All checks passed!`, `238 files already formatted`, `Success: no issues found in 88 source files` and the web check; `1086 passed, 110 skipped in 49.87s`; `Resolved 34 packages in 0.49ms`; no output; nothing printed |
 | `docker compose … up -d --wait --wait-timeout 60 db`; `SWING_REQUIRE_DATABASE=1 make … test` (`run_in_background`, `timeout 1500`) | 0; 0 | `Healthy`; `1196 passed in 166.54s (0:02:46)`, no skip; `swing_test_%` 0 before and after |
 | after Review 2's last edit of this entry: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry and on 0011 | 0; 0; 1; 1 | `All checks passed!`, `238 files already formatted`, `Success: no issues found in 88 source files` and the web check; no output; nothing printed, twice |
+| part B: `git fetch origin`; `git rev-parse HEAD origin/main`; `gh repo view --json visibility`; `git commit` (the vocabulary literal, 1 file: e6a6eef); `git commit` (the code, schemas, migration 0011 and tests, 23 files: 3c16640); `git commit` (the records, 10 files: 102aa79) | 0; 0; 0; 0; 0; 0 | both `be0f971`; `PRIVATE`; `git status --porcelain` empty after the three commits |
+| part B: `git push origin main`; `gh run watch 38629957437 --exit-status`; `gh run view 38629957437 --json status,conclusion,headSha`; `gh run view 38629957437 --log` | 0; 0; 0; 0 | `be0f971..102aa79`; green; `completed`, `success`, `102aa799…`; `All checks passed!`, `238 files already formatted`, `Success: no issues found in 88 source files` and `1086 passed, 110 skipped in 44.41s` |
+| part B: the closing comment checked against this entry, the code and the logs by a read-only agent (the first run ended at the account's weekly limit before reporting, and a reboot then wiped the scratchpad, so the draft was rewritten from the session's transcript; the second run found 13 precision points, all taken); the hygiene grep before, after the rewrite and after the points; `gh repo view --json visibility`; `gh issue close 40 --reason completed --comment …`; `gh issue view 40 --json state,stateReason,closedAt,comments`; the posted body against the checked file | 1, 1, 1; 0; 0; 0; 0 | the grep found nothing; `PRIVATE`; `Closed issue onurqnel/swing-trade#40`; `CLOSED`, `COMPLETED`, `2026-10-15T11:57:18Z`, comment `issuecomment-6191481445`; identical |
+| part B: the work-order row M3-07 in `docs/design/06-mvp-scope.md` set to `closed`, blocked by `–` | – | 14,514 characters, within 15,000; the next open row is M3-08 (#41), its three blockers closed |
+| part B, after this entry's last edit, on a tree also holding follow-up C1's uncommitted case: `make … check` (a first run exited 2 on mypy's `var-annotated` in that case, annotated there); `git diff --check` | 0; 0 | `All checks passed!`, `238 files already formatted`, `Success: no issues found in 88 source files` and the web check; no output |
 
 ## Not done
 
-- **Push, CI, closing #40 and setting the M3-07 row to `closed`**: after this entry's commit, on
-  the owner's go in Review 2 (the vocabulary literal, `test_manifest_contract.py` alone, is the
-  first of the three commits, the issue's definition of done).
+- **This record's own commit, push and CI** (`Record the push, CI run and close of issue #40`):
+  made after this entry's last edit, so the next entry or the session report names its run.
+- **The Compose database**: after Review 2's suite it stayed up for follow-up C1's run; a reboot
+  stopped it first, and C1's entry records its restart and stop.
 - **`make web-build`, `make web-test`, `make compose-check`**: not run; no web or Compose file
   changed.
 - **Design 07**: not edited, since it is not in the issue's documentation list and already holds 255
