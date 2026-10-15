@@ -74,11 +74,16 @@ The files to read per area are in the
 | M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | closed | – |
 | M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | closed | – |
 | M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | closed | – |
+| M2-19 | [#43](https://github.com/onurqnel/swing-trade/issues/43) docs cleanup | open | #42 |
+| M4-01 | [#44](https://github.com/onurqnel/swing-trade/issues/44) Alpaca evening-scan data | open | #43 |
+| M5-01 | [#45](https://github.com/onurqnel/swing-trade/issues/45) Tailwind and shadcn/ui in `web/` | open | #43 |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
-"M3 leader_reclaim". The owner set the row order on 2026-10-08: M3-01 and
-M3-02 before the remaining M2 cleanup, which M3-03 to M3-07 build on. Closed
-rows keep one line, in order: M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8,
+"M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI". The
+owner set the row order on 2026-10-08: M3-01 and M3-02 before the remaining
+M2 cleanup, which M3-03 to M3-07 build on; on 2026-10-15 the owner placed
+M2-19, M4-01 and M5-01. Closed rows keep one line, in order: M1-01 #6,
+M1-02 #7, M1-03 #13, M1-04 #8,
 M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22,
 M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
 ([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
