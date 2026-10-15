@@ -107,8 +107,10 @@ hash. Every other symbol is its id.
   and `bars/minute/LR-3.2026-08-14.csv`: 390 raw minutes each, 13:30–20:00Z.
 - `corporate_actions.csv` (data-only, hashed into the run configuration): one
   0.25 cash dividend of `LR-Z`, an id outside the dataset, ex 2026-07-30, known
-  2026-07-15T21:00:00Z. It moves no series here; a header-only file is refused,
-  and without a corporate-action source stage 5 is UNKNOWN for every stock.
+  2026-07-15T21:00:00Z. It moves no series here: `funnel.corporate_action_status`
+  reads only the splits of the instrument it evaluates, so an id outside the
+  dataset, and a dividend, change no status; a header-only file is refused, and
+  without a corporate-action source stage 5 is UNKNOWN for every stock.
 - `text/note-0001.md` and `text/note-0001.claim.json`: one owner note about
   `LR-1`, published 2026-08-14T01:10:00Z and received at 01:12Z, and its
   prepared claim `about three times` (evidence offsets 84 to 101), received at

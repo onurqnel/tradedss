@@ -5,7 +5,8 @@ are the hand design of `fixtures/leader_reclaim/README.md`; every expected value
 `tests/reference/` is derived from it by hand, never by running this script. The checked-in tree
 must equal this script's output byte for byte (`tests/reference/test_leader_reclaim_fixture.py`).
 The session list, the bar and CSV writers and the receipt rule are the demo generator's, imported
-unchanged, so both datasets share one grammar.
+unchanged, so both datasets share one grammar. The note holds no instruction-like text; the demo's
+note carries one on purpose, which `tests/reference/test_cli_demo.py` asserts.
 
 Usage: uv run --frozen --offline python scripts/generate_leader_reclaim_fixtures.py [--output DIR]
 """
