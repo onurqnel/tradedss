@@ -161,11 +161,17 @@ database run.
 | `make … web-build`; `make … web-test`; `make … compose-check` | 0; 0; 0 | `built in 312ms`; `12 passed (12.3s)`; the command line alone |
 | after the review's edits: `pytest tests/reference/test_reporting.py`; `make … check`; `make … LOAD_ENV=: test`; `swing_test_%`; `SWING_REQUIRE_DATABASE=1 make … test`; `swing_test_%`; `uv … lock --check --offline`; `git diff --check` | 0; 0; 0; 0; 0; 0; 0; 0 | `46 passed`; `All checks passed!`, `241 files already formatted`, mypy and the web check; `1103 passed, 112 skipped in 50.27s`; 0; `1215 passed in 170.54s (0:02:50)`; 0; `Resolved 34 packages`; no output |
 | after this entry's Review 2 edit: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `241 files already formatted`, mypy and the web check; no output; nothing printed |
+| `git add` (7 files) and `git commit` "Add report-v3, the report of canonical-output-v2 results (issue #41)"; `git add` (5 files) and `git commit` "Record issue #41: …"; `git status --porcelain` | 0; 0; 0 | `cb12862`; `f54b7e1`; empty |
+| `gh repo view --json visibility`; `git push origin main` | 0; 0 | `PRIVATE`; `8777def..f54b7e1 main -> main` |
+| `gh run list --branch main --commit f54b7e1…`; `gh run watch 38777347093 --exit-status`; `gh run view 38777347093 --json status,conclusion,headSha`; `gh run view 38777347093 --log` | 0; 0; 0; 0 | the run on the first try; `✓ Complete job`; `completed`, `success`, `f54b7e1`; `All checks passed!`, `241 files already formatted`, `Success: no issues found in 88 source files`, `1103 passed, 112 skipped in 90.27s (0:01:30)` |
+| the closing comment's fact check (a read-only agent against this entry, the logs and the code); the hygiene grep on the draft; `gh issue close 41 --reason completed --comment …`; `gh issue view 41 --json state,stateReason,closedAt,comments`; the posted body against the draft | –; 1; 0; 0; 0 | 0 wrong, 1 unsupported and 5 imprecise phrases, each reworded before posting; nothing found; `Closed issue`; `CLOSED`, `COMPLETED`, `2026-10-15T17:38:21Z`, 4 comments, the last `issuecomment-6198383210`; equal with trailing newlines stripped |
+| `docs/design/06-mvp-scope.md`: M3-08 `open` → `closed`, blocked-by `–`; `wc -m` | 0; 0 | the row; 14,504 characters |
+| after this entry's close-out edit: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `241 files already formatted`, mypy and the web check; no output; nothing printed |
 
 ## Not done
 
-- **This change's commit, push and CI**: the owner's to ask for; the work-order row M3-08 stays
-  `open` until the close-out.
+- **The follow-ups C1 and C5**: pending at this entry's close-out, each with its own entry,
+  commit and CI run.
 - **`ponytail:` markers**: none added (`git diff HEAD` searched again after the review's edits: 0 lines).
 - **D4's engine-to-report case** (test_replay's case-7 `leader_reclaim` run rendered) and **D3's
   labels on the row's sector relative strength, base width and median dollar volume**: not chosen
