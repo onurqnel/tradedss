@@ -347,7 +347,7 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   row, with the run's clock as `created_at`. Provenance reads HEAD and the dirty state with git, the
   only spawned process, and never makes up a revision.
 - **Artifacts** ([#5][d5], [#13][c13], [#7][c7]). Code contracts: `run-record-v3`,
-  `canonical-output-v1` and `-v2`, `replay-v1`, `report-v2` ([`development.md`](development.md)
+  `canonical-output-v1`/`-v2`, `replay-v1`, `report-v2`/`-v3` ([`development.md`](development.md)
   "Artifact contract"). An output directory holds one set of one kind; `verify` reads only canonical
   bytes that hash to the record. The demo's ≤ 10 s target is measured under emulation ([#6][a6]).
 - **Market ids** ([10-07][lr]). `swing demo` takes them from the fixture block (since M3-06).
@@ -361,9 +361,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   separates candidates, a valid empty result, insufficient data and a data failure. A replay is
   "Replay observation of run R — not a live entry signal" and shows no source notes; elsewhere they
   are a separate zero-weight section, shown only with the display right and when ready at `as_of`.
-  One fixed sentence per reason code, never "money flow" or an institution's name. The version is
-  `report-v2` ([#7][c7]).
-- **Pending (M3-08):** the report of `canonical-output-v2` results ([10-13][cx], [10-13][rl]).
+  One fixed sentence per reason code, never "money flow" or an institution's name. Versions:
+  `report-v2` ([#7][c7]); `report-v3` for v2 runs ([#41][rv]).
 
 ## HTTP API
 
@@ -448,3 +447,4 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [cx]: architecture-decisions.md#the-context-section-and-block-2026-10-13-issue-37
 [rl]: architecture-decisions.md#the-reference-levels-beside-each-v2-event-2026-10-13-issue-38
 [im]: architecture-decisions.md#the-dated-index-membership-and-the-universe-gate-2026-10-14-issue-40
+[rv]: architecture-decisions.md#report-v3-2026-10-15-issue-41

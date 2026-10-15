@@ -2508,3 +2508,61 @@ and the 406-byte configuration document `b8f4452e…c156` do not move.
 
 Status: implemented on 2026-10-14 ([worklog entry](worklog/2026-10-14-issue-40-index-membership.md));
 `setups/leader_reclaim_v1.json` names the key with M3-09 (#42).
+
+## `report-v3` (2026-10-15, issue #41)
+
+**Decision:** in the decision round of #41 (M3-08) on 2026-10-15 the owner took the issue's
+proposals for its four open points and the agent's for the test seams, and in the review round of
+the same day a corrected market sentence and a rule for the two new pins (two AskUserQuestion
+rounds, each the recommended option). Triggers: decisions the design leaves open are taken (the report of a
+`canonical-output-v2` run: its version, where its market section goes and what it shows as a
+verdict, its labels). No fixed decision changes: the #7 section's `report-v2` stands for every run
+recorded as `canonical-output-v1`, and the zero-weight context, the market gate and the stop
+reference levels of the 2026-10-07 section are shown as decided. No scope enters or leaves
+Deferred: `src/swing/api` and `web/` show no result yet.
+
+- **The version (open point 1).** A run recorded as `canonical-output-v2` reports `report-v3`:
+  report-v2's document with keys added, none renamed or removed, so a reader never meets v2 content
+  under report-v2's name. The layout follows the run's recorded contract version, never the
+  setup's id. A run recorded as v1 keeps `report-v2` and every byte: the demo fixture's original
+  report, built from the golden-master result, is pinned by sha256 (`report.json` `6fd7ec83…64c0`,
+  `report.html` `61608168…b336`), and a v2 snapshot's null row value under a v1 record is still
+  refused (#36). The two pins follow the golden master's rule (review round): a new value of either
+  comes only in its own change, after the owner has reviewed the byte difference; the renderer
+  produced them on `8777def` before #41, so, like `BASELINE_RESULT_HASH` (the 2026-09-30 round's
+  golden-master re-pin), the root rule on independent expected values does not cover them. The keys:
+  `market`, and `missing` in each candidate's `ranking` (empty, or the names of a null
+  `sector_relative_strength` or `base_width`); and, only where they apply, as the v2 result
+  document writes its own: `context` on the stage cells of stages 1, 3 and 4, on their stage counts
+  and on every sector row; `label` on stage 5's `pivot_distance` and on each v1 reference
+  threshold; a candidate's `context` block (`label`, `values` of `name`, `value`, `unit`,
+  `missing`); an event's `reference_levels` (#38's three values and `missing`, with `label` and
+  `vwap_label`).
+- **The market section (open points 2 and 4).** Its own section right after the banner, the
+  top-level `market` of the JSON, null when a replay produced no result. Each leg shows what stage 5
+  recorded once per run: `market_index_close` strictly above `market_index_ema_<n>`, and
+  `volatility_close` strictly below `max_volatility_close`, a value it could not compute replaced by
+  the name it put in `missing`; the edge words are fixed. #35 records no per-leg verdict, so the
+  verdict is only a market reason a stage-5 evaluation recorded (`market_index_not_above_ema`,
+  `market_volatility_not_below_max`, or `bars_missing` beside a missing market name) with its
+  sentence. With none recorded the section says so and gives no verdict: a passing market records
+  none, and a reason that takes precedence in stage 5 hides one, an earlier stage's
+  (`prior_stage_failed`) or a later known failure's (a split's over a market `bars_missing`; the
+  review round corrected the first wording, which named only the earlier stage). With no stage-5
+  evaluation the section says the market values were not recorded and shows none. Reporting
+  compares nothing.
+- **The labels (open point 3)**, fixed texts in `templates.py`, each a sentence ending in "." that
+  says neither "money flow" nor "institution": "Context, zero weight: not a filter and not a rank."
+  on stages 1, 3 and 4, stage 5's pivot distance and the row's block; "v1 reference values:
+  compared for context, never a gate." on their thresholds and on `max_pivot_distance` (in the page
+  one header line above a column whose cells all carry it, else beside its cell); "Reference levels
+  for the trader's stop; no trade is simulated." beside the event's two levels; "Approximate
+  session VWAP, not a traded VWAP." beside its VWAP; "Up-volume share of the sector proxy: up-day
+  dollar volume over all directional dollar volume." beside the proxy's value; the edges "strictly
+  above" and "strictly below". Labels go only where the issue lists them: the row's sector relative
+  strength, base width and median dollar volume stay unlabelled in `ranking`.
+- **Missing values.** A null row value, a null block value and a null VWAP show their own names,
+  never 0; the jump's session is ISO text, minted by `computed_text`, still the one door of a
+  computed cell.
+
+Status: implemented on 2026-10-15 ([worklog entry](worklog/2026-10-15-issue-41-report-v3.md)).
