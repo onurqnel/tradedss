@@ -10,6 +10,7 @@ close is the fixture README's 100.50, and the refusals are the rules the owner f
 
 import ast
 import hashlib
+import html
 import json
 import os
 import re
@@ -31,7 +32,7 @@ from conftest import (
     plain_manifest_hash,
 )
 from golden_master import BASELINE_RESULT_HASH
-from test_replay import MARKET_CONFIGURATION_HASH, _market_files
+from test_replay import MARKET_CONFIGURATION_HASH, _index_membership_file, _market_files
 from test_setup_definition import GATED, _with_definition_keys
 
 import swing.cli
@@ -513,6 +514,135 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     assert swing.cli.main(_verify(tmp_path / "demo", tmp_path / "replay")) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1] == f"equal: canonical-output-v2 {record['result_hash']}"
+
+
+# --- a definition naming an index, end to end (#40 follow-up C1) -------------------------------
+
+INDEX_MEMBERSHIP_FILE = "instruments/index_membership.csv"
+SECTOR_MEMBERSHIP_FILE = "instruments/sector_membership.csv"
+# the two sentences issue #40 names (open point 2, owner decision 2 of 2026-10-14)
+NOT_INDEX_MEMBER_TEXT = (
+    "The stock holds no membership of the setup's index that is valid and known at the cutoff."
+)
+NO_INDEX_SOURCE_TEXT = "The run has no index-membership source, so the universe cannot be decided."
+
+
+def _index_fixture(root: Path) -> Path:
+    """A copy of the demo fixture with test_replay's hand index-membership file (#40 follow-up C1):
+    SYN-A1 to SYN-A10 bound to IDX-NDX from 2025-01-01, open, known since then, SYN-B1 and SYN-B2
+    in no binding; its entry in `inputs` sorted by (kind, ref, hash), its receipt the sector
+    file's (a row is never ready after its raw object), the manifest hash recomputed with the
+    plain json module. Returns the manifest path."""
+    fixture = root / "fixture"
+    shutil.copytree(MANIFEST.parent, fixture)
+    data = _index_membership_file()
+    (fixture / INDEX_MEMBERSHIP_FILE).write_bytes(data)
+    document = json.loads((fixture / "manifest.json").read_text(encoding="utf-8"))
+    document["inputs"].append(
+        {
+            "content_hash": hashlib.sha256(data).hexdigest(),
+            "input_kind": "index_membership_file",
+            "input_ref": INDEX_MEMBERSHIP_FILE,
+        }
+    )
+    document["inputs"].sort(
+        key=lambda item: (item["input_kind"], item["input_ref"], item["content_hash"])
+    )
+    receipts = document["fixture"]["inputs"]
+    receipts[INDEX_MEMBERSHIP_FILE] = {
+        **receipts[SECTOR_MEMBERSHIP_FILE],
+        "description": "hand index bindings (#40)",
+    }
+    document["manifest_hash"] = plain_manifest_hash(document)
+    (fixture / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+    return fixture / "manifest.json"
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("listed", [True, False], ids=["membership-file", "no-membership-file"])
+def test_a_definition_naming_an_index_runs_from_demo_to_verify(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    listed: bool,
+) -> None:
+    """#40 follow-up C1, the index-membership kind through the commands: `swing demo` under the
+    shipped definition plus `universe.index_ids` ["IDX-NDX"] (its hash recomputed), then `swing
+    replay` and `swing verify`, on the demo copy with the hand membership file and on the demo
+    dataset without one. Expected values are hand ones from the issue's rule and the fixture:
+    with the file SYN-B1 and SYN-B2, the two stocks in no binding, are universe FAIL
+    `universe_not_index_member` with nothing missing, stored as such by `persist_run`, and the
+    watchlist is the fixture's SYN-A1 and SYN-A2; without it each SYN-A stock is UNKNOWN
+    `index_membership_unknown` naming the membership (SYN-A8, the fixture's stock without its
+    20-session dollar volume, naming that too, the membership first as decision 1 orders the
+    checks), no watchlist row and the insufficient-data headline. Both runs replay `reproduced`,
+    verify prints `equal: canonical-output-v1` with the recorded hash, and both reports render
+    the issue's sentence. Its own database: the file keeps the shipped setup id and version."""
+    _configure(monkeypatch, isolated_database)
+    context = fixed_run_context()
+    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    setup = tmp_path / "setup.json"
+    shipped = json.loads(SETUP.read_text(encoding="utf-8"))
+    universe = {**shipped["definition"]["universe"], "index_ids": ["IDX-NDX"]}
+    setup.write_text(
+        json.dumps(_with_definition_keys(shipped, {"universe": universe})), encoding="utf-8"
+    )
+    demo = _demo(
+        tmp_path / "demo", tmp_path / "raw", _index_fixture(tmp_path) if listed else MANIFEST
+    )
+    demo[demo.index("--setup") + 1] = str(setup)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    assert swing.cli.main(demo) == 0
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
+    syn_a = [f"SYN-A{n}" for n in (1, 10, 2, 3, 4, 5, 6, 7, 8, 9)]  # the database's text order
+    expected: list[tuple[str, str, str, list[str]]]
+    if listed:
+        expected = [
+            ("SYN-B1", "fail", "universe_not_index_member", []),
+            ("SYN-B2", "fail", "universe_not_index_member", []),
+        ]
+        watchlist, bindings, sentence = ["SYN-A1", "SYN-A2"], 10, NOT_INDEX_MEMBER_TEXT
+    else:
+        expected = [
+            (
+                name,
+                "unknown",
+                "index_membership_unknown",
+                ["index_membership", "median_dollar_volume_20"]
+                if name == "SYN-A8"
+                else ["index_membership"],
+            )
+            for name in syn_a
+        ]
+        watchlist, bindings, sentence = [], 0, NO_INDEX_SOURCE_TEXT
+    assert [row["instrument_id"] for row in result["snapshot"]["watchlist"]] == watchlist
+    with connect(isolated_database) as connection:
+        stored = connection.execute(
+            "SELECT instrument_id, status, reason_code, missing FROM funnel_evaluation "
+            "WHERE stage = 'universe' AND reason_code IN "
+            "('universe_not_index_member', 'index_membership_unknown') ORDER BY instrument_id"
+        ).fetchall()
+        rows = connection.execute("SELECT count(*) FROM index_membership").fetchone()
+    assert stored == expected
+    assert rows == (bindings,)
+    report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
+    assert report["outcome"]["kind"] == ("candidates" if listed else "insufficient_data")
+    replay_arguments = _replay(
+        tmp_path / "demo" / "run.json", tmp_path / "replay", tmp_path / "raw", setup=False
+    )
+    assert swing.cli.main(replay_arguments) == 0
+    replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
+    assert (replay["status"], replay["result_hash"]) == ("reproduced", record["result_hash"])
+    capsys.readouterr()
+    assert swing.cli.main(_verify(tmp_path / "demo", tmp_path / "replay")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == f"equal: canonical-output-v1 {record['result_hash']}"
+    for side in ("demo", "replay"):
+        assert sentence in (tmp_path / side / "report.json").read_text(encoding="utf-8"), side
+        page = (tmp_path / side / "report.html").read_text(encoding="utf-8")
+        assert sentence in html.unescape(page), side
 
 
 # --- verify: differences and missing evidence ------------------------------------------------
