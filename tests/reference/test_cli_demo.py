@@ -447,6 +447,76 @@ def _market_fixture(root: Path) -> Path:
     return fixture / "manifest.json"
 
 
+# #41 follow-up C1: the gated run's market section as report-v3 writes it, typed from the hand
+# values above (75.90, 73.45, 16.99 and the setup's ceiling 17, quantised once), the fixed edge
+# words and the no-reason sentence of the ADR section "`report-v3` (2026-10-15, issue #41)"; the
+# labels are the owner's texts of that section; SYN-A1's levels are #38's hand values from the
+# fixture CSVs (session low 99.50, `d`'s low 99.20, the session VWAP 100.03088889).
+CONTEXT_LABEL = "Context, zero weight: not a filter and not a rank."
+REFERENCE_LABEL = "v1 reference values: compared for context, never a gate."
+GATED_MARKET_SECTION = {
+    "statement": (
+        "No stage-5 evaluation records a market reason: a passing market records none, and a "
+        "reason that takes precedence in stage 5 can hide one."
+    ),
+    "index": {
+        "value": {"name": "market_index_close", "unit": "price", "value": "75.90000000"},
+        "edge": "strictly above",
+        "reference": {"name": "market_index_ema_50", "unit": "price", "value": "73.45000000"},
+        "missing": [],
+    },
+    "volatility": {
+        "value": {"name": "volatility_close", "unit": "price", "value": "16.99000000"},
+        "edge": "strictly below",
+        "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
+        "missing": [],
+    },
+    "reason_code": None,
+    "reason_text": None,
+}
+SYN_A1_LEVELS = {
+    "label": "Reference levels for the trader's stop; no trade is simulated.",
+    "missing": [],
+    "previous_session_low": "99.20000000",
+    "session_low_to_signal": "99.50000000",
+    "session_vwap_to_signal": "100.03088889",
+    "vwap_label": "Approximate session VWAP, not a traded VWAP.",
+}
+
+
+def _assert_report_v3_labels(stages: list[dict[str, Any]], *, watchlisted: bool) -> None:
+    """The context label on stages 1, 3 and 4 and the reference label on each of their
+    thresholds; in stage 5 the reference label on `max_pivot_distance` alone and the context label
+    on `pivot_distance` alone (a watchlisted row computes it); nothing on the universe and leader
+    gates (#41 follow-up C1). An instrument that fails the universe carries that stage alone."""
+    if watchlisted:
+        assert [cell["stage"] for cell in stages] == [
+            "universe",
+            "sector",
+            "leader",
+            "consolidation",
+            "accumulation",
+            "setup",
+        ]
+    for cell in stages:
+        labelled_values = [value["name"] for value in cell["values"] if "label" in value]
+        labelled_thresholds = [value["name"] for value in cell["thresholds"] if "label" in value]
+        if cell["stage"] in ("sector", "consolidation", "accumulation"):
+            assert cell["context"] == CONTEXT_LABEL
+            assert labelled_values == []
+            assert labelled_thresholds == [value["name"] for value in cell["thresholds"]]
+            assert {value["label"] for value in cell["thresholds"]} == {REFERENCE_LABEL}
+        elif cell["stage"] == "setup":
+            assert "context" not in cell
+            assert set(labelled_values) <= {"pivot_distance"}
+            if watchlisted:
+                assert labelled_values == ["pivot_distance"]
+            assert labelled_thresholds == ["max_pivot_distance"]
+        else:
+            assert "context" not in cell
+            assert labelled_values == [] and labelled_thresholds == []
+
+
 @pytest.mark.postgres
 def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_verify(
     isolated_database: DatabaseSettings,
@@ -504,12 +574,42 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
     assert report["run"]["canonical_output_contract_version"] == "canonical-output-v2"
     assert [row["instrument_id"] for row in report["candidates"]] == watchlist
+    # #41 follow-up C1: the first real report-v3, its market section, labels and levels typed
+    assert report["report_version"] == "report-v3"
+    assert report["market"] == GATED_MARKET_SECTION
+    for row in report["candidates"]:
+        assert row["ranking"]["missing"] == [] and "context" not in row
+        _assert_report_v3_labels(row["stages"], watchlisted=True)
+    for row in report["instruments"]:
+        _assert_report_v3_labels(row["stages"], watchlisted=False)
+    counts = report["stage_counts"]
+    assert [name for name, cell in counts.items() if "context" in cell] == [
+        "accumulation",
+        "consolidation",
+        "sector",
+    ]
+    assert [row["context"] for row in report["sectors"]] == [CONTEXT_LABEL, CONTEXT_LABEL]
+    [event] = [e for row in report["stage_6"]["rows"] for e in row["events"]]
+    assert (event["event_kind"], event["reference_levels"]) == ("reclaim_observed", SYN_A1_LEVELS)
+    page = (tmp_path / "demo" / "report.html").read_text(encoding="utf-8")
+    assert page.index("<h2>Market gate (stage 5, once per run)</h2>") < page.index(
+        "<h2>Outcome</h2>"
+    )
+    assert "<div>pivot_distance = 0.00400000 ratio — " + CONTEXT_LABEL + "</div>" in page
     replay_arguments = _replay(
         tmp_path / "demo" / "run.json", tmp_path / "replay", tmp_path / "raw", setup=False
     )
     assert swing.cli.main(replay_arguments) == 0
     replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
     assert (replay["status"], replay["result_hash"]) == ("reproduced", record["result_hash"])
+    replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v3", "replay")
+    assert replayed["market"] == GATED_MARKET_SECTION
+    [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
+    assert observed["reference_levels"] == SYN_A1_LEVELS
+    assert observed["label"].startswith(
+        "Replay observation of run run-fixed-1 — not a live entry signal"
+    )
     capsys.readouterr()
     assert swing.cli.main(_verify(tmp_path / "demo", tmp_path / "replay")) == 0
     lines = capsys.readouterr().out.splitlines()

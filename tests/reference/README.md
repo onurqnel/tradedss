@@ -519,13 +519,22 @@ The files and what each pins (a file can appear under more than one bullet):
   SYN-A2, and on the fixture without it, each SYN-A stock stored as UNKNOWN
   `index_membership_unknown` and the insufficient-data headline, both
   `reproduced`, `equal: canonical-output-v1` and the issue's sentence in both
-  reports). Expected values are hand literals, `hashlib`/`sha256sum` values
+  reports; since #41's follow-up C1, the gated run's `report-v3` pinned by
+  hand: the version, the market section's six texts under the no-reason
+  sentence, the context and reference labels on every instrument's stage 1,
+  3 and 4 cells, on the two sector rows and the three stage counts, stage 5's
+  `pivot_distance` and `max_pivot_distance` alone, `ranking.missing` empty,
+  SYN-A1's event with #38's three levels, the market heading before the
+  outcome's, and the replay's report the same under its observation label).
+  Expected values are hand literals, `hashlib`/`sha256sum` values
   and the baseline hash of `golden_master.py`, measured before #5 existed and
   recorded in the 2026-09-13 worklog; the 2026-09-14 review additions are
   derived in that day's entry; the #32 fixed instants and ids are the
   adapter's hand inputs, in the 2026-10-11 entry; the #39 market values are
   test_replay's case 7 derivation (worklog 2026-10-14); the #40 rows follow
-  from the issue's rule and the fixture's bindings and SYN-A8's gap.
+  from the issue's rule and the fixture's bindings and SYN-A8's gap; the #41
+  pins are #39's market values, the texts of the ADR section "`report-v3`
+  (2026-10-15, issue #41)" and #38's hand levels.
 
 - End-to-end acceptance: `test_mvp_acceptance.py`, a `postgres` suite, covers:
   - the SYN-B1 correction appended to the database and the archive after the
