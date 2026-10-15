@@ -41,7 +41,7 @@ database output passed through `grep -iv password`; `swing_test_%` counted aroun
 | `make … check`; `uv … lock --check --offline`; `git diff --check` | 0; 0; 0 | `All checks passed!`, `241 files already formatted`, `Success: no issues found in 88 source files` and the web check; `Resolved 34 packages`; no output |
 | `make … LOAD_ENV=: test`; `swing_test_%`; `SWING_REQUIRE_DATABASE=1 make … test`; `swing_test_%` | 0; 0; 0; 0 | `1103 passed, 112 skipped in 48.80s`; 0; `1215 passed in 174.03s (0:02:54)`; 0 |
 | `docker compose -f compose.yaml -f compose.local.yaml stop db`; `… ps -a db` | 0; 0 | `Stopped`; `Exited (0) Less than a second ago` |
-| after this entry's last edit: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `241 files already formatted`, mypy and the web check; no output; nothing printed |
+| after this entry's last edit: `make … check`; `git diff --check`; `git diff --no-index --check /dev/null` on this entry | 0; 0; 1 | `All checks passed!`, `242 files already formatted` (this entry the 242nd; the row first said 241 and was corrected after the commit), mypy and the web check; no output; nothing printed |
 
 ## Not done
 
