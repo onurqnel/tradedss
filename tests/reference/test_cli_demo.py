@@ -31,7 +31,7 @@ from conftest import (
     fixed_run_context,
     plain_manifest_hash,
 )
-from golden_master import BASELINE_RESULT_HASH
+from golden_master import BASELINE_RESULT_HASH, LEADER_RECLAIM_RESULT_HASH
 from test_replay import MARKET_CONFIGURATION_HASH, _index_membership_file, _market_files
 from test_setup_definition import GATED, _with_definition_keys
 
@@ -789,7 +789,8 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     """Issue #42 case 5: `swing demo --setup setups/leader_reclaim_v1.json --manifest
     fixtures/leader_reclaim/manifest.json` stores a `canonical-output-v2` run, `swing replay`
     reproduces it and `swing verify` prints `equal: canonical-output-v2` with the sha256 of the
-    result.json; the report is report-v3 (#41): report-v2's 13 keys and `market`, the market
+    result.json, the pinned `LEADER_RECLAIM_RESULT_HASH` (follow-up C1); the report is report-v3
+    (#41): report-v2's 13 keys and `market`, the market
     section with the README's values, the watchlist LR-1 then LR-3, the context and reference
     labels as `_assert_report_v3_labels` reads them, LR-1's pivot distance 1/131 labelled context
     in the page, LR-1's one event with its levels, and the replay's report the same under its
@@ -804,6 +805,7 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
     result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
     result_hash = _sha256(tmp_path / "demo" / "result.json")
+    assert result_hash == LEADER_RECLAIM_RESULT_HASH
     assert record["result_hash"] == result_hash
     assert record["manifest"]["canonical_output_contract_version"] == "canonical-output-v2"
     assert result["canonical_output_contract_version"] == "canonical-output-v2"

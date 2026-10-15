@@ -2566,3 +2566,32 @@ Deferred: `src/swing/api` and `web/` show no result yet.
   computed cell.
 
 Status: implemented on 2026-10-15 ([worklog entry](worklog/2026-10-15-issue-41-report-v3.md)).
+
+## The second golden master (2026-10-15, issue #42 follow-up C1)
+
+**Decision:** on 2026-10-15, after the review of issue #42 (M3-09), the owner took #42's open
+point 1 in its own change, as the issue proposed and the #42 round deferred: the end-to-end result
+of the `leader_reclaim` dataset under `setups/leader_reclaim_v1.json` is pinned as
+`LEADER_RECLAIM_RESULT_HASH` in `tests/reference/golden_master.py` beside `BASELINE_RESULT_HASH`,
+after the owner reviewed the result document's shape against `fixtures/leader_reclaim/README.md`
+(one AskUserQuestion round, the recommended option). Trigger: a decision the design leaves open is
+taken (design 07 "Output and data contracts" names the dataset, not a pin). No fixed decision
+changes: the golden-master re-pin rule of 2026-09-30 covers the new literal unchanged. No scope
+enters or leaves Deferred.
+
+- **The pin.** `7a16b6327307dde2fe35e22479675301835907749b041a875a63a727cfe40c3b`, the sha256 of
+  the 26,497 canonical bytes of the `canonical-output-v2` document that `swing demo --setup
+  setups/leader_reclaim_v1.json --manifest fixtures/leader_reclaim/manifest.json` writes at the
+  README's cutoffs, measured by `sha256sum` of the #42 end-to-end case's `result.json` on the tree
+  of #42's commit (126318b) and by the review's shared-database probe; the offline original run
+  of `test_leader_reclaim_fixture.py` writes the same bytes. An engine-produced regression pin,
+  never an independent derivation: the hand values stay in the README and in the tests that read it.
+- **Where it is asserted.** `test_cli_demo.py`'s #42 case (the file's sha256, which `run.json`, the
+  stored run and the verify line already had to equal) and `test_leader_reclaim_fixture.py` (the
+  canonical bytes of the offline document).
+- **Re-pin rule.** As for `BASELINE_RESULT_HASH`: a new literal only in its own change, apart from
+  the code that moves it, after the owner has reviewed the `compare_documents` difference between
+  the old and the new document. A changed hand value in the README moves the pin in that same change
+  with the value's own rationale, since the document carries the hand values.
+
+Status: implemented on 2026-10-15 ([worklog entry](worklog/2026-10-15-issue-42-result-hash-pinned.md)).

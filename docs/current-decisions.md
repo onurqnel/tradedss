@@ -330,9 +330,9 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 - **Outcomes** ([#4][s4], [#7][c7]). `incompatible`, `non_reproducible` (a missing or damaged
   object, a parse or contract error, another calendar or tzdata release; nothing substituted),
   `reproduced`, `diverged`, `unverified`. A dirty tree matches no revision ([#12][r12]).
-- **Golden master** ([09-30][pf]). `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`) is an engine-produced
-  pin: a new value comes only in its own change, after the owner has reviewed the
-  `compare_documents` difference.
+- **Golden masters** ([09-30][pf], [10-15][lrh]). `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`) and
+  `LEADER_RECLAIM_RESULT_HASH` (`7a16b632…0c3b`) are engine-produced pins: a new value comes only
+  in its own change, after the owner has reviewed the `compare_documents` difference.
 
 ## CLI, runs and result persistence
 
@@ -437,6 +437,7 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 [sp]: architecture-decisions.md#synced-plugins-disabled-2026-09-25
 [gr]: architecture-decisions.md#git-allow-rules-2026-09-25-issue-18
 [pf]: architecture-decisions.md#pre-feed-decision-round-the-sector-cut-two-comparison-edges-and-the-golden-master-re-pin-2026-09-30
+[lrh]: architecture-decisions.md#the-second-golden-master-2026-10-15-issue-42-follow-up-c1
 [s19]: architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19
 [t20]: architecture-decisions.md#revision-tie-refused-and-the-membership-valid_to-pin-2026-09-30-issue-20
 [lr]: architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07

@@ -21,8 +21,10 @@ from typing import Any
 
 import pytest
 from conftest import CODE_REVISION, EMPTY_SHA256
+from golden_master import LEADER_RECLAIM_RESULT_HASH
 from test_demo_fixture_generator import _tree
 
+from swing.calculation.contracts import canonical_json_bytes
 from swing.calculation.funnel import RunIdentity
 from swing.calculation.result import canonical_result_document
 from swing.calculation.timebase import canonical_instant_text, parse_instant_text
@@ -237,6 +239,13 @@ def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
 def result(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """The original run at the README's daily cutoff (`fixture.cutoff.suggested_as_of`)."""
     return _original_run(DAILY_AS_OF, tmp_path_factory.mktemp("archive"))
+
+
+def test_the_offline_document_is_the_pinned_end_to_end_result(result: dict[str, Any]) -> None:
+    """Issue #42 follow-up C1: the offline original run writes the bytes `swing demo` stores, so
+    its sha256 is `LEADER_RECLAIM_RESULT_HASH`, the engine-produced regression pin (never an
+    independent derivation; the hand values are the other tests')."""
+    assert hashlib.sha256(canonical_json_bytes(result)).hexdigest() == LEADER_RECLAIM_RESULT_HASH
 
 
 def _evaluation(result: dict[str, Any], stage: str, instrument_id: str) -> dict[str, Any]:
