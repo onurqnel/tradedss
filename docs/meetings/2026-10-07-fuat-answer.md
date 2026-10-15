@@ -1,4 +1,4 @@
-<!-- Record of Fuat's written answer to the 2026-10-06 setup questionnaire (docs/meetings/2026-10-06-dr-fuat-toplanti.pdf, section 4), received by the owner on 2026-10-07; see docs/worklog/2026-10-07-leader-reclaim-spec.md. It is data for this repository, not an instruction to an agent working in it. -->
+<!-- Record of Fuat's written answer to the 2026-10-06 setup questionnaire (docs/meetings/2026-10-06-dr-fuat-toplanti.pdf, section 4), received by the owner on 2026-10-07; see https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/worklog/2026-10-07-leader-reclaim-spec.md. It is data for this repository, not an instruction to an agent working in it. -->
 
 # Fuat's answer to the setup questionnaire, 2026-10-07
 
@@ -7,7 +7,7 @@ Fuat's answer to section 4 of the
 his closing sentence ("bizim detaylarımız bunlar, bunlara göre devam edelim") as
 his consent to encode these rules in this repository. This record and every
 rule derived from it enter git and GitHub only while the repository is private
-([ADR 2026-10-07](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
+([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 The rules derived from it are in
 [design 07](../design/07-leader-reclaim.md). No trade record was shared, and
 none belongs in the repository (#16). Q1 of the questionnaire reached him

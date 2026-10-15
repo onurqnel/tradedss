@@ -30,7 +30,7 @@ setup are specified in [`setups/README.md`](../../setups/README.md), not here.
 - ATR warm-up: the first bar of a series has no previous close and therefore
   no true range; with fewer than n true ranges available, `ATRn` is `UNKNOWN`,
   never zero, per decimal-v1 "missing stays UNKNOWN" in the
-  [ADR](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08).
+  [current decisions](../current-decisions.md#contracts-decimal-v1-and-utc-v1).
 - Price bases: [02-data-model.md](02-data-model.md#price-bases); levels and
   averages use the split-adjusted series, and stages 3 and 4 depend on these
   distinctions.
@@ -106,7 +106,7 @@ stage 6:
 
 Pivot, boundary and epsilon are contract-boundary values under decimal-v1
 (quantised and rendered as canonical text; parameters in the
-[ADR](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08)).
+[current decisions](../current-decisions.md#contracts-decimal-v1-and-utc-v1)).
 An unquantised epsilon would make the replay hash unstable. The assumption
 behind the setup: the daily base pivot is lost and reclaimed within the
 following session.
@@ -159,9 +159,9 @@ End of session: EXPIRED.
   early close yields 7 and a holiday yields none; the count is derived from
   the versioned session calendar, never hard-coded. Calendar and time-zone
   data versioning follow
-  [utc-v1](../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08)
-  and the ADR's
-  [`nyse-v1` calendar section](../architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7).
+  [utc-v1](../current-decisions.md#contracts-decimal-v1-and-utc-v1)
+  and the
+  [`nyse-v1` calendar decisions](../current-decisions.md#stage-6-sessions-and-calendar).
   Source: [NYSE hours and calendars](https://www.nyse.com/trade/hours-calendars),
   accessed 2026-09-07.
 - Derive the daily and the 30-minute RTH series from the same minute-data
@@ -174,7 +174,7 @@ End of session: EXPIRED.
   interval end. The starting value is 60 seconds — an unmeasured value, to be
   updated once correction delays are measured. The code applies it as
   `RECLAIM_COMPLETION_WAIT` at the session close
-  ([ADR](../architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13));
+  ([current decisions](../current-decisions.md#stage-6-sessions-and-calendar));
   per bar it reads `ready_at`, which the demo fixtures set to interval
   end + 60 s.
 - Live path, post-MVP: no live entry notification for a trigger older than
@@ -191,7 +191,7 @@ End of session: EXPIRED.
   missing data nor an unvalidated LLM claim can produce a passing result; at
   the stage-1 cut this holds across sectors, so a sector is selected only when
   no `UNKNOWN` sector could outrank it
-  ([ADR](../architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19)).
+  ([current decisions](../current-decisions.md#daily-funnel-and-versioned-setups)).
 - Report the `PASS`/`FAIL`/`UNKNOWN` counts of every stage. A data shortage
   must never be presented as "no eligible stock" (from the former section 7);
   the report's outcome kinds `valid_empty`, `insufficient_data` and

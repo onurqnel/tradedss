@@ -15,8 +15,8 @@ checkout. Finish each step before starting the next.
 1. The `CLAUDE.md` of every directory the change will touch
    (`git ls-files '*CLAUDE.md'` lists them).
 2. The issue, body and every comment, as the root "Read first" says.
-3. `docs/current-decisions.md`: the Deferred list and the section of each
-   area the change touches; then the ADR `decimal-v1` and `utc-v1` sections.
+3. `docs/current-decisions.md`: the Deferred list, the section of each area
+   the change touches and the Contracts section (`decimal-v1`, `utc-v1`).
 4. The row of each area the change touches in the per-area table in
    `docs/design/README.md`, as its head says, plus any file the issue's
    "Design coverage" line names.
@@ -53,12 +53,12 @@ identifying output line.
 
 Call the Skill tool for `mattpocock-skills:code-review`. Its spec is the issue
 body and comments read in step 1 (the tracker is GitHub through `gh`); its
-standards are the root and touched directory `CLAUDE.md` files and the ADR
-`decimal-v1` and `utc-v1` sections. Nothing is committed yet, so its diff is
-`git diff HEAD` plus the untracked files `git status --porcelain` lists; the
-skill's default `<fixed-point>...HEAD` diff would be empty. Act on each finding
-or list it under Not done with its reason, then run step 4 again. The
-correctness review stays with the owner's built-in `/code-review`.
+standards are the root and touched directory `CLAUDE.md` files and the
+Contracts section of `docs/current-decisions.md`. Nothing is committed yet, so
+its diff is `git diff HEAD` plus the untracked files `git status --porcelain`
+lists; the skill's default `<fixed-point>...HEAD` diff would be empty. Act on
+each finding or list it under Not done with its reason, then run step 4 again.
+The correctness review stays with the owner's built-in `/code-review`.
 
 ## 6. Record
 
@@ -67,7 +67,7 @@ says. Its Not done lists each `ponytail:` marker the change adds: search
 `git diff HEAD` and the untracked files for `ponytail:`.
 
 With a plan, carry its measured probes, decisions and open items into the
-worklog, the ADR and `docs/current-decisions.md`, then delete its
+worklog and `docs/current-decisions.md`, then delete its
 `.planning/<date>-issue-$ARGUMENTS/` directory: a second plan directory stops
 the planning hooks from injecting either plan.
 

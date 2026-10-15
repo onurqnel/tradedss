@@ -127,16 +127,16 @@ setups/, calendars/         the versioned rule file and session calendar
 schemas/                    the JSON schemas of the manifest, claim, setup and calendar
 fixtures/demo/              the synthetic dataset with its manifest
 migrations/, tests/         SQL migrations; reference tests with hand-computed values
-docs/                       design set, current decisions, ADR, worklog
+docs/                       design set, current decisions, worklog
 ```
 
 ## Reading further
 
 - [docs/design/](docs/design/README.md) — what the system is meant to be
-- [docs/current-decisions.md](docs/current-decisions.md) — the decisions in
-  force, by area
-- [docs/architecture-decisions.md](docs/architecture-decisions.md) — every fixed
-  decision, dated, with its rationale
+- [docs/current-decisions.md](docs/current-decisions.md) — the record of the
+  decisions in force, by area; the frozen ADR, the older worklog entries and the
+  reviews are in [the archive](https://github.com/onurqnel/swing-trade/tree/docs-archive-2026-10/docs)
+  (tag `docs-archive-2026-10`)
 - [docs/worklog.md](docs/worklog.md) — what was actually run, one entry per
   session
 - [CLAUDE.md](CLAUDE.md) — the working rules for contributors and agents

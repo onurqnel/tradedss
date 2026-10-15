@@ -2,7 +2,7 @@
 
 `base_reclaim_v1.json` is the first versioned setup
 ([`docs/design/03-funnel-and-reclaim.md`](../docs/design/03-funnel-and-reclaim.md);
-ADR ["Daily funnel and `base_reclaim_v1`"](../docs/architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11)).
+[current decisions](../docs/current-decisions.md#daily-funnel-and-versioned-setups)).
 `leader_reclaim_v1.json` (#42) is the second, the main setup of
 [design 07](../docs/design/07-leader-reclaim.md): a `hypothesis` under every
 optional key below, whose approval note names each number's source, with its
@@ -21,9 +21,8 @@ the ATR over `setup.atr_window`. Its 30-minute timeframe, raw minute price
 basis and 60-second completion wait are contract constants in
 `swing.calculation.reclaim` (`RECLAIM_TIMEFRAME`, `RECLAIM_PRICE_BASIS`,
 `RECLAIM_COMPLETION_WAIT`); `make_run_record` pins them in the hashed run
-configuration and refuses any other value (ADR
-["Stage-6 completeness instant"](../docs/architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13),
-decision 2).
+configuration and refuses any other value
+([current decisions](../docs/current-decisions.md#stage-6-sessions-and-calendar)).
 
 ## File format
 
@@ -140,8 +139,8 @@ decision 2).
 - Sector selection: sectors with positive RS20 and breadth at least
   `min_breadth_share`, ordered by RS20 descending then sector id, at most
   `max_sectors`; a passing sector that an UNKNOWN sector could still outrank at
-  the cut is UNKNOWN, not selected (ADR
-  ["Stage-1 sector cut UNKNOWN"](../docs/architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19)).
+  the cut is UNKNOWN, not selected
+  ([current decisions](../docs/current-decisions.md#daily-funnel-and-versioned-setups)).
 - Ranking of survivors without `gates`, in the order of
   [01 "Deterministic ranking"](../docs/design/01-architecture.md#deterministic-ranking):
   sector relative strength descending, relative return descending, base width
@@ -166,9 +165,8 @@ does with it:
   only `definition_hash`: storing a run whose file carries another hash under
   a pair the database already holds raises `StoredRecordConflict`, and the
   run's transaction stores nothing
-  (`swing.infrastructure.database.ensure_setup_version`; ADR
-  ["Demo CLI, run persistence and reports"](../docs/architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5),
-  decision 7). A changed threshold therefore ships under a new
+  (`swing.infrastructure.database.ensure_setup_version`;
+  [current decisions](../docs/current-decisions.md#storage-settings-and-migrations)). A changed threshold therefore ships under a new
   `setup_version`, for example `base_reclaim_v2.json`.
 - As for v1, `status` stays `hypothesis` and `approved_by`/`approved_at` null
   until the owner reviews the file; the owner approves a version in place,

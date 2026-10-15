@@ -48,11 +48,11 @@ This table is the only copy of the order. A plan ID `M<milestone>-<seq>` is
 never reused or renumbered; the row order is the order, and the next issue is
 the first open row. GitHub milestones hold the phases and GitHub's blocked-by
 links the edges
-([ADR](../architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14)).
+([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 With no open row, the owner names the next issue
-([ADR](../architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24)),
+([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)),
 and #16 was closed on 2026-10-10 without a D1–D6 decision
-([record](../worklog/2026-10-10-issue-16-closed.md)).
+([record](https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/worklog/2026-10-10-issue-16-closed.md)).
 The files to read per area are in the
 [per-area table](README.md#which-files-to-read-per-area).
 
@@ -86,7 +86,7 @@ M2-19, M4-01 and M5-01. Closed rows keep one line, in order: M1-01 #6,
 M1-02 #7, M1-03 #13, M1-04 #8,
 M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22,
 M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
-([ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)).
+([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
 
@@ -134,10 +134,10 @@ artifacts go under the ignored `artifacts/`.
    silently changed.
 
 These nine criteria predate decimal-v1 and utc-v1 and contain no criterion for
-them, although criteria 2 and 6 rely on both. Per the ADR, the policy functions
-are wired at the input boundary:
-[decimal-v1](../architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08),
-[utc-v1](../architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08).
+them, although criteria 2 and 6 rely on both. Per the current decisions, the
+policy functions are wired at the input boundary:
+[decimal-v1](../current-decisions.md#contracts-decimal-v1-and-utc-v1),
+[utc-v1](../current-decisions.md#contracts-decimal-v1-and-utc-v1).
 
 An acceptance run is judged on independent evidence together, as the root
 [CLAUDE.md](../../CLAUDE.md) requires, and the reference cases are listed in
@@ -187,7 +187,7 @@ vector-database bullet), MCP enablement (the MCP rule in the root
 13F data ([03](03-funnel-and-reclaim.md#sector-proxies-and-13f)) and automatic
 X/YouTube content processing ([04](04-source-ingestion.md), "Sources and
 platform access"). Nothing in this file authorises automation beyond the
-[minimum CI](../architecture-decisions.md#minimum-ci-2026-09-08).
+[minimum CI](../current-decisions.md#agent-tooling-docs-ci-and-checks).
 
 ## Open decisions
 

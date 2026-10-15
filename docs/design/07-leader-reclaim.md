@@ -4,7 +4,7 @@
 ([verbatim, clauses F1–F19](../meetings/2026-10-07-fuat-answer.md)) to the
 2026-10-06 questionnaire. Target design, not implementation status: the
 decisions are in the
-[ADR](../architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07)
+[current decisions](../current-decisions.md#daily-funnel-and-versioned-setups)
 and the issues in the [work order](06-mvp-scope.md#work-order) (milestone M3).*
 
 Read this for the main setup `leader_reclaim`: its gates and each number's
@@ -81,7 +81,7 @@ trader follows it by hand.
   survivorship bias from today's list.
 - **Predicate.** The input uses the sector-membership predicate:
   `known_at ≤ as_of` and `valid_from ≤ as_of < valid_to`
-  ([ADR](../architecture-decisions.md#revision-tie-refused-and-the-membership-valid_to-pin-2026-09-30-issue-20)).
+  ([current decisions](../current-decisions.md#daily-funnel-and-versioned-setups)).
 - **Liquidity.** The $20M median dollar-volume floor is set to `0`. The median
   is still computed and recorded but never filters. It is not Fuat's number,
   and it is inert inside the Nasdaq-100.

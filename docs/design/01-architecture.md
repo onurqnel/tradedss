@@ -103,7 +103,7 @@ one-to-one onto the ADR
 | Normalisation and calculation | Calendar, price adjustments, bar production, indicators, ranking and state transitions in one pure calculation package that needs no network access. | `src/swing/calculation/` ([directory mapping](../current-decisions.md#directory-mapping)). The split-adjusted and total-return series are read as delivered; `corporate_action_status` in `funnel.py` checks every split known at `as_of` against the split-adjusted series. |
 | Text extractor | Education/signal split, horizon, symbol candidates and evidence-linked claims (fields in [02-data-model.md](02-data-model.md)) and, post-MVP, the watchlist grade (ADR 2026-09-09). Has no access to SQL, shell, broker or data-provider tools. | No module calls a model; calling one takes "LLM calls" off the ADR [Deferred](../current-decisions.md#deferred) list. `swing.ingestion.text.validate_claim_payload` checks a prepared claim payload against `schemas/extraction.schema.json` and returns `LLMExtractedRawData`; `extraction_run.extractor_type` admits `fixture` and `llm`. **Decision needed:** the module that holds the extractor; the directory mapping names text collection only (`src/swing/ingestion/`). It runs as its own process with its own identity ([Processes and permissions](#processes-and-permissions)). |
 | Rule review workflow | A human evaluates the LLM proposal and turns it into a versioned setup (`setup_version`). This is the only path from an extracted claim to a setup definition. | The human-review queue is on the ADR [Deferred](../current-decisions.md#deferred) list. A setup is a versioned file under `setups/` carrying the approval metadata [setups/README.md](../../setups/README.md) requires. |
-| API and UI | `src/swing/api/` and `web/` serve stored results and hold user notes and review records (where the rule review above is captured); they never recompute indicators. Evidence display here is post-MVP. | Only `/api/health` exists; the evidence surface is the static HTML/JSON report (`swing.reporting`). Real result APIs are on the ADR [Deferred](../current-decisions.md#deferred) list. `swing.infrastructure.results` is a write adapter and there is no read adapter; routes read stored results only through `swing.infrastructure` adapters (`src/swing/api/CLAUDE.md`). The browser tests cover the health and no-data states; their no-digit assertion changes when real results arrive (ADR [Browser scenarios](../architecture-decisions.md#browser-scenarios-2026-09-16-issue-8)). |
+| API and UI | `src/swing/api/` and `web/` serve stored results and hold user notes and review records (where the rule review above is captured); they never recompute indicators. Evidence display here is post-MVP. | Only `/api/health` exists; the evidence surface is the static HTML/JSON report (`swing.reporting`). Real result APIs are on the ADR [Deferred](../current-decisions.md#deferred) list. `swing.infrastructure.results` is a write adapter and there is no read adapter; routes read stored results only through `swing.infrastructure` adapters (`src/swing/api/CLAUDE.md`). The browser tests cover the health and no-data states; their no-digit assertion changes when real results arrive ([Web app](../current-decisions.md#web-app)). |
 | Job scheduler and notification | Start jobs by the exchange calendar; deliver a deduplicated notification only when the data is sufficient. | Deferred ([ADR](../current-decisions.md#deferred): queue workers, notifications, leased job locks); `job`/`outbox` in 02; the worker design is the 05 "Job execution" row with its `SKIP LOCKED` note. The deduplication key survives as the stable `signal_event.idempotency_key` (`idempotency_key` in `reclaim.py`), "only when the data is sufficient" as the stage-6 no-trigger rules ([03](03-funnel-and-reclaim.md#stage-6-the-30-minute-reclaim-state-machine)). A live observer extends `evaluate_reclaim`, whose `as_of` is an explicit cutoff (one engine for live and replay); **Decision needed:** the module that runs it (the directory mapping gives `src/swing/runs.py` demo, replay and verify only). Live-path rules: [03 "Sessions and bars"](03-funnel-and-reclaim.md#sessions-and-bars). |
 
 ## Candidate snapshot and the intraday hand-off
@@ -118,7 +118,7 @@ run and dataset identity and `as_of`. In code it is `CandidateSnapshot`
 `evaluate_reclaim` binds to it and `swing.reporting` renders it. Only the
 displayed rows (at most `max_rows`) carry a frozen setup; survivors beyond are
 listed in `beyond_limit` without one
-([ADR](../architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11)).
+([current decisions](../current-decisions.md#daily-funnel-and-versioned-setups)).
 
 ## Deterministic ranking
 
@@ -148,7 +148,7 @@ grade is its own displayed column beside the deterministic rank, stored on an
 extraction run and replayed from storage like every other extraction, with
 the same zero elimination and ranking weight as social content; the human
 user takes the decision
-([ADR](../architecture-decisions.md#llm-watchlist-grade-2026-09-09)).
+([current decisions](../current-decisions.md#untrusted-text-and-claims)).
 
 ## Processes and permissions
 

@@ -79,8 +79,8 @@ as CHECKs: a pass and only a pass carries no reason (`funnel_evaluation_reason`,
 `reclaim_evaluation_complete`), an unknown names what is missing
 (`funnel_evaluation_unknown`, `reclaim_evaluation_unknown`), and in stage 6
 reclaimed is exactly a pass (`reclaim_evaluation_pass`). `feature_value` stays
-unwritten: values and thresholds live in the stored canonical document (ADR
-"[Demo CLI, run persistence and reports](../docs/architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5)").
+unwritten: values and thresholds live in the stored canonical document
+([current decisions](../docs/current-decisions.md#storage-settings-and-migrations)).
 The comment in `0002` that
 calls the four rights "never runtime checks" predates the 2026-09-13 decision:
 collection and storage are checked at ingestion, display gates the reports,

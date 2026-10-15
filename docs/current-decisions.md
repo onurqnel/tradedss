@@ -1,17 +1,11 @@
 # Current decisions
 
-The decisions of the ADR in force, area by area, with every later replacement applied. The record is
-the [ADR](architecture-decisions.md): dated sections, written once and never edited, which hold the
-reasons, the evidence and the details; where the two disagree, the ADR wins and this file is
-corrected. Each rule cites the record that holds its current wording, by issue (`#N`) or by 2026
-date (`MM-DD`). The target design's numbers and rules are in [`design/`](design/README.md); which
-source governs what is in the root [`CLAUDE.md`](../CLAUDE.md#read-first).
-
-- **Pending (M3-xx)**: decided in [10-07][lr], not yet in code; the code follows the line above it
-  until that [work-order](design/06-mvp-scope.md#work-order) row closes. **Open**: left for later on
-  purpose, with what it waits on.
-- A change that adds a dated ADR section updates this file in the same change, within 450 lines and
-  35,000 characters ([10-09][cv]).
+The record of the decisions in force, area by area. A new or changed decision goes straight into its
+area with a dated one-line reason, `(YYYY-MM-DD, #N: reason)`, and replaces the line it changes. A
+rule taken before #43 cites its section of the frozen [ADR][adr] by issue (`#N`) or 2026 date
+(`MM-DD`). The design's numbers and rules are in [`design/`](design/README.md); which source governs
+what is in the root [`CLAUDE.md`](../CLAUDE.md#read-first). **Open**: left for later on purpose,
+with what it waits on.
 
 ## Fixed by the design
 
@@ -78,7 +72,8 @@ local files only, and no module calls a provider or a model.
   ([Plugin skills][pl]).
 - Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS deployment, queue workers,
   notifications, multi-user access and provider SDKs. Items that left this list are named in the
-  dated ADR sections ("Scope leaving Deferred"). Broker orders are outside the product scope.
+  dated ADR sections ("Scope leaving Deferred"), since #43 in a dated line here. Broker orders are
+  outside the product scope.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for
   bars and memberships (decision 8 of [#5][d5]): the stored canonical document holds the universe
   evaluations, the raw archive pinned by the run configuration holds the corporate actions, and the
@@ -114,6 +109,40 @@ checks against the local presentation skeleton are inside the boundary.
 
 ## Contracts, decimal-v1 and utc-v1
 
+The normative text of both contracts (taken 09-08: [decimal-v1][dec], [utc-v1][utc]; here since
+2026-10-15, #43: the ADR froze), implemented by `numeric.py` and `timebase.py`.
+
+- **decimal-v1.** `Decimal` from validated decimal text or `int`, never `float`;
+  `LLMExtractedRawData.raw_value_text` never becomes a result. Each pure calculation runs under a
+  fresh `localcontext` of `Context(prec=28, rounding=ROUND_HALF_EVEN, Emin=-999999, Emax=999999,
+  capitals=1, clamp=0, flags=[], traps=[InvalidOperation, DivisionByZero, Overflow, Underflow,
+  FloatOperation])`; `getcontext()`/`DefaultContext` are never modified, the caller's context never
+  trusted; `Inexact` and `Rounded` untrapped, flags clean on every call, a trapped signal raised as
+  `NumericPolicyError`. Raw inputs are kept; intermediates run at 28 digits unquantized; final
+  feature, threshold and setup values are quantized once, at the contract boundary, to
+  `Decimal("0.00000001")` with `ROUND_HALF_EVEN`, and every filter, rank and carried pivot or ε
+  compares those values, in the one implementation the daily scan and replay share. Text and hashes
+  use `format(value, "f")`: no exponent, eight digits, only a numeric zero's minus sign removed; a
+  raw source's text and hash never change. NaN and infinity are refused; an invalid operation,
+  overflow or quantize error is never a result; missing data stays UNKNOWN or `None`, never 0. The
+  manifest records `numeric_policy_version=decimal-v1`; another precision, quantum or rounding is a
+  new version with a new independent reference rationale, and an old replay keeps its old contract.
+  - **utc-v1.** Every instant (`as_of`, bar bounds, event, publication, receipt, readiness) is
+  tz-aware: `tzinfo is None` or `utcoffset() is None` is refused, never read as UTC or local time or
+  completed with `replace(tzinfo=UTC)`; an unknown optional time stays `None`. An offset is
+  normalised by `astimezone(UTC)` at the input boundary, its `OverflowError` raised as
+  `TimePolicyError`; UTC is compared, stored and hashed. Adapters read `datetime.now(UTC)`; the
+  engine reads no clock and takes `as_of`. The session date is a separate `date` under the versioned
+  calendar and `America/New_York`; a local time the source cannot resolve (ambiguous or
+  non-existent) is refused, `fold` never guessed. The canonical text is
+  `YYYY-MM-DDTHH:MM:SS.ffffffZ`; finer input is refused, not truncated, the raw text kept, and every
+  offset rendering of one instant hashes alike. Text enters only through `parse_instant_text()`,
+  grammar `YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm|-hh:mm)`, which raises `TimePolicyError` for more than
+  six fraction digits, no offset, a space separator, a comma fraction, basic format
+  (`20260908T134530Z`), week dates, seconds-less times, `24:00` and `+05:60`; `.1` = 100000 µs, and
+  `-00:00` is UTC. The manifest records `time_policy_version=utc-v1` with the calendar and tzdata
+  versions; a run's clock time and UUID never enter the result hash.
+
 ### Type boundary
 
 `LLMExtractedRawData` and `ComputedNumericResult` in `src/swing/calculation/types.py` are separate,
@@ -122,16 +151,6 @@ or shared numeric base class. These are static contracts, not a runtime safety b
 validation of external values is `contracts.py` ([#1][core]), which reads market numbers only as
 `MarketDecimalText`.
 
-- **decimal-v1** ([contract][dec]). `Decimal` from validated text or `int`, never `float`; each
-  calculation under a fresh `localcontext` of the fixed context; values quantized once, at the
-  contract boundary, to eight decimals (`ROUND_HALF_EVEN`), written as `format(value, "f")`, and
-  every filter, rank and carried pivot or ε compares those values; NaN and infinity refused; missing
-  data stays UNKNOWN or `None`, never 0. Another precision, quantum or rounding is a new
-  `numeric_policy_version`.
-- **utc-v1** ([contract][utc]). Every instant is tz-aware and normalised to UTC at the input
-  boundary; a naive one is refused, never completed with a zone. Text enters only through
-  `parse_instant_text()`, canonically `YYYY-MM-DDTHH:MM:SS.ffffffZ`. Adapters read
-  `datetime.now(UTC)`; the engine reads no clock and takes `as_of`.
 - **Hashes** ([#1][core], [#11][r11]). Canonical JSON (sorted keys, no whitespace, ASCII escapes)
   under sha256; `canonical_numeric_text` is the one numeric form; a bar revision hashes its six
   source texts as received. The dataset manifest hash includes the `feed`; the run manifest hash
@@ -383,10 +402,15 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 - **Tooling and CI** ([09-08][ci]). Claude Code is the only agent tooling ([09-09][cc]). CI runs
   `make install`, `make check` and `make test` on push and pull request, read-only, SHA-pinned,
   without services or browser tests; a green run is not numeric correctness.
-- **Docs** ([09-24][doc], [10-09][cv]). The English design set replaced the Turkish document
-  (`git show 7f767f1:swingtrade-system-design.md`, [09-09][en]); the per-area table in
-  [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list and
-  each area's index of records.
+- **Docs** ([09-24][doc]; 2026-10-15, #43: agents got lost in 281,000 words of history). This file
+  is the record, within 500 lines and 43,000 characters (the owner's 40,000 plus the 2,665 its 38
+  tag URLs took); the ADR, the worklog entries before #43 and the reviews are under the tag
+  `docs-archive-2026-10` (`git show docs-archive-2026-10:docs/<path>`); an entry is at most 40
+  lines; a link points at a section here, a tag URL only at evidence with no home in the tree. The
+  English design set replaced the Turkish document (`git show 7f767f1:swingtrade-system-design.md`,
+  [09-09][en]); the per-area table in
+  [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list,
+  naming each area's section here.
 - **Work order** ([09-14][wo]). [The table](design/06-mvp-scope.md#work-order) is the only copy: IDs
   are never reused, the row order is the order, blocked-by links carry real dependencies, the closed
   rows up to M2-11 keep one line ([10-07][lr]), and an issue that must be split stays open as the
@@ -410,41 +434,41 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
 - `/work-issue` is the only project skill: user-triggered, with two read-only review subagents and
   no hooks. There is no database, market-data or GitHub MCP server; `gh` is used directly.
 
-[ps]: architecture-decisions.md#presentation-skeleton-2026-09-07
-[dec]: architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08
-[utc]: architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08
-[ci]: architecture-decisions.md#minimum-ci-2026-09-08
-[cc]: architecture-decisions.md#claude-code-replaces-codex-2026-09-09
-[en]: architecture-decisions.md#english-design-set-2026-09-09
-[llm]: architecture-decisions.md#llm-watchlist-grade-2026-09-09
-[core]: architecture-decisions.md#core-contracts-schema-migration-runner-and-the-swing-cli-2026-09-10
-[fix]: architecture-decisions.md#synthetic-fixtures-and-file-only-ingestion-2026-09-10
-[fun]: architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11
-[r10]: architecture-decisions.md#daily-funnel-review-follow-up-2026-09-11-issue-10
-[s4]: architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4
-[r11]: architecture-decisions.md#review-follow-up-of-1-and-2-2026-09-13-issue-11
-[r12]: architecture-decisions.md#stage-6-and-replay-review-follow-up-2026-09-13-issue-12
-[d5]: architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5
-[pl]: architecture-decisions.md#plugin-skills-planning-with-files-ponytail-and-mattpocock-skills-2026-09-14
-[ca]: architecture-decisions.md#context-audit-plugin-guard-hosted-runner-scope-and-six-plugins-disabled-2026-09-14
-[wo]: architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14
-[a6]: architecture-decisions.md#offline-acceptance-suite-the-stage-6-session-guard-and-the-demo-timing-2026-09-14-issue-6
-[c7]: architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7
-[c13]: architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13
-[b8]: architecture-decisions.md#browser-scenarios-2026-09-16-issue-8
-[ik]: architecture-decisions.md#one-inputkind-vocabulary-2026-09-22-issue-14
-[doc]: architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24
-[sp]: architecture-decisions.md#synced-plugins-disabled-2026-09-25
-[gr]: architecture-decisions.md#git-allow-rules-2026-09-25-issue-18
-[pf]: architecture-decisions.md#pre-feed-decision-round-the-sector-cut-two-comparison-edges-and-the-golden-master-re-pin-2026-09-30
-[lrh]: architecture-decisions.md#the-second-golden-master-2026-10-15-issue-42-follow-up-c1
-[s19]: architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19
-[t20]: architecture-decisions.md#revision-tie-refused-and-the-membership-valid_to-pin-2026-09-30-issue-20
-[lr]: architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07
-[cv]: architecture-decisions.md#current-decisions-view-2026-10-09
-[w28]: architecture-decisions.md#closed_intervals-takes-a-sessionwindow-only-test-only-aggregation-helpers-removed-2026-10-09-issue-28
-[fu]: architecture-decisions.md#fuats-follow-up-answers-and-16-closed-2026-10-10
-[cx]: architecture-decisions.md#the-context-section-and-block-2026-10-13-issue-37
-[rl]: architecture-decisions.md#the-reference-levels-beside-each-v2-event-2026-10-13-issue-38
-[im]: architecture-decisions.md#the-dated-index-membership-and-the-universe-gate-2026-10-14-issue-40
-[rv]: architecture-decisions.md#report-v3-2026-10-15-issue-41
+[ps]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#presentation-skeleton-2026-09-07
+[dec]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#decimal-v1-decimal-context-and-quantize-policy-2026-09-08
+[utc]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#utc-v1-time-zone-policy-2026-09-08
+[ci]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#minimum-ci-2026-09-08
+[cc]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#claude-code-replaces-codex-2026-09-09
+[en]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#english-design-set-2026-09-09
+[llm]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#llm-watchlist-grade-2026-09-09
+[core]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#core-contracts-schema-migration-runner-and-the-swing-cli-2026-09-10
+[fix]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#synthetic-fixtures-and-file-only-ingestion-2026-09-10
+[fun]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#daily-funnel-and-base_reclaim_v1-2026-09-11
+[r10]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#daily-funnel-review-follow-up-2026-09-11-issue-10
+[s4]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#closed-bar-aggregation-the-reclaim-state-machine-and-original-replay-2026-09-13-issue-4
+[r11]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#review-follow-up-of-1-and-2-2026-09-13-issue-11
+[r12]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#stage-6-and-replay-review-follow-up-2026-09-13-issue-12
+[d5]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#demo-cli-run-persistence-and-reports-2026-09-13-issue-5
+[pl]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#plugin-skills-planning-with-files-ponytail-and-mattpocock-skills-2026-09-14
+[ca]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#context-audit-plugin-guard-hosted-runner-scope-and-six-plugins-disabled-2026-09-14
+[wo]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#work-order-plan-ids-milestones-and-blocked-by-links-2026-09-14
+[a6]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#offline-acceptance-suite-the-stage-6-session-guard-and-the-demo-timing-2026-09-14-issue-6
+[c7]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#session-calendar-nyse-v1-and-packaged-tzdata-2026-09-15-issue-7
+[c13]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#stage-6-completeness-instant-2026-09-15-issue-13
+[b8]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#browser-scenarios-2026-09-16-issue-8
+[ik]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#one-inputkind-vocabulary-2026-09-22-issue-14
+[doc]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#post-mvp-documentation-refresh-2026-09-24
+[sp]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#synced-plugins-disabled-2026-09-25
+[gr]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#git-allow-rules-2026-09-25-issue-18
+[pf]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#pre-feed-decision-round-the-sector-cut-two-comparison-edges-and-the-golden-master-re-pin-2026-09-30
+[lrh]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#the-second-golden-master-2026-10-15-issue-42-follow-up-c1
+[s19]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#stage-1-sector-cut-unknown-2026-09-30-issue-19
+[t20]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#revision-tie-refused-and-the-membership-valid_to-pin-2026-09-30-issue-20
+[lr]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#fuats-setup-leader_reclaim-gates-zero-weight-context-and-stop-reference-levels-2026-10-07
+[w28]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#closed_intervals-takes-a-sessionwindow-only-test-only-aggregation-helpers-removed-2026-10-09-issue-28
+[fu]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#fuats-follow-up-answers-and-16-closed-2026-10-10
+[cx]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#the-context-section-and-block-2026-10-13-issue-37
+[rl]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#the-reference-levels-beside-each-v2-event-2026-10-13-issue-38
+[im]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#the-dated-index-membership-and-the-universe-gate-2026-10-14-issue-40
+[rv]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md#report-v3-2026-10-15-issue-41
+[adr]: https://github.com/onurqnel/swing-trade/blob/docs-archive-2026-10/docs/architecture-decisions.md
