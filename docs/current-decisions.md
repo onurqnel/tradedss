@@ -252,7 +252,7 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   a `SetupInstance`. `d` is the last session closed by `as_of`; the next listed close is the expiry,
   and without one stage 5 is UNKNOWN `next_session_unknown`. The setup's validity bounds apply to
   `as_of`.
-  - `leader_reclaim`: relative return, then id (in code since M3-03), `max_rows` 33 (M3-09).
+  - `leader_reclaim`: relative return, then id (M3-03) and `max_rows` 33 (M3-09), both in code.
 - **Revision selection** ([#3][fun], [#20][t20]). `series.select_bars` takes closed `ok` revisions
   ready by the cutoff, then the greatest `ready_at`, `received_at` and `content_hash`; two revisions
   equal on all three but differing in `interval_end` are refused, naming the key.
@@ -261,19 +261,18 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   the owner approves it. `base_reclaim_v1` stays byte-identical (`definition_hash` `ffaaf7a9…ca61`)
   for the demo and the golden master ([10-07][lr]).
 - **`leader_reclaim`** is the project's main setup ([10-07][lr]); its rules are in [design
-  07](design/07-leader-reclaim.md), whose Gates table names each gate's row. Pending: raw close at
-  least $5, common stock and 250 sessions, the $20M floor at 0, in `setups/leader_reclaim_v1.json`
-  (M3-09); a Nasdaq-100 member (in code since M3-07 as the universe key the file names with M3-09);
-  top 3 per sector and close above EMA50, the EMA as design 07 defines it (in code since M3-01 as
-  the leader section's count form, which the file names with M3-09); the market gate, QQQ above its
-  EMA50 and VIX below 17, once per run on `d` at stage 5, a missing value making every stock UNKNOWN
-  and a known failure winning (in code since M3-02 as the setup's optional market section, which the
-  file names with M3-09); everything else zero-weight context, never filtering or ranking (in code
-  since M3-03 as the `gates` key), computed in code where a definition exists and never frozen (in
-  code since M3-04 as the optional context section, [10-13][cx], and beside each event since M3-05,
-  [10-13][rl]). The 30-minute reclaim, the base-low invalidation and the split and next-session
-  checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the trader
-  ([10-10][fu]). **Open:** Brent stays context until a series is defined; design 07 lists the rest.
+  07](design/07-leader-reclaim.md), whose Gates table names each gate's row, and since M3-09
+  `setups/leader_reclaim_v1.json` holds them: raw close at least $5, common stock and 250 sessions,
+  the $20M floor at 0; a Nasdaq-100 member (the universe key, M3-07); top 3 per sector and close
+  above EMA50, the EMA as design 07 defines it (the leader section's count form, M3-01); the market
+  gate, QQQ above its EMA50 and VIX below 17, once per run on `d` at stage 5, a missing value making
+  every stock UNKNOWN and a known failure winning (the optional market section, M3-02); everything
+  else zero-weight context, never filtering or ranking (the `gates` key, M3-03), computed in code
+  where a definition exists and never frozen (in code: the optional context section since M3-04,
+  [10-13][cx], and beside each event since M3-05, [10-13][rl]). The 30-minute reclaim, the base-low
+  invalidation and the split and next-session checks stay as in v1; the market cap needs no gate,
+  and "2 kez" is left to the trader ([10-10][fu]). **Open:** Brent stays context until a series is
+  defined; design 07 lists the rest.
 
 ## Stage 6, sessions and calendar
 
