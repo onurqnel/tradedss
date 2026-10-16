@@ -75,7 +75,8 @@ The files to read per area are in the
 | M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | closed | – |
 | M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | closed | – |
 | M2-19 | [#43](https://github.com/onurqnel/swing-trade/issues/43) docs cleanup | closed | – |
-| M4-01 | [#44](https://github.com/onurqnel/swing-trade/issues/44) Alpaca evening-scan data | open | #43 |
+| M4-02 | [#46](https://github.com/onurqnel/swing-trade/issues/46) the dataset writer | open | – |
+| M4-01 | [#44](https://github.com/onurqnel/swing-trade/issues/44) Alpaca evening-scan data | open | #43, #46 |
 | M5-01 | [#45](https://github.com/onurqnel/swing-trade/issues/45) Tailwind and shadcn/ui in `web/` | open | #43 |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
