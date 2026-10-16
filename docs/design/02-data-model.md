@@ -121,10 +121,10 @@ The owner's fetch (#44) reads Alpaca's SIP daily bars (`raw`, `split`,
 `split,dividend`), splits and dividends, and Cboe's `VIX_History.csv`. A bar's
 New York midnight `t` maps to its nyse-v1 session's UTC bounds, fetched once
 final (20:15 ET); a row is received and ready when its response was read, under
-the feed `owner-evening-v1` (URLs in the response list). Prices keep the
-provider's decimals, beyond eight rounded half-even; VIX rows carry three equal
-bases and volume 0. An action is known at receipt, announced by the
-earlier of its ex-date and the fetch date, in USD when unnamed. Missing data
+the feed `owner-evening-v1`. Prices keep the provider's decimals, beyond eight
+rounded half-even; VIX rows carry three equal bases and volume 0. An action is
+known at receipt, announced by the earlier of its ex-date and the fetch date, in
+USD when unnamed; a split's two rates become their exact ratio. Missing data
 stays absent.
 
 ## Clarifications added in the English edition
