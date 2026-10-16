@@ -99,8 +99,8 @@ hold docstrings only. `api/` is still the presentation skeleton: its only route 
   post-MVP grade per watchlist row, stored as proposal data and shown beside the deterministic rank,
   never a ranking input.
 - Licensing ([Open decisions](design/06-mvp-scope.md#open-decisions)): the owner's reading of
-  2026-10-16 is the single-user default there, Cboe's terms unread. The pilot's provider is Alpaca
-  (2026-10-16, #44: the owner's choice of 2026-10-15), design 05 "Market-data provider".
+  2026-10-16 is the default there, Fuat shown the results at the owner's risk (#52); Cboe's terms
+  unread. The provider is Alpaca (2026-10-16, #44: the owner's choice of 2026-10-15), design 05.
 - Nothing from the removed `.codex/` directory is carried forward ([2026-09-09][cc]).
 
 Working boundary (root `CLAUDE.md`, "Architecture and scope": no live market or LLM calls):

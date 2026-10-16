@@ -58,6 +58,8 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
+| M5-02 | [#52](https://github.com/onurqnel/swing-trade/issues/52) the evening results in the web app, in Turkish | open | – |
+| M4-03 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on a rented server | open | – |
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-23 | [#49](https://github.com/onurqnel/swing-trade/issues/49) typed writers for the artifact sets | open | – |
 
@@ -70,8 +72,9 @@ M2-21 to M2-23 last (M2-20 stays with the follow-up the #43 entry names); on
 2026-10-16 the owner had M5-01 worked beside M4-02, so it closed first, M2-21
 worked ahead of M4-01 while M4-01 waited on M4-02, and M2-22 worked beside
 M4-01 in its own worktree, landing after it; the owner then placed M6-01 before
-M2-23, so the edge measurement comes before the last refactor. Closed rows keep
-one line, in order:
+M2-23, so the edge measurement comes before the last refactor, and later that
+day M5-02 and M4-03 before M6-01: the views first, then the unattended evening
+scan whose runs the measurement needs. Closed rows keep one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
 M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
 M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
@@ -192,9 +195,11 @@ platform access"). Nothing in this file authorises automation beyond the
   allow personal, non-commercial use without redistribution and do not address
   storage or calculation; Cboe's terms are unread. Default (the owner's reading,
   2026-10-16, #44): a single-user pilot that downloads, stores and calculates on
-  one machine for personal, non-commercial use and shares nothing; no team
-  rollout or display to others before written terms covering non-display
-  calculation, archive and sharing rights.
+  one machine for personal, non-commercial use. It shares nothing but the
+  results shown to Fuat for personal, non-commercial use, a risk the owner
+  accepted on 2026-10-16 (#52); no team rollout, redistribution or other
+  display before written terms covering non-display calculation, archive and
+  sharing rights.
 - **Decision needed** — social-content processing and retention rights.
   Default: original notes and directly permitted material; link/metadata-only
   use where permission is unclear. X text is not sent to a model until the
