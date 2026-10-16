@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from typing import Final, final
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -295,7 +296,7 @@ def corporate_action_rows(
                 except BarFileError as error:
                     raise FetchError(f"{what}: {error}") from error
                 if action_type is CorporateActionType.SPLIT:
-                    ratio = f"{_whole(item, 'new_rate', what)}:{_whole(item, 'old_rate', what)}"
+                    ratio = _ratio(item, what)
                     amount = ""
                 else:
                     ratio, amount = "", format(_number(_field(item, "rate", what), what), "f")
@@ -415,9 +416,16 @@ def _count(value: object, what: str) -> int:
     return value
 
 
-def _whole(item: object, name: str, what: str) -> int:
-    """A split rate, a double in Alpaca's schema, as the positive whole number the ratio needs."""
-    value = _number(_field(item, name, what), what)
-    if value <= 0 or value != value.to_integral_value():
-        raise FetchError(f"{what}: the {name} {value} is not a positive whole number")
-    return int(value)
+def _ratio(item: object, what: str) -> str:
+    """A split's `new_rate` and `old_rate`, doubles in Alpaca's schema, as their exact ratio in
+    lowest terms: 3.0 and 1.0 are `3:1`, 1.96875 and 2 are `63:64` (owner decision of 2026-10-16,
+    after a consolidation stopped the first real fetch). A rate is read as every number is, so
+    one beyond eight decimals is rounded first."""
+    rates: list[Fraction] = []
+    for name in ("new_rate", "old_rate"):
+        value = _number(_field(item, name, what), what)
+        if value <= 0:
+            raise FetchError(f"{what}: the {name} {value} is not a positive number")
+        rates.append(Fraction(value))
+    ratio = rates[0] / rates[1]
+    return f"{ratio.numerator}:{ratio.denominator}"
