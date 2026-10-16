@@ -145,6 +145,62 @@ The dataset, its parameters, traps and expected examples are described in
 described in [`fixtures/leader_reclaim/README.md`](../fixtures/leader_reclaim/README.md),
 and its generator is `scripts/generate_leader_reclaim_fixtures.py`.
 
+## Fetching real data
+
+`scripts/fetch_alpaca.py` (#44) writes the evening scan's real data as a dataset
+that `swing demo` loads unchanged: Alpaca's SIP daily bars on the three price
+bases, its splits and cash dividends, and Cboe's VIX file. Only the owner runs
+it. An agent writes and tests it offline, and the project settings deny it the
+command.
+
+The input directory holds the owner's files:
+
+- `instruments.csv`, `identifier_history.csv`, `sector_membership.csv` and
+  `index_membership.csv` in the fixture grammar, as under
+  `fixtures/leader_reclaim/instruments/`. Each instrument but the volatility one
+  needs exactly one symbol valid and known at the fetch.
+- One `note.md` and its prepared `claim.json`, as under
+  `fixtures/leader_reclaim/text/`. The note's revision and the claim's run take
+  their instants from the claim's `published_at` and `received_at`, so a new
+  note needs a new `source_revision_id` and `extraction_run_id`, neither a
+  fixture's (`note-0001-r1`, `lr-note-0001-r1`, `xr-fixture-0001`, `xr-lr-0001`).
+- `config.json`, whose ids are instruments of `instruments.csv`:
+  `{"sectors": {"<sector>": "<proxy id>"}, "benchmark": "<id>", "index": "<QQQ's id>", "volatility": "<VIX's id>", "language": "en"}`.
+
+Run it in a shell that never starts Claude Code, with the key pair of the
+paper-only account set for that one command, so neither value enters the
+shell history, an exported variable or `.env`:
+
+```sh
+read -rs APCA_API_KEY_ID; read -rs APCA_API_SECRET_KEY   # typed, never echoed
+APCA_API_KEY_ID=$APCA_API_KEY_ID APCA_API_SECRET_KEY=$APCA_API_SECRET_KEY \
+  uv run --frozen --offline python scripts/fetch_alpaca.py <input dir>
+unset APCA_API_KEY_ID APCA_API_SECRET_KEY
+```
+
+The earliest useful run is 20:15 New York time: a session's daily bar is
+final after the 20:00 extended close plus the free plan's 15-minute delay, and
+an earlier run ends at the previous session. Cboe's file may gain that day's
+VIX row later, and without it the market gate is UNKNOWN for every stock.
+
+The fetch writes `.local/alpaca/<fetch instant>/`, a new `dataset_version` of
+dataset `owner-evening` per run, under feed `owner-evening-v1`. Every response
+is archived under `$SWING_RAW_DIR` (else `.local/raw`) and listed in the
+dataset's `responses.csv` with its URL, sha256, `X-Request-ID` and receipt. It
+prints the directory, `d`, the suggested cutoff, each absent instrument, the
+absent sessions per basis and the next command:
+
+```sh
+uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json \
+  --manifest .local/alpaca/<fetch instant>/manifest.json
+```
+
+Without minute data every watchlist row stays UNKNOWN `interval_pending` at
+stage 6. A missing variable exits 2. Any other failure exits 1, names it and
+writes no dataset: a refused key or subscription (Alpaca's 403), a redirect, a
+malformed response, an empty corporate-action window. The conversions are
+design 02's [provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe).
+
 ## The demo, replay and verify
 
 With the database up and migrated (`make db-upgrade`), the walkthrough is:

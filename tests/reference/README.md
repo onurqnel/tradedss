@@ -35,7 +35,8 @@ prove](../../docs/development.md#what-a-passing-run-does-not-prove)" and
 | `test_raw_archive.py` | The content-addressed store and its `sha256sum` values. |
 | `test_bar_csv_grammar.py` | The `fixture-csv-v1` grammar, reordered columns, every rejection, the core contracts' reference bar hash; an index-membership row read by header and the file's six rejections (#40). |
 | `test_dataset_writer.py` | The dataset writer (#46): bar-row text, derived manifest fields, the write-time check and placement; expected values by hand. |
-| `test_text_fixture.py` | The shipped note and claim, every out-of-schema or unverifiable payload, the import scan of the ingestion path; the claim schema. |
+| `test_alpaca_fetch.py` | The owner-run fetch (#44) through a fake transport under the production opener, on hand-written Alpaca and Cboe responses for synthetic symbols: pages joined, New York midnight to the nyse-v1 session, no bar before its 20:15 ET, eight decimals half-even, the corporate-action rules, the host allowlist, a redirect, a 403 and a missing key writing nothing, no key byte in any output; (`postgres`) two fetches loaded and `swing demo` with `leader_reclaim_v1`. |
+| `test_text_fixture.py` | The shipped note and claim, every out-of-schema or unverifiable payload, the import scan of every ingestion module (only `alpaca.py` imports a network module, #44); the claim schema. |
 | `test_demo_fixture_manifest.py` | The demo manifest against its schema and the core contract: file hashes, the session window, row counts, price bases, minute/daily consistency, universe thresholds, the two traps. |
 | `test_demo_fixture_generator.py` | Drift: the checked-in `fixtures/demo/` is the generator's output. |
 | `test_fixture_reference_examples.py` | Hand closed-form values for the daily funnel and stage 6, by plain `Decimal` arithmetic over the fixture rows, never by the engine. |

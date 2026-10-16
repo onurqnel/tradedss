@@ -83,10 +83,10 @@ flowchart TD
 ```
 
 The demo path (`swing demo`) is fixtures → raw archive → calculation →
-PostgreSQL → static HTML/JSON report. No module calls a provider or a model;
-the text slice is a prepared fixture payload recorded with
-`extractor_type=fixture` on its extraction run, not an LLM run
-([04-source-ingestion.md](04-source-ingestion.md)).
+PostgreSQL → static HTML/JSON report. Only the owner-run fetch calls a
+provider and no module calls a model; the text slice is a prepared fixture
+payload recorded with `extractor_type=fixture` on its extraction run, not an
+LLM run ([04-source-ingestion.md](04-source-ingestion.md)).
 Three edges carry information found nowhere else: validation forks into a
 dated source context (kept as a source note beside the computed result) and
 human review (a rule proposal), the versioned setup definition feeds back into
@@ -99,7 +99,7 @@ one-to-one onto the ADR
 
 | Component | Responsibility (target) | Code home and boundary |
 |---|---|---|
-| Collector | API access, pagination, retry, recording raw responses, backfilling missing ranges. | `src/swing/ingestion/` ([directory mapping](../current-decisions.md#directory-mapping)) loads local files only (`swing ingest`; raw archive `swing.infrastructure.archive`), and the reference suite pins its current modules network-free. A licensed adapter is a plain module in that package and runs as its own process ([Processes and permissions](#processes-and-permissions)). **Decision needed:** which module holds the provider client, which process identity runs it, and how its responses reach `ingest_dataset` (archived bytes plus a dataset manifest, or another path). It needs 02 "Point-in-time rules", "Price bases" and "Provider notes", 03 "Sessions and bars" (one minute-data contract) and 05 "Market-data provider"; data-quality checks: the quality status of `bar_revision` (02) and the counters of 05 "Observability (post-MVP)". Building it takes live feeds (and any provider SDK) off the ADR [Deferred](../current-decisions.md#deferred) list and is subject to the licence **Decision needed** in 06 "Open decisions". |
+| Collector | API access, pagination, retry, recording raw responses, backfilling missing ranges. | `src/swing/ingestion/alpaca.py` (#44), the one ingestion module with a network client, run only by the owner's `scripts/fetch_alpaca.py` under the owner's account, the key pair set for that one command and no agent session running meanwhile (a separate Unix user is the stricter option). Its responses reach `ingest_dataset` as archived bytes (`swing.infrastructure.archive`) plus a dataset directory from `write_dataset`; `swing ingest` loads local files only. It needs 02 "Point-in-time rules", "Price bases" and "Provider notes", 03 "Sessions and bars" and 05 "Market-data provider"; data-quality checks: the quality status of `bar_revision` (02) and the counters of 05 "Observability (post-MVP)". Live feeds and provider SDKs stay [Deferred](../current-decisions.md#deferred), and the licence **Decision needed** in 06 "Open decisions" holds. |
 | Normalisation and calculation | Calendar, price adjustments, bar production, indicators, ranking and state transitions in one pure calculation package that needs no network access. | `src/swing/calculation/` ([directory mapping](../current-decisions.md#directory-mapping)). The split-adjusted and total-return series are read as delivered; `corporate_action_status` in `funnel.py` checks every split known at `as_of` against the split-adjusted series. |
 | Text extractor | Education/signal split, horizon, symbol candidates and evidence-linked claims (fields in [02-data-model.md](02-data-model.md)) and, post-MVP, the watchlist grade (ADR 2026-09-09). Has no access to SQL, shell, broker or data-provider tools. | No module calls a model; calling one takes "LLM calls" off the ADR [Deferred](../current-decisions.md#deferred) list. `swing.ingestion.text.validate_claim_payload` checks a prepared claim payload against `schemas/extraction.schema.json` and returns `LLMExtractedRawData`; `extraction_run.extractor_type` admits `fixture` and `llm`. **Decision needed:** the module that holds the extractor; the directory mapping names text collection only (`src/swing/ingestion/`). It runs as its own process with its own identity ([Processes and permissions](#processes-and-permissions)). |
 | Rule review workflow | A human evaluates the LLM proposal and turns it into a versioned setup (`setup_version`). This is the only path from an extracted claim to a setup definition. | The human-review queue is on the ADR [Deferred](../current-decisions.md#deferred) list. A setup is a versioned file under `setups/` carrying the approval metadata [setups/README.md](../../setups/README.md) requires. |

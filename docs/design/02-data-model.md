@@ -111,20 +111,21 @@ original replay refuses any other mode (`src/swing/replay/`).
   and never dividend-back-adjusted.
 - Relative returns use total-return series on the same basis.
 - Dollar volume is raw price × raw volume; never adjusted price × raw volume.
-- Massive's `adjusted` parameter means split adjustment only; it does not
-  produce a total-return series
-  ([Custom Bars](https://massive.com/docs/rest/stocks/aggregates/custom-bars),
-  accessed 2026-09-07; no module calls a provider). This is why the calculation
-  keeps the split-adjusted and total-return bases distinct and why a fixture built
-  from adjusted bars must not be labelled total-return. `price_basis` names
-  which basis a bar carries.
+- Split adjustment alone is not total return: split-adjusted bars are never
+  labelled `total_return`, except (2026-10-16, #44) Alpaca's `split,dividend`
+  series, pending the owner's check of a dividend factor.
 
-## Provider notes (Massive; not called by any module)
+## Provider notes (Alpaca and Cboe)
 
-Massive's `date` and `active` fields help build a historical universe;
-coverage and revision guarantees must be tested separately
-([All Tickers](https://massive.com/docs/rest/stocks/tickers/all-tickers),
-accessed 2026-09-07).
+The owner's fetch (#44) reads Alpaca's SIP daily bars (`raw`, `split`,
+`split,dividend`), splits and dividends, and Cboe's `VIX_History.csv`. A bar's
+New York midnight `t` maps to its nyse-v1 session's UTC bounds, fetched once
+final (20:15 ET); a row is received and ready when its response was read, under
+the feed `owner-evening-v1` (URLs in the response list). Prices keep the
+provider's decimals, beyond eight rounded half-even; VIX rows carry three equal
+bases and volume 0. An action is known at receipt, announced by the
+earlier of its ex-date and the fetch date, in USD when unnamed. Missing data
+stays absent.
 
 ## Clarifications added in the English edition
 
@@ -159,5 +160,3 @@ accessed 2026-09-07).
   named as the target of symbol resolution.
 - The half-open membership validity and the refused revision tie are the
   2026-09-30 pre-feed decisions, implemented by #20.
-- The Massive `date`/`active` note moved under a provider heading; the
-  `adjusted` caveat stays with the price-basis rules it justifies.

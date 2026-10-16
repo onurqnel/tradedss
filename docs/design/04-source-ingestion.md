@@ -73,7 +73,8 @@ Steps 1, 2 and 5 have partial code; steps 3, 4 and 6 have none.
 - Computing price or volume from a chart image is not supported in v1.
 - Where this holds: the ingestion path (`swing.ingestion.text`;
   `test_text_fixture.py`: a note with shell or tool instructions or URLs stays
-  literal data, and no ingestion module imports a network or model client);
+  literal data; no ingestion module imports a model client, and only the
+  owner-run `ingestion/alpaca.py` a network client);
   the report (`swing.reporting.render` escapes every text server-side and
   renders source notes apart from computed reasons; the script-bearing note
   test in `test_reporting.py`); the runtime (`test_cli_demo.py`: the demo page

@@ -27,7 +27,7 @@ acting on it.
 | Database | PostgreSQL, with time partitioning on the large bar tables (not built at fixture scale). Relations, revisions and run provenance in one database; raw objects on disk, referenced by hash. | A separate time-series/analytics database, if measured query and storage limits require it. |
 | Historical files | Design recommendation: compressed raw responses + Parquet, DuckDB for research; the run manifest carries the file hashes ([02](02-data-model.md)). The MVP starts with the local raw-file archive (`SWING_RAW_DIR`) plus PostgreSQL and defers the recommendation. | PostgreSQL only, enough for the fixture slice; Parquet, DuckDB and object storage wait for real data volume (ADR). |
 | Job execution | Python worker + PostgreSQL job table + systemd timer; lock lease, retry and idempotency implemented explicitly, not through a framework. Signal events carry idempotency keys; the leased lock and the worker are deferred (ADR). | Celery/Redis, only if independent queue load or worker management genuinely requires it. |
-| Market-data provider | Massive as the single adapter for the full-market feed and reference data; delayed data for the MVP, real-time for the live pilot under a suitable licence. No provider is called: `src/swing/ingestion/market_data.py` is a file-only boundary. | Alpaca for a personal application; Databento is evaluated if the historical/point-in-time requirement is not met. On any switch the same data contract and cross-validation are mandatory. |
+| Market-data provider | Alpaca for the personal pilot (#44): the owner-run evening fetch takes SIP daily bars, splits and dividends from its historical API on the free plan and VIX from Cboe's daily file; `swing ingest` stays a file-only boundary. Real-time data for the live pilot waits for its own issue and a suitable licence. | Databento if the historical/point-in-time requirement is not met; Massive, the design's first choice, for one full-market feed with reference data. On any switch the same data contract and cross-validation are mandatory. |
 | Hosting | **Assumption:** before the live pilot, a 24/7 VPS with Docker Compose; first server a 2-vCPU/4-GB environment. `compose.yaml` runs only the database; the ≤ 10 s demo target was met under emulation only and is unverified on a real 2-vCPU/4-GB VM (ADR). | Managed container and PostgreSQL, if backup and maintenance load slows the developer. |
 | Users | **Assumption:** a private team of 2–5 people; single user first. Multi-user access is deferred (ADR). | A public product is a separate product and licensing project, not a small adjustment of this architecture. |
 | Data budget | **Assumption:** $200–500/month for a personal pilot. The same budget is not assumed for shared real-time team use. | Team use only after written pricing and usage rights; open decisions are in [06](06-mvp-scope.md). |
@@ -42,12 +42,15 @@ acting on it.
   skips locked rows, which breaks point-in-time correctness.
   [PostgreSQL SELECT](https://www.postgresql.org/docs/17/sql-select.html),
   accessed 2026-09-07.
-- Alpaca's free stock data covers IEX only; it is not equivalent for indicators
-  built on total market volume, such as the raw dollar-volume and volume-ratio
-  rules of [03](03-funnel-and-reclaim.md). The individual Algo Trader Plus tier
-  is $99/month and cannot be assumed to be a team licence.
+- Alpaca's free real-time stock data covers IEX only; it is not equivalent for
+  indicators built on total market volume, such as the raw dollar-volume and
+  volume-ratio rules of [03](03-funnel-and-reclaim.md). Its SIP history at least
+  15 minutes old is what the evening fetch reads (#44); whether a paper-only
+  account receives it is **Unverified** until the owner's first fetch. The
+  individual Algo Trader Plus tier is $99/month and cannot be assumed to be a
+  team licence.
   [Alpaca Market Data](https://docs.alpaca.markets/us/docs/about-market-data-api),
-  accessed 2026-09-07.
+  accessed 2026-09-07 and 2026-10-15.
 - Vercel is not chosen for the worker. Functions is an execution model with
   time limits; for a continuous data process plus replay a VPS needs fewer
   moving parts.
@@ -95,8 +98,9 @@ detector.
 
 ### Observability (post-MVP)
 
-Observability is stood up with the first real data integration; only the
-per-stage counts exist:
+Observability is stood up with real data. Since the evening fetch (#44) each
+fetch reports its absent symbols and sessions per basis and stops on any
+provider error; the rest waits for live data, beside the per-stage counts:
 
 - Live bar age, close-to-evaluation latency and notification latency; initial
   target p95 ≤ 120 s. This is the live-pipeline target, distinct from the

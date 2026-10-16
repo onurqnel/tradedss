@@ -61,8 +61,9 @@ with what it waits on.
 
 Every module under `src/swing/` outside `api/` holds working code; the package `__init__.py` files
 hold docstrings only. `api/` is still the presentation skeleton: its only route is `/api/health`
-([HTTP API](#http-api)). The demo runs on synthetic fixture data only; the ingestion path loads
-local files only, and no module calls a provider or a model.
+([HTTP API](#http-api)). `swing ingest` loads local files only, and no module calls a model; only
+`ingestion/alpaca.py`, run by the owner's `scripts/fetch_alpaca.py`, calls a provider (2026-10-16,
+#44: the evening scan on real data; its rules: design 02 "Provider notes").
 
 ## Deferred
 
@@ -73,8 +74,8 @@ local files only, and no module calls a provider or a model.
   ([Plugin skills][pl]).
 - Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS deployment, queue workers,
   notifications, multi-user access and provider SDKs. Items that left this list are named in the
-  dated ADR sections ("Scope leaving Deferred"), since #43 in a dated line here. Broker orders are
-  outside the product scope.
+  dated ADR sections ("Scope leaving Deferred"), since #43 in a dated line here: the owner-run
+  historical fetch (2026-10-16, #44). Broker orders are outside the product scope.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for
   bars and memberships (decision 8 of [#5][d5]): the stored canonical document holds the universe
   evaluations, the raw archive pinned by the run configuration holds the corporate actions, and the
@@ -83,10 +84,9 @@ local files only, and no module calls a provider or a model.
   scripts exist for it to run. The `/work-issue` skill added on 2026-09-09 is a working protocol for
   one issue, not a review tool; the `CLAUDE.md` files carry the concrete rules.
 - Observability and cost guards: live bar age, close-to-evaluation and notification latency, the
-  data-quality and ingestion-quality counters, the budget warning and controlled stop, and
-  retention-job latency. Their targets and rules are in design 05
-  [Observability (post-MVP)](design/05-technology-and-risks.md#observability-post-mvp). They start
-  with the first real data integration.
+  ingestion-quality counters, corrected bars, queue wait, the budget warning and controlled stop,
+  retention-job latency ([05](design/05-technology-and-risks.md#observability-post-mvp)). A fetch
+  counts absent symbols and sessions and stops on a provider error (2026-10-16, #44: real data).
 - Off-host backup and restore drills against the recovery objectives of design 05 [Measurement, gap
   risk and recovery
   (post-MVP)](design/05-technology-and-risks.md#measurement-gap-risk-and-recovery-post-mvp); leased
@@ -98,10 +98,9 @@ local files only, and no module calls a provider or a model.
 - The LLM watchlist grade column ([Untrusted text and claims](#untrusted-text-and-claims)): a
   post-MVP grade per watchlist row, stored as proposal data and shown beside the deterministic rank,
   never a ranking input.
-- Licensing and provider choices: the licence and budget decision under
-  [Open decisions](design/06-mvp-scope.md#open-decisions); the provider choice in the "Market-data
-  provider" row of
-  [`design/05-technology-and-risks.md`](design/05-technology-and-risks.md#technology-choices).
+- Licensing ([Open decisions](design/06-mvp-scope.md#open-decisions)): the owner's reading of
+  Alpaca's and Cboe's terms is pending. The personal pilot's provider is Alpaca (2026-10-16, #44:
+  the owner's choice of 2026-10-15), design 05 "Market-data provider".
 - Nothing from the removed `.codex/` directory is carried forward ([2026-09-09][cc]).
 
 Working boundary (root `CLAUDE.md`, "Architecture and scope": no live market or LLM calls):
@@ -446,10 +445,11 @@ CLI's installs included (2026-10-16, #45: a compromised release is usually caugh
   `gh` queries allowed; `.env` files, secrets and keys, the claude.ai connectors and the MCP tools
   of synced plugins and of Gmail, Google and GitHub plugin servers denied; unused plugins disabled
   ([09-25][sp]). `git diff`, `log` and `show` have no allow rule and their `--output` forms are
-  denied; `scripts/check_scaffold.py` fails on a wildcard allow rule for them or a missing
+  denied, as is any command naming the fetch script (2026-10-16, #44: defence in depth beside a key
+  no agent holds); `scripts/check_scaffold.py` fails on a wildcard allow rule for them or a missing
   `--output` deny. `.env` stays unread only because Claude Code applies `Read(.env)` denies to git's
-  path arguments, which the #18 probe re-checks; a new file's whitespace check is
-  `git diff --no-index --check /dev/null <file>` ([#18][gr]).
+  path arguments, which the #18 probe re-checks; a new file's whitespace check is `git diff
+  --no-index --check /dev/null <file>` ([#18][gr]).
 - `/work-issue` is the only project skill: user-triggered, with two read-only review subagents and
   no hooks. There is no database, market-data or GitHub MCP server; `gh` is used directly.
 

@@ -80,9 +80,8 @@ represent S&P 500 sectors and are not a one-to-one map of the whole
 NYSE/NASDAQ universe; the breadth ratio computed from the project's own dated
 sector mapping partly offsets this limitation. Source:
 [State Street sector funds](https://www.ssga.com/us/en/intermediary/capabilities/equities/sector-investing/select-sector-etfs),
-accessed 2026-09-07. No module calls a provider: the demo fixtures exercise
-stage 1 with two synthetic sector proxies and one benchmark, so the cap of
-three is never reached.
+accessed 2026-09-07. The demo fixtures exercise stage 1 with two synthetic
+sector proxies and one benchmark, so the cap of three is never reached.
 
 Do not make 13F data a mandatory gate for stage 4. Filings may arrive up to 45
 days after quarter end, and visible ownership does not show today's buying
