@@ -76,7 +76,7 @@ REFERENCE_FILES: Final = {
     "index_membership.csv": InputKind.INDEX_MEMBERSHIP_FILE,
 }
 # Alpaca's `adjustment` per price basis; `split,dividend` is total return by the owner's decision
-# of 2026-10-16 (#44, open point 2), pending the owner's hand check of one dividend factor
+# of 2026-10-16 (#44, open point 2), matched by the owner's hand check of 332 dividend factors
 ADJUSTMENTS: Final = {
     PriceBasis.RAW: "raw",
     PriceBasis.SPLIT_ADJUSTED: "split",

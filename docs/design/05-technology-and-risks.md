@@ -45,8 +45,8 @@ acting on it.
 - Alpaca's free real-time stock data covers IEX only; it is not equivalent for
   indicators built on total market volume, such as the raw dollar-volume and
   volume-ratio rules of [03](03-funnel-and-reclaim.md). Its SIP history at least
-  15 minutes old is what the evening fetch reads (#44); whether a paper-only
-  account receives it is **Unverified** until the owner's first fetch. The
+  15 minutes old is what the evening fetch reads (#44); a paper-only account
+  received it in the owner's first fetch (2026-10-16). The
   individual Algo Trader Plus tier is $99/month and cannot be assumed to be a
   team licence.
   [Alpaca Market Data](https://docs.alpaca.markets/us/docs/about-market-data-api),

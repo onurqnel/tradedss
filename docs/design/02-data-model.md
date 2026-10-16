@@ -113,7 +113,7 @@ original replay refuses any other mode (`src/swing/replay/`).
 - Dollar volume is raw price × raw volume; never adjusted price × raw volume.
 - Split adjustment alone is not total return: split-adjusted bars are never
   labelled `total_return`, except (2026-10-16, #44) Alpaca's `split,dividend`
-  series, pending the owner's check of a dividend factor.
+  series, matched by the owner's check of 332 dividends.
 
 ## Provider notes (Alpaca and Cboe)
 

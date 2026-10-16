@@ -58,7 +58,6 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M4-01 | [#44](https://github.com/onurqnel/swing-trade/issues/44) Alpaca evening-scan data | open | #43, #46 |
 | M2-23 | [#49](https://github.com/onurqnel/swing-trade/issues/49) typed writers for the artifact sets | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
@@ -75,7 +74,7 @@ M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
 M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
 M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
 M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43, M5-01 #45, M4-02 #46,
-M2-21 #47, M2-22 #48 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
+M2-21 #47, M2-22 #48, M4-01 #44 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
 
@@ -184,10 +183,14 @@ platform access"). Nothing in this file authorises automation beyond the
   individual contract limits developing the application for other users and
   commercial use, and the standard display / non-display distinction requires
   this calculation use to be clarified in writing. Being able to buy an API
-  plan does not prove the planned usage rights are held.
-  [Market-data terms](https://massive.com/terms/market_data_terms.pdf),
-  accessed 2026-09-07. Default: a single-user pilot; no team rollout before
-  written terms covering non-display calculation, archive and sharing rights.
+  plan does not prove the planned usage rights are held. Alpaca's
+  [terms](https://files.alpaca.markets/disclosures/library/TermsAndConditions.pdf)
+  allow personal, non-commercial use without redistribution and do not address
+  storage or calculation; Cboe's terms are unread. Default (the owner's reading,
+  2026-10-16, #44): a single-user pilot that downloads, stores and calculates on
+  one machine for personal, non-commercial use and shares nothing; no team
+  rollout or display to others before written terms covering non-display
+  calculation, archive and sharing rights.
 - **Decision needed** — social-content processing and retention rights.
   Default: original notes and directly permitted material; link/metadata-only
   use where permission is unclear. X text is not sent to a model until the

@@ -217,7 +217,7 @@ for now, so the readings under "Clarifications" stand.
    strength over which period, against the sector ETF or QQQ; "düşüşlerde"
    (F5): own pullbacks or market declines, closes or lows, one session or more.
 6. Sectors and themes (F9): the period, the count, the benchmark (QQQ or SPY)
-   and which ETFs.
+   and which ETFs. Owner (2026-10-16): the 11 Select Sector SPDR funds, SPY.
 7. L-MACRO (F2, F11): the Brent quote and its edge; numbers for "dengeli"
    yields; which VIX value (`d`'s close, `d − 1`'s or the live value); are
    exactly 5.00 and 17.00 a pass or a fail?
