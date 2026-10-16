@@ -61,6 +61,7 @@ The files to read per area are in the
 | M5-02 | [#52](https://github.com/onurqnel/swing-trade/issues/52) the evening results in the web app, in Turkish | open | – |
 | M4-03 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on a rented server | open | – |
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
+| M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
 "M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI", `M6`
@@ -75,8 +76,8 @@ M2-23, so the edge measurement comes before the last refactor, and later that
 day M5-02 and M4-03 before M6-01: the views first, then the unattended evening
 scan whose runs the measurement needs. M2-23 was nevertheless worked first, in
 its own worktree beside M4-01's close, on the owner's choice while M6-01's open
-points waited, and closed on 2026-10-16; M5-02 is the next open row. Closed rows
-keep one line, in order:
+points waited, and closed on 2026-10-16, filing M2-24 (#48's deferred finality
+helper) last; M5-02 is the next open row. Closed rows keep one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
 M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
 M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
