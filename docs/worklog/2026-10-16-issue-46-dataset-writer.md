@@ -37,4 +37,4 @@
   shared generator blocks, writer types beside the reader's, positional `Cutoff`, `instant_text`
   (older, or the issue's interface and names); review 2's simplifications and docstring precision
   (the owner's choice); a nested claim's raw `RecursionError` (pre-existing; its own issue).
-- **Not chosen** (part C): C1, C2, C5–C7; the prototype worktrees stay (C8); C4's note for #44 follows.
+- **Not chosen** (part C): C1, C2, C5–C7; the prototype worktrees stay (C8); C4's #44 note follows.
