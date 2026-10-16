@@ -31,10 +31,10 @@
 | `make check`; `make LOAD_ENV=: test` | 0; 0 | `All checks passed!`, `129 files already formatted`, mypy 92 files; `1180 passed, 113 skipped` |
 | `SWING_REQUIRE_DATABASE=1 make -C <main> UV=<script: uv in this worktree> test` | 0 | `1293 passed`; `.env` stays in the main recipe |
 | `uv lock --check --offline`; `git diff --check`; `--no-index --check` on this entry | 0; 0; 1 | `Resolved 34 packages`; no output; no output |
+| commits ec3954c, ed316e3 on cf8a1c7 (fast-forwarded in review); `git push origin issue-47:main`; CI run 38928270260 (`gh run watch --exit-status`); `gh issue close 47` (comment 6219509204); the M2-21 row to the closed list | 0, 0; 0; 0; 0; 0 | pushed `cf8a1c7..ed316e3`; CI success (`make check`, `1180 passed, 113 skipped`); CLOSED COMPLETED 16:04Z, #48's `blocked_by` reads `47 closed`; 06 at 234 lines, 12,966 characters |
 
 ## Not done
 
-- **Not taken** (owner's choice): `AttachedRun.result_hash` for the `assert` (C2), one source of
-  forbidden names (C3), the fresh-interpreter test's `stderr` clause and placement, notes on #48/#49
-  (C4), the worktrees (C5). **`make web-build`, `web-test`, `compose-check`**: no such file.
-- No `ponytail:` marker added. **Commit, push, the M2-21 row, the issue**: on the owner's ask.
+- **Not taken** (owner): `AttachedRun.result_hash` for the `assert` (C2), one source of forbidden
+  names (C3), the fresh-interpreter test's `stderr` clause and placement, #48/#49 notes (C4), the
+  worktrees (C5); `web-build`, `web-test`, `compose-check`: no such file; no `ponytail:` marker.
