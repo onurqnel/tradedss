@@ -207,6 +207,15 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 - **Errors** ([#11][r11]). Manifest, schema and infrastructure failures are an `IngestionError`
   naming the input; only a file's own faults become its `rejected` attempt.
 - **One feed per run** ([#10][r10]): a bar of another feed is never a revision of the same bar.
+- **Dataset writer** (2026-10-16, #46: M4-01 adds a third producer of one layout, and the
+  generator's writers cut or invented receipt times). `swing.ingestion.dataset_writer.write_dataset`
+  writes a dataset directory from one `DatasetContent`, or nothing: in a temporary sibling it writes
+  and loads `manifest.json` first, so the schema refuses a reference outside the directory before
+  any file is written, then checks the rest with `check_dataset` (the file checks of `swing ingest`
+  short of the database, through each loader's own parse step, which builds every record the loader
+  stores) and the data-only parsers, and renames a new target into place; an existing target keeps
+  its other files. Bar rows carry their receipts and a bar file is received and ready when its last
+  row is; instants are written to the microsecond, prices as given from `Decimal` or `int` only.
 
 ## Untrusted text and claims
 

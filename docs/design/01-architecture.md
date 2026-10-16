@@ -160,7 +160,7 @@ the loopback-only, no-permissive-CORS rules of the presentation skeleton.
 
 ## Terminology
 
-Four snapshot-like nouns occur in the design; each names a different thing.
+Four snapshot-like nouns and one on-disk noun occur in the design; each names a different thing.
 
 | Term | Meaning | Where |
 |---|---|---|
@@ -168,6 +168,7 @@ Four snapshot-like nouns occur in the design; each names a different thing.
 | candidate snapshot | The immutable result the daily scan publishes after close and data checks: ranked candidates with frozen setups, run/dataset identity, `as_of`. The object stage 6 binds to: `CandidateSnapshot` in `src/swing/calculation/types.py`, the "snapshot contract" of the ADR. | this file; the frozen setups it carries are specified in [03-funnel-and-reclaim.md](03-funnel-and-reclaim.md) |
 | frozen setup | One instrument's immutable setup instance: pivot `P`, invalidation boundary, epsilon, creation/cutoff, next-session expiry. Distinct from `setup_version`, the rule definition. | `setup_instance`, 02; state machine in 03 |
 | watchlist / candidate | The watchlist is the ranked daily output as a whole, one `watchlist_row` per candidate; a candidate is one instrument in it. `result.json` serialises it under `snapshot.watchlist`, `report.json` under `candidates`. The web app (`web/src/App.tsx`) uses the same reading. | `watchlist_row`, 02; [06-mvp-scope.md](06-mvp-scope.md) |
+| dataset directory | A `manifest.json` and the files it names by relative path: what `load_manifest` reads and the dataset writer writes. | `fixtures/demo/`, `fixtures/leader_reclaim/`, a fetched dataset under `.local/` |
 
 ## Clarifications added in the English edition
 
