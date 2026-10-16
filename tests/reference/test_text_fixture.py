@@ -14,10 +14,7 @@ from typing import Any
 import pytest
 
 import swing.infrastructure.archive
-import swing.ingestion.dataset
-import swing.ingestion.dataset_writer
-import swing.ingestion.market_data
-import swing.ingestion.text
+import swing.ingestion
 from swing.calculation.types import ComputedNumericResult, LLMExtractedRawData
 from swing.infrastructure.schemas import SchemaFileError
 from swing.ingestion.text import ClaimValidationError, load_claim_schema, validate_claim_payload
@@ -185,15 +182,16 @@ def _imported_modules(path: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        swing.ingestion.text,
-        swing.ingestion.market_data,
-        swing.ingestion.dataset,
-        swing.ingestion.dataset_writer,
-        swing.infrastructure.archive,
-    ],
-)
-def test_the_ingestion_path_imports_no_network_or_process_module(module: Any) -> None:
-    assert _imported_modules(Path(module.__file__)).isdisjoint(FORBIDDEN_IMPORTS)
+def test_the_ingestion_path_imports_no_network_or_process_module() -> None:
+    """Every module under `swing.ingestion`, and the raw archive, is scanned (#44 criterion 3):
+    only `alpaca.py`, the owner-run fetch, imports a network module, and it imports urllib and
+    http.client only, no process or model module."""
+    modules = [
+        *sorted(Path(swing.ingestion.__file__).parent.glob("*.py")),
+        Path(swing.infrastructure.archive.__file__),
+    ]
+    assert {path.name for path in modules} >= {"text.py", "dataset.py", "archive.py"}
+    imports = {path.name: _imported_modules(path) & FORBIDDEN_IMPORTS for path in modules}
+    assert {name: found for name, found in imports.items() if found} == {
+        "alpaca.py": {"http", "urllib"}
+    }
