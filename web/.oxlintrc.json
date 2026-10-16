@@ -4,5 +4,8 @@
   "categories": {
     "correctness": "error"
   },
+  "rules": {
+    "react/no-danger": "error"
+  },
   "ignorePatterns": ["dist", "playwright-report", "test-results"]
 }

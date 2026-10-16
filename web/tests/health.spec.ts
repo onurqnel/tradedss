@@ -13,9 +13,18 @@ const noDataTexts = [
   "Data source not connected",
 ];
 
+// Every request and WebSocket the test's page has opened, the document included.
+let requestedUrls: string[] = [];
+test.beforeEach(({ page }) => {
+  requestedUrls = [];
+  page.on("request", (request) => requestedUrls.push(request.url()));
+  page.on("websocket", (socket) => requestedUrls.push(socket.url()));
+});
+
 // Every state shows the same no-data screen, whatever the API answered: no horizontal
 // overflow, no digit (one would be a fabricated price, count or time) and the static text
-// that states plainly that nothing is available.
+// that states plainly that nothing is available. Every request so far went to the loopback
+// host, so an external font, stylesheet, image or script fails the state it appears in.
 async function expectNoDataScreen(page: Page) {
   const overflow = await page.evaluate(
     () =>
@@ -27,6 +36,9 @@ async function expectNoDataScreen(page: Page) {
   for (const text of noDataTexts) {
     await expect(page.getByText(text, { exact: true })).toBeVisible();
   }
+  expect(
+    requestedUrls.filter((url) => new URL(url).hostname !== "127.0.0.1"),
+  ).toEqual([]);
 }
 
 // The retry is held until "Checking connection" is seen, then answered by the real API.

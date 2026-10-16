@@ -281,6 +281,13 @@ and sends a new request when the Refresh connection button is pressed. The
 service is running — not that PostgreSQL, ingestion or calculation is ready.
 There is no watchlist or signal endpoint and no fabricated market data.
 
+The page is styled with Tailwind CSS v4 (`@tailwindcss/vite`; the entry and the
+theme tokens are in `web/src/styles.css`) and the shadcn/ui primitives in
+`web/src/components/ui/` (`web/components.json`, style `radix-nova`); dark mode
+follows the system setting. A new component or package enters only by the rules
+in [`web/CLAUDE.md`](../web/CLAUDE.md). `make web-check` fails on any
+`dangerouslySetInnerHTML` (Oxlint's `react/no-danger`).
+
 `make dev` serves the static placeholder of `src/swing/reporting/static/` on
 loopback and proves nothing about the application.
 
@@ -307,7 +314,9 @@ Every state the suite waits for is also checked for no horizontal overflow
 (`scrollWidth <= clientWidth`), for no digit in the text of `#root`
 (attributes are not read) and for the eight static no-data strings, because the
 scaffold shows no price, count or timestamp and must not claim data in any
-state.
+state. The same check fails when any request or WebSocket the page has opened
+so far went to a host other than `127.0.0.1`, such as an external font,
+stylesheet or image.
 
 Install Chromium once with
 `npm --prefix web exec -- playwright install chromium`, then run `make web-test`.

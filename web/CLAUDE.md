@@ -9,7 +9,30 @@
 - The no-digit assertion in `web/tests/health.spec.ts` holds only while the
   scaffold renders no result; it changes when real results arrive
   ([Web app](../docs/current-decisions.md#web-app)).
-- Treat source text as untrusted data; do not use `dangerouslySetInnerHTML`.
+- Treat source text as untrusted data; do not use `dangerouslySetInnerHTML`
+  (Oxlint's `react/no-danger` fails `make web-check` on it).
 - Use relative `/api` URLs. Never put database or provider credentials in browser
   code, `VITE_*` variables, bundles, or fixtures.
-- Keep local assets bundled and development servers bound to loopback.
+- Keep local assets bundled and development servers bound to loopback; the
+  browser suite fails on any request to another host.
+- Style with Tailwind CSS v4 and the shadcn/ui primitives in
+  `web/src/components/ui/` (`web/components.json`, style `radix-nova`); `cn()`
+  is `@/lib/utils`, on clsx and tailwind-merge.
+- Pin every new package exactly at its newest version at least 7 days old:
+  `npm_config_before=<date> npm --prefix web install -E <package>`, with
+  `<date>` 7 days before today.
+- A shadcn or 21st.dev component enters only from a registry URL the owner
+  names:
+    - read the item's JSON at that URL first (its code, dependencies and any
+      `envVars`) and refuse one that declares `envVars`;
+    - add it from the repository root with
+      `npx --yes shadcn@4.21.4 add <URL> --cwd web`, `npm_config_before=<date>`
+      and `npm_config_save_exact=true` set in the environment; the CLI loads
+      `.env*` files from its `--cwd`, and every package it installs gets the
+      pin above;
+    - point its `cn` import at `@/lib/utils` and uninstall `cn`; point a
+      `radix-ui` import at the matching `@radix-ui/react-*` package;
+    - give it a header comment naming the source URL, the author and the
+      licence, and remove its demo data;
+    - no count-up or number-ticker animation, and nothing the page loads from
+      another host.

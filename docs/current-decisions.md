@@ -39,6 +39,7 @@ with what it waits on.
 | FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
 | React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
 | Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
+| Tailwind CSS v4 and shadcn/ui | The look of `web/` (2026-10-16, #45: the owner wants a modern look from 21st.dev): `@tailwindcss/vite`; shadcn/ui primitives in style `radix-nova` under `web/src/components/ui/`, `cn()` on clsx and tailwind-merge, Slot from `@radix-ui/react-slot`; a neutral palette with one accent colour as `--primary`, dark by `prefers-color-scheme`, the system font. A component enters by the `web/CLAUDE.md` intake rule; the shadcn CLI runs only through `npx` at a pinned version, outside the lock. |
 | Playwright | Desktop and mobile configuration against the real local API/proxy; the suite, its scenarios and how to run it: [`development.md`](development.md#browser-tests); its decisions: [Web app](#web-app). `make web-test` stays outside CI. |
 | Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
 | Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
@@ -395,7 +396,10 @@ The client calls relative `/api` through the development proxy (no broad CORS; V
 Zod validation, with a retry after an error or the 5-second timeout ([09-07][ps]).
 `web/tests/health.spec.ts` asserts in every state, desktop and mobile, no horizontal overflow, the
 static no-data strings and no digit in `#root`, an assertion that changes when real results arrive
-([#8][b8]).
+([#8][b8]), and that every request and WebSocket so far went to `127.0.0.1`; `react/no-danger`
+fails `make web-check` (2026-10-16, #45: no external asset and no raw HTML). Every package added to
+`web/` is pinned exactly at its newest version at least 7 days old (`npm_config_before`), the shadcn
+CLI's installs included (2026-10-16, #45: a compromised release is usually caught within days).
 
 ## Agent tooling, docs, CI and checks
 
