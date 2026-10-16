@@ -32,9 +32,9 @@
 | `make check`; `make LOAD_ENV=: test` (on `681a97d`) | 0; 0 | `All checks passed!`, `135 files already formatted`, mypy 95 files; `1205 passed, 114 skipped` |
 | `SWING_REQUIRE_DATABASE=1 make -C <main> UV=<script: uv in this worktree> test` (on `681a97d`) | 0 | `1319 passed`; Compose db started and stopped on the owner's yes, no `swing_test_*` left |
 | `uv lock --check --offline`; `git diff --check`; `--no-index --check` on this entry | 0; 0; 1 | `Resolved 34 packages`; no output; no output |
+| commits `320a2c1`, `63ba797` on `681a97d`; `git push origin issue-48:main`; CI run 38948921630 (`gh run watch --exit-status`); `gh issue comment` and `close 48 --reason completed`; the M2-22 row closed in design 06 (`wc -lm`) | 0, 0; 0; 0; 0, 0; — | pushed `681a97d..63ba797`; `success` (1205 passed, 114 skipped); comment 6222429136, CLOSED/COMPLETED; 234 lines, 12,913 characters |
 
 ## Not done
 
 - **A shared finality helper** (the test's derivation is a third copy): outside #48, an issue draft.
-- **Commit, push, CI, close**: the owner's call, after the review of this work.
 - `make web-build`, `web-test`, `compose-check`: no web or Compose file. No `ponytail:` marker.
