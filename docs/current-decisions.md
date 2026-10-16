@@ -412,9 +412,10 @@ static no-data strings and no digit in `#root`, an assertion that changes when r
   [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list,
   naming each area's section here.
 - **Work order** ([09-14][wo]). [The table](design/06-mvp-scope.md#work-order) is the only copy: IDs
-  are never reused, the row order is the order, blocked-by links carry real dependencies, the closed
-  rows up to M2-11 keep one line ([10-07][lr]), and an issue that must be split stays open as the
-  parent; with none open, the owner picks the next ([09-24][doc]).
+  are never reused, the row order is the order, blocked-by links carry real dependencies, every
+  closed row keeps one line (2026-10-15, #47–#49: 06 reached its 15,000-character cap), and an issue
+  that must be split stays open as the parent; with none open, the owner picks the next
+  ([09-24][doc]).
 - **Skills** ([09-14][pl], [09-14][ca]). One skill per job (root `CLAUDE.md`). Deferred:
   project-settings hooks, planning-with-files' autonomous and gated modes, writing skill subagents.
 - **Visibility** ([10-07][lr]): Fuat's rules need a private repository; no trade record enters it.

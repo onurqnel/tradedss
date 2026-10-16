@@ -58,35 +58,24 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M2-12 | [#27](https://github.com/onurqnel/swing-trade/issues/27) the stage-6 outcome triples declared once in `reclaim.py` | closed | – |
-| M3-01 | [#34](https://github.com/onurqnel/swing-trade/issues/34) the design-07 EMA as a feature; a fixed leader count of 3 and the `C > EMA50` trend leg | closed | – |
-| M3-02 | [#35](https://github.com/onurqnel/swing-trade/issues/35) the market gate at stage 5: index above its EMA50, volatility below 17 | closed | – |
-| M2-13 | [#28](https://github.com/onurqnel/swing-trade/issues/28) `closed_intervals` narrowed to `SessionWindow`; the test-only `derive_*` producers deleted | closed | – |
-| M2-14 | [#29](https://github.com/onurqnel/swing-trade/issues/29) the loaded manifest passed into `ingest_dataset`; the note projection public | closed | – |
-| M2-15 | [#30](https://github.com/onurqnel/swing-trade/issues/30) the result attached to its run record before `persist_run` | closed | – |
-| M2-16 | [#31](https://github.com/onurqnel/swing-trade/issues/31) the run record started from its inputs in `replay/record.py` | closed | #30 |
-| M2-17 | [#32](https://github.com/onurqnel/swing-trade/issues/32) `RunContext` as a seam with a fixed test adapter | closed | – |
-| M2-18 | [#33](https://github.com/onurqnel/swing-trade/issues/33) schema-loader failures translated once in `load_schema_validator` | closed | #29 |
-| M3-03 | [#36](https://github.com/onurqnel/swing-trade/issues/36) stage 5 gated by stage 2 and the market; ranking by relative return; `canonical-output-v2` | closed | – |
-| M3-04 | [#37](https://github.com/onurqnel/swing-trade/issues/37) zero-weight context values on each watchlist row | closed | – |
-| M3-05 | [#38](https://github.com/onurqnel/swing-trade/issues/38) stop reference levels and session VWAP beside each reclaim event | closed | – |
-| M3-06 | [#39](https://github.com/onurqnel/swing-trade/issues/39) market ids in the run configuration, fixture block and replay; v2 accepted by replay and verify | closed | – |
-| M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | closed | – |
-| M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | closed | – |
-| M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | closed | – |
-| M2-19 | [#43](https://github.com/onurqnel/swing-trade/issues/43) docs cleanup | closed | – |
 | M4-02 | [#46](https://github.com/onurqnel/swing-trade/issues/46) the dataset writer | open | – |
 | M4-01 | [#44](https://github.com/onurqnel/swing-trade/issues/44) Alpaca evening-scan data | open | #43, #46 |
 | M5-01 | [#45](https://github.com/onurqnel/swing-trade/issues/45) Tailwind and shadcn/ui in `web/` | open | #43 |
+| M2-21 | [#47](https://github.com/onurqnel/swing-trade/issues/47) the original run in one call | open | – |
+| M2-22 | [#48](https://github.com/onurqnel/swing-trade/issues/48) stage 5's names in one home; report-v3 offline | open | #47 |
+| M2-23 | [#49](https://github.com/onurqnel/swing-trade/issues/49) typed writers for the artifact sets | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
 "M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI". The
 owner set the row order on 2026-10-08: M3-01 and M3-02 before the remaining
 M2 cleanup, which M3-03 to M3-07 build on; on 2026-10-15 the owner placed
-M2-19, M4-01 and M5-01. Closed rows keep one line, in order: M1-01 #6,
-M1-02 #7, M1-03 #13, M1-04 #8,
-M2-01 #14, M2-02 #15, M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22,
-M2-08 #23, M2-09 #24, M2-10 #25, M2-11 #26
+M2-19, M4-01 and M5-01, then M4-02 before M4-01 and M2-21 to M2-23 last (M2-20
+stays with the follow-up the #43 entry names). Closed rows keep one line, in
+order: M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
+M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
+M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
+M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
+M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43
 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
