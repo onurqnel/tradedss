@@ -31,10 +31,10 @@
 | harness: CSS `@import`, `App.tsx`/`card.tsx` image, `ws://localhost:9/`; identity | 1; 0 | 12 failed each (socket: 12 passed without the listener); 12 passed |
 | `make web-check`, temporary `dangerouslySetInnerHTML`: no rule; rule; removed | 0; 2; 0 | gap; `react(no-danger)`; clean |
 | one-off: `http(s)://` in `web/dist` HTML and CSS | 0 | the `tailwindcss` licence banner only |
+| on the owner's ask: `git push origin ca8846e:refs/heads/main`; CI for `ca8846e`; `gh issue close 45` | 0; 0; 0 | `3489b7d..ca8846e`; 38909404408 `success`; `CLOSED` `COMPLETED`, issuecomment-6216779766; M5-01 in the closed list |
 
 ## Not done
 
-- **Commit, push, closing #45, its 06 row**: the owner's call; all uncommitted on `issue-45`.
 - **`SWING_REQUIRE_DATABASE=1 make test`, `compose-check`**: no Python, database or Compose file.
 - **Review calls not taken**: the two maps in `App.tsx` (the old label map stays), the vendored
   files' unused variants and CLI version (provenance). No `ponytail:` marker added.
