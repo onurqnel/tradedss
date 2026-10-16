@@ -11,6 +11,8 @@ a claim never reaches a computed cell, a data shortage is never reported as an e
 import ast
 import hashlib
 import json
+import subprocess
+import sys
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -20,7 +22,8 @@ from typing import Any
 import pytest
 from golden_master import BASELINE_RESULT_HASH
 from test_replay import EVENT_KEY as DEMO_EVENT_KEY
-from test_replay import FIXTURE_DIR, STARTED_AT, _fill, _run
+from test_replay import FIXTURE_DIR, STAGE_6_AND_REPLAY_MODULES, STARTED_AT, _fill, _run
+from test_replay import FORBIDDEN_IMPORTS as REPLAY_FORBIDDEN_IMPORTS
 from test_replay import _record as _demo_record
 
 import swing.reporting.model
@@ -999,14 +1002,41 @@ def _imports(path: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize(
-    "module", [swing.reporting.model, swing.reporting.render, swing.reporting.templates]
-)
+REPORTING_MODULES = (swing.reporting.model, swing.reporting.render, swing.reporting.templates)
+
+
+@pytest.mark.parametrize("module", REPORTING_MODULES)
 def test_reporting_imports_no_network_process_storage_or_evaluation_module(module: Any) -> None:
     """Reporting renders what the engine computed: no evaluation module, no storage adapter."""
     imported = _imports(Path(module.__file__))
     assert {name.split(".")[0] for name in imported}.isdisjoint(FORBIDDEN_IMPORTS)
     assert {name for name in imported if name.startswith("swing")} <= ALLOWED_SWING_IMPORTS
+
+
+@pytest.mark.parametrize(
+    "module", [*STAGE_6_AND_REPLAY_MODULES, *REPORTING_MODULES], ids=lambda module: module.__name__
+)
+def test_a_guarded_module_loads_no_network_or_process_module_in_a_fresh_interpreter(
+    module: Any,
+) -> None:
+    """Issue #47 (owner decision of 2026-10-15): this guard and `test_replay`'s read direct
+    imports only, so a module reaching `subprocess` through another (a `RunContext` holding the
+    provenance module's `CodeIdentity`) would pass both. A fresh interpreter (`-I`: no `PYTHON*`
+    variable, user site or working directory) imports each module the two guards list and prints
+    every name either forbids that it then holds (measured on 1aad22c and 8ca1271: none)."""
+    forbidden = sorted(FORBIDDEN_IMPORTS | REPLAY_FORBIDDEN_IMPORTS)
+    probe = (
+        f"import importlib, sys; importlib.import_module({module.__name__!r}); "
+        f"print(sorted({{name.split('.')[0] for name in sys.modules}} & set({forbidden!r})))"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", probe],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, "[]\n", "")
 
 
 @pytest.mark.parametrize("field", ["sector_relative_strength", "base_width"])

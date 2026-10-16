@@ -81,8 +81,10 @@ from swing.replay.original import (
     AttachedRun,
     ReplayOutcome,
     ReplayStatus,
+    RunContext,
     attach_result,
     evaluate_recorded_inputs,
+    record_original_run,
     replay_original_run,
     resolve_recorded_inputs,
 )
@@ -1142,6 +1144,59 @@ def test_attaching_a_result_of_another_output_version_is_refused(
         _attach(_record(dataset), replace(original, snapshot=snapshot), setup)
 
 
+# --- the original run in one call (#47) --------------------------------------------------------
+
+
+def _original_run_document(
+    context: RunContext, archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> dict[str, Any]:
+    """The run document of the fixture's original run recorded in one call under `context`,
+    with `_record`'s configuration and cutoffs and the module archive."""
+    attached, _ = record_original_run(
+        configuration=_configuration(),
+        dataset_manifest=dataset,
+        as_of=RECLAIM_AS_OF,
+        setup=setup,
+        calendar_version="nyse-v1",
+        context=context,
+        read_object=archive.read,
+    )
+    return run_record_document(attached.record)
+
+
+def test_the_original_run_in_one_call_records_the_context_and_the_golden_master(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #47 test 1, without a database: the fixed context mints `run-fixed-1` and reads
+    09:00:00Z, then one second later (its docstring); the code revision and the lock hash are its
+    hand inputs, clean; the result hash is the golden master, this path's regression pin."""
+    document = _original_run_document(fixed_run_context(), archive, dataset, setup)
+    assert document["execution"] == {
+        "calculation_run_id": "run-fixed-1",
+        "started_at": "2026-09-01T09:00:00.000000Z",
+        "finished_at": "2026-09-01T09:00:01.000000Z",
+    }
+    manifest = document["manifest"]
+    assert isinstance(manifest, dict)
+    assert (
+        manifest["code_revision"],
+        manifest["code_revision_dirty"],
+        manifest["dependency_lock_hash"],
+    ) == (CODE_REVISION, False, EMPTY_SHA256)
+    assert document["result_hash"] == BASELINE_RESULT_HASH
+
+
+def test_the_original_run_in_one_call_records_a_dirty_checkout_dirty(
+    archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
+) -> None:
+    """Issue #47 test 2: the same run under the fixed context made dirty records the flag it is
+    given, never the clean commit."""
+    document = _original_run_document(fixed_run_context(dirty=True), archive, dataset, setup)
+    manifest = document["manifest"]
+    assert isinstance(manifest, dict)
+    assert manifest["code_revision_dirty"] is True
+
+
 # --- a leader_reclaim run replayed (#39) ------------------------------------------------------
 
 # Issue #39 case 7's two market files, by hand in BAR_FILE_HEADER's grammar. MKT-IDX is the
@@ -1716,19 +1771,19 @@ def _imported_modules(path: Path) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        swing.calculation.sessions,
-        swing.calculation.session_calendar,
-        swing.calculation.aggregation,
-        swing.calculation.reclaim,
-        swing.calculation.result,
-        swing.replay.record,
-        swing.replay.original,
-        swing.replay.comparison,
-    ],
+STAGE_6_AND_REPLAY_MODULES = (
+    swing.calculation.sessions,
+    swing.calculation.session_calendar,
+    swing.calculation.aggregation,
+    swing.calculation.reclaim,
+    swing.calculation.result,
+    swing.replay.record,
+    swing.replay.original,
+    swing.replay.comparison,
 )
+
+
+@pytest.mark.parametrize("module", STAGE_6_AND_REPLAY_MODULES)
 def test_the_stage_6_and_replay_modules_import_no_network_or_process_module(module: Any) -> None:
     assert _imported_modules(Path(module.__file__)).isdisjoint(FORBIDDEN_IMPORTS)
 

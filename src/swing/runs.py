@@ -1,7 +1,8 @@
 """The `swing demo`, `swing replay` and `swing verify` commands of issue #5: orchestration only.
 
 Every number comes from `swing.calculation` through the recorded-input path the replay also
-uses (`resolve_recorded_inputs` and `evaluate_recorded_inputs`, ADR issue #4); ingestion is
+uses (`resolve_recorded_inputs` and `evaluate_recorded_inputs`, ADR issue #4): the original run
+is `record_original_run`, beside the replay in `swing.replay.original` (#47); ingestion is
 `ingest_dataset`, persistence `persist_run`, rendering `swing.reporting`, the comparison
 `compare_documents`. The clock, the run-id minter and the code identity are injected through a
 `RunContext`, so tests fix them and the CLI passes the real ones.
@@ -9,10 +10,11 @@ uses (`resolve_recorded_inputs` and `evaluate_recorded_inputs`, ADR issue #4); i
 `run_demo` checks the output before any database work, loads the versioned session calendar,
 verifies the corporate-action file against the hash the manifest declares and archives both
 (issue #7: the calendar's bytes replace the fixture's session list; the manifest records the
-calendar version and the packaged tzdata release), ingests the dataset, freezes the run record,
-evaluates, attaches the result to the record (`attach_result` checks that the two and the setup
-describe one run and finishes the record, #30), stores the run in one transaction and only then
-swaps the artifact set into place; a write failure after the commit names the stored run.
+calendar version and the packaged tzdata release), ingests the dataset, records the original
+run in one call (the record is frozen, its inputs evaluated and the record finished with the
+result, which `attach_result` checks against the record and the setup, #30), stores the run in
+one transaction and only then swaps the artifact set into place; a write failure after the
+commit names the stored run.
 `run_replay` reads no database: the run record, the setup file (by default the `setup.json` the
 run froze beside its `run.json`) and the raw archive are its evidence, and it writes its set in
 every status. `run_verify` compares the canonical results of two sets, path by path. An
@@ -22,24 +24,21 @@ path) passes `printable_text` first, so it can neither move the terminal nor fai
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Final, final
 
 from swing.calculation.contracts import ContractError, canonical_json_bytes
-from swing.calculation.funnel import RunIdentity, output_contract_version
+from swing.calculation.funnel import RunIdentity
 from swing.calculation.numeric import NumericPolicyError
-from swing.calculation.result import canonical_result_document, canonical_result_hash
-from swing.calculation.setup import SetupDefinition
-from swing.calculation.timebase import TimePolicyError, to_utc_instant, tzdata_version
-from swing.calculation.types import EvaluationResult
+from swing.calculation.result import canonical_result_document
+from swing.calculation.timebase import TimePolicyError, to_utc_instant
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.calendars import load_calendar_file
 from swing.infrastructure.database import connect
 from swing.infrastructure.finality import stage6_finality
-from swing.infrastructure.provenance import CodeIdentity
 from swing.infrastructure.results import persist_run
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
@@ -55,10 +54,9 @@ from swing.replay.original import (
     EvidenceError,
     RecordedInputs,
     ReplayStatus,
-    attach_result,
-    evaluate_recorded_inputs,
+    RunContext,
+    record_original_run,
     replay_original_run,
-    resolve_recorded_inputs,
 )
 from swing.replay.record import (
     ReclaimConfiguration,
@@ -66,7 +64,6 @@ from swing.replay.record import (
     RunRecord,
     load_run_record,
     run_record_document,
-    start_run_record,
 )
 from swing.reporting.artifacts import (
     REPLAY_RECORD,
@@ -105,17 +102,6 @@ class CommandError(Exception):
     def __init__(self, problems: Sequence[str]) -> None:
         super().__init__("; ".join(problems))
         self.problems = tuple(problems)
-
-
-@final
-@dataclass(frozen=True, slots=True)
-class RunContext:
-    """Where a run's execution identity comes from: a clock, a run-id minter, the code."""
-
-    clock: Callable[[], datetime]
-    mint_run_id: Callable[[], str]
-    code_identity: CodeIdentity
-    dependency_lock_hash: str
 
 
 @final
@@ -230,36 +216,24 @@ def _demo(
         archive.store(data)
     with connect(settings) as connection:
         ingest_dataset(connection, archive, loaded, schema_dir=schema_dir)
-        run_id = context.mint_run_id()
-        started_at = to_utc_instant(context.clock())
-        draft = start_run_record(
-            configuration=configuration,
-            dataset_manifest=dataset,
-            as_of=cutoff,
-            setup_id=setup.setup_id,
-            setup_version=setup.setup_version,
-            setup_definition_hash=setup.definition_hash,
-            canonical_output_contract_version=output_contract_version(setup),
-            code_revision=context.code_identity.revision,
-            code_revision_dirty=context.code_identity.dirty,
-            dependency_lock_hash=context.dependency_lock_hash,
-            calendar_version=calendar.calendar_version,
-            tzdata_version=tzdata_version(),
-            calculation_run_id=run_id,
-            started_at=started_at,
-        )
-        inputs, result, result_hash = _evaluate(
-            draft,
-            archive,
-            setup,
-            RunIdentity(
-                calculation_run_id=run_id,
-                dataset_manifest_hash=dataset.manifest_hash,
-                created_at=started_at,
-            ),
-        )
-        attached = attach_result(draft, result, setup, finished_at=context.clock())
-        record = attached.record
+        try:
+            attached, inputs = record_original_run(
+                configuration=configuration,
+                dataset_manifest=dataset,
+                as_of=cutoff,
+                setup=setup,
+                calendar_version=calendar.calendar_version,
+                context=context,
+                read_object=archive.read,
+            )
+        except EvidenceError as error:
+            raise CommandError(error.problems) from None
+        except (ContractError, NumericPolicyError, TimePolicyError) as error:
+            raise CommandError((f"the evaluation failed: {error}",)) from None
+        record, result = attached.record, attached.result
+        run_id = record.execution.calculation_run_id
+        result_hash = record.result_hash
+        assert result_hash is not None  # attach_result finished the record with it
         stored = persist_run(connection, attached=attached)
     # the run is committed from here on; a failure names it rather than hiding it
     try:
@@ -310,20 +284,6 @@ def _demo(
         events_recorded_here=sum(1 for event in stored.events if event.recorded_here),
         events_recorded_before=sum(1 for event in stored.events if not event.recorded_here),
     )
-
-
-def _evaluate(
-    record: RunRecord, archive: RawArchive, setup: SetupDefinition, run: RunIdentity
-) -> tuple[RecordedInputs, EvaluationResult, str]:
-    """The original run: the same calls a replay makes, so a replay repeats them (ADR #4)."""
-    try:
-        inputs = resolve_recorded_inputs(record, read_object=archive.read)
-        result = evaluate_recorded_inputs(inputs, record, setup=setup, run=run)
-        return inputs, result, canonical_result_hash(result)
-    except EvidenceError as error:
-        raise CommandError(error.problems) from None
-    except (ContractError, NumericPolicyError, TimePolicyError) as error:
-        raise CommandError((f"the evaluation failed: {error}",)) from None
 
 
 def _read(path: Path, what: str) -> bytes:
@@ -447,16 +407,16 @@ def run_replay(
                 dataset_manifest_hash=record.dataset_manifest.manifest_hash,
                 created_at=started_at,
             ),
-            current_code_revision=context.code_identity.revision,
-            current_code_revision_dirty=context.code_identity.dirty,
+            current_code_revision=context.code_revision,
+            current_code_revision_dirty=context.code_revision_dirty,
             current_dependency_lock_hash=context.dependency_lock_hash,
         )
         execution = ReplayExecution(
             calculation_run_id=replay_id,
             started_at=started_at,
             finished_at=to_utc_instant(context.clock()),
-            code_revision=context.code_identity.revision,
-            code_revision_dirty=context.code_identity.dirty,
+            code_revision=context.code_revision,
+            code_revision_dirty=context.code_revision_dirty,
             dependency_lock_hash=context.dependency_lock_hash,
         )
         result = outcome.result

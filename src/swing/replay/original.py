@@ -17,7 +17,9 @@ hash), so two revisions listed under one ref both count (issue #12). The caller'
 name the record's dataset manifest. The code and lock identity of the current checkout are compared
 when the caller supplies them and reported beside the result, never inside it; a record made from a
 dirty tree matches no revision. `attach_result` attaches the original run's result to its draft
-record before `persist_run` stores the run (#30).
+record before `persist_run` stores the run (#30). The original run itself is one call beside its
+replay, `record_original_run` (#47), through the same calls; its `RunContext` holds the code
+identity as two plain values, so this module imports nothing that spawns a process.
 """
 
 from collections.abc import Callable, Sequence
@@ -52,6 +54,7 @@ from swing.calculation.timebase import (
 from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
+    DatasetManifest,
     EvaluationResult,
     IndexMembership,
     InputKind,
@@ -70,7 +73,7 @@ from swing.ingestion.market_data import (
     parse_instrument_file,
     parse_sector_membership_file,
 )
-from swing.replay.record import RunRecord, make_run_record
+from swing.replay.record import RunConfiguration, RunRecord, make_run_record, start_run_record
 
 CALENDAR: Final = "calendar"
 CORPORATE_ACTIONS: Final = "corporate actions"
@@ -412,6 +415,67 @@ def attach_result(
         result_hash=result_hash,
     )
     return AttachedRun(record=finished, result=result, setup=setup)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RunContext:
+    """Where a run's execution identity comes from: a clock, a run-id minter, the code.
+
+    The code identity is two plain values, which the CLI reads with git (#47)."""
+
+    clock: Callable[[], datetime]
+    mint_run_id: Callable[[], str]
+    code_revision: str
+    code_revision_dirty: bool
+    dependency_lock_hash: str
+
+
+def record_original_run(
+    *,
+    configuration: RunConfiguration,
+    dataset_manifest: DatasetManifest,
+    as_of: datetime,
+    setup: SetupDefinition,
+    calendar_version: str,
+    context: RunContext,
+    read_object: Callable[[str], bytes],
+) -> tuple[AttachedRun, RecordedInputs]:
+    """Record the original run in one call, through the replay's own calls (#47).
+
+    It mints the run id, reads the clock for the start, starts the draft record at `as_of` (the
+    stage-6 cutoff when stage 6 runs) with the setup's identity, the output contract the setup
+    produces and the installed tzdata release, resolves and evaluates the recorded inputs under
+    the run's id, dataset and start, then reads the clock for the finish and attaches the result,
+    which `persist_run` stores. It raises what its parts raise: `EvidenceError`, `ContractError`,
+    `NumericPolicyError`, `TimePolicyError` and `RecordError`.
+    """
+    run_id = context.mint_run_id()
+    started_at = to_utc_instant(context.clock())
+    draft = start_run_record(
+        configuration=configuration,
+        dataset_manifest=dataset_manifest,
+        as_of=as_of,
+        setup_id=setup.setup_id,
+        setup_version=setup.setup_version,
+        setup_definition_hash=setup.definition_hash,
+        canonical_output_contract_version=output_contract_version(setup),
+        code_revision=context.code_revision,
+        code_revision_dirty=context.code_revision_dirty,
+        dependency_lock_hash=context.dependency_lock_hash,
+        calendar_version=calendar_version,
+        tzdata_version=tzdata_version(),
+        calculation_run_id=run_id,
+        started_at=started_at,
+    )
+    inputs = resolve_recorded_inputs(draft, read_object=read_object)
+    run = RunIdentity(
+        calculation_run_id=run_id,
+        dataset_manifest_hash=dataset_manifest.manifest_hash,
+        created_at=started_at,
+    )
+    result = evaluate_recorded_inputs(inputs, draft, setup=setup, run=run)
+    return attach_result(draft, result, setup, finished_at=context.clock()), inputs
 
 
 def replay_original_run(

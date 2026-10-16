@@ -376,7 +376,7 @@ def test_the_commands_take_their_execution_identity_from_the_cli_context(
         "dependency_lock_hash": EMPTY_SHA256,
     }
     assert (replay["code_revision_matches"], replay["dependency_lock_matches"]) == (True, True)
-    dirty = replace(context, code_identity=replace(context.code_identity, dirty=True))
+    dirty = replace(context, code_revision_dirty=True)
     monkeypatch.setattr(swing.cli, "_context", lambda: dirty)
     assert swing.cli.main(_demo(tmp_path / "dirty", sets.raw)) == 0
     record = json.loads((tmp_path / "dirty" / "run.json").read_text(encoding="utf-8"))

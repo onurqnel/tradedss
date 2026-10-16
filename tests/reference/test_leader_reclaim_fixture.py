@@ -4,9 +4,9 @@ The tree is what `scripts/generate_leader_reclaim_fixtures.py` writes (the drift
 the demo). Every expected value below is the hand table of `fixtures/leader_reclaim/README.md`,
 derived from the issue's series before the generator existed: design 07's EMA (a linear series
 lags (n - 1)/2 steps), design 03's ATR, pivot, band and state machine, the issue's minutes. Cases
-3 and 4 evaluate the dataset under the shipped `setups/leader_reclaim_v1.json` through the two
-calls `swing demo` makes, `resolve_recorded_inputs` and `evaluate_recorded_inputs`, from a raw
-archive of the fixture's files, without a database.
+3 and 4 evaluate the dataset under the shipped `setups/leader_reclaim_v1.json` through the call
+`swing demo` makes, `record_original_run` under the fixed run context (#47), from a raw archive of
+the fixture's files, without a database.
 """
 
 import csv
@@ -20,19 +20,18 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from conftest import CODE_REVISION, EMPTY_SHA256
+from conftest import fixed_run_context
 from golden_master import LEADER_RECLAIM_RESULT_HASH
 from test_demo_fixture_generator import _tree
 
 from swing.calculation.contracts import canonical_json_bytes
-from swing.calculation.funnel import RunIdentity
 from swing.calculation.result import canonical_result_document
 from swing.calculation.timebase import canonical_instant_text, parse_instant_text
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import load_manifest
-from swing.replay.original import evaluate_recorded_inputs, resolve_recorded_inputs
-from swing.replay.record import ReclaimConfiguration, RunConfiguration, start_run_record
+from swing.replay.original import record_original_run
+from swing.replay.record import ReclaimConfiguration, RunConfiguration
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "leader_reclaim"
@@ -41,12 +40,9 @@ GENERATOR = SCRIPTS / "generate_leader_reclaim_fixtures.py"
 SCHEMA_DIR = ROOT / "schemas"
 LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
-# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15, issue #7)
-TZDATA_RELEASE = "2026c"
-# the README's cutoffs (open point 4) and a start instant after the stage-6 one
+# the README's cutoffs (open point 4)
 DAILY_AS_OF = datetime(2026, 8, 13, 20, 20, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 14, 20, 5, tzinfo=UTC)
-STARTED_AT = datetime(2026, 8, 14, 20, 6, tzinfo=UTC)
 # the README's masked ids, sorted
 INSTRUMENT_IDS = [
     "BENCH",
@@ -183,13 +179,13 @@ def test_every_bar_row_follows_the_receipt_rule_and_none_is_ready_after_its_obje
     assert seen == {RECEIPT_OFFSETS: 29, VOLATILITY_RECEIPT_OFFSETS: 3}
 
 
-# --- cases 3 and 4: the original run, through the replay's calls ---------------------------------
+# --- cases 3 and 4: the original run, through the call `swing demo` makes -------------------------
 
 
 def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
     """The canonical result document of the fixture's original run under the shipped file at the
-    daily cutoff `as_of`: the record started through the record seam from the README's ids, the
-    archive holding every input, the calendar and the corporate-action file, as `swing demo`
+    daily cutoff `as_of`, recorded in one call under the fixed run context from the README's ids,
+    the archive holding every input, the calendar and the corporate-action file, as `swing demo`
     stores them."""
     setup = load_setup_file(LEADER_RECLAIM_SETUP, schema_dir=SCHEMA_DIR)
     manifest = load_manifest(FIXTURE_DIR / "manifest.json", schema_dir=SCHEMA_DIR).manifest
@@ -200,7 +196,7 @@ def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
     actions = (FIXTURE_DIR / "corporate_actions.csv").read_bytes()
     archive.store(calendar)
     archive.store(actions)
-    draft = start_run_record(
+    attached, _ = record_original_run(
         configuration=RunConfiguration(
             snapshot_as_of=as_of,
             feed="fixture",
@@ -214,25 +210,12 @@ def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
         ),
         dataset_manifest=manifest,
         as_of=RECLAIM_AS_OF,
-        setup_id="leader_reclaim",
-        setup_version="v1",
-        setup_definition_hash=setup.definition_hash,
-        canonical_output_contract_version="canonical-output-v2",
-        code_revision=CODE_REVISION,
-        code_revision_dirty=False,
-        dependency_lock_hash=EMPTY_SHA256,
+        setup=setup,
         calendar_version="nyse-v1",
-        tzdata_version=TZDATA_RELEASE,
-        calculation_run_id="run-original",
-        started_at=STARTED_AT,
+        context=fixed_run_context(),
+        read_object=archive.read,
     )
-    inputs = resolve_recorded_inputs(draft, read_object=archive.read)
-    run = RunIdentity(
-        calculation_run_id="run-original",
-        dataset_manifest_hash=manifest.manifest_hash,
-        created_at=STARTED_AT,
-    )
-    return canonical_result_document(evaluate_recorded_inputs(inputs, draft, setup=setup, run=run))
+    return canonical_result_document(attached.result)
 
 
 @pytest.fixture(scope="module")

@@ -29,9 +29,8 @@ from swing.calculation.contracts import make_bar_key, make_bar_revision
 from swing.calculation.numeric import MarketDecimalText
 from swing.calculation.types import BarKey, BarRevision, PriceBasis, QualityStatus, Timeframe
 from swing.infrastructure.database import connect
-from swing.infrastructure.provenance import CodeIdentity
 from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
-from swing.runs import RunContext
+from swing.replay.original import RunContext
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
@@ -193,7 +192,8 @@ def fixed_run_context(
     return RunContext(
         clock=lambda: datetime(2026, 9, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=next(readings)),
         mint_run_id=lambda: f"run-fixed-{next(run_ids)}",
-        code_identity=CodeIdentity(revision=revision, dirty=dirty),
+        code_revision=revision,
+        code_revision_dirty=dirty,
         dependency_lock_hash=dependency_lock_hash,
     )
 

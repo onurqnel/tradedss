@@ -48,12 +48,11 @@ from swing.infrastructure.settings import (
 )
 from swing.infrastructure.setups import SetupFileError
 from swing.ingestion.dataset import IngestionError, ingest_dataset, load_manifest
-from swing.replay.original import ReplayStatus
+from swing.replay.original import ReplayStatus, RunContext
 from swing.replay.record import RecordError
 from swing.reporting.artifacts import ArtifactError
 from swing.runs import (
     CommandError,
-    RunContext,
     printable_text,
     run_demo,
     run_replay,
@@ -263,10 +262,12 @@ def _output(value: Path | None, name: str) -> Path:
 
 def _context() -> RunContext:
     repository = default_repository()
+    identity = current_code_identity(repository)
     return RunContext(
         clock=lambda: datetime.now(UTC),
         mint_run_id=mint_run_id,
-        code_identity=current_code_identity(repository),
+        code_revision=identity.revision,
+        code_revision_dirty=identity.dirty,
         dependency_lock_hash=dependency_lock_hash(repository / LOCK_FILE_NAME),
     )
 
