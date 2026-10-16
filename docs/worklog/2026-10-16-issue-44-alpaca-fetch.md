@@ -26,15 +26,15 @@
 |---|---|---|
 | `make … check`; `make … LOAD_ENV=: test` (on `2d29db2`) | 0; 0 | `All checks passed!`, `134 files already formatted`, mypy 95 files; `1204 passed, 114 skipped` |
 | `SWING_REQUIRE_DATABASE=1 make … test` (Compose db started on the owner's yes; left up for #48's run) | 0 | `1318 passed`; no `swing_test_*` left |
-| `uv … lock --check --offline`; `git diff --check`; each new file `--no-index --check` | 0; 0; 1 | `Resolved 34 packages`; no output; nothing printed |
-| `git grep -nE '\b(PK\|AK)[A-Z0-9]{16,}\b'`; the same over untracked files | 1; 123 | nothing; nothing (`.env.example` names no key) |
+| `uv … lock --check --offline`; `git diff --check`; new files `--no-index --check`; key-shape grep `'\b(PK\|AK)[A-Z0-9]{16,}\b'` (tracked; untracked) | 0; 0; 1; 1; 123 | `Resolved 34 packages`; no output; nothing printed; nothing; nothing |
 | before the move, on `cf8a1c7`: `make check`; `LOAD_ENV=: test`; database suite | 0; 0; 0 | 132 files; `1190 passed, 114 skipped`; `1304 passed` |
 | `wc -lm` on `2d29db2`: current decisions; 01; 02; 05; design README | — | 493/42,454; 14,841; 14,972; 14,450; 12,472 |
+| commits `295efb9`, `a213025` (owner's yes); `git push origin main`; CI run 38939641702 (`gh run watch --exit-status`) | 0; 0; 0 | pushed `2d29db2..a213025`; `success` (1204 passed, 114 skipped) |
 
 ## Not done
 
 - **The owner's steps**: the first fetch and `swing demo` on it (criterion 4), the SIP check
   (OP1), the dividend hand check (OP2), the note and claim (OP3), the licence reading (OP5).
-- **Comment and close**: after the owner's own run; the commits and push follow this entry.
+- **Comment and close**: after the owner's own run (criterion 4), on the owner's ask.
 - **Kept from the review**: VIX volume 0 (the issue's rule), session helpers outside `calculation/`.
 - **Not run**: repeated-token mutant (loops forever), M26 by name (deny rule). No `ponytail:` added.
