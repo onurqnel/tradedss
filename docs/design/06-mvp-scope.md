@@ -58,23 +58,27 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
+| M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-23 | [#49](https://github.com/onurqnel/swing-trade/issues/49) typed writers for the artifact sets | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
-"M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI". The
-owner set the row order on 2026-10-08: M3-01 and M3-02 before the remaining
-M2 cleanup, which M3-03 to M3-07 build on; on 2026-10-15 the owner placed
-M2-19, M4-01 and M5-01, then M4-02 before M4-01 and M2-21 to M2-23 last (M2-20
-stays with the follow-up the #43 entry names); on 2026-10-16 the owner had
-M5-01 worked beside M4-02, so it closed first, M2-21 worked ahead of
-M4-01 while M4-01 waited on M4-02, and M2-22 worked beside M4-01 in its
-own worktree, landing after it. Closed rows keep one line, in order:
+"M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI", `M6`
+"M6 Edge measurement". The owner set the row order on 2026-10-08: M3-01 and
+M3-02 before the remaining M2 cleanup, which M3-03 to M3-07 build on; on
+2026-10-15 the owner placed M2-19, M4-01 and M5-01, then M4-02 before M4-01 and
+M2-21 to M2-23 last (M2-20 stays with the follow-up the #43 entry names); on
+2026-10-16 the owner had M5-01 worked beside M4-02, so it closed first, M2-21
+worked ahead of M4-01 while M4-01 waited on M4-02, and M2-22 worked beside
+M4-01 in its own worktree, landing after it; the owner then placed M6-01 before
+M2-23, so the edge measurement comes before the last refactor. Closed rows keep
+one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
 M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
 M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
 M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
 M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43, M5-01 #45, M4-02 #46,
-M2-21 #47, M2-22 #48, M4-01 #44 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
+M2-21 #47, M2-22 #48, M4-01 #44
+([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
 
