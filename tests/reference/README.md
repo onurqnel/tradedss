@@ -30,7 +30,7 @@ prove](../../docs/development.md#what-a-passing-run-does-not-prove)" and
 | `test_database_settings.py` | The environment-only `POSTGRES_*` settings; a subprocess pytest run with a fake password whose output never holds it. |
 | `test_migrations.py` | Discovery, checksums and the runner's history check; the `sha256sum` of every migration file; 0006 and the last file's pin (0011 since #40). |
 | `test_core_storage.py` | (`postgres`) The schema's round trips and constraints; the `index_membership` identity with `known_at` and its compared `valid_to`. |
-| `test_cli.py` | The `swing` entry point, help without a database, exit codes; `swing ingest` reading the settings first and refusing a faulty manifest before any connection (#29); 0006. |
+| `test_cli.py` | The `swing` entry point, help without a database, exit codes; `swing ingest` reading the settings first and refusing a faulty manifest before any connection (#29); 0006; `_context` passing the git identity and the lock hash it reads, unchanged (#47 follow-up C1). |
 | `test_schema_loader.py` | The one JSON-schema loader (#33): the four shipped schemas load; a missing file, bytes not UTF-8, text not JSON, no Draft 2020-12 schema, an overflowing `pattern` and a file nested too deep are each one `SchemaFileError` naming the file; no module but the loader names `SchemaError`. |
 | `test_raw_archive.py` | The content-addressed store and its `sha256sum` values. |
 | `test_bar_csv_grammar.py` | The `fixture-csv-v1` grammar, reordered columns, every rejection, the core contracts' reference bar hash; an index-membership row read by header and the file's six rejections (#40). |
