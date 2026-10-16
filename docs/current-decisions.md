@@ -368,12 +368,17 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 - **Commands** ([#1][core], [#11][r11], [#5][d5]).
   `swing db upgrade | ingest | demo | replay | verify`: exit 2 for usage or a bad `POSTGRES_*`
   setting, 1 for any other failure, never a traceback.
-- **Runs** ([#5][d5]). `runs.py` builds the original run through the replay's own calls, refuses a
-  stage-6 cutoff before the daily one, checks the output before any database work, stores the run,
-  then swaps the artifact set in whole. `swing replay` reads no database (`run.json`, the frozen
-  `setup.json`, the archive) and exits 0 only for `reproduced`. A signal event keeps its first run's
-  row, with the run's clock as `created_at`. Provenance reads HEAD and the dirty state with git, the
-  only spawned process, and never makes up a revision.
+- **Runs** ([#5][d5]; 2026-10-16, #47: the demo's wiring of the original run ran only in PostgreSQL
+  tests). `replay.original.record_original_run` is the original run in one call through the
+  replay's own calls: it mints the run id, reads the clock at the start and the finish, and derives
+  the setup's identity and output contract and the tzdata release; its `RunContext` holds the code
+  revision and dirty flag as plain values, so no module of the replay and reporting import guards
+  loads a network or process module, checked in a fresh interpreter each. `runs.py` refuses a
+  stage-6 cutoff before the daily one, checks the output before any database work, ingests, makes
+  that call, stores the run, then swaps the artifact set in whole. `swing replay` reads no database
+  (`run.json`, the frozen `setup.json`, the archive) and exits 0 only for `reproduced`. A signal
+  event keeps its first run's row, with the run's clock as `created_at`. Provenance reads HEAD and
+  the dirty state with git, the only spawned process, and never makes up a revision.
 - **Artifacts** ([#5][d5], [#13][c13], [#7][c7]). Code contracts: `run-record-v3`,
   `canonical-output-v1`/`-v2`, `replay-v1`, `report-v2`/`-v3` ([`development.md`](development.md)
   "Artifact contract"). An output directory holds one set of one kind; `verify` reads only canonical

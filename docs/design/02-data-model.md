@@ -84,9 +84,9 @@ unusable before that approval (`claim.review_status`).
 ## Run modes
 
 `calculation_run.run_mode` is a target-state enumeration; mode 1 is the only
-value the code writes (`src/swing/runs.py`); original replay refuses any other
-mode (`src/swing/replay/original.py`). `src/swing/replay/CLAUDE.md` restates
-the three.
+value the code writes (`start_run_record`, called by `record_original_run`) and
+original replay refuses any other mode (`src/swing/replay/`).
+`src/swing/replay/CLAUDE.md` restates the three.
 
 1. **Replay of the original run:** the same data revisions, rules and stored
    LLM extractions.
