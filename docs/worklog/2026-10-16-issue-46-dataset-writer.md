@@ -29,6 +29,7 @@
 | `SWING_REQUIRE_DATABASE=1 make … test` (Compose db started, then stopped) | 0 | `1280 passed`; no `swing_test_*` left |
 | `uv … lock --check --offline`; `git diff --check` (`--no-index --check` on this entry: 1, nothing printed); `make … web-build`; `web-test`; `compose-check` | 0; 0; 0; 0; 0 | `Resolved 34 packages`; no output; built; 12 passed; quiet |
 | `wc -lm`: 01; current decisions (after #45 landed first); design README | 0 | 14,989 chars; 488 lines, 41,694 chars; 12,185 chars |
+| commits dcb39b9, b7be19f on 8ca1271 (#45 first: stash, fast-forward, re-gate); `git push origin main`; CI run 38918919830 (`gh run watch --exit-status`); `gh issue close 46` (comment 6218233697); the M4-02 row to the closed list | 0; 0; 0; 0; 0; 0 | pushed; `success` (1167 passed, 113 skipped); CLOSED, COMPLETED; #44 blocked_by reads `46 closed` |
 
 ## Not done
 
@@ -36,4 +37,4 @@
   shared generator blocks, writer types beside the reader's, positional `Cutoff`, `instant_text`
   (older, or the issue's interface and names); review 2's simplifications and docstring precision
   (the owner's choice); a nested claim's raw `RecursionError` (pre-existing; its own issue).
-- **Commit and push**: only on the owner's ask. The prototype worktrees stay until the owner asks.
+- **Not chosen** (part C): C1, C2, C5–C7; the prototype worktrees stay (C8); C4's note for #44 follows.
