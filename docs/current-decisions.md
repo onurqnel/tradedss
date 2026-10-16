@@ -378,10 +378,13 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   (`run.json`, the frozen `setup.json`, the archive) and exits 0 only for `reproduced`. A signal
   event keeps its first run's row, with the run's clock as `created_at`. Provenance reads HEAD and
   the dirty state with git, the only spawned process, and never makes up a revision.
-- **Artifacts** ([#5][d5], [#13][c13], [#7][c7]). Code contracts: `run-record-v3`,
-  `canonical-output-v1`/`-v2`, `replay-v1`, `report-v2`/`-v3` ([`development.md`](development.md)
-  "Artifact contract"). An output directory holds one set of one kind; `verify` reads only canonical
-  bytes that hash to the record. The demo's ≤ 10 s target is measured under emulation ([#6][a6]).
+- **Artifacts** ([#5][d5], [#13][c13], [#7][c7]; 2026-10-16, #49: a set missing a member still
+  verified). Code contracts: `run-record-v3`, `canonical-output-v1`/`-v2`, `replay-v1`,
+  `report-v2`/`-v3` ([`development.md`](development.md) "Artifact contract"). An output directory
+  holds one set of one kind; `verify` reads only canonical bytes that hash to the record, and the
+  commands write a set only through `commit_demo_set` and `commit_replay_set`, which refuse an
+  incomplete set and a result that does not hash to its record. The demo's ≤ 10 s target is
+  measured under emulation ([#6][a6]).
 - **Market ids** ([10-07][lr]). `swing demo` takes them from the fixture block (since M3-06).
 
 ## Reporting and artifacts

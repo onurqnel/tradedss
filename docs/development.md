@@ -300,6 +300,14 @@ These are the files the acceptance tests read (`test_cli_demo.py`,
 | `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |
 | `setup.json` | both | demo: the exact bytes of the setup file the run froze; replay: the exact bytes of the setup file the replay evaluated under, by default the demo set's own `setup.json` beside `run.json` (the bytes the run froze), else the `--setup` file |
 
+`swing demo` and `swing replay` write their sets only through `commit_demo_set`
+and `commit_replay_set` (#49), which render `run.json` or `replay.json` and both
+report files from typed parts and refuse, before anything is written, a run
+record that names no result hash, a `result.json` given for a record that names
+no result or missing for one that names a result, a `result.json` that does not
+hash to the recorded result hash, and a `replay.json` whose status and result
+hash break the `replay-v1` rule `read_side` enforces.
+
 `swing verify` reads each side through `read_side`, which refuses a status and
 result combination the `replay-v1` row does not allow, a `result.json` that is
 not canonical or does not hash to the recorded value, a `result.json` beside a
