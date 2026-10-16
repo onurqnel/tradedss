@@ -74,7 +74,7 @@ The files to read per area are in the
 | M3-07 | [#40](https://github.com/onurqnel/swing-trade/issues/40) dated Nasdaq-100 membership: a new input kind and a universe gate | closed | – |
 | M3-08 | [#41](https://github.com/onurqnel/swing-trade/issues/41) the report for `canonical-output-v2` results | closed | – |
 | M3-09 | [#42](https://github.com/onurqnel/swing-trade/issues/42) `setups/leader_reclaim_v1.json`, its synthetic dataset and the end-to-end run | closed | – |
-| M2-19 | [#43](https://github.com/onurqnel/swing-trade/issues/43) docs cleanup | open | #42 |
+| M2-19 | [#43](https://github.com/onurqnel/swing-trade/issues/43) docs cleanup | closed | – |
 | M4-01 | [#44](https://github.com/onurqnel/swing-trade/issues/44) Alpaca evening-scan data | open | #43 |
 | M5-01 | [#45](https://github.com/onurqnel/swing-trade/issues/45) Tailwind and shadcn/ui in `web/` | open | #43 |
 

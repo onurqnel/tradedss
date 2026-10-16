@@ -31,9 +31,10 @@
 | `linkcheck.py` (5); `wc -lm`, `wc -w` (6) | 0; 0 | 259 relative links, 0 unresolved, 0 anchors unresolved; the view 474 lines, 39,868 characters; 38,944 words in 31 files; design index 12,111 characters |
 | after the review: `make … check`; `make … LOAD_ENV=: test`; `uv … lock --check --offline`; `git diff --check` | 0; 0; 0; 0 | `All checks passed!`, `120 files already formatted`, mypy, 7 payloads, prettier; `1118 passed, 113 skipped`; `Resolved 34 packages`; no output |
 | after this entry's last edit: `criteria.py`; `make … check`; `git diff --check` | 0; 0; 0 | all eight pass; as above with `121 files`; no output |
+| after the owner's commits `ed73a97`, `09920d0`, push and close: `git ls-remote origin`; CI for `09920d0`; `criteria.py` on it; `gh issue view 43`; M2-19 row | 0; 0; 0; 0 | `main` `09920d0`, tag on `ed73a97`; 38822754238 `success`; all eight pass; `CLOSED` `COMPLETED`, issuecomment-6204617097; `closed` |
 
 ## Not done
 
-- **Commit, push, the tag's push, CI**: only on the owner's ask. **`SWING_REQUIRE_DATABASE=1 make
-  test`, `web-build`, `web-test`, `compose-check`**: no code, database, web app or Compose change.
+- **`SWING_REQUIRE_DATABASE=1 make test`, `web-build`, `web-test`, `compose-check`**: no code,
+  database, web app or Compose change.
 - **Design 07** has 255 lines against the 250 cap (M2-20). No `ponytail:` marker added.
