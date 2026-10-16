@@ -36,7 +36,17 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.numeric import canonical_numeric_text
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
-from swing.calculation.setup import SetupDefinition
+from swing.calculation.setup import (
+    MARKET_INDEX_CLOSE,
+    MARKET_INDEX_EMA_PREFIX,
+    MARKET_REASONS,
+    MAX_PIVOT_DISTANCE,
+    MAX_VOLATILITY_CLOSE,
+    PIVOT_DISTANCE,
+    PROXY_SHARE_PREFIX,
+    VOLATILITY_CLOSE,
+    SetupDefinition,
+)
 from swing.calculation.timebase import canonical_instant_text
 from swing.calculation.types import (
     CandidateSnapshot,
@@ -70,22 +80,9 @@ from swing.reporting.templates import (
 REPORT_VERSION: Final = "report-v2"
 # the report of a run recorded as `canonical-output-v2` (#41): report-v2's document plus keys
 REPORT_V3_VERSION: Final = "report-v3"
-# the names stage 5 records the market under (funnel `_evaluate_setup`, #35); the EMA's name carries
-# the setup's window
-MARKET_INDEX_CLOSE: Final = "market_index_close"
-MARKET_INDEX_EMA_PREFIX: Final = "market_index_ema_"
-VOLATILITY_CLOSE: Final = "volatility_close"
-MAX_VOLATILITY_CLOSE: Final = "max_volatility_close"
-_MARKET_REASONS: Final = frozenset(
-    {ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX}
-)
 # what a v2 run computes as zero-weight context (design 07): stages 1, 3 and 4, and in stage 5 the
-# pivot distance with its v1 reference
+# pivot distance with its v1 reference (`PIVOT_DISTANCE`, `MAX_PIVOT_DISTANCE`, the setup module's)
 _CONTEXT_STAGES: Final = frozenset({Stage.SECTOR, Stage.CONSOLIDATION, Stage.ACCUMULATION})
-PIVOT_DISTANCE: Final = "pivot_distance"
-MAX_PIVOT_DISTANCE: Final = "max_pivot_distance"
-# the block's name for the sector proxy's value (funnel `_row_context`, #37), its window last
-PROXY_SHARE_PREFIX: Final = "sector_proxy_up_volume_share_"
 FINALITY_STORED: Final = "stored"
 FINALITY_DERIVED: Final = "derived, not stored"
 REPLAY_NOTE_STATEMENT: Final = (
@@ -1044,7 +1041,7 @@ def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
         return next((cell for cell in cells if named(cell.name)), None)
 
     def records_market(evaluation: FunnelEvaluation) -> bool:
-        if evaluation.reason_code in _MARKET_REASONS:
+        if evaluation.reason_code in MARKET_REASONS:
             return True
         # an unknown market value is `bars_missing` naming it (#35)
         return evaluation.reason_code is ReasonCode.BARS_MISSING and any(

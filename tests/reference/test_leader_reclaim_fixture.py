@@ -6,7 +6,7 @@ derived from the issue's series before the generator existed: design 07's EMA (a
 lags (n - 1)/2 steps), design 03's ATR, pivot, band and state machine, the issue's minutes. Cases
 3 and 4 evaluate the dataset under the shipped `setups/leader_reclaim_v1.json` through the call
 `swing demo` makes, `record_original_run` under the fixed run context (#47), from a raw archive of
-the fixture's files, without a database.
+the fixture's files, without a database; #48 renders that run's report-v3 the same way.
 """
 
 import csv
@@ -22,16 +22,20 @@ from typing import Any
 import pytest
 from conftest import fixed_run_context
 from golden_master import LEADER_RECLAIM_RESULT_HASH
+from test_cli_demo import LEADER_RECLAIM_MARKET_SECTION, _assert_report_v3_labels
 from test_demo_fixture_generator import _tree
 
 from swing.calculation.contracts import canonical_json_bytes
 from swing.calculation.result import canonical_result_document
 from swing.calculation.timebase import canonical_instant_text, parse_instant_text
 from swing.infrastructure.archive import RawArchive
+from swing.infrastructure.finality import stage6_finality
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import load_manifest
-from swing.replay.original import record_original_run
+from swing.replay.original import AttachedRun, record_original_run
 from swing.replay.record import ReclaimConfiguration, RunConfiguration
+from swing.reporting.model import Provenance, build_original_report
+from swing.reporting.render import report_json_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "leader_reclaim"
@@ -182,11 +186,10 @@ def test_every_bar_row_follows_the_receipt_rule_and_none_is_ready_after_its_obje
 # --- cases 3 and 4: the original run, through the call `swing demo` makes -------------------------
 
 
-def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
-    """The canonical result document of the fixture's original run under the shipped file at the
-    daily cutoff `as_of`, recorded in one call under the fixed run context from the README's ids,
-    the archive holding every input, the calendar and the corporate-action file, as `swing demo`
-    stores them."""
+def _attached_run(as_of: datetime, archive_root: Path) -> AttachedRun:
+    """The fixture's original run under the shipped file at the daily cutoff `as_of`, recorded in
+    one call under the fixed run context from the README's ids, the archive holding every input,
+    the calendar and the corporate-action file, as `swing demo` stores them."""
     setup = load_setup_file(LEADER_RECLAIM_SETUP, schema_dir=SCHEMA_DIR)
     manifest = load_manifest(FIXTURE_DIR / "manifest.json", schema_dir=SCHEMA_DIR).manifest
     archive = RawArchive(archive_root)
@@ -215,13 +218,24 @@ def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
         context=fixed_run_context(),
         read_object=archive.read,
     )
-    return canonical_result_document(attached.result)
+    return attached
+
+
+def _original_run(as_of: datetime, archive_root: Path) -> dict[str, Any]:
+    """The canonical result document of the run `_attached_run` records at `as_of`."""
+    return canonical_result_document(_attached_run(as_of, archive_root).result)
 
 
 @pytest.fixture(scope="module")
-def result(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+def attached(tmp_path_factory: pytest.TempPathFactory) -> AttachedRun:
     """The original run at the README's daily cutoff (`fixture.cutoff.suggested_as_of`)."""
-    return _original_run(DAILY_AS_OF, tmp_path_factory.mktemp("archive"))
+    return _attached_run(DAILY_AS_OF, tmp_path_factory.mktemp("archive"))
+
+
+@pytest.fixture(scope="module")
+def result(attached: AttachedRun) -> dict[str, Any]:
+    """The canonical result document of the original run at the README's daily cutoff."""
+    return canonical_result_document(attached.result)
 
 
 def test_the_offline_document_is_the_pinned_end_to_end_result(result: dict[str, Any]) -> None:
@@ -415,6 +429,45 @@ def test_stage_6_reclaims_lr_1_once_and_lets_lr_3_expire(result: dict[str, Any])
     )
     assert lr_3["intervals"] == {"expected": 13, "available": 13}
     assert [bar["close"] for bar in lr_3["bars"]] == ["105.00000000"] * 13
+
+
+# --- #48: that run's report-v3, offline ----------------------------------------------------------
+
+
+def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
+    attached: AttachedRun,
+) -> None:
+    """Issue #48: the original run through the report builder with no stored event view and the
+    stage-6 finality derived as `swing replay` derives it, so CI checks report-v3 against the real
+    engine. The market section is the README's, typed by hand in `test_cli_demo.py`, whose
+    PostgreSQL case checks the demo's and the replay's report against it; the labels are as
+    `_assert_report_v3_labels` reads them, in stage 5 the reference label on `max_pivot_distance`
+    alone and the context label on `pivot_distance`."""
+    reclaim = attached.result.reclaim
+    assert reclaim is not None
+    report = build_original_report(
+        record=attached.record,
+        result=attached.result,
+        setup=attached.setup,
+        provenance=Provenance(
+            raw_inputs={},
+            finality={
+                e.instrument_id: stage6_finality(e.state, e.status, e.reason_code)
+                for e in reclaim.evaluations
+            },
+            finality_stored=False,
+            events={},
+        ),
+        note=None,
+    )
+    document = json.loads(report_json_bytes(report))
+    assert document["report_version"] == "report-v3"
+    assert [row["instrument_id"] for row in document["candidates"]] == ["LR-1", "LR-3"]
+    assert document["market"] == LEADER_RECLAIM_MARKET_SECTION
+    for row in document["candidates"]:
+        _assert_report_v3_labels(row["stages"], watchlisted=True)
+    for row in document["instruments"]:
+        _assert_report_v3_labels(row["stages"], watchlisted=False)
 
 
 # --- open point 4: the daily cutoff against MKT-VOL's readiness --------------------------------

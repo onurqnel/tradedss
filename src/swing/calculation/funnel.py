@@ -87,6 +87,11 @@ from swing.calculation.series import (
     window,
 )
 from swing.calculation.setup import (
+    MARKET_INDEX_CLOSE,
+    MARKET_INDEX_EMA_PREFIX,
+    PIVOT_DISTANCE,
+    PROXY_SHARE_PREFIX,
+    VOLATILITY_CLOSE,
     ContextRule,
     CountRounding,
     Gates,
@@ -1232,11 +1237,13 @@ def _evaluate_setup(
         missing.append(MISSING_PRIOR_STAGES)
     if market is not None:
         # the market's values first, as it is checked first; a missing one is named (#35)
-        record("market_index_close", market.values.index_close, UNIT_PRICE)
+        record(MARKET_INDEX_CLOSE, market.values.index_close, UNIT_PRICE)
         record(
-            f"market_index_ema_{market.rule.index_ema_window}", market.values.index_ema, UNIT_PRICE
+            f"{MARKET_INDEX_EMA_PREFIX}{market.rule.index_ema_window}",
+            market.values.index_ema,
+            UNIT_PRICE,
         )
-        record("volatility_close", market.values.volatility_close, UNIT_PRICE)
+        record(VOLATILITY_CLOSE, market.values.volatility_close, UNIT_PRICE)
 
     missing_before_features = len(missing)
     base = window(stock.levels, rule.base_window)
@@ -1256,7 +1263,7 @@ def _evaluate_setup(
     if pivot is not None and close is not None and pivot != 0:
         with numeric_localcontext():
             distance_value = (pivot - close) / pivot
-    distance = record("pivot_distance", distance_value, UNIT_RATIO)
+    distance = record(PIVOT_DISTANCE, distance_value, UNIT_RATIO)
     feature_missing = len(missing) > missing_before_features
 
     check = corporate_action_status(
@@ -1432,7 +1439,7 @@ def _row_context(
         outcome = accumulation_ratio([bar.close for bar in direction], dollar_volumes(dollar))
         if outcome is not None:
             _, _, share = outcome
-    add(f"sector_proxy_up_volume_share_{rule.up_volume_window}", share)
+    add(f"{PROXY_SHARE_PREFIX}{rule.up_volume_window}", share)
     return tuple(values)
 
 

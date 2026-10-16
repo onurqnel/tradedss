@@ -19,6 +19,13 @@ file key except for `sector.min_relative_strength` (reported as `min_sector_rela
 reported thresholds, `universe.min_history_sessions` and the count form's `leader.count`
 (reported as `max_leaders`), are integers in the file, which the rule reports as Decimals.
 
+Beside each rule it also names what the report reads back by name (#48): the market's values and
+threshold (`MARKET_INDEX_CLOSE`, `MARKET_INDEX_EMA_PREFIX` plus the window, `VOLATILITY_CLOSE`,
+`MAX_VOLATILITY_CLOSE`) and its two FAIL reasons (`MARKET_REASONS`), the setup's `PIVOT_DISTANCE`
+and `MAX_PIVOT_DISTANCE`, and the context block's `PROXY_SHARE_PREFIX` plus the window. The funnel
+and the rules' `thresholds()` write with the names; `swing.reporting.model` reads with them and
+the reason set.
+
 The leader section has two forms, exactly one per file (#34, design 07 "Leaders and trend"):
 `share`, `count_rounding` and the SMA pair (`LeaderRule`, `base_reclaim_v1`), or a fixed `count`
 and an `ema_window` (`LeaderCountRule`, the count cut by the same three-way rule and the one trend
@@ -72,6 +79,7 @@ from swing.calculation.numeric import (
     quantize_contract_value,
     to_policy_decimal,
 )
+from swing.calculation.reasons import ReasonCode
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
 from swing.calculation.types import (
     UNIT_COUNT,
@@ -196,6 +204,11 @@ class AccumulationRule:
         return (_threshold_value("min_accumulation_ratio", self.min_ratio, UNIT_RATIO),)
 
 
+# the name stage 5 records the pivot distance under and the name its maximum is reported under
+PIVOT_DISTANCE: Final = "pivot_distance"
+MAX_PIVOT_DISTANCE: Final = "max_pivot_distance"
+
+
 @final
 @dataclass(frozen=True, slots=True)
 class SetupRule:
@@ -206,7 +219,7 @@ class SetupRule:
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
         return (
-            _threshold_value("max_pivot_distance", self.max_pivot_distance, UNIT_RATIO),
+            _threshold_value(MAX_PIVOT_DISTANCE, self.max_pivot_distance, UNIT_RATIO),
             _threshold_value("epsilon_atr_multiple", self.epsilon_atr_multiple, UNIT_RATIO),
         )
 
@@ -215,6 +228,18 @@ class SetupRule:
 @dataclass(frozen=True, slots=True)
 class RankingRule:
     max_rows: int
+
+
+# the names stage 5 records the market under (funnel `_evaluate_setup`, #35), the EMA's carrying
+# the setup's window; the name the maximum is reported under; the two FAIL reasons only the market
+# gate records
+MARKET_INDEX_CLOSE: Final = "market_index_close"
+MARKET_INDEX_EMA_PREFIX: Final = "market_index_ema_"
+VOLATILITY_CLOSE: Final = "volatility_close"
+MAX_VOLATILITY_CLOSE: Final = "max_volatility_close"
+MARKET_REASONS: Final = frozenset(
+    {ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX}
+)
 
 
 @final
@@ -228,7 +253,12 @@ class MarketRule:
     max_volatility_close: Decimal
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
-        return (_threshold_value("max_volatility_close", self.max_volatility_close, UNIT_PRICE),)
+        return (_threshold_value(MAX_VOLATILITY_CLOSE, self.max_volatility_close, UNIT_PRICE),)
+
+
+# the context block's name for the sector proxy's up-volume share (funnel `_row_context`, #37),
+# its window appended
+PROXY_SHARE_PREFIX: Final = "sector_proxy_up_volume_share_"
 
 
 @final

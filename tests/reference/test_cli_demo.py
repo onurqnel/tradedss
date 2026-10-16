@@ -512,6 +512,8 @@ def _assert_report_v3_labels(stages: list[dict[str, Any]], *, watchlisted: bool)
             if watchlisted:
                 assert labelled_values == ["pivot_distance"]
             assert labelled_thresholds == ["max_pivot_distance"]
+            assert {v["label"] for v in cell["values"] if "label" in v} <= {CONTEXT_LABEL}
+            assert [t["label"] for t in cell["thresholds"] if "label" in t] == [REFERENCE_LABEL]
         else:
             assert "context" not in cell
             assert labelled_values == [] and labelled_thresholds == []
