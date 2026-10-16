@@ -27,14 +27,15 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from swing.reporting.artifacts import (
-    DEMO_FILES,
-    REPLAY_FILES,
     REPLAY_RECORD,
     REPORT_HTML,
     RESULT,
     RUN_RECORD,
     ArtifactError,
+    ArtifactKind,
+    artifact_names,
     read_side,
+    required_names,
 )
 
 LOOPBACK: Final = "127.0.0.1"
@@ -90,14 +91,12 @@ def _read_members(directory: Path) -> dict[str, bytes] | None:
         with os.scandir(directory_fd) as entries:
             names = {entry.name for entry in entries}
         if RUN_RECORD in names:
-            allowed = set(DEMO_FILES)
-            required = allowed
+            kind = ArtifactKind.DEMO
         elif REPLAY_RECORD in names:
-            allowed = set(REPLAY_FILES)
-            required = allowed - {RESULT}
+            kind = ArtifactKind.REPLAY
         else:
             return None
-        if not required <= names or not names <= allowed:
+        if not required_names(kind) <= names or not names <= artifact_names(kind):
             return None
         files: dict[str, bytes] = {}
         for name in sorted(names):

@@ -1,24 +1,31 @@
 """Independent references for the artifact sets of `swing demo` and `swing replay` and for the
 comparison `swing verify` runs (issue #5); no database is involved.
 
-Every set is hand-built under `tmp_path`: a `run-record-v3` document built through the #1/#4/#7
-contracts, a small hand-written canonical document, and its sha256 computed here with
-`hashlib` over bytes written here with the plain `json` module. The `replay-v1` layout is
-written out by hand as the specification. The expected outcomes are the rules the owner fixed
-for issue #5: one set of one kind per directory, a stale file never survives, a result is read
-only when its bytes are canonical and hash to the recorded value, and a difference is listed by
-its path with both values.
+Every set the staging, reader and verify tests use is hand-built under `tmp_path`: a
+`run-record-v3` document built through the #1/#4/#7 contracts, a small hand-written canonical
+document, and its sha256 computed here with `hashlib` over bytes written here with the plain
+`json` module. The `replay-v1` layout is written out by hand as the specification. The expected
+outcomes are the rules the owner fixed for issue #5: one set of one kind per directory, a stale
+file never survives, a result is read only when its bytes are canonical and hash to the
+recorded value, and a difference is listed by its path with both values.
+
+The typed writers of issue #49 write their sets from hand-built parts instead: that record,
+`test_reporting.py`'s hand-built reports for it, and hand result and setup bytes. The member
+names and the hashes are hand values; the report files are compared with the renderer's bytes
+of the one report the writer was given, whose rendering `test_reporting.py` checks.
 """
 
 import errno
 import hashlib
 import json
 import os
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from test_reporting import REPLAYER, _original, _replay
 
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
@@ -27,10 +34,12 @@ from swing.calculation.contracts import (
     make_dataset_manifest_input,
 )
 from swing.calculation.types import PriceBasis, RunMode, Timeframe
+from swing.replay.original import ReplayOutcome, ReplayStatus
 from swing.replay.record import (
     ReclaimConfiguration,
     RunConfiguration,
     RunExecution,
+    RunRecord,
     make_run_record,
     run_configuration_hash,
     run_record_document,
@@ -40,11 +49,15 @@ from swing.reporting.artifacts import (
     REPLAY_FILES,
     ArtifactError,
     ArtifactKind,
+    commit_demo_set,
     commit_output,
+    commit_replay_set,
     discard_output,
     prepare_output,
     read_side,
+    required_names,
 )
+from swing.reporting.render import report_html_bytes, report_json_bytes
 from swing.runs import run_verify
 
 RESULT: dict[str, Any] = {
@@ -64,9 +77,9 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _record_document(
+def _record(
     result_hash: str | None, run_id: str, version: str = CANONICAL_OUTPUT_CONTRACT_VERSION
-) -> dict[str, Any]:
+) -> RunRecord:
     dataset = make_dataset_manifest(
         dataset_id="hand",
         dataset_version="1",
@@ -108,7 +121,7 @@ def _record_document(
         tzdata_version="2026c",
         canonical_output_contract_version=version,
     )
-    record = make_run_record(
+    return make_run_record(
         manifest=manifest,
         execution=RunExecution(
             calculation_run_id=run_id,
@@ -119,7 +132,12 @@ def _record_document(
         dataset_manifest=dataset,
         result_hash=result_hash,
     )
-    document: dict[str, Any] = dict(run_record_document(record))
+
+
+def _record_document(
+    result_hash: str | None, run_id: str, version: str = CANONICAL_OUTPUT_CONTRACT_VERSION
+) -> dict[str, Any]:
+    document: dict[str, Any] = dict(run_record_document(_record(result_hash, run_id, version)))
     return document
 
 
@@ -194,6 +212,24 @@ def test_the_two_set_kinds_name_their_files() -> None:
     assert set(REPLAY_FILES) == {
         "replay.json",
         "result.json",
+        "report.json",
+        "report.html",
+        "setup.json",
+    }
+
+
+def test_a_complete_set_holds_every_member_of_its_kind_but_a_replay_s_result() -> None:
+    """Issue #49: the one statement of a complete set's members, which the preview reads and
+    the typed writers' sets are compared with below."""
+    assert required_names(ArtifactKind.DEMO) == {
+        "run.json",
+        "result.json",
+        "report.json",
+        "report.html",
+        "setup.json",
+    }
+    assert required_names(ArtifactKind.REPLAY) == {
+        "replay.json",
         "report.json",
         "report.html",
         "setup.json",
@@ -647,3 +683,234 @@ def test_the_temporary_directories_live_beside_the_target(tmp_path: Path) -> Non
     assert os.access(staged.staging, os.W_OK)
     commit_output(staged, {"report.html": b"<p>"})
     assert sorted(path.name for path in tmp_path.iterdir()) == ["demo"]
+
+
+# --- the typed writers (#49) -------------------------------------------------------------------
+
+BODY = _canonical(RESULT)
+OTHER_BODY = _canonical({**RESULT, "reclaim": {"evaluations": []}})
+SETUP_BYTES = b'{"setup_id":"hand"}'
+
+
+def test_a_demo_set_written_from_its_parts_holds_exactly_its_five_members(tmp_path: Path) -> None:
+    """Issue #49 test 1: the finished record, the result bytes, one report and the setup bytes
+    give the five members; `run.json` and both report files are rendered inside the writer, and
+    verify's reader accepts the set."""
+    record = _record(_sha256(BODY), "run-left")
+    report = _original(record=record)
+    target = tmp_path / "demo"
+    commit_demo_set(
+        prepare_output(target, ArtifactKind.DEMO),
+        record=record,
+        result=BODY,
+        report=report,
+        setup=SETUP_BYTES,
+    )
+    members = {path.name for path in target.iterdir()}
+    assert members == {"run.json", "result.json", "report.json", "report.html", "setup.json"}
+    assert members == required_names(ArtifactKind.DEMO)  # the preview reads the same statement
+    assert (target / "run.json").read_bytes() == _canonical(
+        _record_document(_sha256(BODY), "run-left")
+    )
+    assert (target / "result.json").read_bytes() == BODY
+    assert (target / "report.json").read_bytes() == report_json_bytes(report)
+    assert (target / "report.html").read_bytes() == report_html_bytes(report)
+    assert (target / "setup.json").read_bytes() == SETUP_BYTES
+    assert read_side(target).result_hash == _sha256(BODY)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["demo"]
+
+
+def test_a_record_without_a_result_hash_writes_no_demo_set(tmp_path: Path) -> None:
+    """Issue #49 test 3: a draft record names no result, so its set could hold none; nothing
+    is written and nothing remains."""
+    record = _record(None, "run-left")
+    with pytest.raises(ArtifactError, match="run run-left records no result hash"):
+        commit_demo_set(
+            prepare_output(tmp_path / "demo", ArtifactKind.DEMO),
+            record=record,
+            result=BODY,
+            report=_original(record=record),
+            setup=SETUP_BYTES,
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_result_bytes_that_do_not_hash_to_the_record_write_no_demo_set(tmp_path: Path) -> None:
+    """Issue #49 test 2: the relation verify checks on read, checked on write; neither the
+    target nor the staging directory remains."""
+    record = _record(_sha256(BODY), "run-left")
+    other = _canonical({**RESULT, "reclaim": {"evaluations": []}})
+    with pytest.raises(
+        ArtifactError,
+        match=f"result.json hashes to {_sha256(other)}; the record names {_sha256(BODY)}",
+    ):
+        commit_demo_set(
+            prepare_output(tmp_path / "demo", ArtifactKind.DEMO),
+            record=record,
+            result=other,
+            report=_original(record=record),
+            setup=SETUP_BYTES,
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def _outcome(
+    record: RunRecord, result_hash: str | None, status: ReplayStatus | None = None
+) -> ReplayOutcome:
+    """A replay outcome by hand: reproduced when it names a result hash, else non_reproducible
+    with one problem, unless `status` is given (the `replay-v1` rule broken on purpose). The
+    writer reads the hash and the `replay-v1` fields, never the evaluation, so the outcome
+    carries none."""
+    named = result_hash is not None
+    if status is None:
+        status = ReplayStatus.REPRODUCED if named else ReplayStatus.NON_REPRODUCIBLE
+    return ReplayOutcome(
+        status=status,
+        record=record,
+        result=None,
+        result_hash=result_hash,
+        problems=() if named else ("bar_file bars/HAND-A.csv (aaaa): not in the archive",),
+        resolved_inputs=1 if named else 0,
+        code_revision_matches=True,
+        dependency_lock_matches=True,
+        inputs=None,
+    )
+
+
+def test_a_replay_set_holds_result_json_exactly_when_its_outcome_names_a_result(
+    tmp_path: Path,
+) -> None:
+    """Issue #49 test 4: `replay.json` and both report files are rendered inside the writer;
+    `result.json` is written for an outcome naming a result and left out for one naming none,
+    and verify's reader accepts both sets."""
+    record = _record(_sha256(BODY), "run-left")
+    report = _replay(ReplayStatus.REPRODUCED, with_result=True, record=record)
+    with_result = tmp_path / "with"
+    commit_replay_set(
+        prepare_output(with_result, ArtifactKind.REPLAY),
+        outcome=_outcome(record, _sha256(BODY)),
+        execution=REPLAYER,
+        result=BODY,
+        report=report,
+        setup=SETUP_BYTES,
+    )
+    assert {path.name for path in with_result.iterdir()} == {
+        "replay.json",
+        "result.json",
+        "report.json",
+        "report.html",
+        "setup.json",
+    }
+    assert (with_result / "result.json").read_bytes() == BODY
+    assert (with_result / "report.json").read_bytes() == report_json_bytes(report)
+    assert (with_result / "report.html").read_bytes() == report_html_bytes(report)
+    assert (with_result / "setup.json").read_bytes() == SETUP_BYTES
+    side = read_side(with_result)
+    assert (side.status, side.result_hash) == ("reproduced", _sha256(BODY))
+    without = tmp_path / "without"
+    commit_replay_set(
+        prepare_output(without, ArtifactKind.REPLAY),
+        outcome=_outcome(record, None),
+        execution=REPLAYER,
+        result=None,
+        report=_replay(ReplayStatus.NON_REPRODUCIBLE, with_result=False, record=record),
+        setup=SETUP_BYTES,
+    )
+    members = {path.name for path in without.iterdir()}
+    assert members == {"replay.json", "report.json", "report.html", "setup.json"}
+    assert members == required_names(ArtifactKind.REPLAY)  # the preview reads the same statement
+    assert read_side(without).status == "non_reproducible"
+
+
+@pytest.mark.parametrize(
+    ("named", "result", "message"),
+    [
+        (None, BODY, "the record names no result, yet result.json bytes were given"),
+        (
+            _sha256(BODY),
+            None,
+            f"the record names the result {_sha256(BODY)}, yet no result.json bytes were given",
+        ),
+        ("ab" * 32, BODY, f"result.json hashes to {_sha256(BODY)}; the record names {'ab' * 32}"),
+    ],
+    ids=["bytes-for-no-result", "no-bytes-for-a-result", "bytes-of-another-result"],
+)
+def test_a_replay_set_whose_result_disagrees_with_its_outcome_is_refused(
+    tmp_path: Path, named: str | None, result: bytes | None, message: str
+) -> None:
+    """Issue #49 test 4: result bytes come exactly when the outcome names a result hash, and
+    hash to it; nothing is written and nothing remains."""
+    record = _record(_sha256(BODY), "run-left")
+    with pytest.raises(ArtifactError, match=re.escape(message)):
+        commit_replay_set(
+            prepare_output(tmp_path / "replay", ArtifactKind.REPLAY),
+            outcome=_outcome(record, named),
+            execution=REPLAYER,
+            result=result,
+            report=_replay(ReplayStatus.REPRODUCED, with_result=True, record=record),
+            setup=SETUP_BYTES,
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "result", "message"),
+    [
+        (
+            ReplayStatus.NON_REPRODUCIBLE,
+            BODY,
+            "replay.json: status non_reproducible never has a result, yet result_hash names "
+            f"{_sha256(BODY)}",
+        ),
+        (
+            ReplayStatus.REPRODUCED,
+            OTHER_BODY,
+            f"replay.json: a reproduced replay's result_hash {_sha256(OTHER_BODY)} is not the "
+            f"recorded result_hash '{_sha256(BODY)}'",
+        ),
+    ],
+    ids=["non_reproducible-naming-a-result", "reproduced-naming-another-result"],
+)
+def test_a_replay_set_whose_outcome_breaks_the_replay_v1_rule_is_refused(
+    tmp_path: Path, status: ReplayStatus, result: bytes, message: str
+) -> None:
+    """Issue #49, review 2: the rule verify's reader enforces on `replay.json` (a status with
+    a result names a hash, one without names none, a reproduced hash is the recorded one) is
+    checked on write too, so a set verify would refuse is never written. The bytes hash to the
+    outcome's own hash, so only that rule refuses them; nothing remains."""
+    record = _record(_sha256(BODY), "run-left")
+    with pytest.raises(ArtifactError, match=re.escape(message)):
+        commit_replay_set(
+            prepare_output(tmp_path / "replay", ArtifactKind.REPLAY),
+            outcome=_outcome(record, _sha256(result), status),
+            execution=REPLAYER,
+            result=result,
+            report=_replay(ReplayStatus.REPRODUCED, with_result=True, record=record),
+            setup=SETUP_BYTES,
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_typed_writer_refuses_an_output_prepared_for_the_other_kind(tmp_path: Path) -> None:
+    """Issue #49 test 5: a demo set never goes into an output prepared for a replay set, nor a
+    replay set into one prepared for a demo set: the staging writer refuses the other kind's
+    record file, and nothing remains."""
+    record = _record(_sha256(BODY), "run-left")
+    with pytest.raises(ArtifactError, match="run.json is not a file of a replay artifact set"):
+        commit_demo_set(
+            prepare_output(tmp_path / "replay", ArtifactKind.REPLAY),
+            record=record,
+            result=BODY,
+            report=_original(record=record),
+            setup=SETUP_BYTES,
+        )
+    with pytest.raises(ArtifactError, match="replay.json is not a file of a demo artifact set"):
+        commit_replay_set(
+            prepare_output(tmp_path / "demo", ArtifactKind.DEMO),
+            outcome=_outcome(record, _sha256(BODY)),
+            execution=REPLAYER,
+            result=BODY,
+            report=_replay(ReplayStatus.REPRODUCED, with_result=True, record=record),
+            setup=SETUP_BYTES,
+        )
+    assert list(tmp_path.iterdir()) == []

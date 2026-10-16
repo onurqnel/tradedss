@@ -63,23 +63,17 @@ from swing.replay.record import (
     RunConfiguration,
     RunRecord,
     load_run_record,
-    run_record_document,
 )
 from swing.reporting.artifacts import (
-    REPLAY_RECORD,
-    REPORT_HTML,
-    REPORT_JSON,
-    RESULT,
-    RUN_RECORD,
     SETUP_COPY,
     ArtifactError,
     ArtifactKind,
     StagedOutput,
-    commit_output,
+    commit_demo_set,
+    commit_replay_set,
     discard_output,
     prepare_output,
     read_side,
-    replay_record_document,
 )
 from swing.reporting.model import (
     NoteInput,
@@ -90,7 +84,6 @@ from swing.reporting.model import (
     build_original_report,
     build_replay_report,
 )
-from swing.reporting.render import report_html_bytes, report_json_bytes
 
 MAX_DIFFERENCES: Final = 50
 _SHOWN_LENGTH: Final = 200
@@ -260,15 +253,12 @@ def _demo(
             provenance=provenance,
             note=note_input(loaded, archive, schema_dir=schema_dir),
         )
-        commit_output(
+        commit_demo_set(
             staged,
-            {
-                RUN_RECORD: canonical_json_bytes(run_record_document(record)),
-                RESULT: canonical_json_bytes(canonical_result_document(result)),
-                REPORT_JSON: report_json_bytes(report),
-                REPORT_HTML: report_html_bytes(report),
-                SETUP_COPY: setup_bytes,
-            },
+            record=record,
+            result=canonical_json_bytes(canonical_result_document(result)),
+            report=report,
+            setup=setup_bytes,
         )
     except (ArtifactError, CommandError, ContractError, OSError) as error:
         raise ArtifactError(
@@ -439,15 +429,16 @@ def run_replay(
         report = build_replay_report(
             outcome=outcome, setup=setup, provenance=provenance, execution=execution
         )
-        files = {
-            REPLAY_RECORD: canonical_json_bytes(replay_record_document(outcome, execution)),
-            REPORT_JSON: report_json_bytes(report),
-            REPORT_HTML: report_html_bytes(report),
-            SETUP_COPY: setup_bytes,
-        }
-        if result is not None:
-            files[RESULT] = canonical_json_bytes(canonical_result_document(result))
-        commit_output(staged, files)
+        commit_replay_set(
+            staged,
+            outcome=outcome,
+            execution=execution,
+            result=(
+                None if result is None else canonical_json_bytes(canonical_result_document(result))
+            ),
+            report=report,
+            setup=setup_bytes,
+        )
     except BaseException:
         discard_output(staged)
         raise

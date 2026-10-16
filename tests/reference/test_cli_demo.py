@@ -36,6 +36,7 @@ from test_replay import MARKET_CONFIGURATION_HASH, _index_membership_file, _mark
 from test_setup_definition import GATED, _with_definition_keys
 
 import swing.cli
+import swing.reporting.artifacts
 import swing.runs
 from swing.infrastructure.database import connect
 from swing.infrastructure.settings import REQUIRED_VARIABLES, DatabaseSettings
@@ -1170,7 +1171,8 @@ def test_a_write_failure_after_the_commit_names_the_stored_run(
     def refuse(staged: StagedOutput, files: Mapping[str, bytes]) -> None:
         raise ArtifactError("the disk is full")
 
-    monkeypatch.setattr(swing.runs, "commit_output", refuse)
+    # the typed writer's checks pass; the staging write it ends in fails (#49)
+    monkeypatch.setattr(swing.reporting.artifacts, "commit_output", refuse)
     assert swing.cli.main(_demo(tmp_path / "late", sets.raw)) == 1
     captured = capsys.readouterr()
     assert captured.err.startswith("swing: ") and captured.err.count("\n") == 1

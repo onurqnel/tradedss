@@ -13,6 +13,12 @@ overwrite the demo set it replays. A set is written into a temporary directory b
 target and swapped into place, so a stale `result.json` never survives a later run; a refused
 run removes that directory and every parent directory the preparation created.
 
+The commands write a set only through `commit_demo_set` and `commit_replay_set` (#49): each
+renders its record document and both report files from typed parts and, before anything is
+written, refuses result bytes for a record naming no result, none for one naming a result, bytes
+that do not hash to it, and a `replay.json` that breaks the `replay-v1` rule `read_side` enforces;
+`required_names` states which members a complete set holds.
+
 `read_side` reads one side for `swing verify`: the record the set holds decides how
 (`run.json` through `load_run_record`, `replay.json` through its own layout), the result must be
 canonical JSON whose sha256 is the recorded hash, and every decoding fault, a text that is not
@@ -36,8 +42,9 @@ from typing import Final, final
 from swing.calculation.contracts import CanonicalValue, canonical_json_bytes
 from swing.calculation.timebase import canonical_instant_text
 from swing.replay.original import ReplayOutcome, ReplayStatus
-from swing.replay.record import RecordError, load_run_record
-from swing.reporting.model import ReplayExecution
+from swing.replay.record import RecordError, RunRecord, load_run_record, run_record_document
+from swing.reporting.model import ReplayExecution, Report
+from swing.reporting.render import report_html_bytes, report_json_bytes
 
 RUN_RECORD: Final = "run.json"
 REPLAY_RECORD: Final = "replay.json"
@@ -80,6 +87,13 @@ class ArtifactKind(StrEnum):
 
 def artifact_names(kind: ArtifactKind) -> frozenset[str]:
     return frozenset(DEMO_FILES if kind is ArtifactKind.DEMO else REPLAY_FILES)
+
+
+def required_names(kind: ArtifactKind) -> frozenset[str]:
+    """The members a complete set of the kind holds: every demo member, and every replay member
+    but `result.json`, which a replay set holds exactly when the replay produced a result."""
+    names = artifact_names(kind)
+    return names if kind is ArtifactKind.DEMO else names - {RESULT}
 
 
 @final
@@ -244,6 +258,75 @@ def replay_record_document(
         "code_revision_matches": outcome.code_revision_matches,
         "dependency_lock_matches": outcome.dependency_lock_matches,
     }
+
+
+def commit_demo_set(
+    staged: StagedOutput, *, record: RunRecord, result: bytes, report: Report, setup: bytes
+) -> None:
+    """Write a demo set from its parts (#49): `run.json` rendered from the finished record, the
+    canonical result bytes, both report files rendered from the one report, the setup bytes."""
+    try:
+        if record.result_hash is None:
+            raise ArtifactError(
+                f"run {record.execution.calculation_run_id} records no result hash; an original "
+                "run records one"
+            )
+        result_member = _result_member(result, record.result_hash)
+        files = {
+            RUN_RECORD: canonical_json_bytes(run_record_document(record)),
+            REPORT_JSON: report_json_bytes(report),
+            REPORT_HTML: report_html_bytes(report),
+            SETUP_COPY: setup,
+        } | result_member
+    except BaseException:
+        discard_output(staged)
+        raise
+    commit_output(staged, files)
+
+
+def commit_replay_set(
+    staged: StagedOutput,
+    *,
+    outcome: ReplayOutcome,
+    execution: ReplayExecution,
+    result: bytes | None,
+    report: Report,
+    setup: bytes,
+) -> None:
+    """Write a replay set from its parts (#49): `replay.json` rendered from the outcome and the
+    replay's execution and checked against the `replay-v1` rule `read_side` enforces, `result.json`
+    exactly when the outcome names a result, both report files rendered from the one report, the
+    setup bytes."""
+    try:
+        result_member = _result_member(result, outcome.result_hash)
+        document = replay_record_document(outcome, execution)
+        _replay_fields(document, Path(REPLAY_RECORD))
+        files = {
+            REPLAY_RECORD: canonical_json_bytes(document),
+            REPORT_JSON: report_json_bytes(report),
+            REPORT_HTML: report_html_bytes(report),
+            SETUP_COPY: setup,
+        } | result_member
+    except BaseException:
+        discard_output(staged)
+        raise
+    commit_output(staged, files)
+
+
+def _result_member(result: bytes | None, result_hash: str | None) -> dict[str, bytes]:
+    """`result.json` exactly when the record names a result, holding bytes that hash to it."""
+    if result_hash is None:
+        if result is not None:
+            raise ArtifactError(f"the record names no result, yet {RESULT} bytes were given")
+        return {}
+    if result is None:
+        raise ArtifactError(
+            f"the record names the result {result_hash}, yet no {RESULT} bytes were given"
+        )
+    actual = hashlib.sha256(result).hexdigest()
+    if actual != result_hash:
+        raise ArtifactError(f"{RESULT} hashes to {actual}; the record names {result_hash}")
+    return {RESULT: result}
 
 
 @final
