@@ -4,14 +4,18 @@ No provider is contacted. A file is parsed as a whole and either yields validate
 values (`make_bar_revision` and the instrument constructors bind decimal-v1 and utc-v1) or is
 rejected with the offending row named; a partial load never happens here. Column names are
 matched by header, never by position; unknown, missing or duplicate columns reject the file.
+The write direction (#46) renders typed `BarRow`s by the same grammar (`bar_file_bytes`) and any
+fixture CSV from its column constant (`csv_bytes`).
 """
 
 import csv
 import io
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Final
+from decimal import Decimal
+from typing import Final, final
 
 from swing.calculation.contracts import (
     ContractError,
@@ -371,7 +375,7 @@ def _rows(data: bytes, columns: Sequence[str]) -> list[tuple[int, dict[str, str]
     return rows
 
 
-def _guard[T](number: int, row: Mapping[str, str], build: Callable[[Mapping[str, str]], T]) -> T:
+def _guard[R, T](number: int, row: R, build: Callable[[R], T]) -> T:
     try:
         return build(row)
     except (BarFileError, ContractError, NumericPolicyError, TimePolicyError, ValueError) as error:
@@ -404,3 +408,107 @@ def _optional_instant(text: str) -> datetime | None:
 
 def _optional_text(text: str) -> str | None:
     return None if text == "" else text
+
+
+# --- Writing: the same grammar in the other direction (#46) ---------------------------------------
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class BarRow:
+    """One bar row as a producer hands it to `bar_file_bytes`: the fields in `BAR_COLUMNS` order,
+    every one required. Its receipt times are the producer's; none is derived from the interval."""
+
+    instrument_id: str
+    timeframe: Timeframe
+    price_basis: PriceBasis
+    interval_start: datetime
+    interval_end: datetime
+    open: Decimal | int
+    high: Decimal | int
+    low: Decimal | int
+    close: Decimal | int
+    volume: int
+    is_closed: bool
+    provider_available_at: datetime | None
+    received_at: datetime
+    ready_at: datetime
+
+
+def bar_file_bytes(rows: Iterable[BarRow]) -> bytes:
+    """A `fixture-csv-v1` bar file: the header, then each row's text in `BAR_COLUMNS` order. A row
+    outside the grammar is refused as a `BarFileError` naming its row as the parser counts it."""
+    return csv_bytes(
+        BAR_COLUMNS, [_guard(number, row, _bar_cells) for number, row in enumerate(rows, start=2)]
+    )
+
+
+def csv_bytes(columns: Sequence[str], rows: Iterable[Sequence[str]]) -> bytes:
+    """UTF-8 CSV with `\\n` line ends, the header first: the form of every fixture CSV file."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return buffer.getvalue().encode("utf-8")
+
+
+def instant_text(value: datetime) -> str:
+    """An instant as a fixture CSV file writes it: UTC, whole seconds as `YYYY-MM-DDTHH:MM:SSZ`,
+    otherwise the canonical `…SS.ffffffZ`; a naive instant is refused (utc-v1)."""
+    return canonical_instant_text(value).replace(".000000Z", "Z")
+
+
+def _bar_cells(row: BarRow) -> list[str]:
+    cells = {
+        "instrument_id": row.instrument_id,
+        "timeframe": Timeframe(row.timeframe).value,
+        "price_basis": PriceBasis(row.price_basis).value,
+        "interval_start": _instant_cell(row.interval_start, "interval_start"),
+        "interval_end": _instant_cell(row.interval_end, "interval_end"),
+        "open": _price_text(row.open, "open"),
+        "high": _price_text(row.high, "high"),
+        "low": _price_text(row.low, "low"),
+        "close": _price_text(row.close, "close"),
+        "volume": _volume_text(row.volume),
+        "is_closed": _bool_text(row.is_closed),
+        "provider_available_at": (
+            ""
+            if row.provider_available_at is None
+            else _instant_cell(row.provider_available_at, "provider_available_at")
+        ),
+        "received_at": _instant_cell(row.received_at, "received_at"),
+        "ready_at": _instant_cell(row.ready_at, "ready_at"),
+    }
+    return [cells[column] for column in BAR_COLUMNS]
+
+
+def _instant_cell(value: datetime, name: str) -> str:
+    """`instant_text` of one named cell: a value that is not a datetime, or one utc-v1 refuses,
+    is refused naming the column."""
+    if not isinstance(value, datetime):
+        raise BarFileError(f"{name} must be a datetime, not {type(value).__name__}")
+    try:
+        return instant_text(value)
+    except TimePolicyError as error:
+        raise BarFileError(f"{name}: {error}") from error
+
+
+def _bool_text(value: bool) -> str:
+    """`is_closed` as the parser's literals; a truthy or falsy non-bool is refused, never read."""
+    if not isinstance(value, bool):
+        raise BarFileError(f"is_closed must be a bool, not {type(value).__name__}")
+    return "true" if value else "false"
+
+
+def _price_text(value: Decimal | int, name: str) -> str:
+    """The digits as given (`format(value, "f")`), then the parser's own price check."""
+    if isinstance(value, bool) or not isinstance(value, Decimal | int):
+        raise BarFileError(f"{name} must be a Decimal or an int, not {type(value).__name__}")
+    # an int goes through Decimal: format(int, "f") is float formatting (187 -> 187.000000)
+    return _price(format(Decimal(value), "f"), name)
+
+
+def _volume_text(value: int) -> str:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise BarFileError(f"volume must be an int, not {type(value).__name__}")
+    return _volume(str(value))

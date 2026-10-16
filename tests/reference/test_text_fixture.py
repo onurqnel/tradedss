@@ -15,6 +15,7 @@ import pytest
 
 import swing.infrastructure.archive
 import swing.ingestion.dataset
+import swing.ingestion.dataset_writer
 import swing.ingestion.market_data
 import swing.ingestion.text
 from swing.calculation.types import ComputedNumericResult, LLMExtractedRawData
@@ -190,6 +191,7 @@ def _imported_modules(path: Path) -> set[str]:
         swing.ingestion.text,
         swing.ingestion.market_data,
         swing.ingestion.dataset,
+        swing.ingestion.dataset_writer,
         swing.infrastructure.archive,
     ],
 )

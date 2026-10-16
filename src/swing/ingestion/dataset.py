@@ -11,6 +11,8 @@ attempt and writes no row; a fault of the manifest, the configuration or the inf
 an `IngestionError` with no attempt row. No provider, model, network or subprocess is involved:
 the inputs are local files and the manifest is data. When the caller already holds a
 transaction, the per-input transactions become savepoints and the caller commits.
+`check_dataset` makes the same file checks without a database (#46): the hashes, then each
+input through the parse step its loader runs before it stores the rows.
 """
 
 import json
@@ -38,7 +40,15 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
-from swing.calculation.types import DatasetManifest, InputKind, SourceRecord
+from swing.calculation.types import (
+    BarRevision,
+    ContentRevision,
+    DatasetManifest,
+    ExtractionRun,
+    InputKind,
+    LLMExtractedRawData,
+    SourceRecord,
+)
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.database import (
     StoredRecordConflict,
@@ -223,6 +233,19 @@ type Counts = tuple[int, int, int]
 
 type Loader = Callable[[Connection[tuple[Any, ...]], bytes, str], Counts]
 """Load one input's rows from its bytes and content hash inside the caller's transaction."""
+
+type Parse = Callable[[bytes, str], object]
+"""Read one input's bytes, given their content hash, as its loader reads them; no database."""
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _InputStep:
+    """One input's parse step, which `check_dataset` runs alone, and its loader, which runs the
+    same parse step and then stores what it returned."""
+
+    parse: Parse
+    load: Loader
 
 
 def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
@@ -437,13 +460,13 @@ def ingest_dataset(
                 grammar_version=grammar[kind],
                 received_at=receipt.received_at,
                 ready_at=receipt.ready_at,
-                loader=_loader_for(
+                loader=_input_step(
                     kind,
                     loaded=loaded,
                     validator=validator,
                     payloads=payloads,
                     receipt=receipt,
-                ),
+                ).load,
             )
     with connection.transaction():
         registered = insert_dataset_manifest(connection, manifest)
@@ -481,8 +504,30 @@ def ingest_bar_file(
         grammar_version=BAR_FILE_GRAMMAR_VERSION,
         received_at=received_at,
         ready_at=ready_at,
-        loader=_bar_loader(feed, received_at=received_at, ready_at=ready_at),
+        loader=_bar_step(feed, received_at=received_at, ready_at=ready_at).load,
     )
+
+
+def check_dataset(loaded: LoadedManifest, *, schema_dir: Path) -> None:
+    """Every file check `ingest_dataset` makes, short of the database: each input's bytes against
+    the manifest's hash, then each input through its loader's own parse step, which builds every
+    record the loader stores, in the order ingestion loads them. A fault is an `IngestionError`
+    naming the input; nothing is written."""
+    validator = _load_validator(schema_dir / CLAIM_SCHEMA_FILE_NAME)
+    payloads = _read_and_check_inputs(loaded)
+    for kind in INPUT_KINDS:
+        for item in _in_receipt_order(loaded, kind):
+            step = _input_step(
+                kind,
+                loaded=loaded,
+                validator=validator,
+                payloads=payloads,
+                receipt=loaded.receipts[item.input_ref],
+            )
+            try:
+                step.parse(payloads[item.input_ref], item.content_hash)
+            except _REJECTED_ERRORS as error:
+                raise IngestionError(f"{item.input_ref}: {_error_text(error)}") from error
 
 
 def _ingest_input(
@@ -580,95 +625,113 @@ def _error_text(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}".replace("\x00", "\\x00")[:_ERROR_TEXT_LIMIT]
 
 
-def _loader_for(
+def _input_step(
     kind: InputKind,
     *,
     loaded: LoadedManifest,
     validator: Draft202012Validator,
     payloads: Mapping[str, bytes],
     receipt: InputReceipt,
-) -> Loader:
+) -> _InputStep:
     match kind:
         case InputKind.INSTRUMENT_FILE:
-            return lambda connection, data, _hash: _counts(
-                [ensure_instrument(connection, row) for row in parse_instrument_file(data)]
+            return _step(
+                lambda data, _hash: parse_instrument_file(data),
+                lambda connection, rows: _counts(
+                    [ensure_instrument(connection, row) for row in rows]
+                ),
             )
         case InputKind.IDENTIFIER_HISTORY_FILE:
-            return lambda connection, data, _hash: _counts(
-                [
-                    insert_identifier_history(connection, row)
-                    for row in parse_identifier_history_file(data)
-                ]
+            return _step(
+                lambda data, _hash: parse_identifier_history_file(data),
+                lambda connection, rows: _counts(
+                    [insert_identifier_history(connection, row) for row in rows]
+                ),
             )
         case InputKind.SECTOR_MEMBERSHIP_FILE:
-            return lambda connection, data, _hash: _counts(
-                [
-                    insert_sector_membership(connection, row)
-                    for row in parse_sector_membership_file(data)
-                ]
+            return _step(
+                lambda data, _hash: parse_sector_membership_file(data),
+                lambda connection, rows: _counts(
+                    [insert_sector_membership(connection, row) for row in rows]
+                ),
             )
         case InputKind.INDEX_MEMBERSHIP_FILE:
-            return lambda connection, data, _hash: _counts(
-                [
-                    insert_index_membership(connection, row)
-                    for row in parse_index_membership_file(data)
-                ]
+            return _step(
+                lambda data, _hash: parse_index_membership_file(data),
+                lambda connection, rows: _counts(
+                    [insert_index_membership(connection, row) for row in rows]
+                ),
             )
         case InputKind.BAR_FILE:
-            return _bar_loader(
+            return _bar_step(
                 loaded.manifest.feed, received_at=receipt.received_at, ready_at=receipt.ready_at
             )
         case InputKind.NOTE:
-            return _note_loader(loaded.text)
+            return _note_step(loaded.text)
         case InputKind.CLAIM:
-            return _claim_loader(loaded.text, validator, payloads[loaded.text.note_ref])
+            return _claim_step(loaded.text, validator, payloads[loaded.text.note_ref])
         case _:
             assert_never(kind)
 
 
-def _bar_loader(feed: str, *, received_at: datetime, ready_at: datetime) -> Loader:
+def _step[T](
+    parse: Callable[[bytes, str], T], store: Callable[[Connection[tuple[Any, ...]], T], Counts]
+) -> _InputStep:
     def load(connection: Connection[tuple[Any, ...]], data: bytes, content_hash: str) -> Counts:
-        revisions = parse_bar_file(
+        return store(connection, parse(data, content_hash))
+
+    return _InputStep(parse=parse, load=load)
+
+
+def _bar_step(feed: str, *, received_at: datetime, ready_at: datetime) -> _InputStep:
+    def parse(data: bytes, content_hash: str) -> tuple[BarRevision, ...]:
+        return parse_bar_file(
             data,
             feed=feed,
             raw_object_hash=content_hash,
             received_at=received_at,
             ready_at=ready_at,
         )
+
+    def store(
+        connection: Connection[tuple[Any, ...]], revisions: tuple[BarRevision, ...]
+    ) -> Counts:
         inserted, existing = insert_bar_revisions(connection, revisions)
         return (len(revisions), inserted, existing)
 
-    return load
+    return _step(parse, store)
 
 
-def _note_loader(text: TextMetadata) -> Loader:
-    def load(connection: Connection[tuple[Any, ...]], data: bytes, content_hash: str) -> Counts:
+def _note_step(text: TextMetadata) -> _InputStep:
+    def parse(data: bytes, content_hash: str) -> ContentRevision:
         data.decode("utf-8")  # a note is UTF-8 text; nothing in it is interpreted
-        ensure_source(connection, text.source)
-        created = ensure_content_revision(
-            connection,
-            make_content_revision(
-                content_revision_id=text.content_revision_id,
-                source_id=text.source.source_id,
-                platform_content_id=text.platform_content_id,
-                language=text.language,
-                published_at=text.published_at,
-                edited_at=text.edited_at,
-                received_at=text.received_at,
-                ready_at=text.ready_at,
-                raw_object_hash=content_hash,
-                content_hash=content_hash,
-                retention_until=text.retention_until,
-            ),
+        return make_content_revision(
+            content_revision_id=text.content_revision_id,
+            source_id=text.source.source_id,
+            platform_content_id=text.platform_content_id,
+            language=text.language,
+            published_at=text.published_at,
+            edited_at=text.edited_at,
+            received_at=text.received_at,
+            ready_at=text.ready_at,
+            raw_object_hash=content_hash,
+            content_hash=content_hash,
+            retention_until=text.retention_until,
         )
+
+    def store(connection: Connection[tuple[Any, ...]], revision: ContentRevision) -> Counts:
+        ensure_source(connection, text.source)
+        created = ensure_content_revision(connection, revision)
         return (1, int(created), int(not created))
 
-    return load
+    return _step(parse, store)
 
 
-def _claim_loader(text: TextMetadata, validator: Draft202012Validator, note: bytes) -> Loader:
-    def load(connection: Connection[tuple[Any, ...]], data: bytes, content_hash: str) -> Counts:
-        note_text = note.decode("utf-8")  # the note loaded before the claim, so it decodes
+def _claim_step(text: TextMetadata, validator: Draft202012Validator, note: bytes) -> _InputStep:
+    def parse(data: bytes, content_hash: str) -> tuple[LLMExtractedRawData, str, ExtractionRun]:
+        """The claim checked against its schema, its note and the fixture run, the hash of its
+        payload and the run's record."""
+        note_text = note.decode("utf-8")  # the note is parsed before the claim, so it decodes
         try:
             payload = json.loads(data.decode("utf-8"))
         except ValueError as error:
@@ -684,26 +747,29 @@ def _claim_loader(text: TextMetadata, validator: Draft202012Validator, note: byt
                 f"extraction_run_id {validated.extraction_run_id!r} is not the fixture run "
                 f"{text.extraction_run_id!r}"
             )
-        ensure_extraction_run(
-            connection,
-            make_extraction_run(
-                extraction_run_id=text.extraction_run_id,
-                extractor_type=text.extractor_type,
-                model_identity=text.model_identity,
-                prompt_version=text.prompt_version,
-                schema_version=text.schema_version,
-                input_hash=sha256_hex(note),
-                output_hash=content_hash,
-                started_at=text.started_at,
-                finished_at=text.finished_at,
-            ),
+        run = make_extraction_run(
+            extraction_run_id=text.extraction_run_id,
+            extractor_type=text.extractor_type,
+            model_identity=text.model_identity,
+            prompt_version=text.prompt_version,
+            schema_version=text.schema_version,
+            input_hash=sha256_hex(note),
+            output_hash=content_hash,
+            started_at=text.started_at,
+            finished_at=text.finished_at,
         )
-        created = insert_claim(
-            connection, validated, payload_hash=sha256_hex(canonical_json_bytes(payload))
-        )
+        return validated, sha256_hex(canonical_json_bytes(payload)), run
+
+    def store(
+        connection: Connection[tuple[Any, ...]],
+        claim: tuple[LLMExtractedRawData, str, ExtractionRun],
+    ) -> Counts:
+        validated, payload_hash, run = claim
+        ensure_extraction_run(connection, run)
+        created = insert_claim(connection, validated, payload_hash=payload_hash)
         return (1, int(created), int(not created))
 
-    return load
+    return _step(parse, store)
 
 
 def _read_and_check_inputs(loaded: LoadedManifest) -> dict[str, bytes]:
@@ -812,6 +878,7 @@ __all__ = [
     "IngestionReport",
     "InputReport",
     "LoadedManifest",
+    "check_dataset",
     "ingest_bar_file",
     "ingest_dataset",
     "load_manifest",

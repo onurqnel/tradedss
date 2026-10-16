@@ -34,6 +34,7 @@ prove](../../docs/development.md#what-a-passing-run-does-not-prove)" and
 | `test_schema_loader.py` | The one JSON-schema loader (#33): the four shipped schemas load; a missing file, bytes not UTF-8, text not JSON, no Draft 2020-12 schema, an overflowing `pattern` and a file nested too deep are each one `SchemaFileError` naming the file; no module but the loader names `SchemaError`. |
 | `test_raw_archive.py` | The content-addressed store and its `sha256sum` values. |
 | `test_bar_csv_grammar.py` | The `fixture-csv-v1` grammar, reordered columns, every rejection, the core contracts' reference bar hash; an index-membership row read by header and the file's six rejections (#40). |
+| `test_dataset_writer.py` | The dataset writer (#46): bar-row text, derived manifest fields, the write-time check and placement; expected values by hand. |
 | `test_text_fixture.py` | The shipped note and claim, every out-of-schema or unverifiable payload, the import scan of the ingestion path; the claim schema. |
 | `test_demo_fixture_manifest.py` | The demo manifest against its schema and the core contract: file hashes, the session window, row counts, price bases, minute/daily consistency, universe thresholds, the two traps. |
 | `test_demo_fixture_generator.py` | Drift: the checked-in `fixtures/demo/` is the generator's output. |

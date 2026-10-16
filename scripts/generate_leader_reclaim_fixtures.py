@@ -4,9 +4,10 @@ Decimal and int arithmetic only: no float, no clock, no zoneinfo, no network. Th
 are the hand design of `fixtures/leader_reclaim/README.md`; every expected value under
 `tests/reference/` is derived from it by hand, never by running this script. The checked-in tree
 must equal this script's output byte for byte (`tests/reference/test_leader_reclaim_fixture.py`).
-The session list, the bar and CSV writers and the receipt rule are the demo generator's, imported
-unchanged, so both datasets share one grammar. The note holds no instruction-like text; the demo's
-note carries one on purpose, which `tests/reference/test_cli_demo.py` asserts.
+The session list, the receipt rule and the synthetic row builder are the demo generator's, imported
+unchanged; both datasets are written by the dataset writer (`swing.ingestion.dataset_writer`, #46),
+so they share one grammar. The note holds no instruction-like text; the demo's note carries one on
+purpose, which `tests/reference/test_cli_demo.py` asserts.
 
 Usage: uv run --frozen --offline python scripts/generate_leader_reclaim_fixtures.py [--output DIR]
 """
@@ -33,24 +34,37 @@ from generate_demo_fixtures import (
     InstrumentSpec,
     Session,
     bar_row,
-    csv_bytes,
-    zulu,
 )
 
-from swing.calculation.contracts import (
-    dataset_manifest_document,
-    make_dataset_manifest,
-    make_dataset_manifest_input,
-    sha256_hex,
-)
-from swing.calculation.timebase import canonical_instant_text
+from swing.calculation.contracts import make_source_record
 from swing.calculation.types import InputKind
-from swing.ingestion.dataset import MEDIA_TYPES
-from swing.ingestion.market_data import BAR_COLUMNS
+from swing.ingestion.dataset_writer import (
+    BarFileContent,
+    Cutoff,
+    DataOnlyContent,
+    DatasetContent,
+    InputContent,
+    InstrumentNote,
+    ReceiptRule,
+    TextSlice,
+    write_dataset,
+)
+from swing.ingestion.market_data import (
+    CORPORATE_ACTION_COLUMNS,
+    IDENTIFIER_HISTORY_COLUMNS,
+    INDEX_MEMBERSHIP_COLUMNS,
+    INSTRUMENT_COLUMNS,
+    SECTOR_MEMBERSHIP_COLUMNS,
+    SESSION_COLUMNS,
+    BarRow,
+    csv_bytes,
+    instant_text,
+)
 
 GENERATOR_VERSION: Final = "leader-reclaim-fixtures-v1"
 DATASET_ID: Final = "leader_reclaim"
 DATASET_VERSION: Final = "1"
+SCHEMA_DIR: Final = Path(__file__).resolve().parents[1] / "schemas"
 SECTOR: Final = "T"
 INDEX_ID: Final = "nasdaq-100"
 # bound to INDEX_ID from 2025-01-01, open; LR-X, the sixth stock of sector T, has no binding
@@ -224,8 +238,8 @@ def minute_rows(
     session: Session,
     intervals: Sequence[tuple[str, str, str, int]],
     dips: Mapping[int, str],
-) -> list[list[str]]:
-    rows: list[list[str]] = []
+) -> list[BarRow]:
+    rows: list[BarRow] = []
     for k in range(len(intervals) * 30):
         high, low, close, volume = intervals[k // 30]
         start = session.open_at + timedelta(minutes=k)
@@ -261,83 +275,91 @@ CLAIM_RECEIVED: Final = datetime(2026, 8, 14, 1, 13, tzinfo=UTC)
 
 def generate(output: Path) -> None:
     """Write the whole dataset under `output`; identical parameters give identical bytes."""
-    output.mkdir(parents=True, exist_ok=True)
-    files: dict[str, bytes] = {}
-    kinds: dict[str, InputKind] = {}
-    receipts: dict[str, tuple[datetime, str]] = {}
     instruments = build_instruments()
 
     # Reference files, received the day before the first session.
-    files["instruments/instruments.csv"] = csv_bytes(
-        ("instrument_id", "instrument_type", "currency", "issuer_name"),
-        [(s.instrument_id, s.instrument_type, "USD", s.issuer_name) for s in instruments],
-    )
-    kinds["instruments/instruments.csv"] = InputKind.INSTRUMENT_FILE
-    files["instruments/identifier_history.csv"] = csv_bytes(
-        (
-            "instrument_id",
-            "symbol",
-            "exchange",
-            "valid_from",
-            "valid_to",
-            "known_at",
-            "source",
-            "mapping_version",
-        ),
-        [
-            (
-                s.instrument_id,
-                s.symbol,
-                EXCHANGE,
-                "2025-01-01T00:00:00Z",
-                "",
-                "2025-01-01T00:00:00-05:00",
-                FEED,
-                MAPPING_VERSION,
-            )
-            for s in instruments
-        ],
-    )
-    kinds["instruments/identifier_history.csv"] = InputKind.IDENTIFIER_HISTORY_FILE
-    files["instruments/sector_membership.csv"] = csv_bytes(
-        (
-            "instrument_id",
-            "sector",
-            "valid_from",
-            "valid_to",
-            "known_at",
-            "source",
-            "mapping_version",
-        ),
-        [
-            (
-                s.instrument_id,
-                s.sector,
-                "2025-01-01T00:00:00Z",
-                "",
-                "2025-01-01T00:00:00-05:00",
-                FEED,
-                MAPPING_VERSION,
-            )
-            for s in instruments
-            if s.sector is not None
-        ],
-    )
-    kinds["instruments/sector_membership.csv"] = InputKind.SECTOR_MEMBERSHIP_FILE
-    files["instruments/index_membership.csv"] = csv_bytes(
-        ("instrument_id", "index_id", "valid_from", "valid_to", "known_at", "source"),
-        [
-            (s.instrument_id, INDEX_ID, "2025-01-01T00:00:00Z", "", "2025-01-01T00:00:00Z", FEED)
-            for s in instruments
-            if s.instrument_id in INDEX_MEMBERS
-        ],
-    )
-    kinds["instruments/index_membership.csv"] = InputKind.INDEX_MEMBERSHIP_FILE
-    for name in list(kinds):
-        receipts[name] = (
+    reference = "reference data as of the day before the first session"
+    inputs: list[BarFileContent | InputContent] = [
+        InputContent(
+            InputKind.INSTRUMENT_FILE,
+            "instruments/instruments.csv",
+            csv_bytes(
+                INSTRUMENT_COLUMNS,
+                [(s.instrument_id, s.instrument_type, "USD", s.issuer_name) for s in instruments],
+            ),
             REFERENCE_RECEIPT,
-            "reference data as of the day before the first session",
-        )
+            REFERENCE_RECEIPT,
+            reference,
+        ),
+        InputContent(
+            InputKind.IDENTIFIER_HISTORY_FILE,
+            "instruments/identifier_history.csv",
+            csv_bytes(
+                IDENTIFIER_HISTORY_COLUMNS,
+                [
+                    (
+                        s.instrument_id,
+                        s.symbol,
+                        EXCHANGE,
+                        "2025-01-01T00:00:00Z",
+                        "",
+                        "2025-01-01T00:00:00-05:00",
+                        FEED,
+                        MAPPING_VERSION,
+                    )
+                    for s in instruments
+                ],
+            ),
+            REFERENCE_RECEIPT,
+            REFERENCE_RECEIPT,
+            reference,
+        ),
+        InputContent(
+            InputKind.SECTOR_MEMBERSHIP_FILE,
+            "instruments/sector_membership.csv",
+            csv_bytes(
+                SECTOR_MEMBERSHIP_COLUMNS,
+                [
+                    (
+                        s.instrument_id,
+                        s.sector,
+                        "2025-01-01T00:00:00Z",
+                        "",
+                        "2025-01-01T00:00:00-05:00",
+                        FEED,
+                        MAPPING_VERSION,
+                    )
+                    for s in instruments
+                    if s.sector is not None
+                ],
+            ),
+            REFERENCE_RECEIPT,
+            REFERENCE_RECEIPT,
+            reference,
+        ),
+        InputContent(
+            InputKind.INDEX_MEMBERSHIP_FILE,
+            "instruments/index_membership.csv",
+            csv_bytes(
+                INDEX_MEMBERSHIP_COLUMNS,
+                [
+                    (
+                        s.instrument_id,
+                        INDEX_ID,
+                        "2025-01-01T00:00:00Z",
+                        "",
+                        "2025-01-01T00:00:00Z",
+                        FEED,
+                    )
+                    for s in instruments
+                    if s.instrument_id in INDEX_MEMBERS
+                ],
+            ),
+            REFERENCE_RECEIPT,
+            REFERENCE_RECEIPT,
+            reference,
+        ),
+    ]
 
     # Daily files: sessions 1-250 per instrument and basis.
     for spec in instruments:
@@ -347,226 +369,177 @@ def generate(output: Path) -> None:
             else (RECEIVED_AFTER_END, READY_AFTER_END)
         )
         for basis in BASES:
-            rows = [
-                bar_row(
-                    spec.instrument_id,
-                    "1d",
-                    basis,
-                    LISTED[index].open_at,
-                    LISTED[index].close_at,
-                    spec.bases[basis][index],
-                    received_at=LISTED[index].close_at + received_after,
-                    ready_at=LISTED[index].close_at + ready_after,
+            inputs.append(
+                BarFileContent(
+                    f"bars/daily/{spec.instrument_id}.{basis}.csv",
+                    tuple(
+                        bar_row(
+                            spec.instrument_id,
+                            "1d",
+                            basis,
+                            LISTED[index].open_at,
+                            LISTED[index].close_at,
+                            spec.bases[basis][index],
+                            received_at=LISTED[index].close_at + received_after,
+                            ready_at=LISTED[index].close_at + ready_after,
+                        )
+                        for index in range(CUTOFF_INDEX + 1)
+                    ),
+                    f"daily bars of {spec.instrument_id} on the {basis} basis, sessions "
+                    "2025-08-15 to 2026-08-13",
                 )
-                for index in range(CUTOFF_INDEX + 1)
-            ]
-            name = f"bars/daily/{spec.instrument_id}.{basis}.csv"
-            files[name] = csv_bytes(BAR_COLUMNS, rows)
-            kinds[name] = InputKind.BAR_FILE
-            receipts[name] = (
-                LISTED[CUTOFF_INDEX].close_at + ready_after,
-                f"daily bars of {spec.instrument_id} on the {basis} basis, sessions 2025-08-15 "
-                "to 2026-08-13",
             )
 
     # Minute files of the two watchlist rows, raw basis.
     reclaim_session = LISTED[NEXT_INDEX]
-    minutes = {
-        "LR-1": minute_rows("LR-1", reclaim_session, LR_1_INTERVALS, LR_1_DIP),
-        "LR-3": minute_rows("LR-3", reclaim_session, LR_3_INTERVALS, {}),
-    }
-    for instrument_id, minute_file in minutes.items():
-        name = f"bars/minute/{instrument_id}.{reclaim_session.day.isoformat()}.csv"
-        files[name] = csv_bytes(BAR_COLUMNS, minute_file)
-        kinds[name] = InputKind.BAR_FILE
-        receipts[name] = (
-            reclaim_session.close_at + READY_AFTER_END,
-            f"minute bars of {instrument_id} on the reclaim session 2026-08-14",
+    for instrument_id, intervals, dips in (
+        ("LR-1", LR_1_INTERVALS, LR_1_DIP),
+        ("LR-3", LR_3_INTERVALS, {}),
+    ):
+        inputs.append(
+            BarFileContent(
+                f"bars/minute/{instrument_id}.{reclaim_session.day.isoformat()}.csv",
+                tuple(minute_rows(instrument_id, reclaim_session, intervals, dips)),
+                f"minute bars of {instrument_id} on the reclaim session 2026-08-14",
+            )
         )
 
-    # Data-only files.
-    files["sessions.csv"] = csv_bytes(
-        ("session_date", "session_kind", "open_at", "close_at", "utc_offset"),
-        [
-            (
-                s.day.isoformat(),
-                s.kind,
-                zulu(s.open_at),
-                zulu(s.close_at),
-                "-05:00" if FALL_BACK < s.day < SPRING_FORWARD else "-04:00",
-            )
-            for s in LISTED
-        ],
-    )
-    files["corporate_actions.csv"] = csv_bytes(
-        (
-            "instrument_id",
-            "action_type",
-            "announced_date",
-            "effective_date",
-            "ratio",
-            "amount",
-            "currency",
-            "known_at",
-            "source",
-        ),
-        [
-            (
-                "LR-Z",
-                "cash_dividend",
-                "2026-07-15",
-                "2026-07-30",
-                "",
-                "0.25",
-                "USD",
-                "2026-07-15T21:00:00Z",
-                FEED,
-            )
-        ],
-    )
-
     # Text slice.
-    files["text/note-0001.md"] = NOTE_TEXT.encode("utf-8")
-    kinds["text/note-0001.md"] = InputKind.NOTE
-    receipts["text/note-0001.md"] = (NOTE_RECEIVED, "one owner note about LR-1; zero weight")
-    files["text/note-0001.claim.json"] = (json.dumps(CLAIM_PAYLOAD, indent=2) + "\n").encode(
-        "utf-8"
+    inputs.append(
+        InputContent(
+            InputKind.NOTE,
+            "text/note-0001.md",
+            NOTE_TEXT.encode("utf-8"),
+            NOTE_RECEIVED,
+            NOTE_RECEIVED,
+            "one owner note about LR-1; zero weight",
+        )
     )
-    kinds["text/note-0001.claim.json"] = InputKind.CLAIM
-    receipts["text/note-0001.claim.json"] = (
-        CLAIM_RECEIVED,
-        "one prepared raw-claim payload (extractor_type=fixture on the run, not in the payload)",
+    inputs.append(
+        InputContent(
+            InputKind.CLAIM,
+            "text/note-0001.claim.json",
+            (json.dumps(CLAIM_PAYLOAD, indent=2) + "\n").encode("utf-8"),
+            CLAIM_RECEIVED,
+            CLAIM_RECEIVED,
+            "one prepared raw-claim payload (extractor_type=fixture on the run, not in the "
+            "payload)",
+        )
     )
 
-    # Manifest.
-    manifest = make_dataset_manifest(
-        dataset_id=DATASET_ID,
-        dataset_version=DATASET_VERSION,
-        coverage_start=LISTED[0].day,
-        coverage_end=LISTED[NEXT_INDEX].day,
-        feed=FEED,
-        instrument_ids=[s.instrument_id for s in instruments],
-        inputs=[
-            make_dataset_manifest_input(
-                input_kind=kinds[name], input_ref=name, content_hash=sha256_hex(files[name])
-            )
-            for name in sorted(kinds)
-        ],
-        numeric_policy_version="decimal-v1",
-        time_policy_version="utc-v1",
+    # Data-only files.
+    sessions = DataOnlyContent(
+        "sessions.csv",
+        csv_bytes(
+            SESSION_COLUMNS,
+            [
+                (
+                    s.day.isoformat(),
+                    s.kind,
+                    instant_text(s.open_at),
+                    instant_text(s.close_at),
+                    "-05:00" if FALL_BACK < s.day < SPRING_FORWARD else "-04:00",
+                )
+                for s in LISTED
+            ],
+        ),
+        "The fixture's own session list (dates, kinds, UTC bounds); not loaded, "
+        "calendars/nyse-v1.json reproduces it.",
     )
-    document: dict[str, object] = dict(dataset_manifest_document(manifest))
-    document["manifest_hash"] = manifest.manifest_hash
-    document["fixture"] = {
-        "generator": {
-            "script": "scripts/generate_leader_reclaim_fixtures.py",
-            "version": GENERATOR_VERSION,
-        },
-        "bar_file_grammar": "fixture-csv-v1",
-        "receipt_rule": {
-            "received_after_interval_end_seconds": RECEIVED_AFTER_END // timedelta(seconds=1),
-            "ready_after_interval_end_seconds": READY_AFTER_END // timedelta(seconds=1),
-            "description": "Simulated live collection: every bar is received 5 s and ready 60 "
-            "s after its interval end, except MKT-VOL's daily bars, received 905 s and ready "
-            "960 s after the close (a VIX close is published about 16:15 ET); a raw object is "
-            "received when its last row is ready. Nothing is backdated.",
-        },
-        "sessions_file": "sessions.csv",
-        "corporate_actions_file": "corporate_actions.csv",
-        "cutoff": {
-            "session_date": LISTED[CUTOFF_INDEX].day.isoformat(),
-            # after MKT-VOL's 20:16Z readiness on `d` (open point 4)
-            "suggested_as_of": canonical_instant_text(
-                LISTED[CUTOFF_INDEX].close_at + timedelta(minutes=20)
+    corporate_actions = DataOnlyContent(
+        "corporate_actions.csv",
+        csv_bytes(
+            CORPORATE_ACTION_COLUMNS,
+            [
+                (
+                    "LR-Z",
+                    "cash_dividend",
+                    "2026-07-15",
+                    "2026-07-30",
+                    "",
+                    "0.25",
+                    "USD",
+                    "2026-07-15T21:00:00Z",
+                    FEED,
+                )
+            ],
+        ),
+        "One cash dividend of LR-Z, an id outside the dataset: it moves no series, and a "
+        "header-only file is refused.",
+    )
+
+    write_dataset(
+        output,
+        DatasetContent(
+            dataset_id=DATASET_ID,
+            dataset_version=DATASET_VERSION,
+            feed=FEED,
+            coverage_start=LISTED[0].day,
+            coverage_end=LISTED[NEXT_INDEX].day,
+            instrument_ids=tuple(s.instrument_id for s in instruments),
+            inputs=tuple(inputs),
+            sessions=sessions,
+            corporate_actions=corporate_actions,
+            other_data_only=(),
+            later_revisions=(),
+            generator_script="scripts/generate_leader_reclaim_fixtures.py",
+            generator_version=GENERATOR_VERSION,
+            receipt_rule=ReceiptRule(
+                RECEIVED_AFTER_END // timedelta(seconds=1),
+                READY_AFTER_END // timedelta(seconds=1),
+                "Simulated live collection: every bar is received 5 s and ready 60 s after its "
+                "interval end, except MKT-VOL's daily bars, received 905 s and ready 960 s after "
+                "the close (a VIX close is published about 16:15 ET); a raw object is received "
+                "when its last row is ready. Nothing is backdated.",
             ),
-            "next_session_date": LISTED[NEXT_INDEX].day.isoformat(),
-            "suggested_reclaim_as_of": canonical_instant_text(
-                LISTED[NEXT_INDEX].close_at + timedelta(minutes=5)
+            cutoff=Cutoff(
+                LISTED[CUTOFF_INDEX].day,
+                # after MKT-VOL's 20:16Z readiness on `d` (open point 4)
+                LISTED[CUTOFF_INDEX].close_at + timedelta(minutes=20),
+                LISTED[NEXT_INDEX].day,
+                LISTED[NEXT_INDEX].close_at + timedelta(minutes=5),
             ),
-        },
-        "sectors": {SECTOR: {"proxy": "PROXY-T"}},
-        "benchmark": "BENCH",
-        "market_instruments": {"index": "MKT-IDX", "volatility": "MKT-VOL"},
-        "instruments": {
-            s.instrument_id: {
-                "symbol": s.symbol,
-                "instrument_type": s.instrument_type,
-                "sector": s.sector,
-                "role": s.role,
-                "series": s.series,
-            }
-            for s in instruments
-        },
-        "inputs": {
-            name: {
-                "media_type": MEDIA_TYPES[kinds[name]],
-                "received_at": canonical_instant_text(receipts[name][0]),
-                "ready_at": canonical_instant_text(receipts[name][0]),
-                "description": receipts[name][1],
-            }
-            for name in sorted(kinds)
-        },
-        "later_revisions": [],
-        "data_only_files": [
-            {
-                "input_ref": "sessions.csv",
-                "content_hash": sha256_hex(files["sessions.csv"]),
-                "description": "The fixture's own session list (dates, kinds, UTC bounds); not "
-                "loaded, calendars/nyse-v1.json reproduces it.",
+            sector_proxies={SECTOR: "PROXY-T"},
+            benchmark="BENCH",
+            index_instrument_id="MKT-IDX",
+            volatility_instrument_id="MKT-VOL",
+            instruments={
+                s.instrument_id: InstrumentNote(
+                    s.symbol, s.instrument_type, s.sector, s.role, s.series
+                )
+                for s in instruments
             },
-            {
-                "input_ref": "corporate_actions.csv",
-                "content_hash": sha256_hex(files["corporate_actions.csv"]),
-                "description": "One cash dividend of LR-Z, an id outside the dataset: it moves "
-                "no series, and a header-only file is refused.",
-            },
-        ],
-        "text": {
-            "source": {
-                "source_id": "lr-owner-notes",
-                "platform": "owner_note",
-                "platform_user_id": "owner",
-                "display_name": "Owner notes",
-                "rights": {
-                    "collection": True,
-                    "model_transmission": False,
-                    "storage": True,
-                    "display": True,
-                    "note": "Original note by the owner: collection, storage and display "
+            text=TextSlice(
+                source=make_source_record(
+                    source_id="lr-owner-notes",
+                    platform="owner_note",
+                    platform_user_id="owner",
+                    display_name="Owner notes",
+                    rights_collection=True,
+                    rights_model_transmission=False,
+                    rights_storage=True,
+                    rights_display=True,
+                    rights_note="Original note by the owner: collection, storage and display "
                     "permitted; no model transmission while no model is called (design 04, "
                     "step 1).",
-                    "decided_at": canonical_instant_text(datetime(2026, 8, 14, 1, 0, tzinfo=UTC)),
-                },
-            },
-            "content_revision": {
-                "content_revision_id": "lr-note-0001-r1",
-                "platform_content_id": "lr-note-0001",
-                "language": "en",
-                "published_at": canonical_instant_text(datetime(2026, 8, 14, 1, 10, tzinfo=UTC)),
-                "edited_at": None,
-                "received_at": canonical_instant_text(NOTE_RECEIVED),
-                "ready_at": canonical_instant_text(NOTE_RECEIVED),
-                "retention_until": None,
-                "input_ref": "text/note-0001.md",
-            },
-            "extraction_run": {
-                "extraction_run_id": "xr-lr-0001",
-                "extractor_type": "fixture",
-                "model_identity": None,
-                "prompt_version": None,
-                "schema_version": "urn:swing-trade:schema:extracted-raw-data:v1",
-                "started_at": canonical_instant_text(CLAIM_RECEIVED),
-                "finished_at": canonical_instant_text(CLAIM_RECEIVED),
-                "claim_ref": "text/note-0001.claim.json",
-            },
-        },
-    }
-    files["manifest.json"] = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
-
-    for name, data in files.items():
-        path = output / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+                    rights_decided_at=datetime(2026, 8, 14, 1, 0, tzinfo=UTC),
+                ),
+                content_revision_id="lr-note-0001-r1",
+                platform_content_id="lr-note-0001",
+                language="en",
+                published_at=datetime(2026, 8, 14, 1, 10, tzinfo=UTC),
+                edited_at=None,
+                received_at=NOTE_RECEIVED,
+                ready_at=NOTE_RECEIVED,
+                retention_until=None,
+                extraction_run_id="xr-lr-0001",
+                schema_version="urn:swing-trade:schema:extracted-raw-data:v1",
+                started_at=CLAIM_RECEIVED,
+                finished_at=CLAIM_RECEIVED,
+            ),
+        ),
+        schema_dir=SCHEMA_DIR,
+    )
 
 
 def main() -> None:
