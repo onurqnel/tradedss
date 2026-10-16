@@ -644,8 +644,8 @@ def test_splits_and_dividends_become_the_corporate_actions_file(tmp_path: Path) 
             "no split or cash dividend in the window",
         ),
         (
-            ACTIONS.replace(b'"new_rate": 3.0', b'"new_rate": 1.5'),
-            "the new_rate 1.5 is not a positive whole number",
+            ACTIONS.replace(b'"new_rate": 3.0', b'"new_rate": 0'),
+            "the new_rate 0 is not a positive number",
         ),
         (
             ACTIONS.replace(
@@ -655,19 +655,61 @@ def test_splits_and_dividends_become_the_corporate_actions_file(tmp_path: Path) 
             "the currency '' is not a currency code",
         ),
     ],
-    ids=["empty-window", "fractional-rate", "empty-currency"],
+    ids=["empty-window", "zero-rate", "empty-currency"],
 )
-def test_an_empty_window_or_a_fractional_split_rate_stops_the_fetch(
+def test_an_empty_window_a_zero_split_rate_or_an_empty_currency_stops_the_fetch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], actions: bytes, message: str
 ) -> None:
-    """Owner decision of 2026-10-16 (Q3): a header-only corporate-actions file is refused (#46),
-    a split ratio is whole numbers, and only a missing currency is USD; each stops the fetch with
-    nothing written."""
+    """Owner decision of 2026-10-16 (Q3, amended the same day: a fractional rate is no longer
+    refused): a header-only corporate-actions file is refused (#46), a split rate must be
+    positive, and only a missing currency is USD; each stops the fetch with nothing written."""
     replies = _replies()
     replies["actions:"] = _Reply(200, actions, replies["actions:"].served_at)
     assert _run(tmp_path, _Transport(replies)) == 1
     assert message in capsys.readouterr().err
     assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
+# AFP's consolidation on 2025-12-01, before the fetch date, so announced on its ex-date
+AFP_CONSOLIDATION = b""""reverse_splits": [
+    {"id": "0b0e3c4e-0000-4000-8000-000000000004", "symbol": "AFP", "cusip": "000000004",
+     "new_rate": 1.96875, "old_rate": 2, "process_date": "2025-12-01", "ex_date": "2025-12-01",
+     "currency": "USD"}
+  ]"""
+
+
+@pytest.mark.parametrize(
+    ("actions", "expected"),
+    [
+        (
+            ACTIONS.replace(b'"reverse_splits": []', AFP_CONSOLIDATION),
+            CORPORATE_ACTIONS.replace(
+                "AF-1,cash_dividend",
+                "AF-P,split,2025-12-01,2025-12-01,63:64,,USD,2025-12-17T02:00:05Z,alpaca\n"
+                "AF-1,cash_dividend",
+            ),
+        ),
+        (
+            ACTIONS.replace(
+                b'"new_rate": 3.0, "old_rate": 1.0', b'"new_rate": 2.5, "old_rate": 1.5'
+            ),
+            CORPORATE_ACTIONS.replace(",3:1,", ",5:3,"),
+        ),
+    ],
+    ids=["reverse-1.96875-for-2", "forward-2.5-for-1.5"],
+)
+def test_a_fractional_split_rate_becomes_its_exact_ratio(
+    tmp_path: Path, actions: bytes, expected: str
+) -> None:
+    """Owner decision of 2026-10-16, after the first real fetch stopped on a consolidation whose
+    new_rate was not a whole number: a split's two rates, doubles in Alpaca's schema, become their
+    exact ratio in lowest terms. By hand: 1.96875 / 2 = 196,875 / 200,000 = 63 / 64 (both divided
+    by 3,125; 63 = 3² × 7 and 64 = 2⁶ share no factor), and 2.5 / 1.5 = 25 / 15 = 5 / 3. The rows
+    keep their order: effective date, then instrument."""
+    replies = _replies()
+    replies["actions:"] = _Reply(200, actions, replies["actions:"].served_at)
+    assert _run(tmp_path, _Transport(replies)) == 0
+    assert _text(tmp_path, "corporate_actions.csv") == expected
 
 
 def test_a_repeated_page_token_stops_the_fetch(
