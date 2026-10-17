@@ -328,7 +328,7 @@ traceback.
 Run them in two terminals from the repository root:
 
 ```sh
-make api-dev   # http://127.0.0.1:8001/api/health, /api/openapi.json, /api/docs
+make api-dev   # http://127.0.0.1:8001/api/evenings, /api/health, /api/docs
 make web-dev   # http://127.0.0.1:5173/
 ```
 
@@ -338,12 +338,53 @@ taken, use `make API_PORT=8002 api-dev` and
 `make API_PORT=8002 WEB_PORT=5174 web-dev`; Vite does not move to another port
 on its own.
 
-React sends relative `/api` requests through the Vite proxy, validates the
-response with Zod, reports a failure after an error or the 5-second timeout,
-and sends a new request when the Refresh connection button is pressed. The
-`status=ok`, `scope=api`, `mode=scaffold` response means only that the HTTP
-service is running — not that PostgreSQL, ingestion or calculation is ready.
-There is no watchlist or signal endpoint and no fabricated market data.
+The API serves the evening artifact sets read only (#52). Its root is
+`$SWING_ARTIFACT_DIR/owner-evening`, else `artifacts/owner-evening` under the
+directory the API starts in, where the evening routine writes one `swing demo`
+set per dataset version, so `make api-dev` from the repository root reads the
+owner's evenings:
+
+- `GET /api/evenings` lists every real subdirectory of the root whose name does
+  not start with a dot, newest first by name; a file or a symlink is no set. A
+  set the preview would serve (every member a regular file, `read_side`
+  accepting the record and the result) comes with its report's `run`
+  (`calculation_run_id`, the daily cutoff `snapshot_as_of`, the stage-6 cutoff
+  `as_of`), `outcome` (`kind`, `headline`), `stage_6.session_date` and its
+  number of candidate rows; any other entry is `refused` with the reason, the
+  root's path cut to the set's name.
+- `GET /api/evenings/{id}` returns that set's `report.json` bytes unchanged. A
+  name the listing does not show is 404, a refused set 409 with the reason in
+  `detail`. `read_side` checks the record and the result only, so a report.json
+  without the run, outcome, stage-6 or candidate fields is refused on its own.
+
+Every listing re-reads and re-checks each set. React sends relative `/api`
+requests through the Vite proxy and validates each response with Zod. The page
+is in Turkish and has three views behind hash addresses, so the back button
+works:
+
+- `#/` the newest evening and `#/evening/<id>` any one: the outcome, the market
+  gate's two legs (each value, the condition it must meet and its reference),
+  the stage counts, the candidates and every instrument with its stage
+  statuses, a context stage marked "(bağlam)";
+- `#/evening/<id>/row/<instrument>`: one row's stages with their values,
+  thresholds and reasons, its setup levels when it is a candidate, its run,
+  data and setup references with its raw inputs, and its stage-6 row with every
+  event field, the stored one included;
+- `#/history`: every evening, newest first, with its watched session, daily
+  cutoff, outcome and candidate count.
+
+A code (outcome, stage, status, reason, stage-6 state, event, finality, edge,
+unit) shows a fixed Turkish label from `web/src/labels.ts` and, where the report
+holds one, the report's English sentence beside it as "Rapor metni"; a value is
+the report's text, never reformatted. The report holds no `d`, so the views show
+the watched session (`stage_6.session_date`, the session after `d`, "bilinmiyor"
+when the session list ends at the cutoff) and the daily cutoff. Loading, a
+failed request (an HTTP error, a response Zod refuses, or the 10-second timeout
+of the data requests), no evening set yet, an unknown evening and a refused set
+are distinct screens. The header badge still checks
+`/api/health` with a 5-second timeout and retries on "Bağlantıyı yenile"; its
+`status=ok`, `scope=api`, `mode=scaffold` means only that the HTTP service is
+running, not that PostgreSQL, ingestion or calculation is ready.
 
 The page is styled with Tailwind CSS v4 (`@tailwindcss/vite`; the entry and the
 theme tokens are in `web/src/styles.css`) and the shadcn/ui primitives in
@@ -357,37 +398,59 @@ loopback and proves nothing about the application.
 
 ## Browser tests
 
-[`web/tests/health.spec.ts`](../web/tests/health.spec.ts) holds six scenarios,
-each run on the `desktop` and the `mobile` (375×812) project, so 12 tests:
+Before Playwright starts the API, `scripts/make_evening_test_sets.py` writes
+four synthetic evening sets from `fixtures/leader_reclaim`, with no database,
+under the ignored `artifacts/web-test/owner-evening`, and the API reads them
+through `SWING_ARTIFACT_DIR=artifacts/web-test`: `4-candidates` (LR-1 and LR-3),
+`3-market-closed` (MKT-IDX closing below its EMA50: a valid empty result),
+`2-data-shortage` (the daily cutoff one second before MKT-VOL's bar is ready)
+and `1-refused` (a `result.json` that no longer hashes to its record). The
+script refuses a directory holding anything else, so it never writes beside the
+owner's sets. Each scenario runs on the `desktop` and the `mobile` (375×812)
+project.
+
+[`web/tests/evenings.spec.ts`](../web/tests/evenings.spec.ts) holds ten
+scenarios on the README's hand values: the newest evening's list; LR-1's detail
+with its event and reference levels, and the way back; LR-3's expiry, LR-X's
+universe failure and an unknown row; the past evenings in order, with the
+market-closed evening opened from them; the data shortage; the refused set and
+an unknown evening; an empty listing; a listing held, then failing, then
+retried; a report held, then not a report, then retried; a stored event and a
+null watched session written into the served report, which no database-free set
+holds.
+
+[`web/tests/health.spec.ts`](../web/tests/health.spec.ts) holds six scenarios of
+the connection badge:
 
 - the real API through the Vite proxy: the `/api/health` response is exactly
-  `status=ok`, `scope=api`, `mode=scaffold` and the page shows "API connection
-  active";
+  `status=ok`, `scope=api`, `mode=scaffold` and the badge reads "API bağlantısı
+  etkin";
 - an HTTP 500 and an aborted request, each routed with `page.route`: "API
-  connection failed"; the retry is held until "Checking connection" with the
-  refresh button disabled is seen, then the real API must answer it with HTTP
-  200 and the page shows "API connection active". That held retry runs twice,
-  the second time from the connected state;
-- malformed JSON and a wrong field type: "API connection failed";
-- a response that never arrives: "Checking connection" with the refresh button
-  disabled, then "API connection failed"; the browser must cancel the request
-  between 4.5 and 5.5 s after it was routed, and a retry after that recovers as
-  above, so this test takes about 6 s.
+  bağlantısı kurulamadı"; the retry is held until "Bağlantı kontrol ediliyor"
+  with the refresh button disabled is seen, then the real API must answer it
+  with HTTP 200 and the badge reads "API bağlantısı etkin". That held retry runs
+  twice, the second time from the connected state;
+- malformed JSON and a wrong field type: "API bağlantısı kurulamadı";
+- a response that never arrives: "Bağlantı kontrol ediliyor" with the refresh
+  button disabled, then "API bağlantısı kurulamadı"; the browser must cancel the
+  request between 4.5 and 5.5 s after it was routed, and a retry after that
+  recovers as above, so this test takes about 6 s.
 
-Every state the suite waits for is also checked for no horizontal overflow
-(`scrollWidth <= clientWidth`), for no digit in the text of `#root`
-(attributes are not read) and for the eight static no-data strings, because the
-scaffold shows no price, count or timestamp and must not claim data in any
-state. The same check fails when any request or WebSocket the page has opened
-so far went to a host other than `127.0.0.1`, such as an external font,
-stylesheet or image.
+Every state a test waits for is checked by `web/tests/screen.ts` for no
+horizontal overflow (`scrollWidth <= clientWidth`) and no element whose content
+is wider than its box (a card clips what overflows it), for no request or
+WebSocket so far to a host other than `127.0.0.1`, such as an external font,
+stylesheet or image, and for every word of `#root`'s text that holds a digit
+being a whole word or number of the served data, the bodies of the evening
+responses the page received: the page shows no price, count or time of its own
+(#52; the scaffold asserted no digit at all).
 
 Install Chromium once with
 `npm --prefix web exec -- playwright install chromium`, then run `make web-test`.
 Playwright starts the API with the `.venv` Python on port 18001 and Vite on
 15173, stops both afterwards and never reuses a running server, so both ports
 must be free (`API_PORT` and `WEB_PORT` affect only the development commands).
-A pass ends with `12 passed` and exit 0. `Error: No tests found`, a skipped or
+A pass ends with `32 passed` and exit 0. `Error: No tests found`, a skipped or
 a missing test is a failure. Output goes to `web/test-results/`. Presentation
 tests do not verify the engine.
 

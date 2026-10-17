@@ -20,10 +20,10 @@ with what it waits on.
   The LLM watchlist grade ([Untrusted text and claims](#untrusted-text-and-claims)) is a displayed
   column with the same zero weight.
 - FastAPI and React/TypeScript are the presentation layer proposed in design 05. The design deferred
-  them; at the user's explicit request only the presentation skeleton was brought forward
-  ([HTTP API](#http-api)). Real result endpoints stay [Deferred](#deferred) ("real result APIs");
-  wiring stored results into this skeleton is a post-MVP phase in
-  [design 06](design/06-mvp-scope.md#after-the-core-mvp). TypeScript is not the engine language.
+  them; at the user's explicit request the presentation skeleton was brought forward, and since #52
+  it serves the evening sets read only ([HTTP API](#http-api)). Other result endpoints stay
+  [Deferred](#deferred), a post-MVP phase in [design 06](design/06-mvp-scope.md#after-the-core-mvp).
+  TypeScript is not the engine language.
 
 ## Tool choices left open by the design
 
@@ -59,9 +59,8 @@ with what it waits on.
 | Versioned database, extraction, setup and calendar contracts | `migrations/`, `schemas/`, `setups/`, `calendars/` |
 | Synthetic demo and independent expected results | `fixtures/demo/`, `tests/reference/` |
 
-Every module under `src/swing/` outside `api/` holds working code; the package `__init__.py` files
-hold docstrings only. `api/` is still the presentation skeleton: its only route is `/api/health`
-([HTTP API](#http-api)). `swing ingest` loads local files only, and no module calls a model; only
+Every module under `src/swing/` holds working code; the package `__init__.py` files hold
+docstrings only. `swing ingest` loads local files only, and no module calls a model; only
 `ingestion/alpaca.py`, run by the owner's `scripts/fetch_alpaca.py`, calls a provider (2026-10-16,
 #44: the evening scan on real data; its rules: design 02 "Provider notes").
 
@@ -75,7 +74,8 @@ hold docstrings only. `api/` is still the presentation skeleton: its only route 
 - Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS deployment, queue workers,
   notifications, multi-user access and provider SDKs. Items that left this list are named in the
   dated ADR sections ("Scope leaving Deferred"), since #43 in a dated line here: the owner-run
-  historical fetch (2026-10-16, #44). Broker orders are outside the product scope.
+  historical fetch (2026-10-16, #44); the read-only evening routes (2026-10-16, #52). Broker orders
+  are outside the product scope.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for
   bars and memberships (decision 8 of [#5][d5]): the stored canonical document holds the universe
   evaluations, the raw archive pinned by the run configuration holds the corporate actions, and the
@@ -401,19 +401,23 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 
 ## HTTP API
 
-`create_app` touches no external system; the only route is `/api/health` (`status=ok`, `scope=api`,
-`mode=scaffold`), API liveness only: no business endpoint, no fake watchlist, no calculation or
-ingestion module ([09-07][ps]).
+`create_app` touches no external system; `/api/health` (`status=ok`, `scope=api`, `mode=scaffold`)
+is API liveness only ([09-07][ps]). `GET /api/evenings` and `/api/evenings/{id}` (2026-10-16, #52:
+evening scans on the web) serve `$SWING_ARTIFACT_DIR/owner-evening`'s sets as the preview does
+(`swing.infrastructure.evenings`): newest first, report.json unchanged, a refused set with its
+reason ([details](development.md#the-api-and-the-web-app)). No route writes, computes but a
+candidate count, or directly imports a database, calculation or ingestion module.
 
 ## Web app
 
 The client calls relative `/api` through the development proxy (no broad CORS; Vite reads only
 `web/`, and `SWING_API_PROXY_TARGET` never reaches the browser) and shows a healthy state only after
-Zod validation, with a retry after an error or the 5-second timeout ([09-07][ps]).
-`web/tests/health.spec.ts` asserts in every state, desktop and mobile, no horizontal overflow, the
-static no-data strings and no digit in `#root`, an assertion that changes when real results arrive
-([#8][b8]), and that every request and WebSocket so far went to `127.0.0.1`; `react/no-danger`
-fails `make web-check` (2026-10-16, #45: no external asset and no raw HTML). Every package added to
+Zod validation, with a retry after an error or the 5-second timeout ([09-07][ps]). The browser suite
+asserts in every state no horizontal overflow, every request to `127.0.0.1` ([#8][b8]) and every
+word with a digit inside the served data (2026-10-16, #52: real results replaced the no-digit
+check); Turkish labels per code, digit-free, beside the report's sentence; no `d`, which the
+report lacks. `react/no-danger` fails `make web-check` (2026-10-16, #45: no external asset and no
+raw HTML). Every package added to
 `web/` is pinned exactly at its newest version at least 7 days old (`npm_config_before`), the shadcn
 CLI's installs included (2026-10-16, #45: a compromised release is usually caught within days).
 

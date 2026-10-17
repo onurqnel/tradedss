@@ -5,10 +5,14 @@
 - Validate HTTP responses at the boundary. Keep loading, unavailable data, an
   empty computed result, and a failed request distinct.
 - No fabricated prices, candidates, counts, charts, or calculation timestamps.
-  Future result views must preserve `as_of` and run/data/setup references.
-- The no-digit assertion in `web/tests/health.spec.ts` holds only while the
-  scaffold renders no result; it changes when real results arrive
-  ([Web app](../docs/current-decisions.md#web-app)).
+  Result views preserve `as_of` and run/data/setup references.
+- Show a value as the report's text, never reformatted or computed: every word
+  on screen holding a digit must be a whole word or number of the served data,
+  in every state (`web/tests/screen.ts`;
+  [Web app](../docs/current-decisions.md#web-app)).
+- Screen text is Turkish: a fixed label per code in `src/labels.ts`, free of
+  digits, with the report's own sentence beside it as the report's text;
+  tickers, market terms and value names stay as they are.
 - Treat source text as untrusted data; do not use `dangerouslySetInnerHTML`
   (Oxlint's `react/no-danger` fails `make web-check` on it).
 - Use relative `/api` URLs. Never put database or provider credentials in browser
