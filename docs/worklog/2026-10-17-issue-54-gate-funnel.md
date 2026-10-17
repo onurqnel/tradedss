@@ -88,14 +88,18 @@
 | final: `make UV=<main>/.tools/bootstrap/bin/uv LOAD_ENV=: test` | 0 | `1255 passed, 114 skipped` |
 | final: `make web-check`; `make web-build`; `make web-test` | 0; 0; 0 | Prettier clean; `built`, 955.62 kB (gzip 309.21 kB); 34 passed |
 | final: `uv lock --check --offline`; `git diff --check`; `--no-index --check` on the five new files | 0; 0; 1 | `Resolved 34 packages`; no output; no output |
+| on the owner's "commit push": 3ca3b49 (the filing records, taken from the main checkout byte for byte), 8863d51 (code and tests), 3840ad7 (records); `make check` on the head; `git diff --check 29bf88b HEAD` | 0; 0 | `149 files already formatted`; no output |
+| `git push origin issue-54:main` | 0 | `29bf88b..3840ad7` |
+| CI 39064205865 (`gh run watch --exit-status`) | 0 | success |
+| the main checkout onto 3840ad7: `git stash create` + `git merge-tree` dry run; tagged `git stash push -u`, `merge --ff-only`, `stash apply` (its sessions paused) | 1; 0; 0; 1 | six conflicts foreseen and met (views.tsx, evenings.spec.ts, screen.ts, current-decisions, development.md, worklog.md), each kept both sides; the stash dropped after the gate |
+| in the main checkout: `npm --prefix web install`; `make check`; `make LOAD_ENV=: test`; `make web-build`; `make web-test`, first and after `FunnelChart`'s Section took the sessions' new `untitled` | 0; 0; 0; 0; 2, 0 | echarts and motion added; `157 files already formatted`; `1255 passed, 114 skipped`; `built`; 2 failed (a level-2 heading), then 30 passed |
+| `gh issue comment 54 --body-file …`; `gh issue close 54` | 0; 0 | issuecomment-6240065822; closed |
 
 ## Not done
 
-- **Commit and push**: on the owner's ask. Merging into the main checkout overlaps its uncommitted
-  2026-10-17 UI work in `web/src/views.tsx` (the `Funnel` body is unchanged there),
-  `web/tests/evenings.spec.ts`, the Web app paragraph of `docs/current-decisions.md`,
-  `docs/development.md` and `docs/worklog.md`; the M5-03 row of `docs/design/06-mvp-scope.md` and
-  the filing entry are uncommitted there too.
+- **The main checkout's UI work**: still uncommitted, now on 3840ad7 with the merged conflicts,
+  `FunnelChart`'s `untitled` Section (it exists only in that work) and the count of fifteen
+  browser scenarios in `docs/development.md`; committing it is its sessions' and the owner's.
 - **Names kept** (D2 changed literals only): test names and docstrings saying report-v3 where they
   now assert report-v4, and the `v3` flag in `reporting/model.py` (commented: report-v3's keys).
 - **Review judgement calls not taken**: the gating stages named in three places (`_FUNNEL_STEPS`,
