@@ -58,6 +58,8 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
+| M5-06 | [#56](https://github.com/onurqnel/swing-trade/issues/56) every evening scan kept in History | open | – |
+| M5-05 | [#55](https://github.com/onurqnel/swing-trade/issues/55) the market gate's two legs each with their own verdict | open | – |
 | M4-03 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on a rented server | open | – |
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
@@ -77,8 +79,12 @@ scan whose runs the measurement needs. M2-23 was nevertheless worked first, in
 its own worktree beside M4-01's close, on the owner's choice while M6-01's open
 points waited, and closed on 2026-10-16, filing M2-24 (#48's deferred finality
 helper) last; M5-02 closed on 2026-10-17, and the owner filed M5-03 (the funnel
-chart) that day and placed it before M4-03; M5-03 closed the same day, and M4-03
-is the next open row. Closed rows keep one line, in order:
+chart) that day and placed it before M4-03; M5-03 closed the same day, and the
+owner filed M5-05 (the market gate's per-leg verdicts) and placed it next, before
+M4-03; M5-04 went to the daily-performance draft, which the owner cancelled
+unfiled the same day, so it is never used; the owner then filed M5-06 (every
+evening scan kept in History) and placed it next, before M5-05. Closed rows
+keep one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
 M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
 M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
