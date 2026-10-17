@@ -39,6 +39,7 @@ from swing.calculation.contracts import (
 )
 from swing.calculation.reasons import (
     EventKind,
+    FunnelStep,
     ReasonCode,
     ReclaimState,
     Stage,
@@ -55,7 +56,9 @@ from swing.calculation.types import (
     ContextValue,
     DatasetManifest,
     EvaluationResult,
+    FunnelCount,
     FunnelEvaluation,
+    GateFunnel,
     LLMExtractedRawData,
     PriceBasis,
     ReclaimEvaluation,
@@ -1330,7 +1333,7 @@ def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> 
     snapshot = _v2_snapshot(_setup_stage())
     report = _v2_original(snapshot)
     document = _document(report)
-    assert document["report_version"] == "report-v3"
+    assert document["report_version"] == "report-v4"
     assert document["market"] == PASSING_MARKET_SECTION
     page = report_html_bytes(report).decode()
     assert page.rindex('class="banner"') < page.index(MARKET_HEADING)
@@ -1349,6 +1352,39 @@ def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> 
     assert _document(recorded_v1)["report_version"] == "report-v2"
     assert "market" not in _document(recorded_v1)
     assert "Market gate" not in report_html_bytes(recorded_v1).decode()
+
+
+# Issue #54: a hand funnel with a different count in each field of a step, so a swapped key shows
+HAND_FUNNEL = GateFunnel(
+    steps=(
+        FunnelCount(FunnelStep.UNIVERSE, 9, 5, 3, 1),
+        FunnelCount(FunnelStep.LEADER, 5, 2, 2, 1),
+        FunnelCount(FunnelStep.MARKET, 2, 0, 0, 2),
+        FunnelCount(FunnelStep.SETUP, 0, 0, 0, 0),
+    ),
+    context=(Stage.SECTOR, Stage.CONSOLIDATION, Stage.ACCUMULATION),
+)
+
+
+def test_report_v4_writes_the_snapshot_s_funnel_in_its_json_alone() -> None:
+    """Issue #54: a run recorded as `canonical-output-v2` writes the funnel its snapshot carries,
+    as the engine counted it, under `funnel`, and the HTML page shows none of it: the page is the
+    one the same report renders without a funnel. A snapshot carrying none writes null (the
+    owner's round of 2026-10-17); a run recorded as v1 keeps report-v2 with no funnel key."""
+    report = _v2_original(_v2_snapshot(_setup_stage(), funnel=HAND_FUNNEL))
+    assert _document(report)["funnel"] == {
+        "steps": [
+            {"step": "universe", "reached": 9, "passed": 5, "failed": 3, "unknown": 1},
+            {"step": "leader", "reached": 5, "passed": 2, "failed": 2, "unknown": 1},
+            {"step": "market", "reached": 2, "passed": 0, "failed": 0, "unknown": 2},
+            {"step": "setup", "reached": 0, "passed": 0, "failed": 0, "unknown": 0},
+        ],
+        "context": ["sector", "consolidation", "accumulation"],
+    }
+    assert report_html_bytes(report) == report_html_bytes(replace(report, funnel=None))
+    assert _document(_v2_original(_v2_snapshot(_setup_stage())))["funnel"] is None
+    recorded_v1 = _original(snapshot=_v2_snapshot(_setup_stage(), funnel=HAND_FUNNEL))
+    assert "funnel" not in _document(recorded_v1)
 
 
 def test_a_failed_market_leg_shows_the_reason_stage_5_recorded() -> None:
@@ -1751,7 +1787,7 @@ def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observ
         record=_record(V2),
     )
     replayed = _document(report)
-    assert (replayed["report_version"], replayed["kind"]) == ("report-v3", "replay")
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v4", "replay")
     assert replayed["market"] == original["market"] == PASSING_MARKET_SECTION
     [candidate], [recorded] = replayed["candidates"], original["candidates"]
     for key in ("ranking", "stages", "context"):
@@ -1778,7 +1814,7 @@ def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observ
         assert text in page
     failure = _replay(ReplayStatus.NON_REPRODUCIBLE, with_result=False, record=_record(V2))
     document = _document(failure)
-    assert (document["report_version"], document["market"]) == ("report-v3", None)
+    assert (document["report_version"], document["market"]) == ("report-v4", None)
     assert MARKET_HEADING not in report_html_bytes(failure).decode()
 
 

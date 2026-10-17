@@ -8,7 +8,9 @@ information cutoff `as_of` and the run identity, and returns an immutable
 stage applies to its inputs are public and testable without the engine: `evaluate_sectors`
 (stage 1), `evaluate_leaders` (stage 2), `corporate_action_status`, `market_verdict` and
 `setup_verdict` (stage 5) and `rank_candidates` (the watchlist order); `output_contract_version`
-names the result form a definition's runs carry, for the run manifest and the replay too (#39).
+names the result form a definition's runs carry, for the run manifest and the replay too (#39);
+`gate_funnel` counts how far the instruments got through the definition's gates, a snapshot value
+outside the canonical document that only the report shows (#54).
 
 Under the definition's `universe.index_ids` (#40, design 07 "Universe") the universe checks a
 stock's dated index membership right after its instrument type: without a binding to a named
@@ -77,7 +79,7 @@ from swing.calculation.numeric import (
     numeric_localcontext,
     quantize_contract_value,
 )
-from swing.calculation.reasons import ReasonCode, Stage, StageStatus
+from swing.calculation.reasons import FunnelStep, ReasonCode, Stage, StageStatus
 from swing.calculation.series import (
     AlignedSeries,
     align,
@@ -120,7 +122,9 @@ from swing.calculation.types import (
     ContextValue,
     CorporateActionRevision,
     CorporateActionType,
+    FunnelCount,
     FunnelEvaluation,
+    GateFunnel,
     IndexMembership,
     Instrument,
     PriceBasis,
@@ -536,6 +540,9 @@ def evaluate_daily(
         watchlist=watchlist,
         beyond_limit=tuple(record.instrument_id for record in beyond),
         canonical_output_contract_version=output_contract_version(setup),
+        funnel=None
+        if setup.gates is None or market is None
+        else gate_funnel(ordered, market.verdict[0], gates=setup.gates),
     )
 
 
@@ -1801,6 +1808,51 @@ def _known[T](value: T | None) -> T:
     if value is None:
         raise ContractError("a ranked value cannot be unknown")
     return value
+
+
+# The steps of each `gates` value in order (#54, design 07 "Gates"), each with the stage it reads;
+# the market's None is the run's verdict, which stage 5 applies once to every stock.
+_FUNNEL_STEPS: Final[Mapping[Gates, tuple[tuple[FunnelStep, Stage | None], ...]]] = {
+    Gates.LEADER_AND_MARKET: (
+        (FunnelStep.UNIVERSE, Stage.UNIVERSE),
+        (FunnelStep.LEADER, Stage.LEADER),
+        (FunnelStep.MARKET, None),
+        (FunnelStep.SETUP, Stage.SETUP),
+    ),
+}
+
+
+def gate_funnel(
+    evaluations: Iterable[FunnelEvaluation], market: StageStatus, *, gates: Gates
+) -> GateFunnel:
+    """The gate funnel of a run under the definition's `gates` (#54): per step in order, how many
+    instruments reached it and how many of them passed, failed or were unknown there.
+
+    Every instrument with a universe evaluation reaches the first step, and an instrument reaches
+    a later step only when it passed every earlier one, so an UNKNOWN stops it as a FAIL does and
+    is counted apart. The market step has no evaluation of its own: `market`, the run's verdict,
+    passes, fails or leaves unknown every instrument reaching it. The stages no step reads (1, 3
+    and 4 under `leader_and_market`) are named as context. Unlike `stage_counts`, which counts each
+    stage over the whole universe, the funnel is not part of the canonical output."""
+    status_of = {(e.stage, e.instrument_id): e.status for e in evaluations}
+    reached = [instrument for stage, instrument in status_of if stage is Stage.UNIVERSE]
+    steps = []
+    for step, stage in _FUNNEL_STEPS[gates]:
+        statuses = [market if stage is None else status_of[stage, i] for i in reached]
+        steps.append(
+            FunnelCount(
+                step=step,
+                reached=len(statuses),
+                passed=statuses.count(StageStatus.PASS),
+                failed=statuses.count(StageStatus.FAIL),
+                unknown=statuses.count(StageStatus.UNKNOWN),
+            )
+        )
+        reached = [
+            i for i, status in zip(reached, statuses, strict=True) if status is StageStatus.PASS
+        ]
+    read = {stage for _, stage in _FUNNEL_STEPS[gates]}
+    return GateFunnel(steps=tuple(steps), context=tuple(s for s in Stage if s not in read))
 
 
 def _counts(evaluations: Sequence[FunnelEvaluation]) -> tuple[StageCounts, ...]:

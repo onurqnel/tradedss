@@ -13,7 +13,14 @@ from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import Final, final
 
-from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, Stage, StageStatus
+from swing.calculation.reasons import (
+    EventKind,
+    FunnelStep,
+    ReasonCode,
+    ReclaimState,
+    Stage,
+    StageStatus,
+)
 
 UNIT_PRICE: Final = "price"
 UNIT_RATIO: Final = "ratio"
@@ -463,6 +470,29 @@ class StageCounts:
 
 @final
 @dataclass(frozen=True, slots=True)
+class FunnelCount:
+    """One step of the gate funnel (#54): how many instruments reached it, and of them how many
+    passed, failed or were unknown there."""
+
+    step: FunnelStep
+    reached: int
+    passed: int
+    failed: int
+    unknown: int
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class GateFunnel:
+    """A run's gate funnel (#54): its steps in order and the zero-weight context stages no step
+    reads, named beside them. The report shows it; the canonical output holds none of it."""
+
+    steps: tuple[FunnelCount, ...]
+    context: tuple[Stage, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class ContextValue:
     """One zero-weight context value of a watchlist row (#37, design 07 "Context (zero weight)"):
     a quantized value, the session date of the largest jump (unit `date`), or None when it cannot
@@ -505,7 +535,9 @@ class CandidateSnapshot:
     `canonical_output_contract_version` names the result document's form, which
     `canonical_result_document` writes beside the snapshot's own document, never inside it:
     `evaluate_daily` sets it from the definition (#36), and the default is the
-    `contracts.CANONICAL_OUTPUT_CONTRACT_VERSION` text.
+    `contracts.CANONICAL_OUTPUT_CONTRACT_VERSION` text. `funnel`, the gate funnel `evaluate_daily`
+    counts under the definition's `gates` key and None without it, stays outside the canonical
+    document too: only the report shows it (#54).
     """
 
     as_of: datetime
@@ -525,6 +557,7 @@ class CandidateSnapshot:
     watchlist: tuple[WatchlistRow, ...]
     beyond_limit: tuple[str, ...]
     canonical_output_contract_version: str = "canonical-output-v1"
+    funnel: GateFunnel | None = None
 
 
 @final

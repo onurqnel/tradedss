@@ -28,8 +28,9 @@ export const eveningsSchema = z.strictObject({
 
 export const refusalSchema = z.strictObject({ detail: z.string() });
 
-// The parts of a set's report.json (report-v2 and report-v3, `swing.reporting.render`) the
-// views show; other keys are left out. Every value stays the report's text.
+// The parts of a set's report.json (report-v2, report-v3 and report-v4,
+// `swing.reporting.render`) the views show; other keys are left out. Every value stays the
+// report's text.
 const valueCell = z.object({
   name: z.string(),
   value: z.string(),
@@ -187,8 +188,22 @@ const reclaimRow = z.object({
   events: z.array(event),
 });
 
+// report-v4's gate funnel (#54): the steps in order and the context stages no step reads.
+const gateFunnel = z.object({
+  steps: z.array(
+    z.object({
+      step: z.string(),
+      reached: z.number().int(),
+      passed: z.number().int(),
+      failed: z.number().int(),
+      unknown: z.number().int(),
+    }),
+  ),
+  context: z.array(z.string()),
+});
+
 export const reportSchema = z.object({
-  report_version: z.enum(["report-v2", "report-v3"]),
+  report_version: z.enum(["report-v2", "report-v3", "report-v4"]),
   kind: z.string(),
   banner: z.array(z.string()),
   run: z.object({
@@ -213,6 +228,7 @@ export const reportSchema = z.object({
     })
     .nullable()
     .optional(),
+  funnel: gateFunnel.nullable().optional(),
   stage_counts: z.record(
     z.string(),
     z.object({
@@ -246,3 +262,4 @@ export type Instrument = z.infer<typeof instrument>;
 export type ReclaimRow = z.infer<typeof reclaimRow>;
 export type Provenance = z.infer<typeof provenance>;
 export type MarketLeg = z.infer<typeof marketLeg>;
+export type GateFunnel = z.infer<typeof gateFunnel>;

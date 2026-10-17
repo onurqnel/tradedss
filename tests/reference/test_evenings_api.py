@@ -28,7 +28,14 @@ from golden_master import LEADER_RECLAIM_RESULT_HASH
 
 from swing.api.app import create_app
 from swing.calculation import types
-from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, Stage, StageStatus
+from swing.calculation.reasons import (
+    EventKind,
+    FunnelStep,
+    ReasonCode,
+    ReclaimState,
+    Stage,
+    StageStatus,
+)
 from swing.infrastructure.evenings import (
     RefusedEvening,
     ServedEvening,
@@ -434,6 +441,7 @@ def test_every_code_a_report_holds_has_a_turkish_label_without_a_digit() -> None
     expected = {
         "outcomeLabels": {kind.value for kind in OutcomeKind},
         "stageLabels": {stage.value for stage in Stage},
+        "stepLabels": {step.value for step in FunnelStep},  # report-v4's funnel steps (#54)
         "statusLabels": {status.value for status in StageStatus},
         "reasonLabels": {code.value for code in ReasonCode},
         "reclaimStateLabels": {state.value for state in ReclaimState},

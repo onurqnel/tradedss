@@ -28,6 +28,15 @@ async function expectLines(locator: Locator, lines: string[]) {
   }
 }
 
+// The funnel's sankey (#54) is drawn in SVG; on the desktop project its node labels read each
+// node with its served count, and a phone draws it without labels.
+async function expectSankey(stages: Locator, labels: string[]) {
+  await expect(stages.locator("svg path").first()).toBeVisible();
+  await expect(stages.locator("svg text")).toHaveText(
+    test.info().project.name === "desktop" ? labels : [],
+  );
+}
+
 test("the newest evening shows its outcome, market gate, stages, candidates and instruments", async ({
   page,
 }) => {
@@ -54,20 +63,30 @@ test("the newest evening shows its outcome, market gate, stages, candidates and 
     "Piyasa nedeni kaydedilmedi",
     "Rapor metni: No stage-5 evaluation records a market reason",
   ]);
+  // report-v4's gate funnel (#54): every instrument reaches Evren, LR-1 to LR-5 Lider, the two
+  // leaders the open market gate and Kurulum; the context stages are named, never steps
   const stages = region(page, "Aşamalar");
   await expect(stages.getByRole("listitem")).toHaveText([
     /^Evren/,
-    /^Sektör/,
     /^Lider/,
-    /^Taban/,
-    /^Birikim/,
-    /^Kurulum ve piyasa kapısı/,
+    /^Piyasa kapısı/,
+    /^Kurulum/,
   ]);
   await expectLines(stages, [
-    "Evren Geçti 5 Kaldı 5 Bilinmiyor 0",
-    "Sektör Geçti 0 Kaldı 5 Bilinmiyor 0 Bağlam",
-    "Lider Geçti 2 Kaldı 3 Bilinmiyor 0",
-    "Kurulum ve piyasa kapısı Geçti 2 Kaldı 3 Bilinmiyor 0",
+    "Evren Ulaştı 10 · Kaldı 5 · Bilinmiyor 0",
+    "Lider Ulaştı 5 · Kaldı 3 · Bilinmiyor 0",
+    "Piyasa kapısı Ulaştı 2 · Kaldı 0 · Bilinmiyor 0",
+    "Kurulum Ulaştı 2 · Kaldı 0 · Bilinmiyor 0",
+    "Bağlam (eleme yapmaz) Sektör Taban Birikim",
+  ]);
+  await expectSankey(stages, [
+    "Evren 10",
+    "Lider 5",
+    "Kaldı 5",
+    "Piyasa kapısı 2",
+    "Kaldı 3",
+    "Kurulum 2",
+    "Geçti 2",
   ]);
   const candidates = region(page, "Adaylar");
   await expect(candidates.getByRole("listitem")).toHaveCount(2);
@@ -237,8 +256,20 @@ test("past evenings list every set newest first and open one", async ({
     "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
     "Rapor metni: The market index does not close above its exponential moving average.",
   ]);
-  await expectLines(region(page, "Aşamalar"), [
-    "Kurulum ve piyasa kapısı Geçti 0 Kaldı 5 Bilinmiyor 0",
+  // the closed gate fails both leaders, so the sankey ends in their "Kaldı" node and no flow
+  // reaches Kurulum, whose node is left out
+  const funnel = region(page, "Aşamalar");
+  await expectLines(funnel, [
+    "Piyasa kapısı Ulaştı 2 · Kaldı 2 · Bilinmiyor 0",
+    "Kurulum Ulaştı 0 · Kaldı 0 · Bilinmiyor 0",
+  ]);
+  await expectSankey(funnel, [
+    "Evren 10",
+    "Lider 5",
+    "Kaldı 5",
+    "Piyasa kapısı 2",
+    "Kaldı 3",
+    "Kaldı 2",
   ]);
   await expectLines(region(page, "Adaylar"), [
     "Bu akşam izleme listesinde aday yok.",
@@ -271,11 +302,51 @@ test("a data shortage is its own outcome, with the unknown market leg", async ({
     "Oynaklık Değer Eksik: volatility_close Koşul kesinlikle altında olmalı Referans max_volatility_close 17.00000000",
     "Bu aşamanın ihtiyaç duyduğu kapanmış ve hazır bir çubuk kesim anında eksik.",
   ]);
-  await expectLines(region(page, "Aşamalar"), [
-    "Kurulum ve piyasa kapısı Geçti 0 Kaldı 3 Bilinmiyor 2",
+  // an unknown gate stops both leaders apart from a fail
+  const funnel = region(page, "Aşamalar");
+  await expectLines(funnel, [
+    "Piyasa kapısı Ulaştı 2 · Kaldı 0 · Bilinmiyor 2",
+    "Kurulum Ulaştı 0 · Kaldı 0 · Bilinmiyor 0",
+  ]);
+  await expectSankey(funnel, [
+    "Evren 10",
+    "Lider 5",
+    "Kaldı 5",
+    "Piyasa kapısı 2",
+    "Kaldı 3",
+    "Bilinmiyor 2",
   ]);
   await expectLines(region(page, "Adaylar"), [
     "Bu akşam izleme listesinde aday yok.",
+  ]);
+  await expectSafeScreen(page, watched);
+});
+
+test("a report-v3 set keeps the stage list", async ({ page }) => {
+  // Sets written before #54 are report-v3, with no funnel: the newest set's report in that
+  // form, its version and no `funnel` key, is the bytes the code wrote for it before #54.
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.report_version = "report-v3";
+    delete report.funnel;
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/");
+  const stages = region(page, "Aşamalar");
+  await expect(stages.getByRole("listitem")).toHaveText([
+    /^Evren/,
+    /^Sektör/,
+    /^Lider/,
+    /^Taban/,
+    /^Birikim/,
+    /^Kurulum ve piyasa kapısı/,
+  ]);
+  await expectLines(stages, [
+    "Evren Geçti 5 Kaldı 5 Bilinmiyor 0",
+    "Sektör Geçti 0 Kaldı 5 Bilinmiyor 0 Bağlam",
+    "Lider Geçti 2 Kaldı 3 Bilinmiyor 0",
+    "Kurulum ve piyasa kapısı Geçti 2 Kaldı 3 Bilinmiyor 0",
   ]);
   await expectSafeScreen(page, watched);
 });

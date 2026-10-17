@@ -15,11 +15,12 @@ only once the claim and its extraction were, and a claim's text never becomes a 
 (`ComputedText` is minted from computed values only). A replay report is labelled an
 observation, never a live entry signal, and a data failure is never an empty result.
 
-A run recorded as `canonical-output-v2` gets `report-v3` (#41), report-v2 plus keys: the market
-gate as stage 5 recorded it, with the engine's own reason and no comparison made here; the
+A run recorded as `canonical-output-v2` gets `report-v4` (#54): `report-v3`'s keys (#41), the
+market gate as stage 5 recorded it, with the engine's own reason and no comparison made here; the
 context label on stages 1, 3 and 4 and the pivot distance, the v1 reference label on their
-thresholds; a row's block and null values as missing names; the values beside each event. The
-layout follows the recorded contract version, never the setup's id.
+thresholds; a row's block and null values as missing names; the values beside each event; and
+the gate funnel the engine counted (#54). The layout follows the recorded contract version, never
+the setup's id.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -54,6 +55,7 @@ from swing.calculation.types import (
     ContextValue,
     EvaluationResult,
     FunnelEvaluation,
+    GateFunnel,
     LLMExtractedRawData,
     ReclaimSnapshot,
     SectorEvaluation,
@@ -78,8 +80,9 @@ from swing.reporting.templates import (
 )
 
 REPORT_VERSION: Final = "report-v2"
-# the report of a run recorded as `canonical-output-v2` (#41): report-v2's document plus keys
-REPORT_V3_VERSION: Final = "report-v3"
+# the report of a run recorded as `canonical-output-v2`: report-v2's document plus report-v3's keys
+# (#41) and the gate funnel (#54); this code writes report-v3 no more, older sets keep it
+REPORT_V4_VERSION: Final = "report-v4"
 # what a v2 run computes as zero-weight context (design 07): stages 1, 3 and 4, and in stage 5 the
 # pivot distance with its v1 reference (`PIVOT_DISTANCE`, `MAX_PIVOT_DISTANCE`, the setup module's)
 _CONTEXT_STAGES: Final = frozenset({Stage.SECTOR, Stage.CONSOLIDATION, Stage.ACCUMULATION})
@@ -553,8 +556,10 @@ class Report:
     run: RunSection
     replay: ReplaySection | None
     outcome: Outcome
-    # None in a report-v2, and in a report-v3 whose replay produced no result
+    # None in a report-v2, and in a report-v4 whose replay produced no result
     market: MarketSection | None
+    # the engine's gate funnel (#54); None also in a report-v4 whose snapshot carries none
+    funnel: GateFunnel | None
     stage_counts: tuple[StageCountCell, ...]
     candidates: tuple[CandidateRow, ...]
     beyond_limit: tuple[BeyondLimitRow, ...]
@@ -647,6 +652,7 @@ def build_replay_report(
             replay=replay,
             outcome=failure,
             market=None,
+            funnel=None,
             stage_counts=(),
             candidates=(),
             beyond_limit=(),
@@ -708,10 +714,10 @@ def _instant(value: datetime) -> str:
 
 
 def _report_version(run: RunSection) -> str:
-    """`report-v3` for a run recorded as `canonical-output-v2` (#41), else `report-v2`: the layout
-    follows the recorded contract version, never the setup's id."""
+    """`report-v4` for a run recorded as `canonical-output-v2` (#54, `report-v3` before it, #41),
+    else `report-v2`: the layout follows the recorded contract version, never the setup's id."""
     if run.canonical_output_contract_version == CANONICAL_OUTPUT_V2_CONTRACT_VERSION:
-        return REPORT_V3_VERSION
+        return REPORT_V4_VERSION
     return REPORT_VERSION
 
 
@@ -879,6 +885,7 @@ class _ResultParts(TypedDict):
     """The sections every report with a result shares, as keyword arguments of `Report`."""
 
     market: MarketSection | None
+    funnel: GateFunnel | None
     stage_counts: tuple[StageCountCell, ...]
     candidates: tuple[CandidateRow, ...]
     beyond_limit: tuple[BeyondLimitRow, ...]
@@ -897,7 +904,7 @@ def _result_parts(
 ) -> _ResultParts:
     """Build the shared sections from the result and the provenance, computing nothing."""
     snapshot = result.snapshot
-    v3 = _report_version(run) == REPORT_V3_VERSION
+    v3 = _report_version(run) == REPORT_V4_VERSION  # report-v3's keys, which report-v4 keeps
     stages_of: dict[str, list[StageCell]] = {}
     for evaluation in snapshot.evaluations:  # already in stage order, then instrument id
         stages_of.setdefault(evaluation.instrument_id, []).append(_stage_cell(evaluation, v3=v3))
@@ -988,6 +995,7 @@ def _result_parts(
     )
     return {
         "market": _market_section(snapshot) if v3 else None,
+        "funnel": snapshot.funnel if v3 else None,
         "stage_counts": counts,
         "candidates": candidates,
         "beyond_limit": beyond_limit,

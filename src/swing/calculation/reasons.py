@@ -19,6 +19,17 @@ class Stage(StrEnum):
     SETUP = "setup"
 
 
+class FunnelStep(StrEnum):
+    """A step of the gate funnel (#54): a gating stage, or the market gate a run decides once
+    between the leader stage and stage 5. The market is a step here, never a `Stage` member, which
+    `_counts` would walk (design 07 "Market gate")."""
+
+    UNIVERSE = "universe"
+    LEADER = "leader"
+    MARKET = "market"
+    SETUP = "setup"
+
+
 class StageStatus(StrEnum):
     PASS = "pass"
     FAIL = "fail"

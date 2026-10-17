@@ -1,14 +1,21 @@
-import { useId, type ReactNode } from "react";
+import { useId, useSyncExternalStore, type ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  EChartsSankeyChart,
+  type ChartConfig,
+  type SankeyLink,
+  type SankeyNode,
+} from "@/components/evilcharts/charts/echarts-sankey-chart";
 
 import { fetchEvening } from "./api/client";
 import type {
   Candidate,
   EveningEntry,
   Evenings,
+  GateFunnel,
   MarketLeg,
   Provenance,
   ReclaimRow,
@@ -27,6 +34,7 @@ import {
   stageLabels,
   stageOrder,
   statusLabels,
+  stepLabels,
   unitLabels,
 } from "./labels";
 
@@ -362,6 +370,8 @@ function MarketGate({ report }: { report: Report }) {
 }
 
 function Funnel({ report }: { report: Report }) {
+  // a report-v4 draws its gate funnel (#54); report-v2 and report-v3 keep the stage list
+  if (report.funnel) return <FunnelChart funnel={report.funnel} />;
   const stages = [
     ...stageOrder,
     ...Object.keys(report.stage_counts).filter(
@@ -392,6 +402,123 @@ function Funnel({ report }: { report: Report }) {
           );
         })}
       </ol>
+    </Section>
+  );
+}
+
+// The sankey's flows (#54, the owner's round of 2026-10-17): a step's `passed` into the next
+// step (the last step's into "Geçti"), its `failed` and `unknown` into its own "Kaldı" and
+// "Bilinmiyor" nodes. Every flow and every label's number is a served count, a zero flow and
+// a node no flow touches are left out, and the chart sums nothing it shows.
+function funnelSankey(funnel: GateFunnel) {
+  const config: ChartConfig = {};
+  const nodes: SankeyNode[] = [];
+  const links: SankeyLink[] = [];
+  const node = (name: string, text: string, color: string) => {
+    if (!(name in config)) {
+      config[name] = { label: text, colors: { light: [color] } };
+      nodes.push({ name });
+    }
+    return nodes.findIndex((item) => item.name === name);
+  };
+  funnel.steps.forEach((step, index) => {
+    const next = funnel.steps[index + 1];
+    const flows: [string, string, number, string][] = [
+      next === undefined
+        ? [
+            "passed",
+            `${label(statusLabels, "pass")} ${step.passed}`,
+            step.passed,
+            "var(--primary)",
+          ]
+        : [
+            next.step,
+            `${label(stepLabels, next.step)} ${next.reached}`,
+            step.passed,
+            "var(--primary)",
+          ],
+      [
+        `${step.step}-fail`,
+        `${label(statusLabels, "fail")} ${step.failed}`,
+        step.failed,
+        "var(--destructive)",
+      ],
+      [
+        `${step.step}-unknown`,
+        `${label(statusLabels, "unknown")} ${step.unknown}`,
+        step.unknown,
+        "var(--muted-foreground)",
+      ],
+    ];
+    for (const [name, text, value, color] of flows) {
+      if (value === 0) continue;
+      const source = node(
+        step.step,
+        `${label(stepLabels, step.step)} ${step.reached}`,
+        "var(--primary)",
+      );
+      links.push({ source, target: node(name, text, color), value });
+    }
+  });
+  return { data: { nodes, links }, config };
+}
+
+// A report-v4's gate funnel as EvilCharts' ECharts sankey, drawn in SVG and hidden from
+// screen readers: the list under it holds every step's served counts, zeros included, and the
+// context stages are named, never drawn as steps.
+// Outside labels need the room the sankey keeps beside its outer columns (120 px a side), so
+// below Tailwind's `sm` it is drawn without them.
+const WIDE = "(min-width: 40rem)";
+
+function useWide() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(WIDE);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(WIDE).matches,
+  );
+}
+
+function FunnelChart({ funnel }: { funnel: GateFunnel }) {
+  const { data, config } = funnelSankey(funnel);
+  const wide = useWide();
+  return (
+    <Section title="Aşamalar">
+      <div aria-hidden="true">
+        <EChartsSankeyChart
+          className="h-72 w-full"
+          data={data}
+          config={config}
+          renderer="svg"
+          align="left"
+        >
+          <EChartsSankeyChart.Node isClickable>
+            {wide && <EChartsSankeyChart.NodeLabel position="outside" />}
+          </EChartsSankeyChart.Node>
+          <EChartsSankeyChart.Link variant="source" />
+        </EChartsSankeyChart>
+      </div>
+      <ol className="flex flex-col gap-1">
+        {funnel.steps.map((step) => (
+          <li key={step.step} className="flex flex-wrap gap-x-2 tabular-nums">
+            <span className="font-medium">{label(stepLabels, step.step)}</span>
+            <span>
+              Ulaştı {step.reached} · Kaldı {step.failed} · Bilinmiyor{" "}
+              {step.unknown}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">Bağlam (eleme yapmaz)</span>
+        {funnel.context.map((stage) => (
+          <Badge key={stage} variant="secondary">
+            {label(stageLabels, stage)}
+          </Badge>
+        ))}
+      </div>
     </Section>
   );
 }

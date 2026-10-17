@@ -1,7 +1,8 @@
 """Deterministic JSON and HTML renderings of a `Report` (issue #5).
 
 The JSON form is the `report-v2` document, or for a run recorded as `canonical-output-v2` the
-`report-v3` one (#41), in the #1 canonical JSON (sorted keys, no whitespace, ASCII escapes):
+`report-v4` one (#54: report-v3's keys, #41, and the gate funnel the HTML page leaves out), in the
+#1 canonical JSON (sorted keys, no whitespace, ASCII escapes):
 computed values are decimal-v1 text and a missing value is null beside its names. The HTML page
 is built by one escaping element builder: every text that enters it passes `html.escape` with
 quotes, tag names and class names are constants of this module, the style is inline, and the
@@ -15,8 +16,9 @@ from typing import Final, NewType
 
 from swing.calculation.contracts import CanonicalValue, canonical_json_bytes
 from swing.calculation.timebase import canonical_instant_text
+from swing.calculation.types import GateFunnel
 from swing.reporting.model import (
-    REPORT_V3_VERSION,
+    REPORT_V4_VERSION,
     BeyondLimitRow,
     CandidateRow,
     ClaimSection,
@@ -59,8 +61,9 @@ _STYLE: Final = (
 
 def report_document(report: Report) -> dict[str, CanonicalValue]:
     """The `report-v2` document (#7: the run block names `calendar_hash`, where `report-v1`
-    named `session_list_hash`), or for a run recorded as `canonical-output-v2` the `report-v3`
-    one, the same document plus keys (#41); the renderer adds no value the report does not hold."""
+    named `session_list_hash`), or for a run recorded as `canonical-output-v2` the `report-v4`
+    one, the same document plus report-v3's keys (#41) and `funnel` (#54); the renderer adds no
+    value the report does not hold."""
     document: dict[str, CanonicalValue] = {
         "report_version": report.version,
         "kind": report.kind.value,
@@ -95,10 +98,27 @@ def report_document(report: Report) -> dict[str, CanonicalValue]:
         "stage_6": None if report.stage_6 is None else _reclaim_document(report.stage_6),
         "source_note": _note_document(report.source_note),
     }
-    if report.version == REPORT_V3_VERSION:
-        # a report-v2 writes none of report-v3's keys, so its bytes stay
+    if report.version == REPORT_V4_VERSION:
+        # a report-v2 writes none of report-v4's keys, so its bytes stay
         document["market"] = None if report.market is None else _market_document(report.market)
+        document["funnel"] = None if report.funnel is None else _funnel_document(report.funnel)
     return document
+
+
+def _funnel_document(funnel: GateFunnel) -> dict[str, CanonicalValue]:
+    return {
+        "steps": [
+            {
+                "step": step.step.value,
+                "reached": step.reached,
+                "passed": step.passed,
+                "failed": step.failed,
+                "unknown": step.unknown,
+            }
+            for step in funnel.steps
+        ],
+        "context": [stage.value for stage in funnel.context],
+    }
 
 
 def report_json_bytes(report: Report) -> bytes:

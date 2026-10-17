@@ -24,6 +24,7 @@ from conftest import fixed_run_context
 from golden_master import LEADER_RECLAIM_RESULT_HASH
 from test_cli_demo import LEADER_RECLAIM_MARKET_SECTION, _assert_report_v3_labels
 from test_demo_fixture_generator import _tree
+from test_evenings_api import _load_script
 
 from swing.calculation.contracts import canonical_json_bytes
 from swing.calculation.result import canonical_result_document
@@ -434,6 +435,29 @@ def test_stage_6_reclaims_lr_1_once_and_lets_lr_3_expire(result: dict[str, Any])
 # --- #48: that run's report-v3, offline ----------------------------------------------------------
 
 
+def _report_document(attached: AttachedRun) -> dict[str, Any]:
+    """The run's report.json through the report builder with no stored event view and the
+    stage-6 finality derived as `swing replay` derives it (#48)."""
+    reclaim = attached.result.reclaim
+    report = build_original_report(
+        record=attached.record,
+        result=attached.result,
+        setup=attached.setup,
+        provenance=Provenance(
+            raw_inputs={},
+            finality={
+                e.instrument_id: stage6_finality(e.state, e.status, e.reason_code)
+                for e in (() if reclaim is None else reclaim.evaluations)
+            },
+            finality_stored=False,
+            events={},
+        ),
+        note=None,
+    )
+    document: dict[str, Any] = json.loads(report_json_bytes(report))
+    return document
+
+
 def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
     attached: AttachedRun,
 ) -> None:
@@ -443,25 +467,9 @@ def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
     PostgreSQL case checks the demo's and the replay's report against it; the labels are as
     `_assert_report_v3_labels` reads them, in stage 5 the reference label on `max_pivot_distance`
     alone and the context label on `pivot_distance`."""
-    reclaim = attached.result.reclaim
-    assert reclaim is not None
-    report = build_original_report(
-        record=attached.record,
-        result=attached.result,
-        setup=attached.setup,
-        provenance=Provenance(
-            raw_inputs={},
-            finality={
-                e.instrument_id: stage6_finality(e.state, e.status, e.reason_code)
-                for e in reclaim.evaluations
-            },
-            finality_stored=False,
-            events={},
-        ),
-        note=None,
-    )
-    document = json.loads(report_json_bytes(report))
-    assert document["report_version"] == "report-v3"
+    assert attached.result.reclaim is not None
+    document = _report_document(attached)
+    assert document["report_version"] == "report-v4"
     assert [row["instrument_id"] for row in document["candidates"]] == ["LR-1", "LR-3"]
     assert document["market"] == LEADER_RECLAIM_MARKET_SECTION
     for row in document["candidates"]:
@@ -502,3 +510,83 @@ def test_the_cutoff_holds_by_four_minutes_over_mkt_vol_s_readiness(tmp_path: Pat
         ("LR-1", "reclaimed"),
         ("LR-3", "expired"),
     ]
+
+
+# --- #54: the gate funnel of report-v4, offline -----------------------------------------------
+
+# the two market reasons of design 07's legs, typed by hand
+MARKET_REASONS = {"market_index_not_above_ema", "market_volatility_not_below_max"}
+# The README's table as the funnel's counts: the ten instruments reach the universe, where LR-1 to
+# LR-5 pass and the four etf rows and LR-X fail; of the five, LR-1 and LR-3 lead (LR-2's close is
+# not above its EMA50, LR-4 and LR-5 fall below the cut of 3); stages 1, 3 and 4 are context.
+UNIVERSE_AND_LEADER_STEPS = [
+    {"step": "universe", "reached": 10, "passed": 5, "failed": 5, "unknown": 0},
+    {"step": "leader", "reached": 5, "passed": 2, "failed": 3, "unknown": 0},
+]
+FUNNEL_CONTEXT = ["sector", "consolidation", "accumulation"]
+
+
+def _market_reason_rows(document: dict[str, Any]) -> list[str]:
+    """The instruments whose stage 5 carries a market reason, as the report lists them."""
+    return [
+        row["instrument_id"]
+        for row in document["instruments"]
+        for cell in row["stages"]
+        if cell["stage"] == "setup" and cell["reason_code"] in MARKET_REASONS
+    ]
+
+
+def test_the_offline_report_v4_s_funnel_is_the_readme_s(attached: AttachedRun) -> None:
+    """Issue #54: both market legs pass (the README's Market line), so the market step passes
+    LR-1 and LR-3, and both pass stage 5 (the watchlist). No stage-5 row carries a market reason,
+    as many as the market step failed."""
+    document = _report_document(attached)
+    assert document["report_version"] == "report-v4"
+    assert document["funnel"] == {
+        "steps": [
+            *UNIVERSE_AND_LEADER_STEPS,
+            {"step": "market", "reached": 2, "passed": 2, "failed": 0, "unknown": 0},
+            {"step": "setup", "reached": 2, "passed": 2, "failed": 0, "unknown": 0},
+        ],
+        "context": FUNNEL_CONTEXT,
+    }
+    assert _market_reason_rows(document) == []
+
+
+def test_an_unknown_volatility_leg_leaves_both_leaders_unknown_at_the_market_step(
+    tmp_path: Path,
+) -> None:
+    """Issue #54 with open point 4's cutoff, one second before `MKT-VOL`'s `d` bar is ready: the
+    run's verdict is UNKNOWN, so the market step leaves LR-1 and LR-3 unknown, counted apart from
+    a fail, and nothing reaches the setup step; their stage 5 is `bars_missing`, no market
+    reason, as many as the market step failed (none)."""
+    document = _report_document(_attached_run(VOLATILITY_READY_AT - timedelta(seconds=1), tmp_path))
+    assert document["funnel"] == {
+        "steps": [
+            *UNIVERSE_AND_LEADER_STEPS,
+            {"step": "market", "reached": 2, "passed": 0, "failed": 0, "unknown": 2},
+            {"step": "setup", "reached": 0, "passed": 0, "failed": 0, "unknown": 0},
+        ],
+        "context": FUNNEL_CONTEXT,
+    }
+    assert _market_reason_rows(document) == []
+
+
+def test_a_closed_market_fails_both_leaders_as_many_as_carry_its_reason(tmp_path: Path) -> None:
+    """Issue #54 on the browser tests' market-closed set (`scripts/make_evening_test_sets.py`:
+    MKT-IDX closing at 600 on `d`, below its EMA50 622.57843137): the market step fails LR-1 and
+    LR-3 and nothing reaches the setup step, and both carry the index's reason in stage 5, as many
+    as the market step failed. The relation holds on this fixture, where no member is unknown at
+    the leader stage; a leader-stage unknown carries a closed market's reason too, without
+    reaching the market step (D in `test_gate_funnel.py`)."""
+    _load_script().write_sets(tmp_path)
+    document = json.loads((tmp_path / "3-market-closed" / "report.json").read_bytes())
+    assert document["funnel"] == {
+        "steps": [
+            *UNIVERSE_AND_LEADER_STEPS,
+            {"step": "market", "reached": 2, "passed": 0, "failed": 2, "unknown": 0},
+            {"step": "setup", "reached": 0, "passed": 0, "failed": 0, "unknown": 0},
+        ],
+        "context": FUNNEL_CONTEXT,
+    }
+    assert _market_reason_rows(document) == ["LR-1", "LR-3"]

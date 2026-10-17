@@ -60,13 +60,13 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
       document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  const cut = await page
-    .locator("#root")
-    .evaluate((root) =>
-      [...root.querySelectorAll("*")]
-        .filter((element) => element.scrollWidth > element.clientWidth + 1)
-        .map((element) => element.outerHTML.slice(0, 120)),
-    );
+  const cut = await page.locator("#root").evaluate((root) =>
+    [...root.querySelectorAll("*")]
+      // an SVG element has no CSS box of its own (the funnel's sankey, #54)
+      .filter((element) => !(element instanceof SVGElement))
+      .filter((element) => element.scrollWidth > element.clientWidth + 1)
+      .map((element) => element.outerHTML.slice(0, 120)),
+  );
   expect(cut).toEqual([]);
   expect(
     watched.requested.filter((url) => new URL(url).hostname !== "127.0.0.1"),

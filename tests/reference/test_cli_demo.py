@@ -578,7 +578,7 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     assert report["run"]["canonical_output_contract_version"] == "canonical-output-v2"
     assert [row["instrument_id"] for row in report["candidates"]] == watchlist
     # #41 follow-up C1: the first real report-v3, its market section, labels and levels typed
-    assert report["report_version"] == "report-v3"
+    assert report["report_version"] == "report-v4"
     assert report["market"] == GATED_MARKET_SECTION
     for row in report["candidates"]:
         assert row["ranking"]["missing"] == [] and "context" not in row
@@ -606,7 +606,7 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
     assert (replay["status"], replay["result_hash"]) == ("reproduced", record["result_hash"])
     replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
-    assert (replayed["report_version"], replayed["kind"]) == ("report-v3", "replay")
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v4", "replay")
     assert replayed["market"] == GATED_MARKET_SECTION
     [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
     assert observed["reference_levels"] == SYN_A1_LEVELS
@@ -792,8 +792,8 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     """Issue #42 case 5: `swing demo --setup setups/leader_reclaim_v1.json --manifest
     fixtures/leader_reclaim/manifest.json` stores a `canonical-output-v2` run, `swing replay`
     reproduces it and `swing verify` prints `equal: canonical-output-v2` with the sha256 of the
-    result.json, the pinned `LEADER_RECLAIM_RESULT_HASH` (follow-up C1); the report is report-v3
-    (#41): report-v2's 13 keys and `market`, the market
+    result.json, the pinned `LEADER_RECLAIM_RESULT_HASH` (follow-up C1); the report is report-v4
+    (#54): report-v2's 13 keys, report-v3's `market` (#41) and `funnel`, the market
     section with the README's values, the watchlist LR-1 then LR-3, the context and reference
     labels as `_assert_report_v3_labels` reads them, LR-1's pivot distance 1/131 labelled context
     in the page, LR-1's one event with its levels, and the replay's report the same under its
@@ -825,8 +825,8 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
         ).fetchall()
     assert stored == [("leader_reclaim", "canonical-output-v2", result_hash)]
     report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
-    assert set(report) == REPORT_KEYS | {"market"}
-    assert (report["report_version"], report["outcome"]["kind"]) == ("report-v3", "candidates")
+    assert set(report) == REPORT_KEYS | {"market", "funnel"}
+    assert (report["report_version"], report["outcome"]["kind"]) == ("report-v4", "candidates")
     assert report["market"] == LEADER_RECLAIM_MARKET_SECTION
     assert [row["instrument_id"] for row in report["candidates"]] == ["LR-1", "LR-3"]
     for row in report["candidates"]:
@@ -854,7 +854,7 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
     assert (replay["status"], replay["result_hash"]) == ("reproduced", result_hash)
     replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
-    assert (replayed["report_version"], replayed["kind"]) == ("report-v3", "replay")
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v4", "replay")
     assert replayed["market"] == LEADER_RECLAIM_MARKET_SECTION
     [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
     assert observed["reference_levels"] == LR_1_LEVELS

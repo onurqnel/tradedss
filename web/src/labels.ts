@@ -31,6 +31,15 @@ export const stageLabels: Record<string, string> = {
   setup: "Kurulum ve piyasa kapısı",
 };
 
+// The steps of a report-v4's gate funnel (#54): the gating stages and, between them, the market
+// gate the run decides once, so the setup step is the setup alone.
+export const stepLabels: Record<string, string> = {
+  universe: "Evren",
+  leader: "Lider",
+  market: "Piyasa kapısı",
+  setup: "Kurulum",
+};
+
 export const statusLabels: Record<string, string> = {
   pass: "Geçti",
   fail: "Kaldı",
