@@ -1,0 +1,451 @@
+"""Independent references for the evening routes and their reader (issue #52).
+
+The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
+with no database, plus a hidden staging directory such as `commit_output` leaves beside a set.
+The expected values are hand values: the set names and their order (names descending, the
+owner's round of 2026-10-16), the README's cutoffs, watchlist and stage-6 session, the report
+sentences as `test_reporting.py` pins their templates, and a refusal's hashes computed here with
+`hashlib` over the bytes on disk; the recorded hash is the golden master
+`LEADER_RECLAIM_RESULT_HASH`.
+"""
+
+import ast
+import asyncio
+import hashlib
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterable, MutableMapping
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+from golden_master import LEADER_RECLAIM_RESULT_HASH
+
+from swing.api.app import create_app
+from swing.calculation import types
+from swing.calculation.reasons import EventKind, ReasonCode, ReclaimState, Stage, StageStatus
+from swing.infrastructure.evenings import (
+    RefusedEvening,
+    ServedEvening,
+    list_evenings,
+    read_evening,
+)
+from swing.reporting.model import FINALITY_DERIVED, FINALITY_STORED, OutcomeKind
+from swing.reporting.templates import EDGE_ABOVE, EDGE_BELOW
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "scripts"
+SET_NAMES = ["4-candidates", "3-market-closed", "2-data-shortage", "1-refused"]
+
+
+def _load_script() -> ModuleType:
+    """The script imports the fixture generators, sibling modules under scripts/."""
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "make_evening_test_sets", SCRIPTS / "make_evening_test_sets.py"
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(SCRIPTS))
+    return module
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The evening root: the four sets and, none of them a set, a hidden staging directory, a
+    file and a symlink to a set that would sort first."""
+    evenings = tmp_path_factory.mktemp("artifacts") / "owner-evening"
+    _load_script().write_sets(evenings)
+    (evenings / ".4-candidates.k2j8.tmp").mkdir()
+    (evenings / "notes.txt").write_text("not a set\n", encoding="utf-8")
+    (evenings / "5-link").symlink_to(evenings / "4-candidates", target_is_directory=True)
+    return evenings
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_reason(
+    root: Path,
+) -> None:
+    """Real subdirectories only, names descending: the staging directory, the file and the
+    symlink left out (the owner's round: every non-hidden subdirectory is a set); an accepted
+    set carries its report.json bytes, a refused one `read_side`'s reason with the root's path
+    cut to the set's name (a local path never reaches a viewer)."""
+    refused = root / "1-refused" / "result.json"
+    assert list_evenings(root) == [
+        *(
+            ServedEvening(name, (root / name / "report.json").read_bytes())
+            for name in SET_NAMES[:3]
+        ),
+        RefusedEvening(
+            "1-refused",
+            f"1-refused/result.json hashes to {_sha256(refused)}; the record names "
+            f"{LEADER_RECLAIM_RESULT_HASH}",
+        ),
+    ]
+
+
+def test_the_reader_reads_one_evening_as_the_listing_shows_it(root: Path) -> None:
+    listed = {evening.evening_id: evening for evening in list_evenings(root)}
+    for name in ("4-candidates", "1-refused"):
+        assert read_evening(root, name) == listed[name]
+
+
+@pytest.mark.parametrize(
+    "evening_id",
+    [
+        "5-unknown",
+        "",
+        ".",
+        "..",
+        ".4-candidates.k2j8.tmp",
+        "notes.txt",
+        "5-link",
+        "4-candidates/report.json",
+        "../owner-evening",
+    ],
+)
+def test_the_reader_finds_no_evening_the_root_does_not_list(root: Path, evening_id: str) -> None:
+    """Only a name the listing shows is an evening: never a parent, a path below a set or the
+    hidden staging directory."""
+    assert read_evening(root, evening_id) is None
+
+
+# --- the routes, called in process: the ASGI app takes one GET as uvicorn hands it over ---------
+
+
+def _get(path: str) -> tuple[int, dict[str, str], bytes]:
+    """One GET through `create_app()`'s ASGI callable: the status, the headers and the body."""
+    sent: list[MutableMapping[str, Any]] = []
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"127.0.0.1")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8001),
+    }
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        sent.append(message)
+
+    asyncio.run(create_app()(scope, receive, send))
+    start = next(message for message in sent if message["type"] == "http.response.start")
+    headers = {name.decode("latin-1"): value.decode("latin-1") for name, value in start["headers"]}
+    body = b"".join(
+        message.get("body", b"") for message in sent if message["type"] == "http.response.body"
+    )
+    return start["status"], headers, body
+
+
+@pytest.fixture
+def served(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The API reads the root under `$SWING_ARTIFACT_DIR`, as `swing demo` writes it."""
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(root.parent))
+    return root
+
+
+def _run(run_id: str, snapshot_as_of: str) -> dict[str, str]:
+    """The README's stage-6 cutoff is every set's `as_of`."""
+    return {
+        "calculation_run_id": run_id,
+        "snapshot_as_of": snapshot_as_of,
+        "as_of": "2026-08-14T20:05:00.000000Z",
+    }
+
+
+def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_first(
+    served: Path,
+) -> None:
+    """Each accepted set with its run, outcome and stage-6 session as its report.json holds them
+    and the number of its candidate rows; the refused set with the reader's reason."""
+    status, headers, body = _get("/api/evenings")
+    assert (status, headers["content-type"], headers["cache-control"]) == (
+        200,
+        "application/json",
+        "no-store",
+    )
+    refused = served / "1-refused" / "result.json"
+    assert json.loads(body) == {
+        "evenings": [
+            {
+                "id": "4-candidates",
+                "status": "accepted",
+                "run": _run("run-test-candidates", "2026-08-13T20:20:00.000000Z"),
+                "outcome": {
+                    "kind": "candidates",
+                    "headline": "2 candidate(s) on the watchlist at the daily cutoff "
+                    "2026-08-13T20:20:00.000000Z.",
+                },
+                "stage_6": {"session_date": "2026-08-14"},
+                "candidate_count": 2,
+            },
+            {
+                "id": "3-market-closed",
+                "status": "accepted",
+                "run": _run("run-test-market-closed", "2026-08-13T20:20:00.000000Z"),
+                "outcome": {
+                    "kind": "valid_empty",
+                    "headline": "Valid empty result: at the daily cutoff "
+                    "2026-08-13T20:20:00.000000Z every instrument's candidacy was decided on the "
+                    "available data and no instrument cleared the funnel.",
+                },
+                "stage_6": {"session_date": "2026-08-14"},
+                "candidate_count": 0,
+            },
+            {
+                "id": "2-data-shortage",
+                "status": "accepted",
+                "run": _run("run-test-data-shortage", "2026-08-13T20:15:59.000000Z"),
+                "outcome": {
+                    "kind": "insufficient_data",
+                    "headline": "No candidates, and not a valid empty result: at the daily "
+                    "cutoff 2026-08-13T20:15:59.000000Z 2 instrument(s) lack the data to decide "
+                    "their candidacy.",
+                },
+                "stage_6": {"session_date": "2026-08-14"},
+                "candidate_count": 0,
+            },
+            {
+                "id": "1-refused",
+                "status": "refused",
+                "reason": f"1-refused/result.json hashes to {_sha256(refused)}; the record "
+                f"names {LEADER_RECLAIM_RESULT_HASH}",
+            },
+        ]
+    }
+
+
+@pytest.mark.parametrize("name", SET_NAMES[:3])
+def test_the_evening_route_serves_the_set_s_report_json_bytes_unchanged(
+    served: Path, name: str
+) -> None:
+    assert _get(f"/api/evenings/{name}") == (
+        200,
+        {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            "content-length": str((served / name / "report.json").stat().st_size),
+        },
+        (served / name / "report.json").read_bytes(),
+    )
+
+
+@pytest.mark.parametrize("name", ["5-unknown", ".4-candidates.k2j8.tmp", "..", "."])
+def test_the_evening_route_answers_404_for_a_name_the_listing_does_not_show(
+    served: Path, name: str
+) -> None:
+    assert _get(f"/api/evenings/{name}")[0] == 404
+
+
+def test_the_evening_route_answers_409_with_the_reason_for_a_refused_set(served: Path) -> None:
+    status, headers, body = _get("/api/evenings/1-refused")
+    refused = served / "1-refused" / "result.json"
+    assert (status, headers["content-type"], json.loads(body)) == (
+        409,
+        "application/json",
+        {
+            "detail": f"1-refused/result.json hashes to {_sha256(refused)}; the record names "
+            f"{LEADER_RECLAIM_RESULT_HASH}"
+        },
+    )
+
+
+def test_a_set_whose_report_json_is_not_a_report_is_refused_alone(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`read_side` checks the record and the result, not report.json: a hand-edited report
+    without the head the listing reads is refused by its own reason, in the listing and by the
+    evening route, and its neighbours are still listed."""
+    evenings = tmp_path / "owner-evening"
+    for name in ("4-candidates", "9-broken"):
+        shutil.copytree(root / "4-candidates", evenings / name)
+    (evenings / "9-broken" / "report.json").write_bytes(b'{"report_version":"report-v3"}')
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
+    reason = (
+        "report.json is not a report document: its run, outcome, stage_6 or candidates is "
+        "missing or malformed"
+    )
+    listing = json.loads(_get("/api/evenings")[2])["evenings"]
+    assert [(entry["id"], entry["status"], entry.get("reason")) for entry in listing] == [
+        ("9-broken", "refused", reason),
+        ("4-candidates", "accepted", None),
+    ]
+    status, _, body = _get("/api/evenings/9-broken")
+    assert (status, json.loads(body)) == (409, {"detail": reason})
+
+
+def test_a_report_without_a_stage_6_session_is_still_listed(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report holds `stage_6.session_date` as null when the session after the cutoff is not
+    in the session list (`ReclaimSection`); such an evening is listed with that null, and its
+    report served, never refused as malformed."""
+    evenings = tmp_path / "owner-evening"
+    shutil.copytree(root / "4-candidates", evenings / "4-candidates")
+    report = evenings / "4-candidates" / "report.json"
+    document = json.loads(report.read_bytes())
+    document["stage_6"]["session_date"] = None
+    report.write_bytes(json.dumps(document).encode("utf-8"))
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
+    listing = json.loads(_get("/api/evenings")[2])["evenings"]
+    assert [(entry["status"], entry["stage_6"]) for entry in listing] == [
+        ("accepted", {"session_date": None})
+    ]
+    assert _get("/api/evenings/4-candidates")[0] == 200
+
+
+def test_an_absent_root_lists_no_evening(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path / "absent"))
+    assert (_get("/api/evenings")[0], json.loads(_get("/api/evenings")[2])) == (
+        200,
+        {"evenings": []},
+    )
+
+
+def test_an_empty_variable_means_the_demo_s_default_root(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As `swing demo` reads it: an empty `SWING_ARTIFACT_DIR` is unset, the root then
+    `artifacts/owner-evening` under the working directory."""
+    shutil.copytree(root / "3-market-closed", tmp_path / "artifacts/owner-evening/3-market-closed")
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", "")
+    monkeypatch.chdir(tmp_path)
+    listing = json.loads(_get("/api/evenings")[2])["evenings"]
+    assert [(entry["id"], entry["status"]) for entry in listing] == [
+        ("3-market-closed", "accepted")
+    ]
+
+
+# --- what the API may do and load ---------------------------------------------------------------
+
+
+def _route_methods(routes: Iterable[object]) -> dict[str, set[str]]:
+    """Each route's path and methods, through included routers: FastAPI 0.141 keeps an included
+    router as one entry holding `original_router`, whose routes carry no prefix."""
+    found: dict[str, set[str]] = {}
+    for route in routes:
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            found |= _route_methods(included.routes)
+        else:
+            found[str(getattr(route, "path", None))] = set(getattr(route, "methods", None) or ())
+    return found
+
+
+def test_no_route_writes() -> None:
+    """Every route answers GET (the documentation pages HEAD too): no write route. The walk must
+    reach the API's own routes, or the check would pass on the documentation pages alone (a POST
+    route survived the first version of this test)."""
+    routes = _route_methods(create_app().routes)
+    assert {"/health", "/evenings", "/evenings/{evening_id}"} <= set(routes)
+    assert set().union(*routes.values()) == {"GET", "HEAD"}
+
+
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            names.add(node.module)
+    return names
+
+
+SRC = ROOT / "src" / "swing"
+
+
+@pytest.mark.parametrize(
+    ("module", "allowed"),
+    [
+        ("api/app.py", {"swing.api.routes"}),
+        ("api/routes.py", {"swing.api.schemas", "swing.infrastructure.evenings"}),
+        ("api/schemas.py", set()),
+        ("infrastructure/evenings.py", {"swing.reporting.artifacts", "swing.reporting.preview"}),
+    ],
+)
+def test_the_api_and_its_reader_import_no_database_calculation_or_ingestion_module(
+    module: str, allowed: set[str]
+) -> None:
+    """Direct imports, as the reporting and replay guards read them: the routes reach the sets
+    only through the reader, the reader only through the preview's acceptance (owner's round of
+    2026-10-16); `read_side` loads calculation modules and `ingestion.market_data` in turn, never
+    a database module (the next test)."""
+    imported = _imports(SRC / module)
+    assert {name for name in imported if name.startswith("swing")} <= allowed
+    assert "psycopg" not in {name.split(".")[0] for name in imported}
+
+
+def test_the_app_loads_no_database_module_in_a_fresh_interpreter() -> None:
+    probe = (
+        "import sys, swing.api.app; print(sorted(name for name in sys.modules if "
+        "name.split('.')[0] == 'psycopg' or name in "
+        "('swing.infrastructure.database', 'swing.infrastructure.results', 'swing.runs')))"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", probe],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert (completed.returncode, completed.stdout, completed.stderr) == (0, "[]\n", "")
+
+
+# --- the web's Turkish labels against the engine's vocabularies ---------------------------------
+
+LABELS = ROOT / "web" / "src" / "labels.ts"
+
+
+def _labels(name: str) -> dict[str, str]:
+    """One `Record<string, string>` of labels.ts: keys bare or quoted, values one string each."""
+    text = LABELS.read_text(encoding="utf-8")
+    body = text.split(f"export const {name}: Record<string, string> = {{", 1)[1]
+    body = body.split("\n};", 1)[0]
+    return {
+        quoted or bare: value
+        for quoted, bare, value in re.findall(r'(?:"([^"]+)"|(\w+)):\s+"([^"]*)"', body)
+    }
+
+
+def test_every_code_a_report_holds_has_a_turkish_label_without_a_digit() -> None:
+    """A code without a label would show the report's English text alone; no label holds a
+    digit, so every digit on screen is the served data's (the browser suite's check)."""
+    expected = {
+        "outcomeLabels": {kind.value for kind in OutcomeKind},
+        "stageLabels": {stage.value for stage in Stage},
+        "statusLabels": {status.value for status in StageStatus},
+        "reasonLabels": {code.value for code in ReasonCode},
+        "reclaimStateLabels": {state.value for state in ReclaimState},
+        "eventLabels": {kind.value for kind in EventKind},
+        "finalityLabels": {FINALITY_STORED, FINALITY_DERIVED},
+        "edgeLabels": {EDGE_ABOVE, EDGE_BELOW},
+        "unitLabels": {value for name, value in vars(types).items() if name.startswith("UNIT_")},
+    }
+    labels = {name: _labels(name) for name in expected}
+    assert {name: set(found) for name, found in labels.items()} == expected
+    assert [
+        text for found in labels.values() for text in found.values() if re.search(r"\d", text)
+    ] == []
+    order = LABELS.read_text(encoding="utf-8").split("export const stageOrder = [", 1)[1]
+    assert re.findall(r'"(\w+)"', order.split("]", 1)[0]) == [stage.value for stage in Stage]

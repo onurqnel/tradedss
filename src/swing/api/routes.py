@@ -1,8 +1,30 @@
-"""Only service liveness is exposed until stored calculation results exist."""
+"""Service liveness and the evening artifact sets, read only (#52). Nothing is computed here but
+the number of a report's candidate rows, which the listing repeats beside the report's head."""
 
-from fastapi import APIRouter, Response
+from typing import Final
 
-from swing.api.schemas import HealthResponse
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import ValidationError
+
+from swing.api.schemas import (
+    AcceptedEntry,
+    EveningsResponse,
+    HealthResponse,
+    RefusedEntry,
+    ReportHead,
+)
+from swing.infrastructure.evenings import (
+    Evening,
+    RefusedEvening,
+    evenings_root,
+    list_evenings,
+    read_evening,
+)
+
+NOT_A_REPORT: Final = (
+    "report.json is not a report document: its run, outcome, stage_6 or candidates is missing "
+    "or malformed"
+)
 
 router = APIRouter()
 
@@ -12,3 +34,61 @@ async def health(response: Response) -> HealthResponse:
     """Confirm the HTTP service is alive without touching external systems."""
     response.headers["Cache-Control"] = "no-store"
     return HealthResponse(status="ok", scope="api", mode="scaffold")
+
+
+@router.get("/evenings", tags=["evenings"], response_model=EveningsResponse)
+def evenings(response: Response) -> EveningsResponse:
+    """The evening artifact sets, newest first, a refused one with its reason."""
+    response.headers["Cache-Control"] = "no-store"
+    return EveningsResponse(
+        evenings=[_entry(evening) for evening in list_evenings(evenings_root())]
+    )
+
+
+@router.get(
+    "/evenings/{evening_id}",
+    tags=["evenings"],
+    response_class=Response,
+    responses={
+        200: {"content": {"application/json": {}}, "description": "The set's report.json"},
+        404: {"description": "No evening of that name"},
+        409: {"description": "The set is not served; the detail says why"},
+    },
+)
+def evening(evening_id: str) -> Response:
+    """The evening's report.json bytes as its set holds them."""
+    found = read_evening(evenings_root(), evening_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no evening of that name")
+    if isinstance(found, RefusedEvening):
+        raise HTTPException(status_code=409, detail=found.reason)
+    if _head(found.report) is None:
+        raise HTTPException(status_code=409, detail=NOT_A_REPORT)
+    return Response(
+        found.report, media_type="application/json", headers={"Cache-Control": "no-store"}
+    )
+
+
+def _entry(evening: Evening) -> AcceptedEntry | RefusedEntry:
+    if isinstance(evening, RefusedEvening):
+        return RefusedEntry(id=evening.evening_id, reason=evening.reason)
+    head = _head(evening.report)
+    if head is None:
+        return RefusedEntry(id=evening.evening_id, reason=NOT_A_REPORT)
+    return AcceptedEntry(
+        id=evening.evening_id,
+        run=head.run,
+        outcome=head.outcome,
+        stage_6=head.stage_6,
+        candidate_count=len(head.candidates),
+    )
+
+
+def _head(report: bytes) -> ReportHead | None:
+    """`read_side` checks the record and the result, never report.json: a report without the
+    head the listing repeats is refused on its own, so one hand-edited file cannot fail the
+    whole listing."""
+    try:
+        return ReportHead.model_validate_json(report)
+    except ValidationError:
+        return None

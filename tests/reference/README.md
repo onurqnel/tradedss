@@ -58,6 +58,7 @@ prove](../../docs/development.md#what-a-passing-run-does-not-prove)" and
 | `test_reporting.py` | Hand snapshots: byte-identical renders, escaping, a claim never in a computed cell, the four headlines, provenance on every row, the replay label, display and claim-time gates, reason templates, import scans, and the modules of both import guards (this file's and `test_replay.py`'s) loaded in a fresh interpreter (#47); `report-v3` (#41); the demo's v1 `report.json` and `report.html` pinned by sha256 under the pin rule above. |
 | `test_artifacts.py` | One set of one kind per directory, the atomic swap and its failures, the verify reader's guards, the `replay-v1` rule, text that is not valid Unicode, the difference listing; the output version an equal pair names (#39); the typed writers' complete sets, their result and `replay-v1` checks, the other kind refused, and the members a complete set requires (#49). |
 | `test_preview.py` | The loopback preview serves complete sets only, never a symlink or a FIFO, a result only when the checked record names it, 404 elsewhere, a port in use as one stderr line. |
+| `test_evenings_api.py` | The evening routes and their reader (#52) on the four sets `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim` with no database: real subdirectories only, names descending (a staging directory, a file and a symlink left out), a refused set with `read_side`'s reason cut to the set's name, each listing entry's report head by hand, report.json served byte for byte, 404 and 409, a report without its head refused alone, a null stage-6 session listed, the absent and the default root, no write route (through included routers), the direct imports and a fresh interpreter loading no database module; every code a report holds has a Turkish label in `web/src/labels.ts`, none with a digit. |
 | `test_cli_demo.py` | (`postgres`) Demo, replay and verify end to end against the baseline hash, refusals before database work, untrusted text escaped, no traceback; review additions of 2026-09-14; the fixed run context (#32, 2026-10-11 entry), the gated run (#39), the universe key (#40), `report-v3` by hand (#41), the shipped `leader_reclaim_v1.json` with `report-v3`'s 14 keys (#42). |
 | `test_mvp_acceptance.py` | (`postgres`) The SYN-B1 correction after the record replaying equal, the removed original `non_reproducible`, every candidate, instrument, sector and stage-6 row traced to its bar files, a later cutoff seeing the 5.01 bar. |
 | `test_session_calendar_v1_contract.py` | `calendars/nyse-v1.json` and tzdata `2026c` from the package under a decoy `TZPATH`; the non-existent 2026-03-08 02:30 and ambiguous 2025-11-02 01:30; hand UTC bounds with 13 / 7 / 0 intervals; `sessions.csv` row for row; every rule's refusal; the definition hash; both versions in the manifest hash. |
@@ -93,8 +94,10 @@ Verification responsibilities live in separate places:
   kind (`input_kind.py`), with the strict mypy check inside `make check`.
 - [`web/playwright.config.ts`](../../web/playwright.config.ts) defines the real
   FastAPI/proxy and desktop/mobile environment for `make web-test`;
-  [`web/tests/health.spec.ts`](../../web/tests/health.spec.ts) runs the health
-  view's states on both (#8). A browser pass is never evidence of numeric
+  [`web/tests/evenings.spec.ts`](../../web/tests/evenings.spec.ts) runs the
+  evening views on the synthetic sets (#52) and
+  [`web/tests/health.spec.ts`](../../web/tests/health.spec.ts) the connection
+  badge's states (#8) on both. A browser pass is never evidence of numeric
   correctness.
 
 These checks do not prove return, indicator, candidate ranking, or replay
