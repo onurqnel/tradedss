@@ -20,6 +20,10 @@
   read "600 kesinlikle üstünde 622.57843137"), context badges, a null stage-6 session, the stored
   event, whole-word digits, real subdirectories, the demo's defaults, shared state gates, no footer.
 - **Records.** Decisions (500 lines, 42,998 characters), web and test READMEs, design index and 01.
+- **Owner's review and check (2026-10-17).** Standards and spec agents; taken: the two Not done
+  reasons, the measured report-v3 keys, the open HTTP result schema, the script's import comment.
+  The owner opened the views on the real evening set and read its watched session as the day of
+  the scan, which `d` would have named; then asked to close.
 
 ## Verification (with exit codes)
 
@@ -29,11 +33,12 @@
 | `uv lock --check --offline`; `git diff --check`; `--no-index --check` on the 10 new files | 0; 0; 1 | `Resolved 34 packages`; no output; no output |
 | `make web-build`; `make web-test` | 0; 0 | `built`; `32 passed` |
 | mutant runner: controls; M1–M15; W1–W12 | 0; 1 ×15; 1 ×12 | `31 passed`, `32 passed`; a test failed in each |
+| review fixes: `make check`; `make LOAD_ENV=: test`; `uv lock --check --offline`; `git diff --check` | 0; 0; 0; 0 | `145 files already formatted`, mypy 98 files; `1249 passed, 114 skipped`; `Resolved 34 packages`; no output |
+| commits `130a5de` (code, tests) and `17df612` (records); `git push origin issue-52:main`; `gh run watch 39050781016`; the closing comment; `gh issue close 52` | 0; 0; 0; 0; 0 | `ae36e7f..17df612`; CI success (`145 files`, mypy 98, `1249 passed, 114 skipped`); issuecomment-6237233455; closed `completed`; 06: M5-02 row out, `M5-02 #52` in |
 
 ## Not done
 
-- **The owner's step**: the three views on the real evening sets (`make api-dev`, `make web-dev`).
-- **`d` in the report**: a report-model issue if wanted. **`NOT_A_REPORT`**: not asked, kept so a
+- **`d` in the report**: a report-model issue if wanted; the owner's check showed the need. **`NOT_A_REPORT`**: not asked, kept so a
   hand-edited report.json cannot fail the listing. **`ponytail:`** in `evenings.py`: each listing
   re-reads every set (2.7 ms per 150 KB set). **Not taken**: CLI constants (`swing.cli` loads the
   database), a `generate` parameter for `mock.patch` (outside #52); #53 merges a 4th finality copy.
