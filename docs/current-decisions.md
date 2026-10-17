@@ -427,17 +427,17 @@ CLI's installs included (2026-10-16, #45: a compromised release is usually caugh
   `make install`, `make check` and `make test` on push and pull request, read-only, SHA-pinned,
   without services or browser tests; a green run is not numeric correctness.
 - **Docs** ([09-24][doc]; 2026-10-15, #43: agents got lost in 281,000 words of history). This file
-  is the record, within 500 lines and 43,000 characters (the owner's 40,000 plus the 2,665 its 38
-  tag URLs took); the ADR, the worklog entries before #43 and the reviews are under the tag
-  `docs-archive-2026-10` (`git show docs-archive-2026-10:docs/<path>`); an entry is at most 40
-  lines; a link points at a section here, a tag URL only at evidence with no home in the tree. The
+  is the record; the ADR, the worklog entries before #43 and the reviews are under the tag
+  `docs-archive-2026-10` (`git show docs-archive-2026-10:docs/<path>`); no file or entry has a
+  size cap, each still written short (2026-10-17, the owner: the caps squeezed the records); a
+  link points at a section here, a tag URL only at evidence with no home in the tree. The
   English design set replaced the Turkish document (`git show 7f767f1:swingtrade-system-design.md`,
   [09-09][en]); the per-area table in
   [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list,
   naming each area's section here.
 - **Work order** ([09-14][wo]). [The table](design/06-mvp-scope.md#work-order) is the only copy: IDs
   are never reused, the row order is the order, blocked-by links carry real dependencies, every
-  closed row keeps one line (2026-10-15, #47–#49: 06 reached its 15,000-character cap), and an issue
+  closed row keeps one line (2026-10-15, #47–#49, when 06 had a 15,000-character cap), and an issue
   that must be split stays open as the parent; with none open, the owner picks the next
   ([09-24][doc]).
 - **Skills** ([09-14][pl], [09-14][ca]). One skill per job (root `CLAUDE.md`). Deferred:

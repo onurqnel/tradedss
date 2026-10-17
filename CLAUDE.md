@@ -111,7 +111,7 @@
   Record any machine-local override (`make UV=…`, a direct
   `.tools/bootstrap/bin/uv`) with the command.
 - Write `docs/worklog/YYYY-MM-DD-<slug>.md` headed `# YYYY-MM-DD: <title>`,
-  at most 40 lines: `## Work` in 5–10 bullets, `## Verification (with exit
+  kept short: `## Work` in 5–10 bullets, `## Verification (with exit
   codes)` (a `| Command | Exit | Result |` table) and `## Not done` (each item
   with its reason); add its row to `docs/worklog.md`.
 - Write a new or changed decision straight into

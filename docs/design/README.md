@@ -3,7 +3,7 @@
 The English design set for the swing-trade decision-support system. Files
 01–06 were translated and condensed on 2026-09-09 from the Turkish design
 document (`git show 7f767f1:swingtrade-system-design.md`); 07 is new. Each
-file fits one agent read (at most 250 lines and 15,000 characters), opens with
+file is short enough for one agent read, opens with
 its source and a "Read this for" line, and ends with the clarifications it
 added, so every addition can be reviewed.
 
