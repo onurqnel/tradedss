@@ -301,6 +301,13 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   invalidation and the split and next-session checks stay as in v1; the market cap needs no gate,
   and "2 kez" is left to the trader ([10-10][fu]). **Open:** Brent stays context until a series is
   defined; design 07 lists the rest.
+- **Gate funnel** (2026-10-17, #54: `stage_counts` counts every stage over the whole universe, so
+  it reads as no funnel). Under the `gates` key `evaluate_daily` counts with `gate_funnel`, per
+  step of `leader_and_market` (universe, leader, the market, stage 5; `FunnelStep`, never a
+  `Stage`), the instruments that passed every earlier step and how many of them pass, fail or are
+  unknown; the run's market verdict decides every leader, and an UNKNOWN stops an instrument apart
+  from a FAIL; stages 1, 3 and 4 are named as context. The snapshot carries it outside the
+  canonical document: `result.json`, both golden masters and the pinned bytes stay.
 
 ## Stage 6, sessions and calendar
 
@@ -397,7 +404,10 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   "Replay observation of run R — not a live entry signal" and shows no source notes; elsewhere they
   are a separate zero-weight section, shown only with the display right and when ready at `as_of`.
   One fixed sentence per reason code, never "money flow" or an institution's name. Versions:
-  `report-v2` ([#7][c7]); `report-v3` for v2 runs ([#41][rv]).
+  `report-v2` ([#7][c7]); for v2 runs `report-v4`, `report-v3` ([#41][rv]) plus `funnel`, the gate
+  funnel the snapshot carries (null when it carries none), in the JSON only; older sets keep
+  report-v3 (2026-10-17, #54: the owner's F4 and F5, the report version following the output
+  version).
 
 ## HTTP API
 
@@ -420,6 +430,17 @@ report lacks. `react/no-danger` fails `make web-check` (2026-10-16, #45: no exte
 raw HTML). Every package added to
 `web/` is pinned exactly at its newest version at least 7 days old (`npm_config_before`), the shadcn
 CLI's installs included (2026-10-16, #45: a compromised release is usually caught within days).
+A report-v4's "Aşamalar" is EvilCharts' ECharts sankey, added from
+`https://evilcharts.com/r/echarts-sankey-chart.json` (Legion Dev, MIT) with its two registry
+dependencies under `web/src/components/evilcharts/`, `echarts` 6.1.0 and `motion` 14.1.0 pinned:
+a step's `passed` flows into the next step (the last into "Geçti"), its `failed` and `unknown`
+into its own "Kaldı" and "Bilinmiyor" nodes, every flow and label number a served count, a zero
+flow left out; SVG, `aria-hidden`, labels only from Tailwind's `sm` up, over a list of each
+step's served "Ulaştı · Kaldı · Bilinmiyor" and the context stages; report-v2 and report-v3 keep
+the stage list (2026-10-17, #54: the owner's look after the plain bar funnel, the URL the
+owner's choice, the 21st.dev route needing an API key; amends #52's E2, "no chart", and #54's
+"no package"). The vendored files change only for `react/no-danger` and the strict TypeScript
+options.
 
 ## Agent tooling, docs, CI and checks
 
