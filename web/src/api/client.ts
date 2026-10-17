@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 import {
   eveningsSchema,
   refusalSchema,
@@ -8,28 +6,7 @@ import {
   type Report,
 } from "./schemas";
 
-const healthSchema = z.strictObject({
-  status: z.literal("ok"),
-  scope: z.literal("api"),
-  mode: z.literal("scaffold"),
-});
-
-export type ApiHealth = z.infer<typeof healthSchema>;
-
-export async function fetchHealth(signal: AbortSignal): Promise<ApiHealth> {
-  const response = await fetch("/api/health", {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-  });
-
-  if (!response.ok) throw new Error("API health request failed.");
-  const payload: unknown = await response.json();
-  return healthSchema.parse(payload);
-}
-
-// A listing re-checks every set it names, so the data requests get more time than the
-// health check.
+// A listing re-checks every set it names, so the data requests allow ten seconds.
 function fetchData(path: string, signal: AbortSignal) {
   return fetch(path, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),

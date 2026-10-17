@@ -37,54 +37,60 @@ async function expectSankey(stages: Locator, labels: string[]) {
   );
 }
 
-test("the newest evening shows its outcome, market gate, stages, candidates and instruments", async ({
+test("the newest evening shows its market gate, stages, candidates and instruments", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Akşam listesi",
-  );
-  await expectLines(region(page, "Akşam bilgisi"), [
-    "Set 4-candidates",
-    "İzlenecek seans 2026-08-14",
-    "Günlük kesim 2026-08-13T20:20:00.000000Z",
-    "Altıncı aşama kesimi 2026-08-14T20:05:00.000000Z",
-    "Çalıştırma run-test-candidates",
-    "Veri seti leader_reclaim 1",
-    "Kurulum leader_reclaim v1",
-  ]);
-  await expectLines(region(page, "Sonuç"), [
-    "İzleme listesinde aday var",
-    "Rapor metni: 2 candidate(s) on the watchlist at the daily cutoff 2026-08-13T20:20:00.000000Z.",
-  ]);
+  // the evening view shows no evening information (set, cutoffs, run, data, setup); the row's
+  // Kaynaklar keeps it
+  await expect(region(page, "Akşam bilgisi")).toHaveCount(0);
+  await expect(page.getByText("run-test-candidates")).toHaveCount(0);
+  // the market gate, the stage funnel and the candidates share one card, the gate on top
+  const results = page
+    .locator("[data-slot=card]")
+    .filter({ has: region(page, "Piyasa kapısı") })
+    .locator(":scope > section");
+  const names = ["Piyasa kapısı", "Aşamalar", "Adaylar"];
+  await expect(results).toHaveCount(names.length);
+  for (const [index, name] of names.entries())
+    await expect(results.nth(index)).toHaveAccessibleName(name);
+  // no section shows a heading; each keeps its name as its region's
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
+  // Above the evening sit only the section menu and the evening pipeline (`rules.spec.ts`):
+  // no title, connection badge or heading.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect(page.getByText("Swing Trade")).toHaveCount(0);
+  // the evening view shows no outcome card; the history keeps each evening's outcome
+  await expect(region(page, "Sonuç")).toHaveCount(0);
+  await expect(page.getByText("İzleme listesinde aday var")).toHaveCount(0);
   await expectLines(region(page, "Piyasa kapısı"), [
-    "Endeks Değer market_index_close 649.00000000 Koşul kesinlikle üstünde olmalı Referans market_index_ema_50 624.50000000",
-    "Oynaklık Değer volatility_close 15.50000000 Koşul kesinlikle altında olmalı Referans max_volatility_close 17.00000000",
     "Piyasa nedeni kaydedilmedi",
     "Rapor metni: No stage-5 evaluation records a market reason",
+    "Değer Koşul Referans",
+    "Endeks 649.00 market_index_close > üstünde olmalı 624.50 market_index_ema_50",
+    "Oynaklık 15.50 volatility_close < altında olmalı 17.00 max_volatility_close",
   ]);
   // report-v4's gate funnel (#54): every instrument reaches Evren, LR-1 to LR-5 Lider, the two
-  // leaders the open market gate and Kurulum; the context stages are named, never steps
+  // leaders the open market gate and Kurulum; the context stages are named, never steps. The
+  // step counts and the context stages are no text on screen: the sankey's figure name holds
+  // them for a screen reader
   const stages = region(page, "Aşamalar");
-  await expect(stages.getByRole("listitem")).toHaveText([
-    /^Evren/,
-    /^Lider/,
-    /^Piyasa kapısı/,
-    /^Kurulum/,
-  ]);
-  await expectLines(stages, [
-    "Evren Ulaştı 10 · Kaldı 5 · Bilinmiyor 0",
-    "Lider Ulaştı 5 · Kaldı 3 · Bilinmiyor 0",
-    "Piyasa kapısı Ulaştı 2 · Kaldı 0 · Bilinmiyor 0",
-    "Kurulum Ulaştı 2 · Kaldı 0 · Bilinmiyor 0",
-    "Bağlam (eleme yapmaz) Sektör Taban Birikim",
-  ]);
+  await expect(stages.getByRole("list")).toHaveCount(0);
+  await expect(stages.getByText("Bağlam")).toHaveCount(0);
+  await expect(stages.getByRole("figure")).toHaveAccessibleName(
+    "Evren: Ulaştı 10, Elenen 5, Bilinmiyor 0; Lider: Ulaştı 5, Elenen 3, Bilinmiyor 0; " +
+      "Piyasa kapısı: Ulaştı 2, Elenen 0, Bilinmiyor 0; Kurulum: Ulaştı 2, Elenen 0, " +
+      "Bilinmiyor 0; Bağlam (eleme yapmaz): Sektör, Taban, Birikim",
+  );
+  // two stocks passed
+  await expect(page.getByText("Geçen Hisse Olmadı")).toHaveCount(0);
   await expectSankey(stages, [
     "Evren 10",
     "Lider 5",
-    "Kaldı 5",
+    "Elenen 5",
     "Piyasa kapısı 2",
-    "Kaldı 3",
+    "Elenen 3",
     "Kurulum 2",
     "Geçti 2",
   ]);
@@ -94,7 +100,22 @@ test("the newest evening shows its outcome, market gate, stages, candidates and 
     "LR-1 Sıra 1 Sektör T Pivot 131.00000000 Geçersizlik sınırı 99.00000000 ε 0.34500000 Süre sonu 2026-08-14T20:00:00.000000Z",
     "LR-3 Sıra 2 Sektör T Pivot 106.00000000 Geçersizlik sınırı 99.00000000 ε 0.22000000",
   ]);
-  const instruments = region(page, "Bütün enstrümanlar");
+  const instruments = region(page, "Stocks");
+  // the price, each row's close at `d` (the universe stage's raw_close); then a column per
+  // stage, named alone (a context stage shows in its cells); "—" where a row that failed the
+  // universe holds no cell
+  await expect(instruments.getByRole("columnheader")).toHaveText([
+    "Stock",
+    "Fiyat",
+    "Evren",
+    "Sektör",
+    "Lider",
+    "Taban",
+    "Birikim",
+    "Kurulum",
+  ]);
+  // the header row and one row per instrument
+  await expect(instruments.getByRole("row")).toHaveCount(11);
   await expect(instruments.getByRole("link")).toHaveText([
     "BENCH",
     "LR-1",
@@ -108,10 +129,222 @@ test("the newest evening shows its outcome, market gate, stages, candidates and 
     "PROXY-T",
   ]);
   await expectLines(instruments, [
-    "BENCH Evren: Kaldı",
-    "LR-2 Evren: Geçti Sektör: Kaldı (bağlam) Lider: Kaldı",
-    "LR-X Evren: Kaldı",
+    "BENCH 100.00 Kaldı — — — — —",
+    "LR-1 130.00 Geçti Olumsuz Geçti Olumsuz Olumlu Geçti",
+    "LR-2 317.90 Geçti Olumsuz Kaldı Olumsuz Olumlu Kaldı",
+    "LR-X 150.00 Kaldı — — — — —",
+    "MKT-VOL 15.50 Kaldı",
   ]);
+  // a context stage is grey whatever its status (LR-1's Sektör Olumsuz, its Birikim Olumlu),
+  // its edge a faint red (Olumsuz) or green (Olumlu); a deciding stage's Geçti (LR-1's Lider) and Kaldı
+  // (LR-2's Lider) are coloured
+  const style = (instrument: string, column: number) =>
+    instruments
+      .getByRole("row")
+      .filter({
+        has: page.getByRole("link", { name: instrument, exact: true }),
+      })
+      .getByRole("cell")
+      .nth(column)
+      .locator("[data-slot=badge]")
+      .evaluate((badge) => {
+        const computed = getComputedStyle(badge);
+        return {
+          fill: computed.backgroundColor,
+          edge: computed.borderTopColor,
+          text: computed.color,
+        };
+      });
+  const negative = await style("LR-1", 3);
+  const positive = await style("LR-1", 6);
+  const pass = await style("LR-1", 4);
+  const fail = await style("LR-2", 4);
+  expect(positive.fill).toBe(negative.fill);
+  expect(new Set([negative.fill, pass.fill, fail.fill]).size).toBe(3);
+  expect(pass.text).not.toBe(fail.text);
+  // an open gate's verdict is not in Kaldı's red
+  expect(
+    await region(page, "Piyasa kapısı")
+      .getByText("Piyasa nedeni kaydedilmedi", { exact: true })
+      .evaluate((element) => getComputedStyle(element).color),
+  ).not.toBe(fail.text);
+  // the edge is faint: Kaldı's or Geçti's own colour, part transparent
+  const opaque = (colour: string) => colour.replace(/ \/ [\d.]+\)$/, ")");
+  expect(opaque(negative.edge)).toBe(opaque(fail.fill));
+  expect(opaque(positive.edge)).toBe(opaque(pass.fill));
+  expect(negative.edge).toMatch(/ \/ 0\.\d+\)$/);
+  expect(positive.edge).toMatch(/ \/ 0\.\d+\)$/);
+  await expectSafeScreen(page, watched);
+});
+
+test("the instrument table pages, and the page stays in the address", async ({
+  page,
+}) => {
+  // The synthetic sets hold ten instruments, one page at any size; the served report gets a
+  // copy of each, named with "-B", so ten rows a page make two pages.
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.instruments.push(
+      ...report.instruments.map((row: { instrument_id: string }) => ({
+        ...row,
+        instrument_id: `${row.instrument_id}-B`,
+      })),
+    );
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/");
+  const instruments = region(page, "Stocks");
+  const size = instruments.getByLabel("Satır", { exact: true });
+  const button = (name: string) => instruments.getByRole("button", { name });
+  const link = (name: string) => instruments.getByRole("link", { name });
+
+  // twenty rows a page by default: every row, the header's included, on one page
+  await expect(size).toHaveText("20");
+  await expect(instruments.getByRole("row")).toHaveCount(21);
+  await expectLines(instruments, ["BENCH – PROXY-T-B"]);
+  await expect(button("Önceki sayfa")).toBeDisabled();
+  await expect(button("Sonraki sayfa")).toBeDisabled();
+  // the page controls sit above the table
+  const controls = await instruments
+    .getByRole("navigation", { name: "Sayfalar" })
+    .boundingBox();
+  const table = await instruments.getByRole("table").boundingBox();
+  expect(controls!.y + controls!.height).toBeLessThanOrEqual(table!.y);
+  await expectSafeScreen(page, watched);
+
+  // the sizes open in the app's own list, not the browser's
+  await size.click();
+  await expect(page.getByRole("option")).toHaveText(["10", "20", "50", "100"]);
+  await page.getByRole("option", { name: "10", exact: true }).click();
+  await expect(page).toHaveURL(/#\/\?sayfa=1&satir=10$/);
+  await expect(instruments.getByRole("row")).toHaveCount(11);
+  await expectLines(instruments, ["BENCH – PROXY-T"]);
+  await expect(button("Önceki sayfa")).toBeDisabled();
+
+  await link("Sonraki sayfa").click();
+  await expect(page).toHaveURL(/#\/\?sayfa=2&satir=10$/);
+  await expect(
+    instruments.getByRole("table").getByRole("link").first(),
+  ).toHaveText("BENCH-B");
+  await expectLines(instruments, ["BENCH-B – PROXY-T-B"]);
+  await expect(button("Sonraki sayfa")).toBeDisabled();
+  await expect(link("Önceki sayfa")).toHaveAttribute(
+    "href",
+    "#/?sayfa=1&satir=10",
+  );
+  await expectSafeScreen(page, watched);
+
+  // a row and back, then a reload: still the second page of ten
+  await link("LR-1-B").click();
+  await expect(page).toHaveURL(/#\/evening\/4-candidates\/row\/LR-1-B$/);
+  await page.goBack();
+  await expectLines(instruments, ["BENCH-B – PROXY-T-B"]);
+  await page.reload();
+  await expectLines(instruments, ["BENCH-B – PROXY-T-B"]);
+  await expect(size).toHaveText("10");
+
+  // a size outside the list and a page past the end: twenty rows, the last page
+  await page.goto("/#/?sayfa=9&satir=7");
+  await expect(size).toHaveText("20");
+  await expectLines(instruments, ["BENCH – PROXY-T-B"]);
+  await expectSafeScreen(page, watched);
+});
+
+test("a search keeps the stocks whose ticker holds it, from the first page", async ({
+  page,
+}) => {
+  // the ten synthetic instruments and a "-B" copy of each, as in the paging test
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.instruments.push(
+      ...report.instruments.map((row: { instrument_id: string }) => ({
+        ...row,
+        instrument_id: `${row.instrument_id}-B`,
+      })),
+    );
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/#/?sayfa=2&satir=10");
+  const instruments = region(page, "Stocks");
+  const search = instruments.getByRole("searchbox", {
+    name: "Stock",
+    exact: true,
+  });
+  const stocks = instruments.getByRole("table").getByRole("link");
+  await expect(stocks.first()).toHaveText("BENCH-B");
+
+  // the box sits above the table, with the page controls
+  const box = await search.boundingBox();
+  const table = await instruments.getByRole("table").boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(table!.y);
+
+  // any case, any part of the ticker; the list starts again at the first page
+  await search.fill("lr-1");
+  await expect(page).toHaveURL(/#\/\?sayfa=1&satir=10$/);
+  await expect(stocks).toHaveText(["LR-1", "LR-1-B"]);
+  await expectLines(instruments, ["LR-1 – LR-1-B"]);
+  await expectSafeScreen(page, watched);
+
+  await search.fill("mkt");
+  await expect(stocks).toHaveText([
+    "MKT-IDX",
+    "MKT-VOL",
+    "MKT-IDX-B",
+    "MKT-VOL-B",
+  ]);
+
+  // no match: said plainly, the box stays and the page controls go
+  await search.fill("zzz");
+  await expect(stocks).toHaveCount(0);
+  await expectLines(instruments, ["Aramayla eşleşen stock yok"]);
+  await expect(search).toBeVisible();
+  await expect(
+    instruments.getByRole("navigation", { name: "Sayfalar" }),
+  ).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+
+  // cleared: every stock again, ten a page
+  await search.fill("");
+  await expect(stocks).toHaveCount(10);
+  await expectLines(instruments, ["BENCH – PROXY-T"]);
+});
+
+test("a price drops only the zeros past its cents, never a digit", async ({
+  page,
+}) => {
+  // LR-1's served raw close gets digits past the cents (the fixture's closes are whole cents)
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    const row = report.instruments.find(
+      (row: { instrument_id: string }) => row.instrument_id === "LR-1",
+    );
+    const universe = row.stages.find(
+      (cell: { stage: string }) => cell.stage === "universe",
+    );
+    for (const cell of universe.values) {
+      if (cell.name === "raw_close") cell.value = "130.12340000";
+    }
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/");
+  await expectLines(region(page, "Stocks"), [
+    "LR-1 130.1234 Geçti",
+    "LR-2 317.90 Geçti",
+  ]);
+  await expectSafeScreen(page, watched);
+});
+
+test("a click anywhere on a stock's row opens its detail", async ({ page }) => {
+  await page.goto("/");
+  // the price cell, away from the row's link
+  await region(page, "Stocks")
+    .getByRole("cell", { name: "317.90", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/evening\/4-candidates\/row\/LR-2$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("LR-2");
   await expectSafeScreen(page, watched);
 });
 
@@ -132,16 +365,16 @@ test("a candidate's detail shows its levels, stages, references and stage 6", as
     "Kurulum kimliği run-test-candidates:LR-1",
   ]);
   await expectLines(region(page, "Aşama ayrıntıları"), [
-    "Sektör Kaldı Bağlam",
+    "Sektör Olumsuz Bağlam",
     "Hissenin sektörü seçilen sektörler arasında değil.",
     "Rapor metni: The stock's sector is not among the selected sectors.",
     "Lider Geçti",
     "relative_return_60 0.30000000",
     "ema_50 101.17647059",
-    "Taban Kaldı Bağlam",
+    "Taban Olumsuz Bağlam",
     "Taban, kurulumun izin verdiğinden geniş.",
     "base_width_20 0.24615385",
-    "Kurulum ve piyasa kapısı Geçti",
+    "Kurulum Geçti",
     "pivot 131.00000000",
   ]);
   await expectLines(region(page, "Kaynaklar"), [
@@ -173,7 +406,7 @@ test("a candidate's detail shows its levels, stages, references and stage 6", as
 
   await page.getByRole("link", { name: "Akşam listesine dön" }).click();
   await expect(page).toHaveURL(/#\/evening\/4-candidates$/);
-  await expectLines(region(page, "Akşam bilgisi"), ["Set 4-candidates"]);
+  await expect(region(page, "Adaylar")).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 
@@ -211,7 +444,7 @@ test("past evenings list every set newest first and open one", async ({
 }) => {
   await page.goto("/#/history");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Geçmiş akşamlar",
+    "Geçmiş kapanışlar",
   );
   const evenings = page
     .getByRole("list", { name: "Akşamlar" })
@@ -246,78 +479,110 @@ test("past evenings list every set newest first and open one", async ({
 
   await evenings.nth(1).getByRole("link", { name: "3-market-closed" }).click();
   await expect(page).toHaveURL(/#\/evening\/3-market-closed$/);
-  await expectLines(region(page, "Akşam bilgisi"), ["Set 3-market-closed"]);
-  await expectLines(region(page, "Sonuç"), [
-    "Geçerli boş sonuç: aday yok",
-    "Rapor metni: Valid empty result: at the daily cutoff 2026-08-13T20:20:00.000000Z every instrument's candidacy was decided on the available data and no instrument cleared the funnel.",
-  ]);
+  await expect(region(page, "Sonuç")).toHaveCount(0);
   await expectLines(region(page, "Piyasa kapısı"), [
-    "Endeks Değer market_index_close 600.00000000 Koşul kesinlikle üstünde olmalı Referans market_index_ema_50 622.57843137",
     "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
-    "Rapor metni: The market index does not close above its exponential moving average.",
+    "Endeks 600.00 market_index_close > üstünde olmalı 622.57843137 market_index_ema_50",
   ]);
-  // the closed gate fails both leaders, so the sankey ends in their "Kaldı" node and no flow
+  // the market reason's own report sentence is not shown under its Turkish label
+  await expect(
+    region(page, "Piyasa kapısı").getByText("The market index", {
+      exact: false,
+    }),
+  ).toHaveCount(0);
+  // the gate's verdict reads first, the legs' table after it
+  await expect(region(page, "Piyasa kapısı")).toContainText(
+    /kapanmıyor\.[\s\S]*Endeks\s+600\.00/,
+    { useInnerText: true },
+  );
+  // the closed gate fails both leaders, so the sankey ends in their "Elenen" node and no flow
   // reaches Kurulum, whose node is left out
   const funnel = region(page, "Aşamalar");
-  await expectLines(funnel, [
-    "Piyasa kapısı Ulaştı 2 · Kaldı 2 · Bilinmiyor 0",
-    "Kurulum Ulaştı 0 · Kaldı 0 · Bilinmiyor 0",
-  ]);
+  await expect(funnel.getByRole("figure")).toHaveAccessibleName(
+    /Piyasa kapısı: Ulaştı 2, Elenen 2, Bilinmiyor 0; Kurulum: Ulaştı 0, Elenen 0, Bilinmiyor 0;/,
+  );
   await expectSankey(funnel, [
     "Evren 10",
     "Lider 5",
-    "Kaldı 5",
+    "Elenen 5",
     "Piyasa kapısı 2",
-    "Kaldı 3",
-    "Kaldı 2",
+    "Elenen 3",
+    "Elenen 2",
   ]);
-  await expectLines(region(page, "Adaylar"), [
-    "Bu akşam izleme listesinde aday yok.",
-  ]);
+  // no candidate, so no candidate section; the chart's card says no stock passed, in the
+  // table's Kaldı red (LR-1's Kurulum)
+  await expect(region(page, "Adaylar")).toHaveCount(0);
+  await expect(page.getByText("aday yok", { exact: false })).toHaveCount(0);
+  const none = funnel.getByText("Geçen Hisse Olmadı", { exact: true });
+  await expect(none).toBeVisible();
+  const kaldi = await region(page, "Stocks")
+    .getByRole("row")
+    .filter({ has: page.getByRole("link", { name: "LR-1", exact: true }) })
+    .locator("[data-slot=badge]")
+    .last()
+    .evaluate((badge) => getComputedStyle(badge).color);
+  await expect(none).toHaveCSS("color", kaldi);
+  // the closed gate's verdict is in the same red
+  await expect(
+    region(page, "Piyasa kapısı").getByText(
+      "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
+      { exact: true },
+    ),
+  ).toHaveCSS("color", kaldi);
+  // centred, and larger than the page's text
+  await expect(none).toHaveCSS("text-align", "center");
+  expect(
+    await none.evaluate(
+      (element) =>
+        parseFloat(getComputedStyle(element).fontSize) >
+        parseFloat(getComputedStyle(document.body).fontSize),
+    ),
+  ).toBe(true);
   // the gate stops both leaders; their sector and base are context, never a stop
-  for (const leader of ["LR-1", "LR-3"]) {
+  for (const [leader, close] of [
+    ["LR-1", "130.00"],
+    ["LR-3", "105.00"],
+  ] as const) {
     await expectLines(
-      region(page, "Bütün enstrümanlar")
-        .getByRole("listitem")
+      region(page, "Stocks")
+        .getByRole("row")
         .filter({ has: page.getByRole("link", { name: leader, exact: true }) }),
-      [
-        `${leader} Evren: Geçti Sektör: Kaldı (bağlam) Lider: Geçti`,
-        "Kurulum ve piyasa kapısı: Kaldı",
-      ],
+      [`${leader} ${close} Geçti Olumsuz Geçti Olumsuz Olumlu Kaldı`],
     );
   }
   await expectSafeScreen(page, watched);
 });
 
-test("a data shortage is its own outcome, with the unknown market leg", async ({
+test("a data shortage shows its unknown market leg and its unknowns in the funnel", async ({
   page,
 }) => {
   await page.goto("/#/evening/2-data-shortage");
-  await expectLines(region(page, "Sonuç"), [
-    "Veri yetersiz: adaylık karara bağlanamadı",
-    "Rapor metni: No candidates, and not a valid empty result: at the daily cutoff 2026-08-13T20:15:59.000000Z 2 instrument(s) lack the data to decide their candidacy.",
-    "Rapor metni: 2 instrument evaluation(s) are unknown for want of data; an unknown is never counted as a pass or a fail.",
-  ]);
+  await expect(region(page, "Sonuç")).toHaveCount(0);
   await expectLines(region(page, "Piyasa kapısı"), [
-    "Oynaklık Değer Eksik: volatility_close Koşul kesinlikle altında olmalı Referans max_volatility_close 17.00000000",
+    "Oynaklık eksik volatility_close < altında olmalı 17.00 max_volatility_close",
     "Bu aşamanın ihtiyaç duyduğu kapanmış ve hazır bir çubuk kesim anında eksik.",
   ]);
   // an unknown gate stops both leaders apart from a fail
   const funnel = region(page, "Aşamalar");
-  await expectLines(funnel, [
-    "Piyasa kapısı Ulaştı 2 · Kaldı 0 · Bilinmiyor 2",
-    "Kurulum Ulaştı 0 · Kaldı 0 · Bilinmiyor 0",
-  ]);
+  await expect(funnel.getByRole("figure")).toHaveAccessibleName(
+    /Piyasa kapısı: Ulaştı 2, Elenen 0, Bilinmiyor 2; Kurulum: Ulaştı 0, Elenen 0, Bilinmiyor 0;/,
+  );
+  await expect(
+    funnel.getByText("Geçen Hisse Olmadı", { exact: true }),
+  ).toBeVisible();
   await expectSankey(funnel, [
     "Evren 10",
     "Lider 5",
-    "Kaldı 5",
+    "Elenen 5",
     "Piyasa kapısı 2",
-    "Kaldı 3",
+    "Elenen 3",
     "Bilinmiyor 2",
   ]);
-  await expectLines(region(page, "Adaylar"), [
-    "Bu akşam izleme listesinde aday yok.",
+  await expect(region(page, "Adaylar")).toHaveCount(0);
+  // MKT-VOL's `d` bar is not ready at this cutoff: the report lists its raw_close as missing
+  await expectLines(region(page, "Stocks"), [
+    "MKT-IDX 649.00 Kaldı",
+    "MKT-VOL eksik Kaldı",
   ]);
   await expectSafeScreen(page, watched);
 });
@@ -340,14 +605,21 @@ test("a report-v3 set keeps the stage list", async ({ page }) => {
     /^Lider/,
     /^Taban/,
     /^Birikim/,
-    /^Kurulum ve piyasa kapısı/,
+    /^Kurulum(?! &)/,
   ]);
   await expectLines(stages, [
     "Evren Geçti 5 Kaldı 5 Bilinmiyor 0",
     "Sektör Geçti 0 Kaldı 5 Bilinmiyor 0 Bağlam",
     "Lider Geçti 2 Kaldı 3 Bilinmiyor 0",
-    "Kurulum ve piyasa kapısı Geçti 2 Kaldı 3 Bilinmiyor 0",
+    "Kurulum Geçti 2 Kaldı 3 Bilinmiyor 0",
   ]);
+  // the stage list shares its card with the candidates, as the sankey does
+  await expect(
+    page
+      .locator("[data-slot=card]")
+      .filter({ has: stages })
+      .getByRole("region", { name: "Adaylar", exact: true }),
+  ).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 
@@ -383,7 +655,7 @@ test("no evening set yet is said plainly, on the list and in the history", async
     "Henüz akşam seti yok",
   );
   await expectSafeScreen(page, watched);
-  await page.getByRole("link", { name: "Geçmiş akşamlar" }).click();
+  await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.getByText("Henüz akşam seti yok")).toBeVisible();
   await expectSafeScreen(page, watched);
 });
@@ -412,10 +684,7 @@ test("a listing that is loading, then fails, recovers on a retry", async ({
 
   await page.unroute("**/api/evenings");
   await page.getByRole("button", { name: "Yeniden dene" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Akşam listesi",
-  );
-  await expectLines(region(page, "Akşam bilgisi"), ["Set 4-candidates"]);
+  await expect(region(page, "Adaylar")).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 
@@ -443,9 +712,7 @@ test("a report that is loading, then not a report, is a failure and recovers", a
 
   await page.unroute("**/api/evenings/4-candidates");
   await page.getByRole("button", { name: "Yeniden dene" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Akşam listesi",
-  );
+  await expect(region(page, "Adaylar")).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 
@@ -471,9 +738,7 @@ test("a stored event and an unknown watched session show as the report holds the
     await route.fulfill({ response, json: report });
   });
   await page.goto("/");
-  await expectLines(region(page, "Akşam bilgisi"), [
-    "İzlenecek seans bilinmiyor",
-  ]);
+  await expect(region(page, "Adaylar")).toBeVisible();
   await expectSafeScreen(page, watched);
 
   await region(page, "Adaylar").getByRole("link", { name: "LR-1" }).click();
@@ -487,5 +752,101 @@ test("a stored event and an unknown watched session show as the report holds the
     "Kayıtlı olay anı 2026-08-14T15:00:00.000000Z",
     "Tetik çubuğu değişti hayır",
   ]);
+  await expectSafeScreen(page, watched);
+});
+
+test("the section menu folds into a round button on the way down and opens on the way up, on a click and from the keyboard", async ({
+  page,
+}) => {
+  const menu = page.getByRole("navigation", { name: "Bölümler" });
+  const latest = menu.getByRole("link", { name: "Results", exact: true });
+  const pill = latest.locator("..");
+  const scrollTo = (top: number) =>
+    page.evaluate((y) => window.scrollTo(0, y), top);
+  await page.goto("/");
+  await expect(region(page, "Piyasa kapısı")).toBeVisible();
+  await expect(menu).toHaveAttribute("data-state", "open");
+  await expect(pill).toHaveCSS("opacity", "1");
+
+  await scrollTo(400);
+  await expect(menu).toHaveAttribute("data-state", "closed");
+  await expect(pill).toHaveCSS("opacity", "0");
+  await expectSafeScreen(page, watched);
+  await scrollTo(300); // back up by more than 80 px
+  await expect(menu).toHaveAttribute("data-state", "open");
+
+  await scrollTo(500);
+  await expect(menu).toHaveAttribute("data-state", "closed");
+  await menu.click(); // the round button in its middle
+  await expect(menu).toHaveAttribute("data-state", "open");
+
+  // Folded again: a link reached with Tab shows the pill and opens its section.
+  await scrollTo(700);
+  await expect(menu).toHaveAttribute("data-state", "closed");
+  await page.keyboard.press("Tab");
+  await expect(menu.getByRole("link", { name: "Home" })).toBeFocused();
+  await expect(pill).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Tab");
+  await expect(latest).toBeFocused();
+  await page.keyboard.press("Tab"); // Stocks
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
+  await expect(menu).toHaveAttribute("data-state", "open");
+  await expectSafeScreen(page, watched);
+});
+
+test("Results and Stocks in the section menu open the newest evening's sections, again from the top", async ({
+  page,
+}) => {
+  const menu = page.getByRole("navigation", { name: "Bölümler" });
+  const stocks = menu.getByRole("link", { name: "Stocks" });
+  // a section's distance from the top of the window (px)
+  const distance = (name: string) => async () =>
+    (await region(page, name).boundingBox())?.y ?? Infinity;
+  const top = distance("Stocks");
+
+  // from the newest evening at a bare address, where the app is opened
+  await page.goto("/");
+  await expect.poll(top).toBeGreaterThan(200);
+  await stocks.click();
+  await expect.poll(top).toBeLessThan(200);
+  await expectSafeScreen(page, watched);
+
+  // the same address a second time: the link scrolls by itself
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(top).toBeGreaterThan(200);
+  await stocks.click();
+  await expect.poll(top).toBeLessThan(200);
+
+  // from another view, before the evening has loaded
+  await page.goto("/#/history");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
+  await stocks.click();
+  await expect.poll(top).toBeLessThan(200);
+
+  // Home: folded, the round button only opens the pill; open, its icon goes to the top of
+  // the newest evening, the view already shown
+  await expect(menu).toHaveAttribute("data-state", "closed");
+  await menu.click();
+  await expect(menu).toHaveAttribute("data-state", "open");
+  await expect.poll(top).toBeLessThan(200);
+  await menu.getByRole("link", { name: "Home" }).click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page).toHaveURL(/#\/$/);
+
+  // Results opens the card of the market gate, the funnel and the candidates at the gate, the
+  // same way, on screen and lower than 200 px at the top of the page
+  const gateTop = distance("Piyasa kapısı");
+  await page.goto("/");
+  await expect.poll(gateTop).toBeGreaterThan(200);
+  await page.goto("/#/history");
+  await menu.getByRole("link", { name: "Results", exact: true }).click();
+  await expect.poll(gateTop).toBeLessThan(200);
+  await expect.poll(gateTop).toBeGreaterThanOrEqual(0);
   await expectSafeScreen(page, watched);
 });

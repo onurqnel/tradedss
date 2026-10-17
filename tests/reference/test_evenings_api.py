@@ -443,6 +443,7 @@ def test_every_code_a_report_holds_has_a_turkish_label_without_a_digit() -> None
         "stageLabels": {stage.value for stage in Stage},
         "stepLabels": {step.value for step in FunnelStep},  # report-v4's funnel steps (#54)
         "statusLabels": {status.value for status in StageStatus},
+        "contextStatusLabels": {status.value for status in StageStatus},
         "reasonLabels": {code.value for code in ReasonCode},
         "reclaimStateLabels": {state.value for state in ReclaimState},
         "eventLabels": {kind.value for kind in EventKind},

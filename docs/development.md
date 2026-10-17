@@ -362,16 +362,35 @@ requests through the Vite proxy and validates each response with Zod. The page
 is in Turkish and has three views behind hash addresses, so the back button
 works:
 
-- `#/` the newest evening and `#/evening/<id>` any one: the outcome, the market
+- `#/` the newest evening and `#/evening/<id>` any one, its sections showing
+  no heading (each keeps its name, such as "Piyasa kapısı" or "Stocks", as its
+  `aria-label`) and no evening information (the row's Kaynaklar keeps the
+  cutoffs and the run, data and setup references), in this order: the market
   gate's two legs (each value, the condition it must meet and its reference),
-  the stage counts, the candidates and every instrument with its stage
-  statuses, a context stage marked "(bağlam)";
+  the stage funnel and the candidates (shown only when there are any; with
+  none, "Geçen Hisse Olmadı" large and red under the sankey) in one card, then the "Stocks" table of every instrument, a "Stock" column and one per
+  stage named alone (Geçti green, Kaldı red, Bilinmiyor and every context stage grey, a context stage reading
+  Olumlu with a faint green edge or Olumsuz with a faint red one, there and on the row's
+  page, "—" where the row holds no cell for the stage),
+  which a phone scrolls sideways and whose rows slide in unless the system
+  asks for reduced motion; it shows 10, 20, 50 or 100 rows a
+  page (20 by default, chosen in a Select above the table, a Stock search beside it keeping the
+  rows whose ticker holds the text, from the first page) with the page's first and last
+  instrument as its range,
+  and keeps the page in a query (`#/?sayfa=2&satir=50`,
+  `#/evening/<id>?sayfa=…`), so the back button and a reload return to it;
 - `#/evening/<id>/row/<instrument>`: one row's stages with their values,
   thresholds and reasons, its setup levels when it is a candidate, its run,
   data and setup references with its raw inputs, and its stage-6 row with every
   event field, the stored one included;
 - `#/history`: every evening, newest first, with its watched session, daily
   cutoff, outcome and candidate count.
+
+The section menu ("Results", "Stocks", "History") floats at the top as a pill
+that folds into a round button once the page is scrolled down past 150 px and
+opens again after scrolling back up by more than 80 px or on a click; a link
+reached with Tab shows it in either state. Nothing else sits above the content:
+the evening view has no heading at all, and there is no title or connection badge.
 
 A code (outcome, stage, status, reason, stage-6 state, event, finality, edge,
 unit) shows a fixed Turkish label from `web/src/labels.ts` and, where the report
@@ -381,10 +400,9 @@ the watched session (`stage_6.session_date`, the session after `d`, "bilinmiyor"
 when the session list ends at the cutoff) and the daily cutoff. Loading, a
 failed request (an HTTP error, a response Zod refuses, or the 10-second timeout
 of the data requests), no evening set yet, an unknown evening and a refused set
-are distinct screens. The header badge still checks
-`/api/health` with a 5-second timeout and retries on "Bağlantıyı yenile"; its
-`status=ok`, `scope=api`, `mode=scaffold` means only that the HTTP service is
-running, not that PostgreSQL, ingestion or calculation is ready.
+are distinct screens, each failure with its own retry. The page does not call
+`/api/health`; its `status=ok`, `scope=api`, `mode=scaffold` means only that the
+HTTP service is running, not that PostgreSQL, ingestion or calculation is ready.
 
 The page is styled with Tailwind CSS v4 (`@tailwindcss/vite`; the entry and the
 theme tokens are in `web/src/styles.css`) and the shadcn/ui primitives in
@@ -409,52 +427,59 @@ script refuses a directory holding anything else, so it never writes beside the
 owner's sets. Each scenario runs on the `desktop` and the `mobile` (375×812)
 project.
 
-[`web/tests/evenings.spec.ts`](../web/tests/evenings.spec.ts) holds eleven
-scenarios on the README's hand values: the newest evening's list and its gate
-funnel, the sankey's node labels on the desktop project, none on the mobile one
-(#54); LR-1's detail with its event and reference levels, and the way back;
-LR-3's expiry, LR-X's universe failure and an unknown row; the past evenings in
-order, with the market-closed evening opened from them, its closed gate in the
-funnel and the sankey ending in "Kaldı 2" with no Kurulum node; the data
-shortage, its unknown gate in the funnel; the newest set's report routed into its report-v3
-form, which keeps the stage list; the refused set and an unknown evening; an
-empty listing; a listing held, then failing, then retried; a report held, then
-not a report, then retried; a stored event and a null watched session written
-into the served report, which no database-free set holds.
+[`web/tests/evenings.spec.ts`](../web/tests/evenings.spec.ts) holds fifteen
+scenarios, ten on the README's hand values: the newest evening's list, with no
+title, badge or heading above it, and its gate funnel, the sankey's node labels
+on the desktop project, none on the mobile one (#54); LR-1's detail with its
+event and reference levels, and the way back; LR-3's expiry, LR-X's universe
+failure and an unknown row; the past evenings in order, with the market-closed
+evening opened from them, its closed gate in the funnel and the sankey ending in
+"Elenen 2" with no Kurulum node, no candidate section and the red "Geçen Hisse Olmadı"; the data shortage, its unknown gate in the
+funnel; the refused set and an unknown evening; an empty listing; a listing
+held, then failing, then retried; a report held, then not a report, then
+retried; a stored event and a null watched session written into the served
+report, which no database-free set holds. The eleventh folds the section menu by
+scrolling down, opens it by scrolling back up and by a click, and, folded again,
+opens a section from the keyboard; the folded pill must read opacity 0 and the
+focused one 1. The twelfth doubles the newest report's instruments (each copy
+named with "-B") so ten rows a page make two pages, then checks the range, the
+arrows, the page in the address through a row and back and a reload, and a size
+off the list. The thirteenth: the menu's Results and Stocks open the newest
+evening's results card at its market gate and instrument table, from a bare address, from another
+view and again from the top. The fourteenth: a price drops only the zeros past
+its cents, never a digit. The fifteenth routes the newest set's report into its
+report-v3 form, which keeps the stage list (#54).
 
-[`web/tests/health.spec.ts`](../web/tests/health.spec.ts) holds six scenarios of
-the connection badge:
-
-- the real API through the Vite proxy: the `/api/health` response is exactly
-  `status=ok`, `scope=api`, `mode=scaffold` and the badge reads "API bağlantısı
-  etkin";
-- an HTTP 500 and an aborted request, each routed with `page.route`: "API
-  bağlantısı kurulamadı"; the retry is held until "Bağlantı kontrol ediliyor"
-  with the refresh button disabled is seen, then the real API must answer it
-  with HTTP 200 and the badge reads "API bağlantısı etkin". That held retry runs
-  twice, the second time from the connected state;
-- malformed JSON and a wrong field type: "API bağlantısı kurulamadı";
-- a response that never arrives: "Bağlantı kontrol ediliyor" with the refresh
-  button disabled, then "API bağlantısı kurulamadı"; the browser must cancel the
-  request between 4.5 and 5.5 s after it was routed, and a retry after that
-  recovers as above, so this test takes about 6 s.
+[`web/tests/rules.spec.ts`](../web/tests/rules.spec.ts) holds two scenarios on
+the evening pipeline (`web/src/rules.tsx`): it opens the evening views right
+below the menu, with its six cards in order, the context step's card dashed,
+no next-session row, legend or setup line, and in `data-rules` the setup and
+definition hash of the one `leader_reclaim` file in `setups/`, and shows on no
+other view; every rules panel is closed on load and
+opens by a click, Enter or Space, with its check ids and step 3's three cases in
+order, and the screen check passes with every panel open.
 
 Every state a test waits for is checked by `web/tests/screen.ts` for no
 horizontal overflow (`scrollWidth <= clientWidth`) and no element whose content
-is wider than its box (a card clips what overflows it; an SVG element, which has
-no CSS box of its own, is left out, #54), for no request or
+is wider than its box (a card clips what overflows it; a box that scrolls
+sideways, `overflow-x` `auto` or `scroll`, is not cut, and an SVG element, which
+has no CSS box of its own, is left out, #54), for no request or
 WebSocket so far to a host other than `127.0.0.1`, such as an external font,
 stylesheet or image, and for every word of `#root`'s text that holds a digit
 being a whole word or number of the served data, the bodies of the evening
 responses the page received: the page shows no price, count or time of its own
-(#52; the scaffold asserted no digit at all).
+(#52; the scaffold asserted no digit at all). The exceptions are the size the
+instrument table's page-size select shows (`[data-page-size]`; its open list is drawn
+outside `#root`) and each digit
+word of the evening pipeline's rules text (`[data-rules]`), read together with
+the page's text and excused once, so the same number anywhere else still fails.
 
 Install Chromium once with
 `npm --prefix web exec -- playwright install chromium`, then run `make web-test`.
 Playwright starts the API with the `.venv` Python on port 18001 and Vite on
 15173, stops both afterwards and never reuses a running server, so both ports
 must be free (`API_PORT` and `WEB_PORT` affect only the development commands).
-A pass ends with `32 passed` and exit 0. `Error: No tests found`, a skipped or
+A pass ends with `36 passed` and exit 0. `Error: No tests found`, a skipped or
 a missing test is a failure. Output goes to `web/test-results/`. Presentation
 tests do not verify the engine.
 

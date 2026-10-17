@@ -39,7 +39,7 @@ with what it waits on.
 | FastAPI, Pydantic and Uvicorn | HTTP contract and local server under `src/swing/api/`. |
 | React/TypeScript and Vite | Separate npm package under `web/`; relative `/api` requests go through the development proxy. No numeric code in the web app. |
 | Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
-| Tailwind CSS v4 and shadcn/ui | The look of `web/` (2026-10-16, #45: the owner wants a modern look from 21st.dev): `@tailwindcss/vite`; shadcn/ui primitives in style `radix-nova` under `web/src/components/ui/`, `cn()` on clsx and tailwind-merge, Slot from `@radix-ui/react-slot`; a neutral palette with one accent colour as `--primary`, dark by `prefers-color-scheme`, the system font. A component enters by the `web/CLAUDE.md` intake rule; the shadcn CLI runs only through `npx` at a pinned version, outside the lock. |
+| Tailwind CSS v4 and shadcn/ui | The look of `web/` (2026-10-16, #45: the owner wants a modern look from 21st.dev): `@tailwindcss/vite`; shadcn/ui primitives in style `radix-nova` under `web/src/components/ui/`, `cn()` on clsx and tailwind-merge, Slot from `@radix-ui/react-slot`, Select from `@radix-ui/react-select` (2026-10-17, owner: the page-size list in the app's look); a neutral palette with one accent colour as `--primary`, dark by `prefers-color-scheme`; the root font size 112.5% (18 px) and the page's column `max-w-6xl`, 1296 px at that size (2026-10-17, owner: every card a little wider than `max-w-5xl`, then wider again with a larger type); Geist Mono as the one font of the whole app, bundled from `@fontsource-variable/geist-mono` (2026-10-17, the owner's ask; it replaced the system font). A component enters by the `web/CLAUDE.md` intake rule; the shadcn CLI runs only through `npx` at a pinned version, outside the lock. |
 | Playwright | Desktop and mobile configuration against the real local API/proxy; the suite, its scenarios and how to run it: [`development.md`](development.md#browser-tests); its decisions: [Web app](#web-app). `make web-test` stays outside CI. |
 | Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
 | Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
@@ -421,26 +421,93 @@ candidate count, or directly imports a database, calculation or ingestion module
 ## Web app
 
 The client calls relative `/api` through the development proxy (no broad CORS; Vite reads only
-`web/`, and `SWING_API_PROXY_TARGET` never reaches the browser) and shows a healthy state only after
-Zod validation, with a retry after an error or the 5-second timeout ([09-07][ps]). The browser suite
+`web/`, and `SWING_API_PROXY_TARGET` never reaches the browser) and validates every response with
+Zod; it shows no API health state (2026-10-17, owner: the connection badge and its retry removed,
+each view shows its own failed request with a retry). The browser suite
 asserts in every state no horizontal overflow, every request to `127.0.0.1` ([#8][b8]) and every
 word with a digit inside the served data (2026-10-16, #52: real results replaced the no-digit
-check); Turkish labels per code, digit-free, beside the report's sentence; no `d`, which the
+check), the instrument table's page sizes 10, 20, 50 and 100 and the evening pipeline's rules
+text the fixed exceptions, each word excused once (2026-10-17, owner: a rows-per-page select;
+the rules text the same day, below), and a served number with the zeros past its cents dropped counts as served, the form of the price column and the market gate (2026-10-17, owner: "130.00", not "130.00000000"; the gate the same day); Turkish labels per code, digit-free, beside the report's sentence; no `d`, which the
 report lacks. `react/no-danger` fails `make web-check` (2026-10-16, #45: no external asset and no
 raw HTML). Every package added to
 `web/` is pinned exactly at its newest version at least 7 days old (`npm_config_before`), the shadcn
 CLI's installs included (2026-10-16, #45: a compromised release is usually caught within days).
+The section menu is a floating pill that folds into a round button on the way down, in Tailwind
+CSS without an animation package; on the evening view no title, connection badge or heading
+sits above the content, which opens with the evening pipeline (below) (2026-10-17, owner: the
+look of a 21st.dev animated navigation, rebuilt rather than copied, so no registry item and no
+new package enter; the header removed the same day, the pipeline placed first later that day). The evening's instruments are a table whose rows slide in, rebuilt the same
+way (2026-10-17, owner: the look of 21st.dev's animated table rows, without its framer-motion,
+its delete button or its computed total), with a column per stage named alone, the section "Stocks" and its first column
+"Stock" (owner, the same day: English names, no "(bağlam)" in a header), then "Fiyat", the universe stage's `raw_close` text as served with the zeros past its cents dropped and never a non-zero digit ("130.00000000" reads "130.00", "130.12340000" "130.1234"; the screen check counts that form as served), or "eksik" where the report lists it missing (2026-10-17, owner: the price of 21st.dev's financial markets table; its daily performance and a daily-close sparkline are not shown, since the report serves neither and the owner cancelled their issue draft unfiled on 2026-10-17), Geçti green and Kaldı red on a deciding stage, a context stage grey and reading Olumlu with a faint green edge or Olumsuz with a faint red one, in the table and on the row's page, since it decides nothing (owner, the same day), scrolling sideways on a phone (2026-10-17,
+owner: the stage names belong in the header, not in every cell; the cut check spares a box that
+scrolls), opening a row's page on a click anywhere on the row, its stock's link kept for the keyboard, a screen reader and a new tab (2026-10-17, owner: the whole row leads to the detail), paged by shadcn's Select (`@radix-ui/react-select`) of 10, 20, 50 or 100 rows
+(20 by default), the page and size in the address so the back button and a reload keep them,
+and the page's first and last instrument as its range, never a count, the paging above the table
+(2026-10-17, owner: the look of 21st.dev's table pagination; the same day the paging moved above
+the table, and the Select replaced the native select, whose list did not match the app's look),
+and a Stock search after the size that keeps the rows whose ticker holds it, in any case, from
+the first page, "Aramayla eşleşen stock yok" where none does; the view's own, not in the address
+(2026-10-17, owner: a Stock search bar in that space). The evening view
+shows no evening information (set, watched session, cutoffs, run, data and setup), the row's
+Kaynaklar keeping it (2026-10-17, owner: the block meant nothing to them; replaces the evening's
+facts keeping the run, data and setup references); the market gate, the stage funnel and the
+candidates, shown only when the evening has one, share one card, the gate on top (2026-10-17,
+owner: the gate over the chart, no separate cards); the evening
+view shows no outcome, its kind and sentence left to the history and its notices to the funnel's
+counts (2026-10-17, owner: the outcome card dropped, the remaining candidates in the chart's card); no section of the
+evening view shows a heading, each keeping its name as its `aria-label` (2026-10-17, owner: the
+headings are unnecessary), and the setup stage reads "Kurulum" (2026-10-17, owner: "Kurulum &
+Piyasa" renamed, the market gate shown apart from it in the Piyasa kapısı section). That section
+reads its verdict first, the market reason's Turkish label large, then
+one table of the two legs under a single Değer, Koşul, Referans header: each number in cents over
+its value name, wrapping on a phone, the condition as a strict sign and its words ("> üstünde olmalı"), and no verdict
+per leg, which the report does not serve (2026-10-17, owner: the repeated Değer/Koşul/Referans
+blocks with the verdict last were confusing). The label is in the table's Kaldı red when the
+reason closes the gate (`market_index_not_above_ema`, `market_volatility_not_below_max`), and the
+report's sentence for the reason is not shown (2026-10-17, owner: the English line replaced; a
+green or red "VIX koşulu tutuyor / tutmuyor" waits for the report to serve each leg's verdict,
+drafted as an issue, since the page compares no value with its threshold). The cards and the
+section menu are liquid glass, one `glass` utility in `web/src/styles.css`: a thin tint of the
+card colour that blurs the Aurora behind it, a light ring and a bright top edge (2026-10-17,
+owner: the boxes more transparent). A whitish border beam circles the section menu's pill
+in 5 s and rests 2 s before every lap, hidden under reduced motion (2026-10-17, owner:
+21st.dev's Border Beam, rebuilt as one CSS utility, so no registry item, no button and no
+package enter; the green was too loud, and on the cards it did not look good). The menu's
+links are Results, Stocks and History, in English, and the open pill's icon goes home:
+Results and Stocks open the newest evening's results card at its market gate and its instrument
+table (`?bolum=`), even from a view already shown; folded, the round button only opens the pill
+(2026-10-17, owner; the gate since it tops the card, the same day). The pill is a step larger than
+the cards' scale, its links in `text-base` from the `sm` width up, a phone keeping `text-sm` so the pill
+fits 375 px (2026-10-17, owner: the navbar and its text larger).
+The report's banner lines (Rapor notları) are not shown (2026-10-17, owner).
 A report-v4's "Aşamalar" is EvilCharts' ECharts sankey, added from
 `https://evilcharts.com/r/echarts-sankey-chart.json` (Legion Dev, MIT) with its two registry
 dependencies under `web/src/components/evilcharts/`, `echarts` 6.1.0 and `motion` 14.1.0 pinned:
 a step's `passed` flows into the next step (the last into "Geçti"), its `failed` and `unknown`
-into its own "Kaldı" and "Bilinmiyor" nodes, every flow and label number a served count, a zero
-flow left out; SVG, `aria-hidden`, labels only from Tailwind's `sm` up, over a list of each
-step's served "Ulaştı · Kaldı · Bilinmiyor" and the context stages; report-v2 and report-v3 keep
+into its own "Elenen" and "Bilinmiyor" nodes, every flow and label number a served count, a zero
+flow left out; SVG, `aria-hidden`, labels only from Tailwind's `sm` up, inside a figure whose `aria-label`
+holds each step's served "Ulaştı, Elenen, Bilinmiyor" and the context stages, with no list or
+context line on screen, and under it "Geçen Hisse Olmadı", large, centred and red, when the last
+step's served `passed` is 0 (2026-10-17, owner: the step texts removed, the red line instead,
+"Elenen" for "Kaldı" in the chart only, the table keeping "Kaldı"); report-v2 and report-v3 keep
 the stage list (2026-10-17, #54: the owner's look after the plain bar funnel, the URL the
 owner's choice, the 21st.dev route needing an API key; amends #52's E2, "no chart", and #54's
 "no package"). The vendored files change only for `react/no-danger` and the strict TypeScript
 options.
+The evening views (`#/`, `#/evening/<id>`) open, right below the section menu, with the evening
+pipeline of `leader_reclaim` v1: the evening scan's six step cards, a gate's solid and the
+context step's dashed, over a native `<details>` rules panel per step, closed on load and without
+headings (`web/src/rules.tsx`; 2026-10-17, owner: the owner's diagram and text, "on top of UI
+right below navbar", read as the evening views; the next session's row, the legend and the
+setup line removed the same day). It is static text, not a result, holding off screen the setup
+and its definition hash (`data-rules`), which `web/tests/rules.spec.ts` holds to the one
+`leader_reclaim` file in `setups/`, so a changed definition or a new version rewrites it, and the
+screen check excuses each of its digit words once (owner, the same day: neither a served
+definition, which needs its own issue, nor digit-free wording). Where the owner's text and the
+setup or designs 03 and 07 differed, the sources' wording stands and the step order is kept;
+step 6 gets a panel once the owner supplies its text (owner, the same day).
 
 ## Agent tooling, docs, CI and checks
 

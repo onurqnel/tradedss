@@ -1,7 +1,11 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist-mono";
 
-/* The shadcn/ui theme tokens as Tailwind colours and radii; the font stays the system stack. */
+/* The shadcn/ui theme tokens as Tailwind colours and radii; Geist Mono, bundled, the one font
+   (the owner, 2026-10-17). */
 @theme inline {
+  --font-sans: "Geist Mono Variable", ui-monospace, monospace;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --font-heading: var(--font-sans);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -28,6 +32,75 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* The aurora background's drift (`components/ui/aurora-background.tsx`). */
+@theme {
+  --animate-aurora: aurora 60s linear infinite;
+  @keyframes aurora {
+    from {
+      background-position:
+        50% 50%,
+        50% 50%;
+    }
+    to {
+      background-position:
+        350% 50%,
+        350% 50%;
+    }
+  }
+}
+
+/* The instrument table's rows sliding in (`views.tsx`), after 21st.dev's animated table rows. */
+@theme {
+  --animate-row-in: row-in 0.4s ease-out both;
+  @keyframes row-in {
+    from {
+      opacity: 0;
+      transform: translateX(-20px);
+    }
+  }
+}
+
+/* Liquid glass for the cards and the section menu: a thin tint of the card colour that blurs
+   and saturates the Aurora behind it, a light ring, a bright top edge and a soft shadow. */
+@utility glass {
+  @apply bg-card/35 shadow-lg ring-1 ring-white/40 inset-shadow-[0_1px_0_rgb(255_255_255/0.6)] backdrop-blur-xl backdrop-saturate-150 dark:bg-card/30 dark:ring-white/10 dark:inset-shadow-white/10;
+}
+
+/* The section menu's border beam, after 21st.dev's Border Beam pasted by the owner: a whitish
+   comet circling the pill in 5 s, then resting 2 s before every lap (an animation-delay would
+   wait before the first lap only). A conic sweep, clipped to a 1 px ring by an XOR mask, turns
+   with a registered angle, which only `@property` makes animatable. */
+@property --border-beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes border-beam {
+  /* 5 s of the 7 s cycle; the rest is the pause */
+  71.43%,
+  to {
+    --border-beam-angle: 360deg;
+  }
+}
+@utility border-beam {
+  padding: 1px;
+  background: conic-gradient(
+    from var(--border-beam-angle),
+    transparent,
+    oklch(1 0 0 / 80%) 10%,
+    transparent 12%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: border-beam 7s linear infinite;
 }
 
 /* shadcn/ui's neutral palette with one accent colour, the skeleton's green (#237151), as
@@ -79,6 +152,13 @@
 }
 
 @layer base {
+  /* from Tailwind's sm up, every rem-sized text, gap and width an eighth larger than the
+     browser's default (18 px); a phone keeps 16 px, where the larger size cut the tables */
+  @media (width >= 40rem) {
+    html {
+      font-size: 112.5%;
+    }
+  }
   * {
     @apply border-border outline-ring/50;
   }

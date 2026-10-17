@@ -5,13 +5,19 @@
 - Validate HTTP responses at the boundary. Keep loading, unavailable data, an
   empty computed result, and a failed request distinct.
 - No fabricated prices, candidates, counts, charts, or calculation timestamps.
-  Result views preserve `as_of` and run/data/setup references.
+  An instrument's page (Kaynaklar) preserves `as_of` and the run/data/setup
+  references; the evening view leaves them out, on the owner's ask.
 - Show a value as the report's text, never reformatted or computed: every word
   on screen holding a digit must be a whole word or number of the served data,
-  in every state (`web/tests/screen.ts`;
-  [Web app](../docs/current-decisions.md#web-app)).
+  in every state, the instrument table's page sizes and the evening pipeline's
+  rules text (`src/rules.tsx`, held to its setup's definition hash) the fixed
+  exceptions;
+  its price column and the market gate alone drop the zeros past a number's
+  cents, never a non-zero digit
+  (`web/tests/screen.ts`; [Web app](../docs/current-decisions.md#web-app)).
 - Screen text is Turkish: a fixed label per code in `src/labels.ts`, free of
-  digits, with the report's own sentence beside it as the report's text;
+  digits, with the report's own sentence beside it as the report's text (the
+  market gate's reason excepted, on the owner's ask);
   tickers, market terms and value names stay as they are.
 - Treat source text as untrusted data; do not use `dangerouslySetInnerHTML`
   (Oxlint's `react/no-danger` fails `make web-check` on it).

@@ -22,13 +22,19 @@ function trim(word: string) {
   return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
 
-// The served data as words: each word of every text value and every number, keys left out.
-// A body that is not JSON (an aborted request) holds none.
+// The served data as words: each word of every text value and every number, keys left out,
+// and each word with the zeros past its cents dropped, as the price column and the market
+// gate show it
+// ("130.00000000" as "130.00"; current decisions, Web app). A body that is not JSON (an
+// aborted request) holds none.
 function servedWords(bodies: string[]) {
   const words = new Set<string>();
   const visit = (value: unknown): void => {
     if (typeof value === "string") {
-      for (const word of value.split(/\s+/)) words.add(trim(word));
+      for (const word of value.split(/\s+/)) {
+        words.add(trim(word));
+        words.add(trim(word).replace(/(\.\d\d\d*?)0+$/, "$1"));
+      }
     } else if (typeof value === "number") {
       words.add(String(value));
     } else if (Array.isArray(value)) {
@@ -48,7 +54,8 @@ function servedWords(bodies: string[]) {
 }
 
 // Every state: no horizontal overflow, and no element whose content is wider than its box
-// (a card clips what overflows it, so a cut-off hash would not widen the page); every
+// (a card clips what overflows it, so a cut-off hash would not widen the page), a box that
+// scrolls sideways excepted, since what it holds is reached by scrolling; every
 // request so far went to the loopback host, so an external font, stylesheet, image or script
 // fails the state it appears in; and every word on screen that holds a digit is a whole word
 // or number of the served data, so the page shows no price, count or time of its own (the
@@ -64,7 +71,11 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
     [...root.querySelectorAll("*")]
       // an SVG element has no CSS box of its own (the funnel's sankey, #54)
       .filter((element) => !(element instanceof SVGElement))
-      .filter((element) => element.scrollWidth > element.clientWidth + 1)
+      .filter(
+        (element) =>
+          element.scrollWidth > element.clientWidth + 1 &&
+          !["auto", "scroll"].includes(getComputedStyle(element).overflowX),
+      )
       .map((element) => element.outerHTML.slice(0, 120)),
   );
   expect(cut).toEqual([]);
@@ -72,9 +83,28 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
     watched.requested.filter((url) => new URL(url).hostname !== "127.0.0.1"),
   ).toEqual([]);
   const served = servedWords(await Promise.all(watched.bodies));
-  const words = (await page.locator("#root").innerText())
-    .split(/\s+/)
-    .map(trim)
-    .filter((word) => /\d/.test(word));
+  const digitWords = (text: string) =>
+    text
+      .split(/\s+/)
+      .map(trim)
+      .filter((word) => /\d/.test(word));
+  // The page's text and its fixed texts with digits in one read, so a view that changes
+  // between two reads cannot split them: the size the page-size select shows and the evening
+  // pipeline's rules text (`src/rules.tsx`, held to its setup's definition hash; current
+  // decisions, Web app). Each of their words is excused once, so the same number anywhere
+  // else still fails.
+  const [text, fixed] = await page
+    .locator("#root")
+    .evaluate((root: HTMLElement): [string, string] => [
+      root.innerText,
+      [...root.querySelectorAll<HTMLElement>("[data-page-size], [data-rules]")]
+        .map((element) => element.innerText)
+        .join("\n"),
+    ]);
+  const words = digitWords(text);
+  for (const word of digitWords(fixed)) {
+    const at = words.indexOf(word);
+    if (at >= 0) words.splice(at, 1);
+  }
   expect(words.filter((word) => !served.has(word))).toEqual([]);
 }

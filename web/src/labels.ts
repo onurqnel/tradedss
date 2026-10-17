@@ -3,7 +3,8 @@
 // `src/swing/reporting/templates.py` and, like it, restates no computed value: a window the
 // rule itself names (the fifty-session average, the thirty-minute interval) is written in
 // words. The report's own text is shown beside it. No label holds a digit, so every digit on
-// screen comes from the served data. A code without a label shows the report's text alone.
+// screen comes from the served data, the evening pipeline's rules text (`rules.tsx`) aside. A
+// code without a label shows the report's text alone.
 
 export const outcomeLabels: Record<string, string> = {
   candidates: "İzleme listesinde aday var",
@@ -28,7 +29,7 @@ export const stageLabels: Record<string, string> = {
   leader: "Lider",
   consolidation: "Taban",
   accumulation: "Birikim",
-  setup: "Kurulum ve piyasa kapısı",
+  setup: "Kurulum",
 };
 
 // The steps of a report-v4's gate funnel (#54): the gating stages and, between them, the market
@@ -43,6 +44,13 @@ export const stepLabels: Record<string, string> = {
 export const statusLabels: Record<string, string> = {
   pass: "Geçti",
   fail: "Kaldı",
+  unknown: "Bilinmiyor",
+};
+
+// A context stage decides nothing, so its status reads as no verdict.
+export const contextStatusLabels: Record<string, string> = {
+  pass: "Olumlu",
+  fail: "Olumsuz",
   unknown: "Bilinmiyor",
 };
 
@@ -65,9 +73,10 @@ export const finalityLabels: Record<string, string> = {
 };
 
 export const edgeLabels: Record<string, string> = {
-  // the condition a market leg's value must meet against its reference
-  "strictly above": "kesinlikle üstünde olmalı",
-  "strictly below": "kesinlikle altında olmalı",
+  // the condition a market leg's value must meet against its reference; the sign is strict
+  // and held to its word by a no-break space
+  "strictly above": "> üstünde olmalı",
+  "strictly below": "< altında olmalı",
 };
 
 export const unitLabels: Record<string, string> = {

@@ -1,14 +1,29 @@
-import { useId, useSyncExternalStore, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   EChartsSankeyChart,
   type ChartConfig,
   type SankeyLink,
   type SankeyNode,
 } from "@/components/evilcharts/charts/echarts-sankey-chart";
+import { cn } from "@/lib/utils";
 
 import { fetchEvening } from "./api/client";
 import type {
@@ -16,6 +31,7 @@ import type {
   EveningEntry,
   Evenings,
   GateFunnel,
+  Instrument,
   MarketLeg,
   Provenance,
   ReclaimRow,
@@ -32,6 +48,7 @@ import {
   reasonLabels,
   reclaimStateLabels,
   stageLabels,
+  contextStatusLabels,
   stageOrder,
   statusLabels,
   stepLabels,
@@ -41,11 +58,31 @@ import {
 // Every value below is the served report's own text; a code is shown by its Turkish label
 // and, where the report holds one, beside the report's English sentence.
 
-const statusVariants: Record<string, "default" | "outline" | "secondary"> = {
-  pass: "default",
-  fail: "outline",
-  unknown: "secondary",
+// Geçti green, Kaldı red, Bilinmiyor grey, wherever a status shows (on a secondary badge); a
+// context stage stays grey, since it decides nothing, with a faint edge of the same green or red.
+const statusColours: Record<string, string> = {
+  pass: "bg-primary/15 text-primary",
+  fail: "bg-destructive/15 text-destructive",
 };
+
+const contextEdges: Record<string, string> = {
+  pass: "border-primary/40",
+  fail: "border-destructive/40",
+};
+
+function statusColour(cell: StageCell) {
+  return (cell.context === undefined ? statusColours : contextEdges)[
+    cell.status
+  ];
+}
+
+// Geçti or Kaldı on a deciding stage, Olumlu or Olumsuz on a context stage.
+function statusText(cell: StageCell) {
+  return label(
+    cell.context === undefined ? statusLabels : contextStatusLabels,
+    cell.status,
+  );
+}
 
 function label(labels: Record<string, string>, code: string) {
   return labels[code] ?? code;
@@ -119,19 +156,59 @@ function Failed({ title, retry }: { title: string; retry: () => void }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+// A bare section has no card of its own: it shares one with another (`Joined`). An anchor
+// is the id a link scrolls to, clear of the section menu.
+// An untitled section shows no heading; its title stays its region's name.
+function Section({
+  title,
+  children,
+  bare = false,
+  untitled = false,
+  anchor,
+}: {
+  title: string;
+  children: ReactNode;
+  bare?: boolean;
+  untitled?: boolean;
+  anchor?: string;
+}) {
   const id = useId();
-  return (
-    <section aria-labelledby={id}>
-      <Card>
+  const name = untitled ? { "aria-label": title } : { "aria-labelledby": id };
+  const body = (
+    <>
+      {!untitled && (
         <CardHeader className="border-b">
           <CardTitle>
             <h2 id={id}>{title}</h2>
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">{children}</CardContent>
-      </Card>
+      )}
+      <CardContent className="flex flex-col gap-4">{children}</CardContent>
+    </>
+  );
+  if (bare)
+    return (
+      <section
+        {...name}
+        id={anchor}
+        className="flex scroll-mt-24 flex-col gap-(--card-spacing)"
+      >
+        {body}
+      </section>
+    );
+  return (
+    <section {...name} id={anchor} className="scroll-mt-24">
+      <Card>{body}</Card>
     </section>
+  );
+}
+
+// Bare sections in one card, a line between them.
+function Joined({ children }: { children: ReactNode }) {
+  return (
+    <Card className="[&>section+section]:border-t [&>section+section]:pt-(--card-spacing)">
+      {children}
+    </Card>
   );
 }
 
@@ -208,7 +285,7 @@ function WithReport({
     return (
       <Notice title="Böyle bir akşam yok">
         <a className="underline" href="#/history">
-          Geçmiş akşamlara git
+          Geçmiş kapanışlara git
         </a>
       </Notice>
     );
@@ -229,142 +306,407 @@ function WithReport({
 
 // --- the evening list -------------------------------------------------------------------
 
-export function EveningView({ id }: { id: string }) {
+export function EveningView({
+  id,
+  paging,
+  newest = false,
+}: {
+  id: string;
+  paging: URLSearchParams;
+  newest?: boolean;
+}) {
   return (
     <WithReport id={id}>
-      {(report) => <EveningReport id={id} report={report} />}
+      {(report) => (
+        <EveningReport
+          id={id}
+          report={report}
+          paging={paging}
+          base={newest ? "#/" : eveningHref(id)}
+        />
+      )}
     </WithReport>
   );
 }
 
-function EveningReport({ id, report }: { id: string; report: Report }) {
-  const { run } = report;
+function EveningReport({
+  id,
+  report,
+  paging,
+  base,
+}: {
+  id: string;
+  report: Report;
+  paging: URLSearchParams;
+  base: string;
+}) {
+  // a section menu link opens one section by its anchor (`?bolum=sonuc`, `?bolum=enstrumanlar`)
+  const section = paging.get("bolum");
+  useEffect(() => {
+    if (section) document.getElementById(section)?.scrollIntoView();
+  }, [section]);
   return (
     <>
-      <div>
-        <p className="text-sm text-muted-foreground">Akşam taraması</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">
-          Akşam listesi
-        </h1>
-      </div>
-      <Section title="Akşam bilgisi">
-        <Facts
-          items={[
-            ["Set", id],
-            ["İzlenecek seans", watchedSession(report.stage_6)],
-            ["Günlük kesim", run.snapshot_as_of],
-            ["Altıncı aşama kesimi", run.as_of],
-            ["Çalıştırma", run.calculation_run_id],
-            [
-              "Veri seti",
-              `${run.dataset.dataset_id} ${run.dataset.dataset_version}`,
-            ],
-            ["Kurulum", `${run.setup.setup_id} ${run.setup.setup_version}`],
-          ]}
-        />
-      </Section>
-      <Section title="Sonuç">
-        <p className="text-lg font-medium">
-          {label(outcomeLabels, report.outcome.kind)}
-        </p>
-        <ReportText text={report.outcome.headline} />
-        {report.outcome.notices.map((notice) => (
-          <ReportText key={notice} text={notice} />
-        ))}
-      </Section>
-      <MarketGate report={report} />
-      <Funnel report={report} />
-      <Candidates id={id} candidates={report.candidates} />
-      <Section title="Bütün enstrümanlar">
-        <ul className="flex flex-col gap-3">
-          {report.instruments.map((row) => (
-            <li
-              key={row.instrument_id}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <a
-                className="font-medium underline"
-                href={rowHref(id, row.instrument_id)}
-              >
-                {row.instrument_id}
-              </a>
-              {row.stages.map((cell) => (
-                <Badge
-                  key={cell.stage}
-                  variant={
-                    cell.context === undefined
-                      ? (statusVariants[cell.status] ?? "secondary")
-                      : "secondary"
-                  }
-                >
-                  {label(stageLabels, cell.stage)}:{" "}
-                  {label(statusLabels, cell.status)}
-                  {cell.context !== undefined && " (bağlam)"}
-                </Badge>
-              ))}
-            </li>
-          ))}
-        </ul>
-      </Section>
-      <Section title="Rapor notları">
-        {report.banner.map((line) => (
-          <ReportText key={line} text={line} />
-        ))}
-      </Section>
+      <Joined>
+        <MarketGate report={report} />
+        <Funnel report={report} />
+        <Candidates id={id} candidates={report.candidates} />
+      </Joined>
+      <Instruments
+        id={id}
+        rows={report.instruments}
+        paging={paging}
+        base={base}
+      />
     </>
   );
 }
 
-// A leg's edge is the condition its value must meet against the reference, not an observed
-// fact; whether the gate held is the market reason below it.
-function Leg({ name, leg }: { name: string; leg: MarketLeg | null }) {
+const pageSizes = [10, 20, 50, 100];
+
+function PageLink({
+  href,
+  label,
+  children,
+}: {
+  href: string | null;
+  label: string;
+  children: ReactNode;
+}) {
+  if (href === null)
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        disabled
+        aria-label={label}
+      >
+        {children}
+      </Button>
+    );
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className="font-medium">{name}</h3>
-      {leg === null ? (
-        <p>Kaydedilmedi</p>
-      ) : (
-        <Facts
-          items={[
-            [
-              "Değer",
-              leg.value === null
-                ? `Eksik: ${leg.missing.join(", ")}`
-                : `${leg.value.name} ${leg.value.value}`,
-            ],
-            ["Koşul", label(edgeLabels, leg.edge)],
-            [
-              "Referans",
-              leg.reference === null
-                ? "eksik"
-                : `${leg.reference.name} ${leg.reference.value}`,
-            ],
-          ]}
-        />
-      )}
-    </div>
+    <Button asChild variant="ghost" size="icon">
+      <a href={href} aria-label={label}>
+        {children}
+      </a>
+    </Button>
   );
 }
 
+// A number as the report's text with the zeros past its cents dropped ("130.00000000" reads
+// "130.00"; a non-zero digit always stays).
+function cents(text: string) {
+  return text.replace(/(\.\d\d\d*?)0+$/, "$1");
+}
+
+// The cutoff session's raw close the universe stage records, in cents; undefined where the
+// report lists it as missing.
+function rawClose(row: Instrument) {
+  const close = row.stages
+    .find((cell) => cell.stage === "universe")
+    ?.values.find((value) => value.name === "raw_close")?.value;
+  return close === undefined ? undefined : cents(close);
+}
+
+// The page and its size come from the address (`?sayfa=2&satir=50`), so the back button and a
+// reload keep them; a size off the list is twenty rows, a page past the end the last page.
+// The range is the page's first and last instrument, words of the report, never a count.
+// The search keeps the rows whose ticker holds it, in any case, and starts again at the first
+// page; it is the view's own, so the address and a reload drop it.
+// After the stock its price ("eksik" where missing), then a column per stage any row holds, in
+// the funnel's order and an unknown stage last; "—" where a row holds no cell for it (it
+// failed an earlier stage).
+function Instruments({
+  id,
+  rows,
+  paging,
+  base,
+}: {
+  id: string;
+  rows: Instrument[];
+  paging: URLSearchParams;
+  base: string;
+}) {
+  const held = new Set(
+    rows.flatMap((row) => row.stages.map((cell) => cell.stage)),
+  );
+  const columns = [
+    ...stageOrder.filter((stage) => held.has(stage)),
+    ...[...held].filter(
+      (stage) => !(stageOrder as readonly string[]).includes(stage),
+    ),
+  ];
+  const asked = Number(paging.get("satir"));
+  const size = pageSizes.includes(asked) ? asked : 20;
+  const [query, setQuery] = useState("");
+  const found = rows.filter((row) =>
+    row.instrument_id.toUpperCase().includes(query.trim().toUpperCase()),
+  );
+  const pages = Math.max(1, Math.ceil(found.length / size));
+  const page = Math.min(
+    Math.max(Number.parseInt(paging.get("sayfa") ?? "", 10) || 1, 1),
+    pages,
+  );
+  const href = (to: number, perPage = size) =>
+    `${base}?sayfa=${to}&satir=${perPage}`;
+  const shown = found.slice((page - 1) * size, page * size);
+  const first = shown[0];
+  const last = shown[shown.length - 1];
+  const sizeId = useId();
+  return (
+    <Section untitled title="Stocks" anchor="enstrumanlar">
+      {rows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <label htmlFor={sizeId}>Satır</label>
+            <Select
+              value={String(size)}
+              // the new page keeps the current first row on screen
+              onValueChange={(value) => {
+                const perPage = Number(value);
+                window.location.hash = href(
+                  Math.floor(((page - 1) * size) / perPage) + 1,
+                  perPage,
+                );
+              }}
+            >
+              {/* data-page-size: the screen check excuses the size it shows (web/tests/screen.ts) */}
+              <SelectTrigger
+                id={sizeId}
+                data-page-size
+                className="text-foreground"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {pageSizes.map((option) => (
+                  <SelectItem key={option} value={String(option)}>
+                    {option}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="relative min-w-40 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              aria-label="Stock"
+              placeholder="Stock"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                if (page !== 1) window.location.hash = href(1);
+              }}
+              // the Select trigger's border, height and focus ring
+              className="h-8 w-full rounded-lg border border-input bg-transparent pr-2.5 pl-8 text-sm transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+            />
+          </div>
+          {first !== undefined && last !== undefined && (
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground">
+                {first.instrument_id} – {last.instrument_id}
+              </span>
+              <nav aria-label="Sayfalar" className="flex gap-1">
+                <PageLink
+                  href={page > 1 ? href(page - 1) : null}
+                  label="Önceki sayfa"
+                >
+                  <ChevronLeft />
+                </PageLink>
+                <PageLink
+                  href={page < pages ? href(page + 1) : null}
+                  label="Sonraki sayfa"
+                >
+                  <ChevronRight />
+                </PageLink>
+              </nav>
+            </div>
+          )}
+        </div>
+      )}
+      {/* a phone scrolls the table sideways inside the card */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="border-b">
+            <tr>
+              {[
+                "Stock",
+                "Fiyat",
+                ...columns.map((stage) => label(stageLabels, stage)),
+              ].map((name) => (
+                <th
+                  key={name}
+                  className="h-10 px-2 text-left font-medium text-muted-foreground"
+                >
+                  {name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="[&_tr:last-child]:border-0">
+            {shown.map((row, index) => (
+              <tr
+                key={row.instrument_id}
+                // a click anywhere on the row opens its page; the stock's link stays for the
+                // keyboard, a screen reader and a new tab
+                onClick={() => {
+                  window.location.hash = rowHref(id, row.instrument_id);
+                }}
+                // the hover tints the row with the Aurora's indigo, not a grey over the glass
+                className="animate-row-in cursor-pointer border-b transition-colors hover:bg-indigo-500/3 motion-reduce:animate-none dark:hover:bg-indigo-400/5"
+                // the stagger stops at the tenth row, so a long list is not kept waiting
+                style={{ animationDelay: `${Math.min(index, 10) * 50}ms` }}
+              >
+                <td className="p-2 align-middle">
+                  <a
+                    className="font-medium"
+                    href={rowHref(id, row.instrument_id)}
+                  >
+                    {row.instrument_id}
+                  </a>
+                </td>
+                <td className="p-2 align-middle tabular-nums">
+                  {rawClose(row) ?? (
+                    <span className="text-muted-foreground">eksik</span>
+                  )}
+                </td>
+                {columns.map((stage) => {
+                  const cell = row.stages.find((held) => held.stage === stage);
+                  return (
+                    <td key={stage} className="p-2 align-middle">
+                      {cell === undefined ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <Badge
+                          variant="secondary"
+                          className={statusColour(cell)}
+                        >
+                          {statusText(cell)}
+                        </Badge>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+            {rows.length > 0 && found.length === 0 && (
+              <tr>
+                <td
+                  colSpan={columns.length + 2}
+                  className="p-2 text-muted-foreground"
+                >
+                  Aramayla eşleşen stock yok
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </Section>
+  );
+}
+
+// A number in cents over its value name, or "eksik" over the names the report lists missing.
+function LegValue({
+  cell,
+  missing,
+}: {
+  cell: ValueCell | null;
+  missing: string[];
+}) {
+  return (
+    <td className="p-2 align-top">
+      <div className="font-medium tabular-nums wrap-anywhere">
+        {cell === null ? (
+          <span className="text-muted-foreground">eksik</span>
+        ) : (
+          cents(cell.value)
+        )}
+      </div>
+      <div className="text-xs text-muted-foreground wrap-anywhere">
+        {cell === null ? missing.join(", ") : cell.name}
+      </div>
+    </td>
+  );
+}
+
+// A leg's edge is the condition its value must meet against the reference, not an observed
+// fact; whether the gate held is the market reason above the table.
+function Leg({ name, leg }: { name: string; leg: MarketLeg | null }) {
+  return (
+    <tr className="border-b">
+      <th scope="row" className="p-2 text-left align-top font-medium">
+        {name}
+      </th>
+      {leg === null ? (
+        <td colSpan={3} className="p-2 align-top">
+          Kaydedilmedi
+        </td>
+      ) : (
+        <>
+          <LegValue cell={leg.value} missing={leg.missing} />
+          <td className="p-2 align-top">{label(edgeLabels, leg.edge)}</td>
+          <LegValue cell={leg.reference} missing={[]} />
+        </>
+      )}
+    </tr>
+  );
+}
+
+// The market reasons that close the gate, whose verdict reads in Kaldı's red (2026-10-17,
+// owner); an unknown leg's reason and an open gate keep the plain text.
+const closingReasons = new Set([
+  "market_index_not_above_ema",
+  "market_volatility_not_below_max",
+]);
+
+// The verdict first, as the report's market reason in Turkish without the report's sentence
+// (2026-10-17, owner), then the two legs in one table.
 function MarketGate({ report }: { report: Report }) {
   const market = report.market;
   if (market === undefined || market === null) {
     return (
-      <Section title="Piyasa kapısı">
+      <Section untitled bare title="Piyasa kapısı" anchor="sonuc">
         <p>Bu raporda piyasa kapısı yok.</p>
       </Section>
     );
   }
   return (
-    <Section title="Piyasa kapısı">
-      <Leg name="Endeks" leg={market.index} />
-      <Leg name="Oynaklık" leg={market.volatility} />
+    <Section untitled bare title="Piyasa kapısı" anchor="sonuc">
       {market.reason_code === null ? (
-        <p>Piyasa nedeni kaydedilmedi</p>
+        <p className="text-lg font-medium">Piyasa nedeni kaydedilmedi</p>
       ) : (
-        <Reason code={market.reason_code} text={market.reason_text} />
+        <p
+          className={cn(
+            "text-lg font-medium",
+            closingReasons.has(market.reason_code) && "text-destructive",
+          )}
+        >
+          {label(reasonLabels, market.reason_code)}
+        </p>
       )}
       {market.statement !== null && <ReportText text={market.statement} />}
+      <table className="w-full text-sm">
+        <thead className="border-b">
+          <tr>
+            <th aria-label="Gösterge" />
+            {["Değer", "Koşul", "Referans"].map((name) => (
+              <th
+                key={name}
+                className="h-10 px-2 text-left font-medium text-muted-foreground"
+              >
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="[&_tr:last-child]:border-0">
+          <Leg name="Endeks" leg={market.index} />
+          <Leg name="Oynaklık" leg={market.volatility} />
+        </tbody>
+      </table>
     </Section>
   );
 }
@@ -379,7 +721,7 @@ function Funnel({ report }: { report: Report }) {
     ),
   ];
   return (
-    <Section title="Aşamalar">
+    <Section untitled bare title="Aşamalar">
       <ol className="flex flex-col gap-2">
         {stages.map((stage) => {
           const count = report.stage_counts[stage];
@@ -407,9 +749,10 @@ function Funnel({ report }: { report: Report }) {
 }
 
 // The sankey's flows (#54, the owner's round of 2026-10-17): a step's `passed` into the next
-// step (the last step's into "Geçti"), its `failed` and `unknown` into its own "Kaldı" and
-// "Bilinmiyor" nodes. Every flow and every label's number is a served count, a zero flow and
-// a node no flow touches are left out, and the chart sums nothing it shows.
+// step (the last step's into "Geçti"), its `failed` and `unknown` into its own "Elenen" and
+// "Bilinmiyor" nodes ("Elenen" in the chart only, the table keeping "Kaldı"). Every flow and
+// every label's number is a served count, a zero flow and a node no flow touches are left
+// out, and the chart sums nothing it shows.
 function funnelSankey(funnel: GateFunnel) {
   const config: ChartConfig = {};
   const nodes: SankeyNode[] = [];
@@ -439,7 +782,7 @@ function funnelSankey(funnel: GateFunnel) {
           ],
       [
         `${step.step}-fail`,
-        `${label(statusLabels, "fail")} ${step.failed}`,
+        `Elenen ${step.failed}`,
         step.failed,
         "var(--destructive)",
       ],
@@ -463,9 +806,9 @@ function funnelSankey(funnel: GateFunnel) {
   return { data: { nodes, links }, config };
 }
 
-// A report-v4's gate funnel as EvilCharts' ECharts sankey, drawn in SVG and hidden from
-// screen readers: the list under it holds every step's served counts, zeros included, and the
-// context stages are named, never drawn as steps.
+// A report-v4's gate funnel as EvilCharts' ECharts sankey, drawn in SVG inside a figure whose
+// name holds every step's served counts, zeros included, and names the context stages, never
+// drawn as steps; under it, large and red, "Geçen Hisse Olmadı" when no stock passed.
 // Outside labels need the room the sankey keeps beside its outer columns (120 px a side), so
 // below Tailwind's `sm` it is drawn without them.
 const WIDE = "(min-width: 40rem)";
@@ -484,41 +827,39 @@ function useWide() {
 function FunnelChart({ funnel }: { funnel: GateFunnel }) {
   const { data, config } = funnelSankey(funnel);
   const wide = useWide();
+  // the step counts and the context stages are no text on screen (2026-10-17, owner), so the
+  // chart is a figure named with them for a screen reader
+  const name = [
+    ...funnel.steps.map(
+      (step) =>
+        `${label(stepLabels, step.step)}: Ulaştı ${step.reached}, Elenen ${step.failed}, Bilinmiyor ${step.unknown}`,
+    ),
+    `Bağlam (eleme yapmaz): ${funnel.context.map((stage) => label(stageLabels, stage)).join(", ")}`,
+  ].join("; ");
   return (
-    <Section title="Aşamalar">
-      <div aria-hidden="true">
-        <EChartsSankeyChart
-          className="h-72 w-full"
-          data={data}
-          config={config}
-          renderer="svg"
-          align="left"
-        >
-          <EChartsSankeyChart.Node isClickable>
-            {wide && <EChartsSankeyChart.NodeLabel position="outside" />}
-          </EChartsSankeyChart.Node>
-          <EChartsSankeyChart.Link variant="source" />
-        </EChartsSankeyChart>
-      </div>
-      <ol className="flex flex-col gap-1">
-        {funnel.steps.map((step) => (
-          <li key={step.step} className="flex flex-wrap gap-x-2 tabular-nums">
-            <span className="font-medium">{label(stepLabels, step.step)}</span>
-            <span>
-              Ulaştı {step.reached} · Kaldı {step.failed} · Bilinmiyor{" "}
-              {step.unknown}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground">Bağlam (eleme yapmaz)</span>
-        {funnel.context.map((stage) => (
-          <Badge key={stage} variant="secondary">
-            {label(stageLabels, stage)}
-          </Badge>
-        ))}
-      </div>
+    <Section untitled bare title="Aşamalar">
+      <figure aria-label={name}>
+        <div aria-hidden="true">
+          <EChartsSankeyChart
+            className="h-72 w-full"
+            data={data}
+            config={config}
+            renderer="svg"
+            align="left"
+          >
+            <EChartsSankeyChart.Node isClickable>
+              {wide && <EChartsSankeyChart.NodeLabel position="outside" />}
+            </EChartsSankeyChart.Node>
+            <EChartsSankeyChart.Link variant="source" />
+          </EChartsSankeyChart>
+        </div>
+      </figure>
+      {/* the last step's served `passed`, the chart's "Geçti" node */}
+      {funnel.steps.at(-1)?.passed === 0 && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 py-4 text-center text-2xl font-semibold text-destructive">
+          Geçen Hisse Olmadı
+        </p>
+      )}
     </Section>
   );
 }
@@ -530,34 +871,32 @@ function Candidates({
   id: string;
   candidates: Candidate[];
 }) {
+  // no candidate, no section: the funnel above shows where every instrument stopped
+  if (candidates.length === 0) return null;
   return (
-    <Section title="Adaylar">
-      {candidates.length === 0 ? (
-        <p>Bu akşam izleme listesinde aday yok.</p>
-      ) : (
-        <ol className="flex flex-col gap-4">
-          {candidates.map((row) => (
-            <li key={row.instrument_id} className="flex flex-col gap-2">
-              <a
-                className="text-lg font-semibold underline"
-                href={rowHref(id, row.instrument_id)}
-              >
-                {row.instrument_id}
-              </a>
-              <Facts
-                items={[
-                  ["Sıra", row.rank],
-                  ["Sektör", row.sector],
-                  ["Pivot", row.setup.pivot],
-                  ["Geçersizlik sınırı", row.setup.invalidation_boundary],
-                  ["ε", row.setup.epsilon],
-                  ["Süre sonu", row.setup.expires_at],
-                ]}
-              />
-            </li>
-          ))}
-        </ol>
-      )}
+    <Section untitled bare title="Adaylar">
+      <ol className="flex flex-col gap-4">
+        {candidates.map((row) => (
+          <li key={row.instrument_id} className="flex flex-col gap-2">
+            <a
+              className="text-lg font-semibold underline"
+              href={rowHref(id, row.instrument_id)}
+            >
+              {row.instrument_id}
+            </a>
+            <Facts
+              items={[
+                ["Sıra", row.rank],
+                ["Sektör", row.sector],
+                ["Pivot", row.setup.pivot],
+                ["Geçersizlik sınırı", row.setup.invalidation_boundary],
+                ["ε", row.setup.epsilon],
+                ["Süre sonu", row.setup.expires_at],
+              ]}
+            />
+          </li>
+        ))}
+      </ol>
     </Section>
   );
 }
@@ -716,8 +1055,8 @@ function Stage({ cell }: { cell: StageCell }) {
     <article className="flex flex-col gap-2 border-t pt-4 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-medium">{label(stageLabels, cell.stage)}</h3>
-        <Badge variant={statusVariants[cell.status] ?? "secondary"}>
-          {label(statusLabels, cell.status)}
+        <Badge variant="secondary" className={statusColour(cell)}>
+          {statusText(cell)}
         </Badge>
         {cell.context !== undefined && (
           <Badge variant="secondary">Bağlam</Badge>
@@ -912,7 +1251,7 @@ export function HistoryView({
       {(evenings) => (
         <>
           <h1 className="text-3xl font-semibold tracking-tight">
-            Geçmiş akşamlar
+            Geçmiş kapanışlar
           </h1>
           {evenings.length === 0 ? (
             <p>Henüz akşam seti yok.</p>

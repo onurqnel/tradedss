@@ -96,10 +96,8 @@ Verification responsibilities live in separate places:
 - [`web/playwright.config.ts`](../../web/playwright.config.ts) defines the real
   FastAPI/proxy and desktop/mobile environment for `make web-test`;
   [`web/tests/evenings.spec.ts`](../../web/tests/evenings.spec.ts) runs the
-  evening views on the synthetic sets (#52) and
-  [`web/tests/health.spec.ts`](../../web/tests/health.spec.ts) the connection
-  badge's states (#8) on both. A browser pass is never evidence of numeric
-  correctness.
+  evening views on the synthetic sets (#52) on both. A browser pass is never
+  evidence of numeric correctness.
 
 These checks do not prove return, indicator, candidate ranking, or replay
 correctness. The independent reference values stay in this directory.
