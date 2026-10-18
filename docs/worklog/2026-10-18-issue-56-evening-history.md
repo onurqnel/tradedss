@@ -77,6 +77,15 @@
   - Outside the diff (the file is ignored): the owner's routine note. Its `swing demo … --output
     artifacts/owner-evening/$V` line became `make UV=.tools/bootstrap/bin/uv evening`, whose
     `make -n` names `20261016T193226.599709Z`.
+- **Close-out** (on the owner's "commit push and close related issue").
+  - The owner's other session committed #56 with its review as 082d4f1, landing on #55
+    (`f1a6b5b`) after merging the main checkout's work over it
+    ([its entry](2026-10-18-main-merged-over-55.md): `make check` 0 and 1267 passed, 114 skipped
+    on the merged tree). It pushed f1a6b5b..097534f; CI 39145265514 success on 2195987, the
+    first pushed commit carrying #56, and 39145298762 success on 097534f.
+  - #55's close-out landed first (805d598, 93e2635). This close-out moves M5-06 to the closed
+    list after M5-05 and names M4-03 the next open row.
+  - #56 was closed with a comment, before acceptance criterion 3, on the owner's ask.
 
 ## Verification (with exit codes)
 
@@ -98,8 +107,8 @@
 
 ## Not done
 
-- **The owner's run (criterion 3)** is the owner's to make and record: the fetch on a trading
-  evening, then `make evening`. History should then list the new evening above
+- **The owner's run (criterion 3)** is the owner's to make and record, after the close: the
+  fetch on a trading evening, then `make evening`. History should then list the new evening above
   `20261016T193226.599709Z`, and a second page load should be instant.
 - **`ponytail:` marker** at `src/swing/api/routes.py`, on the cache. The first listing after a
   start still reads every set, and past ~250 sets it outlasts the client's 10 s once. A replaced
@@ -121,6 +130,6 @@
   ask.
 - **A note on #51** that its runner writes `<state>/artifacts/owner-evening/<V>` waits for the
   owner's ask, as it did at the filing.
-- **Commit, push and the issue's checkboxes** wait for the owner's ask.
+- **The issue's checkboxes** stay unticked, as #52's, #54's and #55's did.
 - **`make web-build`, `make web-test` and `make compose-check`** were not run: no web or Compose
   file changed.

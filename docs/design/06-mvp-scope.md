@@ -58,7 +58,6 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M5-06 | [#56](https://github.com/onurqnel/swing-trade/issues/56) every evening scan kept in History | open | – |
 | M4-03 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on a rented server | open | – |
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
@@ -86,8 +85,9 @@ unfiled the same day, so it is never used; the owner then filed M5-06 (every
 evening scan kept in History) and placed it next, before M5-05. M5-05 was
 nevertheless worked in its own worktree beside M5-06, which the owner's other
 session worked in the main checkout, and on the owner's choice of 2026-10-18
-closed first, from the commit M5-06 was to land on; M5-06 lands on top of it
-and stays the next open row, the unattended evening scan (M4-03) after it;
+closed first, from the commit M5-06 was to land on; M5-06 landed on top of it
+and closed the same day, so the unattended evening scan (M4-03) is the next
+open row;
 M5-05's review filed M5-07 (the market card on an evening with no universe
 member) the same day and placed it last, for the owner to move.
 Closed rows
@@ -97,8 +97,8 @@ M2-03 #18, M2-04 #17, M2-05 #19, M2-06 #20, M2-07 #22, M2-08 #23, M2-09 #24,
 M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
 M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
 M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43, M5-01 #45, M4-02 #46,
-M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55
-([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
+M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55,
+M5-06 #56 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
 

@@ -59,4 +59,6 @@
   `Signature` as a `NamedTuple`, the #51 note, the issue's checkboxes after commit, push and CI,
   and acceptance criterion 3, the owner's run; `list_evenings` keeps only test callers, as the
   issue asks.
-- **Commit and push** wait for the owner's ask.
+- **The `make check` row above** stays as run: the merged tree's gate passed it (`make check` 0,
+  [the merge entry](2026-10-18-main-merged-over-55.md)), and the commit, push, CI run and close
+  are in [the #56 entry](2026-10-18-issue-56-evening-history.md)'s close-out.
