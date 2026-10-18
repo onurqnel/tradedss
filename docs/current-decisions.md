@@ -308,6 +308,12 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   unknown; the run's market verdict decides every leader, and an UNKNOWN stops an instrument apart
   from a FAIL; stages 1, 3 and 4 are named as context. The snapshot carries it outside the
   canonical document: `result.json`, both golden masters and the pinned bytes stay.
+- **Market legs** (2026-10-18, #55: the owner wants the VIX leg's verdict even on an evening the
+  index closes the gate; their D1 and open point 3). `market_legs` gives each leg of the market
+  gate its own PASS, FAIL or UNKNOWN by the gate's strict comparisons on the eight-decimal values,
+  a missing value making its leg UNKNOWN, and `market_verdict`'s pair reads them, unchanged. The
+  snapshot carries both legs outside the canonical document, as the gate funnel: `result.json`,
+  `run-record-v3`, both golden masters and the pinned bytes stay.
 
 ## Stage 6, sessions and calendar
 
@@ -387,7 +393,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   the dirty state with git, the only spawned process, and never makes up a revision.
 - **Artifacts** ([#5][d5], [#13][c13], [#7][c7]; 2026-10-16, #49: a set missing a member still
   verified). Code contracts: `run-record-v3`, `canonical-output-v1`/`-v2`, `replay-v1`,
-  `report-v2`/`-v3` ([`development.md`](development.md) "Artifact contract"). An output directory
+  `report-v2`/`-v5` (2026-10-18, #55: report-v5 for v2 runs, below; [`development.md`](development.md)
+  "Artifact contract"). An output directory
   holds one set of one kind; `verify` reads only canonical bytes that hash to the record, and the
   commands write a set only through `commit_demo_set` and `commit_replay_set`, which refuse an
   incomplete set and a result that does not hash to its record. The demo's ≤ 10 s target is
@@ -404,10 +411,13 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   "Replay observation of run R — not a live entry signal" and shows no source notes; elsewhere they
   are a separate zero-weight section, shown only with the display right and when ready at `as_of`.
   One fixed sentence per reason code, never "money flow" or an institution's name. Versions:
-  `report-v2` ([#7][c7]); for v2 runs `report-v4`, `report-v3` ([#41][rv]) plus `funnel`, the gate
-  funnel the snapshot carries (null when it carries none), in the JSON only; older sets keep
-  report-v3 (2026-10-17, #54: the owner's F4 and F5, the report version following the output
-  version).
+  `report-v2` ([#7][c7]); for v2 runs `report-v5`: `report-v3` ([#41][rv]) plus `funnel`, the gate
+  funnel the snapshot carries (null when it carries none), in the JSON only (2026-10-17, #54: the
+  owner's F4 and F5, the report version following the output version; that was report-v4), and
+  each market leg's `status`, the engine's verdict the snapshot carries (null when it carries
+  none), in the JSON and as a status column of the page's legs table (2026-10-18, #55: the owner's
+  D1 and open points 2 and 3, both legs served; report-v5 alone, the daily-performance draft
+  cancelled); older sets keep report-v4 or report-v3.
 
 ## HTTP API
 
@@ -460,15 +470,25 @@ counts (2026-10-17, owner: the outcome card dropped, the remaining candidates in
 evening view shows a heading, each keeping its name as its `aria-label` (2026-10-17, owner: the
 headings are unnecessary), and the setup stage reads "Kurulum" (2026-10-17, owner: "Kurulum &
 Piyasa" renamed, the market gate shown apart from it in the Piyasa kapısı section). That section
-reads its verdict first, the market reason's Turkish label large, then
+reads its verdict first, then
 one table of the two legs under a single Değer, Koşul, Referans header: each number in cents over
-its value name, wrapping on a phone, the condition as a strict sign and its words ("> üstünde olmalı"), and no verdict
-per leg, which the report does not serve (2026-10-17, owner: the repeated Değer/Koşul/Referans
-blocks with the verdict last were confusing). The label is in the table's Kaldı red when the
-reason closes the gate (`market_index_not_above_ema`, `market_volatility_not_below_max`), and the
-report's sentence for the reason is not shown (2026-10-17, owner: the English line replaced; a
-green or red "VIX koşulu tutuyor / tutmuyor" waits for the report to serve each leg's verdict,
-drafted as an issue, since the page compares no value with its threshold). The cards and the
+its value name, wrapping on a phone, the condition as a strict sign and its words ("> üstünde olmalı")
+(2026-10-17, owner: the repeated Değer/Koşul/Referans
+blocks with the verdict last were confusing). In a report-v5 the verdict is each leg's served
+verdict as a large fixed sentence in the shape of the reason labels, the index first: "Piyasa
+endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor." and "Oynaklık endeksi (VIX),
+kurulumun üst sınırının altında kapanıyor." in the table's Geçti green, their "kapanmıyor" forms
+in its Kaldı red, "Piyasa endeksinin kapanışı ya da ortalaması bilinmiyor." and "Oynaklık
+endeksinin (VIX) kapanışı bilinmiyor." in the muted grey; the page compares no value with its
+threshold (2026-10-18, #55: the owner's D1 and D2 and open points 1 and 2 gave a short "VIX koşulu
+tutuyor." under the reason label; on the review the owner chose the long shape in place of the
+label, and the index sentence too, since an evening with no leader has no stage-5 row carrying
+the market reason, so the label alone read as not recorded over a green VIX sentence). Without a
+served leg, a report-v4 or older or an evening with no stage-5 row, the verdict is the market
+reason's Turkish label large, in the table's Kaldı red when the reason closes the gate
+(`market_index_not_above_ema`, `market_volatility_not_below_max`), the report's statement under
+it and the report's sentence for the reason not shown (2026-10-17, owner: the English line
+replaced). The cards and the
 section menu are liquid glass, one `glass` utility in `web/src/styles.css`: a thin tint of the
 card colour that blurs the Aurora behind it, a light ring and a bright top edge (2026-10-17,
 owner: the boxes more transparent). A whitish border beam circles the section menu's pill
@@ -482,7 +502,7 @@ table (`?bolum=`), even from a view already shown; folded, the round button only
 the cards' scale, its links in `text-base` from the `sm` width up, a phone keeping `text-sm` so the pill
 fits 375 px (2026-10-17, owner: the navbar and its text larger).
 The report's banner lines (Rapor notları) are not shown (2026-10-17, owner).
-A report-v4's "Aşamalar" is EvilCharts' ECharts sankey, added from
+A report-v4's "Aşamalar", and since #55 a report-v5's, is EvilCharts' ECharts sankey, added from
 `https://evilcharts.com/r/echarts-sankey-chart.json` (Legion Dev, MIT) with its two registry
 dependencies under `web/src/components/evilcharts/`, `echarts` 6.1.0 and `motion` 14.1.0 pinned:
 a step's `passed` flows into the next step (the last into "Geçti"), its `failed` and `unknown`

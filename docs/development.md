@@ -242,7 +242,7 @@ uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json \
 ```
 
 Its setup names the `gates` key, so the run is `canonical-output-v2` and its report
-`report-v4`, and its fixture block names both market ids; replay and verify it as above,
+`report-v5`, and its fixture block names both market ids; replay and verify it as above,
 with its own directories.
 
 `swing replay` needs no database and no `.env`: its evidence is `run.json`, the
@@ -296,7 +296,7 @@ These are the files the acceptance tests read (`test_cli_demo.py`,
 | `run.json` | demo | `run-record-v3`: `record_version`, `manifest` (the hashed run manifest with its `manifest_hash`, naming `calendar_version` and `tzdata_version`), `execution` (`calculation_run_id`, `started_at`, `finished_at`), `configuration` (with `calendar_hash`, the sha256 of the calendar file the run archived, `reclaim.completion_wait_seconds`, the 60 s completion wait, and `market_instruments` only when the run names a market id, #39), `dataset_manifest`, `result_hash`; every hash is recomputed on load ([current decisions](current-decisions.md#replay-and-verify)); a `run-record-v1` or `run-record-v2` file is refused by name |
 | `result.json` | both | `canonical-output-v1` (`canonical-output-v2` under a setup's `gates` key, #36; the run manifest names the same version, #39) in canonical JSON bytes whose sha256 is the recorded result hash ([current decisions](current-decisions.md#replay-and-verify)); absent from a replay set without a result |
 | `replay.json` | replay | `replay-v1`: `replay_version`; `status` (`reproduced`, `diverged`, `unverified`, `non_reproducible`, `incompatible`); `problems` (texts); `recorded` (`calculation_run_id`, `run_manifest_hash`, `result_hash`); `replay` (`calculation_run_id`, `started_at`, `finished_at`, `code_revision`, `code_revision_dirty`, `dependency_lock_hash`); `result_hash` (null without a result); `resolved_inputs` (int); `code_revision_matches` and `dependency_lock_matches` (bool or null); a result (a `result_hash` and a `result.json`) exactly when `status` is `reproduced`, `diverged` or `unverified`, a `reproduced` `result_hash` equals `recorded.result_hash`, a `diverged` one differs from a non-null `recorded.result_hash`, and an `unverified` replay has a null `recorded.result_hash` |
-| `report.json` | both | `report-v2` (`run` names `calendar_hash`, `calendar_version` and `tzdata_version`; [current decisions](current-decisions.md#reporting-and-artifacts)): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash`. A run recorded as `canonical-output-v2` writes `report-v4` instead ([current decisions](current-decisions.md#reporting-and-artifacts); its sets written before #54 hold `report-v3`, the same without `funnel`), the same document plus keys: `funnel` (`steps`, each `step`, `reached`, `passed`, `failed` and `unknown`, and `context`, the stages no step reads; null when a replay produced no result), `market` (`statement`; `index` and `volatility`, each `value`, `edge`, `reference` and `missing`; `reason_code` and `reason_text`; null when a replay produced no result) and `missing` in each candidate's `ranking` (empty, or the names of a null `sector_relative_strength` or `base_width`), and only where they apply `context` (the context label) on the stage cells of stages 1, 3 and 4, on their `stage_counts` entries and on every sector row, `label` on stage 5's `pivot_distance` and on each v1 reference threshold, a candidate's `context` block (`label`; `values`, each `name`, `value`, `unit` and `missing`, the sector proxy's share with a `label`) and an event's `reference_levels` (`session_low_to_signal`, `previous_session_low`, `session_vwap_to_signal`, `missing`, `label`, `vwap_label`) |
+| `report.json` | both | `report-v2` (`run` names `calendar_hash`, `calendar_version` and `tzdata_version`; [current decisions](current-decisions.md#reporting-and-artifacts)): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash`. A run recorded as `canonical-output-v2` writes `report-v5` instead ([current decisions](current-decisions.md#reporting-and-artifacts); its sets written before #55 hold `report-v4`, the same without each leg's `status`, and those written before #54 `report-v3`, also without `funnel`), the same document plus keys: `funnel` (`steps`, each `step`, `reached`, `passed`, `failed` and `unknown`, and `context`, the stages no step reads; null when a replay produced no result), `market` (`statement`; `index` and `volatility`, each `value`, `edge`, `reference`, `missing` and `status`, the engine's verdict of the leg, `pass`, `fail` or `unknown`, null when the snapshot carries none; `reason_code` and `reason_text`; null when a replay produced no result) and `missing` in each candidate's `ranking` (empty, or the names of a null `sector_relative_strength` or `base_width`), and only where they apply `context` (the context label) on the stage cells of stages 1, 3 and 4, on their `stage_counts` entries and on every sector row, `label` on stage 5's `pivot_distance` and on each v1 reference threshold, a candidate's `context` block (`label`; `values`, each `name`, `value`, `unit` and `missing`, the sector proxy's share with a `label`) and an event's `reference_levels` (`session_low_to_signal`, `previous_session_low`, `session_vwap_to_signal`, `missing`, `label`, `vwap_label`) |
 | `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |
 | `setup.json` | both | demo: the exact bytes of the setup file the run froze; replay: the exact bytes of the setup file the replay evaluated under, by default the demo set's own `setup.json` beside `run.json` (the bytes the run froze), else the `--setup` file |
 
@@ -366,7 +366,10 @@ works:
   no heading (each keeps its name, such as "Piyasa kapısı" or "Stocks", as its
   `aria-label`) and no evening information (the row's Kaynaklar keeps the
   cutoffs and the run, data and setup references), in this order: the market
-  gate's two legs (each value, the condition it must meet and its reference),
+  gate's verdict, each leg's own verdict as a large sentence, the index
+  first (green when it holds, red when not, grey when unknown; a report-v4
+  or older shows the gate's reason label instead), and its two legs (each
+  value, the condition it must meet and its reference),
   the stage funnel and the candidates (shown only when there are any; with
   none, "Geçen Hisse Olmadı" large and red under the sankey) in one card, then the "Stocks" table of every instrument, a "Stock" column and one per
   stage named alone (Geçti green, Kaldı red, Bilinmiyor and every context stage grey, a context stage reading
@@ -427,14 +430,15 @@ script refuses a directory holding anything else, so it never writes beside the
 owner's sets. Each scenario runs on the `desktop` and the `mobile` (375×812)
 project.
 
-[`web/tests/evenings.spec.ts`](../web/tests/evenings.spec.ts) holds fifteen
+[`web/tests/evenings.spec.ts`](../web/tests/evenings.spec.ts) holds twenty
 scenarios, ten on the README's hand values: the newest evening's list, with no
-title, badge or heading above it, and its gate funnel, the sankey's node labels
+title, badge or heading above it, the two green leg sentences as the market
+gate's verdict (#55), and its gate funnel, the sankey's node labels
 on the desktop project, none on the mobile one (#54); LR-1's detail with its
 event and reference levels, and the way back; LR-3's expiry, LR-X's universe
 failure and an unknown row; the past evenings in order, with the market-closed
-evening opened from them, its closed gate in the funnel and the sankey ending in
-"Elenen 2" with no Kurulum node, no candidate section and the red "Geçen Hisse Olmadı"; the data shortage, its unknown gate in the
+evening opened from them, its red index sentence and green VIX sentence as the verdict, its closed gate in the funnel and the sankey ending in
+"Elenen 2" with no Kurulum node, no candidate section and the red "Geçen Hisse Olmadı"; the data shortage, the green index sentence and the grey unknown VIX sentence, its unknown gate in the
 funnel; the refused set and an unknown evening; an empty listing; a listing
 held, then failing, then retried; a report held, then not a report, then
 retried; a stored event and a null watched session written into the served
@@ -448,7 +452,17 @@ off the list. The thirteenth: the menu's Results and Stocks open the newest
 evening's results card at its market gate and instrument table, from a bare address, from another
 view and again from the top. The fourteenth: a price drops only the zeros past
 its cents, never a digit. The fifteenth routes the newest set's report into its
-report-v3 form, which keeps the stage list (#54).
+report-v3 form, which keeps the stage list (#54). The sixteenth keeps, from a
+Stock search, the rows whose ticker holds the text, from the first page; the
+seventeenth opens a stock's detail from a click anywhere on its row. The
+eighteenth serves the newest set's VIX leg as "fail" beside its own 15.50 under
+17 and reads the VIX leg's "kapanmıyor" sentence in Kaldı's red, so the page
+shows the served verdict and compares nothing; the nineteenth routes the
+report into its report-v4 form, which shows the reason label and no leg
+sentence (#55). The twentieth serves the market-closed set with its market
+reason hidden, as an evening with no leader is served, and reads the same red
+index sentence beside the green VIX sentence, with no "not recorded" label
+(#55's review).
 
 [`web/tests/rules.spec.ts`](../web/tests/rules.spec.ts) holds two scenarios on
 the evening pipeline (`web/src/rules.tsx`): it opens the evening views right
