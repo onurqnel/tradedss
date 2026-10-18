@@ -60,6 +60,14 @@
 - **Peer session.** swing-trade-2e worked a landing page in `web/` of this same checkout
   meanwhile. Browser runs were taken in turns. The final web checks ran in a scratch worktree of
   HEAD plus this diff only.
+- **Landed** on the owner's "eger 59 commit push ve close icin uygunsa proceed" (if #59 is fit
+  for commit, push and close, proceed) of 2026-10-18: three commits (tests red alone, code,
+  records) pushed to `main` as a fast-forward of `0ea53d6`, CI green, #59 commented and closed.
+  - The four docs files both sessions edited were split by hunk through the index, and
+    swing-trade-2e's lines stayed in the working tree.
+  - The first records commit lacked those four files: the split's check failed on the peer's
+    newer edit, and the command chain did not stop the commit. It was amended before the push,
+    from a rebuild equal byte for byte to the first split.
 
 ## Verification (with exit codes)
 
@@ -80,12 +88,17 @@
 | `.tools/bootstrap/bin/uv lock --check --offline` | 0 | Resolved 34 packages |
 | `git diff --check`; each new file `git diff --no-index --check /dev/null <file>` | 0; 1, no output | clean (exit 1 is the difference itself) |
 | AC3: `git grep --untracked -nE '\b(PK\|AK)[A-Z0-9]{16,}\b'` | 1 | no match |
+| `git commit` three times: the tests, the code, the records, amended once (see Landed) | 0; 0; 0 | `4ccfb62`; `432a1a2`; `81de70f` |
+| a fresh worktree of `81de70f`: `make … check`; `make … LOAD_ENV=: test`; `uv lock --check --offline` | 0; 0; 0 | 180 files formatted, mypy 101 sources; 1300 passed, 115 skipped; Resolved 34 packages |
+| `git diff --check 0ea53d6 81de70f` | 0 | no output |
+| `git push origin main` | 0 | `0ea53d6..81de70f`, a fast-forward |
+| `gh run watch 39163282234 --exit-status`; `gh run view --json status,conclusion,headSha` | 0; 0 | `completed`, `success`, `81de70f…`: `All checks passed!`, `180 files already formatted`, mypy no issues in 101 source files, `1300 passed, 115 skipped` |
+| `gh issue comment 59 --body-file <draft>`; `gh issue close 59 --reason completed`; `gh issue view 59 --json state,stateReason,closedAt` | 0; 0; 0 | issuecomment-6254763208, the posted body equal to the draft bar the API read's trailing newline; `CLOSED`, `COMPLETED`, 2026-10-18T20:28:23Z |
 
 ## Not done
 
-- **Commit, push, the issue's close and 06's M7-01 row.** These are the owner's ask and the
-  close-out. The docs files also hold swing-trade-2e's landing-page records (the Web app
-  sections, the design README's Web app row), so a commit takes this change's hunks only.
+- **swing-trade-2e's landing page** stays uncommitted in the main checkout: its `web/` files, its
+  entries and its lines of the four shared docs files, for its own commit on top of this one.
 - **#51's part.**
   - The runner and the job user's sign-in.
   - The buckets and the policy SQL applied in Supabase.
