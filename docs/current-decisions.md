@@ -469,7 +469,7 @@ look of a 21st.dev animated navigation, rebuilt rather than copied, so no regist
 new package enter; the header removed the same day, the pipeline placed first later that day). The evening's instruments are a table whose rows slide in, rebuilt the same
 way (2026-10-17, owner: the look of 21st.dev's animated table rows, without its framer-motion,
 its delete button or its computed total), with a column per stage named alone, the section "Stocks" and its first column
-"Stock" (owner, the same day: English names, no "(bağlam)" in a header), then "Fiyat", the universe stage's `raw_close` text as served with the zeros past its cents dropped and never a non-zero digit ("130.00000000" reads "130.00", "130.12340000" "130.1234"; the screen check counts that form as served), or "eksik" where the report lists it missing (2026-10-17, owner: the price of 21st.dev's financial markets table; its daily performance and a daily-close sparkline are not shown, since the report serves neither and the owner cancelled their issue draft unfiled on 2026-10-17), Geçti green and Kaldı red on a deciding stage, a context stage grey and reading Olumlu with a faint green edge or Olumsuz with a faint red one, in the table and on the row's page, since it decides nothing (owner, the same day), scrolling sideways on a phone (2026-10-17,
+"Stock" (owner, the same day: English names, no "(bağlam)" in a header), then "Fiyat", the universe stage's `raw_close` text as served with the zeros past its cents dropped and never a non-zero digit ("130.00000000" reads "130.00", "130.12340000" "130.1234"; the screen check counts that form as served), or "eksik" where the report lists it missing (2026-10-17, owner: the price of 21st.dev's financial markets table; its daily performance and a daily-close sparkline are not shown, since the report serves neither and the owner cancelled their issue draft unfiled on 2026-10-17), Geçti green and Kaldı red on a deciding stage, a context stage grey and reading Olumlu with a faint green edge or Olumsuz with a faint red one, in the table and on the row's page, since it decides nothing (owner, the same day), Bilinmiyor amber, a context stage's with a faint amber edge, and an amber Bilinmiyor in the cell of a stage the row never reached, where "—" stood (2026-10-18, owner: the unknowns as badges like Olumlu and Olumsuz, in yellow; the rules panel's amber), scrolling sideways on a phone (2026-10-17,
 owner: the stage names belong in the header, not in every cell; the cut check spares a box that
 scrolls), opening a row's page on a click anywhere on the row, its stock's link kept for the keyboard, a screen reader and a new tab (2026-10-17, owner: the whole row leads to the detail), paged by shadcn's Select (`@radix-ui/react-select`) of 10, 20, 50 or 100 rows
 (20 by default), the page and size in the address so the back button and a reload keep them,
@@ -478,7 +478,11 @@ and the page's first and last instrument as its range, never a count, the paging
 the table, and the Select replaced the native select, whose list did not match the app's look),
 and a Stock search after the size that keeps the rows whose ticker holds it, in any case, from
 the first page, "Aramayla eşleşen stock yok" where none does; the view's own, not in the address
-(2026-10-17, owner: a Stock search bar in that space). The evening view
+(2026-10-17, owner: a Stock search bar in that space). The table leaves out a row the universe
+excludes on type (`universe_instrument_type_excluded`: a sector fund, the benchmark, the market's
+index or volatility), an input of the scan rather than a stock, which the funnel's served counts
+still hold and whose row page stays (2026-10-18, owner: XLB to XLY do not belong among the
+stocks). The evening view
 shows no evening information (set, watched session, cutoffs, run, data and setup), the row's
 Kaynaklar keeping it (2026-10-17, owner: the block meant nothing to them; replaces the evening's
 facts keeping the run, data and setup references); the market gate, the stage funnel and the

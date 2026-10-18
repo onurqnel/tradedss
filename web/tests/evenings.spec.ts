@@ -37,6 +37,23 @@ async function expectLines(locator: Locator, lines: string[]) {
   }
 }
 
+// The newest evening's report with a copy of each instrument, named with "-B": twelve stocks
+// where the sets hold six, so a second page at ten rows and a page long enough to bring the
+// Stocks section to the top.
+async function copyInstruments(page: Page) {
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.instruments.push(
+      ...report.instruments.map((row: { instrument_id: string }) => ({
+        ...row,
+        instrument_id: `${row.instrument_id}-B`,
+      })),
+    );
+    await route.fulfill({ response, json: report });
+  });
+}
+
 // The funnel's sankey (#54) is drawn in SVG; on the desktop project its node labels read each
 // node with its served count, and a phone draws it without labels.
 async function expectSankey(stages: Locator, labels: string[]) {
@@ -141,8 +158,9 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   ]);
   const instruments = region(page, "Stocks");
   // the price, each row's close at `d` (the universe stage's raw_close); then a column per
-  // stage, named alone (a context stage shows in its cells); "—" where a row that failed the
-  // universe holds no cell
+  // stage, named alone (a context stage shows in its cells); Bilinmiyor where a row that failed
+  // the universe holds no cell. The etf rows (BENCH, PROXY-T, MKT-IDX, MKT-VOL), which the
+  // universe excludes on type, are inputs of the scan, not stocks, and are left out
   await expect(instruments.getByRole("columnheader")).toHaveText([
     "Stock",
     "Fiyat",
@@ -153,26 +171,20 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
     "Birikim",
     "Kurulum",
   ]);
-  // the header row and one row per instrument
-  await expect(instruments.getByRole("row")).toHaveCount(11);
+  // the header row and one row per stock
+  await expect(instruments.getByRole("row")).toHaveCount(7);
   await expect(instruments.getByRole("link")).toHaveText([
-    "BENCH",
     "LR-1",
     "LR-2",
     "LR-3",
     "LR-4",
     "LR-5",
     "LR-X",
-    "MKT-IDX",
-    "MKT-VOL",
-    "PROXY-T",
   ]);
   await expectLines(instruments, [
-    "BENCH 100.00 Kaldı — — — — —",
     "LR-1 130.00 Geçti Olumsuz Geçti Olumsuz Olumlu Geçti",
     "LR-2 317.90 Geçti Olumsuz Kaldı Olumsuz Olumlu Kaldı",
-    "LR-X 150.00 Kaldı — — — — —",
-    "MKT-VOL 15.50 Kaldı",
+    "LR-X 150.00 Kaldı Bilinmiyor Bilinmiyor Bilinmiyor Bilinmiyor Bilinmiyor",
   ]);
   // a context stage is grey whatever its status (LR-1's Sektör Olumsuz, its Birikim Olumlu),
   // its edge a faint red (Olumsuz) or green (Olumlu); a deciding stage's Geçti (LR-1's Lider) and Kaldı
@@ -201,6 +213,12 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   expect(positive.fill).toBe(negative.fill);
   expect(new Set([negative.fill, pass.fill, fail.fill]).size).toBe(3);
   expect(pass.text).not.toBe(fail.text);
+  // a stage a row never reached (LR-X's Sektör) has a fill of its own, neither a context
+  // stage's grey nor Geçti's or Kaldı's
+  const unreached = await style("LR-X", 3);
+  expect(
+    new Set([negative.fill, pass.fill, fail.fill, unreached.fill]).size,
+  ).toBe(4);
   // an open gate's index sentence is not in Kaldı's red
   expect(
     await region(page, "Piyasa kapısı")
@@ -222,19 +240,10 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
 test("the instrument table pages, and the page stays in the address", async ({
   page,
 }) => {
-  // The synthetic sets hold ten instruments, one page at any size; the served report gets a
-  // copy of each, named with "-B", so ten rows a page make two pages.
-  await page.route("**/api/evenings/4-candidates", async (route) => {
-    const response = await route.fetch();
-    const report = await response.json();
-    report.instruments.push(
-      ...report.instruments.map((row: { instrument_id: string }) => ({
-        ...row,
-        instrument_id: `${row.instrument_id}-B`,
-      })),
-    );
-    await route.fulfill({ response, json: report });
-  });
+  // The synthetic sets hold ten instruments, six of them stocks (the etf rows are left out),
+  // one page at any size; the served report gets a copy of each, named with "-B", so ten rows
+  // a page make two pages of the twelve stocks: LR-1 to LR-X, then LR-1-B to LR-X-B.
+  await copyInstruments(page);
   await page.goto("/");
   const instruments = region(page, "Stocks");
   const size = instruments.getByLabel("Satır", { exact: true });
@@ -243,8 +252,8 @@ test("the instrument table pages, and the page stays in the address", async ({
 
   // twenty rows a page by default: every row, the header's included, on one page
   await expect(size).toHaveText("20");
-  await expect(instruments.getByRole("row")).toHaveCount(21);
-  await expectLines(instruments, ["BENCH – PROXY-T-B"]);
+  await expect(instruments.getByRole("row")).toHaveCount(13);
+  await expectLines(instruments, ["LR-1 – LR-X-B"]);
   await expect(button("Önceki sayfa")).toBeDisabled();
   await expect(button("Sonraki sayfa")).toBeDisabled();
   // the page controls sit above the table
@@ -261,15 +270,15 @@ test("the instrument table pages, and the page stays in the address", async ({
   await page.getByRole("option", { name: "10", exact: true }).click();
   await expect(page).toHaveURL(/#\/\?sayfa=1&satir=10$/);
   await expect(instruments.getByRole("row")).toHaveCount(11);
-  await expectLines(instruments, ["BENCH – PROXY-T"]);
+  await expectLines(instruments, ["LR-1 – LR-4-B"]);
   await expect(button("Önceki sayfa")).toBeDisabled();
 
   await link("Sonraki sayfa").click();
   await expect(page).toHaveURL(/#\/\?sayfa=2&satir=10$/);
   await expect(
     instruments.getByRole("table").getByRole("link").first(),
-  ).toHaveText("BENCH-B");
-  await expectLines(instruments, ["BENCH-B – PROXY-T-B"]);
+  ).toHaveText("LR-5-B");
+  await expectLines(instruments, ["LR-5-B – LR-X-B"]);
   await expect(button("Sonraki sayfa")).toBeDisabled();
   await expect(link("Önceki sayfa")).toHaveAttribute(
     "href",
@@ -278,18 +287,18 @@ test("the instrument table pages, and the page stays in the address", async ({
   await expectSafeScreen(page, watched);
 
   // a row and back, then a reload: still the second page of ten
-  await link("LR-1-B").click();
-  await expect(page).toHaveURL(/#\/evening\/4-candidates\/row\/LR-1-B$/);
+  await link("LR-5-B").click();
+  await expect(page).toHaveURL(/#\/evening\/4-candidates\/row\/LR-5-B$/);
   await page.goBack();
-  await expectLines(instruments, ["BENCH-B – PROXY-T-B"]);
+  await expectLines(instruments, ["LR-5-B – LR-X-B"]);
   await page.reload();
-  await expectLines(instruments, ["BENCH-B – PROXY-T-B"]);
+  await expectLines(instruments, ["LR-5-B – LR-X-B"]);
   await expect(size).toHaveText("10");
 
   // a size outside the list and a page past the end: twenty rows, the last page
   await page.goto("/#/?sayfa=9&satir=7");
   await expect(size).toHaveText("20");
-  await expectLines(instruments, ["BENCH – PROXY-T-B"]);
+  await expectLines(instruments, ["LR-1 – LR-X-B"]);
   await expectSafeScreen(page, watched);
 });
 
@@ -297,17 +306,7 @@ test("a search keeps the stocks whose ticker holds it, from the first page", asy
   page,
 }) => {
   // the ten synthetic instruments and a "-B" copy of each, as in the paging test
-  await page.route("**/api/evenings/4-candidates", async (route) => {
-    const response = await route.fetch();
-    const report = await response.json();
-    report.instruments.push(
-      ...report.instruments.map((row: { instrument_id: string }) => ({
-        ...row,
-        instrument_id: `${row.instrument_id}-B`,
-      })),
-    );
-    await route.fulfill({ response, json: report });
-  });
+  await copyInstruments(page);
   await page.goto("/#/?sayfa=2&satir=10");
   const instruments = region(page, "Stocks");
   const search = instruments.getByRole("searchbox", {
@@ -315,7 +314,7 @@ test("a search keeps the stocks whose ticker holds it, from the first page", asy
     exact: true,
   });
   const stocks = instruments.getByRole("table").getByRole("link");
-  await expect(stocks.first()).toHaveText("BENCH-B");
+  await expect(stocks.first()).toHaveText("LR-5-B");
 
   // the box sits above the table, with the page controls
   const box = await search.boundingBox();
@@ -329,13 +328,9 @@ test("a search keeps the stocks whose ticker holds it, from the first page", asy
   await expectLines(instruments, ["LR-1 – LR-1-B"]);
   await expectSafeScreen(page, watched);
 
+  // the etf rows the table leaves out stay out of a search
   await search.fill("mkt");
-  await expect(stocks).toHaveText([
-    "MKT-IDX",
-    "MKT-VOL",
-    "MKT-IDX-B",
-    "MKT-VOL-B",
-  ]);
+  await expect(stocks).toHaveCount(0);
 
   // no match: said plainly, the box stays and the page controls go
   await search.fill("zzz");
@@ -350,31 +345,40 @@ test("a search keeps the stocks whose ticker holds it, from the first page", asy
   // cleared: every stock again, ten a page
   await search.fill("");
   await expect(stocks).toHaveCount(10);
-  await expectLines(instruments, ["BENCH – PROXY-T"]);
+  await expectLines(instruments, ["LR-1 – LR-4-B"]);
 });
 
-test("a price drops only the zeros past its cents, never a digit", async ({
+test("a price drops only the zeros past its cents, never a digit, and reads eksik where missing", async ({
   page,
 }) => {
-  // LR-1's served raw close gets digits past the cents (the fixture's closes are whole cents)
+  // LR-1's served raw close gets digits past the cents (the fixture's closes are whole cents);
+  // LR-X's `d` bar is made not ready as the data-shortage set serves MKT-VOL's, an etf row the
+  // table leaves out: its raw close and median dollar volume move to `missing`
   await page.route("**/api/evenings/4-candidates", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
-    const row = report.instruments.find(
-      (row: { instrument_id: string }) => row.instrument_id === "LR-1",
-    );
-    const universe = row.stages.find(
-      (cell: { stage: string }) => cell.stage === "universe",
-    );
-    for (const cell of universe.values) {
+    const universe = (instrument: string) =>
+      report.instruments
+        .find(
+          (row: { instrument_id: string }) => row.instrument_id === instrument,
+        )
+        .stages.find((cell: { stage: string }) => cell.stage === "universe");
+    for (const cell of universe("LR-1").values) {
       if (cell.name === "raw_close") cell.value = "130.12340000";
     }
+    const shortage = ["raw_close", "median_dollar_volume_20"];
+    const lrx = universe("LR-X");
+    lrx.values = lrx.values.filter(
+      (cell: { name: string }) => !shortage.includes(cell.name),
+    );
+    lrx.missing.push(...shortage);
     await route.fulfill({ response, json: report });
   });
   await page.goto("/");
   await expectLines(region(page, "Stocks"), [
     "LR-1 130.1234 Geçti",
     "LR-2 317.90 Geçti",
+    "LR-X eksik Kaldı",
   ]);
   await expectSafeScreen(page, watched);
 });
@@ -657,11 +661,25 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
     "Bilinmiyor 2",
   ]);
   await expect(region(page, "Adaylar")).toHaveCount(0);
-  // MKT-VOL's `d` bar is not ready at this cutoff: the report lists its raw_close as missing
-  await expectLines(region(page, "Stocks"), [
-    "MKT-IDX 649.00 Kaldı",
-    "MKT-VOL eksik Kaldı",
+  // the unknown gate leaves both leaders' Kurulum Bilinmiyor, in the amber of a stage a row
+  // never reached (LR-X's); MKT-VOL, whose `d` bar is not ready at this cutoff, is an etf row
+  // the table leaves out, its missing close shown in the market gate
+  const stocks = region(page, "Stocks");
+  await expectLines(stocks, [
+    "LR-1 130.00 Geçti Olumsuz Geçti Olumsuz Olumlu Bilinmiyor",
+    "LR-3 105.00 Geçti Olumsuz Geçti Olumsuz Olumlu Bilinmiyor",
   ]);
+  await expect(stocks.getByRole("link", { name: "MKT-VOL" })).toHaveCount(0);
+  const fill = (instrument: string) =>
+    stocks
+      .getByRole("row")
+      .filter({
+        has: page.getByRole("link", { name: instrument, exact: true }),
+      })
+      .locator("[data-slot=badge]")
+      .last()
+      .evaluate((badge) => getComputedStyle(badge).backgroundColor);
+  expect(await fill("LR-1")).toBe(await fill("LR-X"));
   await expectSafeScreen(page, watched);
 });
 
@@ -965,6 +983,8 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   const distance = (name: string) => async () =>
     (await region(page, name).boundingBox())?.y ?? Infinity;
   const top = distance("Stocks");
+  // the six stocks alone leave too short a page to scroll Stocks to the top
+  await copyInstruments(page);
 
   // from the newest evening at a bare address, where the app is opened
   await page.goto("/");

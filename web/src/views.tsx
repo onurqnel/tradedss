@@ -60,16 +60,19 @@ import {
 // Every value below is the served report's own text; a code is shown by its Turkish label
 // and, where the report holds one, beside the report's English sentence.
 
-// Geçti green, Kaldı red, Bilinmiyor grey, wherever a status shows (on a secondary badge); a
-// context stage stays grey, since it decides nothing, with a faint edge of the same green or red.
+// Geçti green, Kaldı red, Bilinmiyor amber, wherever a status shows (on a secondary badge); a
+// context stage stays grey, since it decides nothing, with a faint edge of the same green, red
+// or amber.
 const statusColours: Record<string, string> = {
   pass: "bg-primary/15 text-primary",
   fail: "bg-destructive/15 text-destructive",
+  unknown: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
 };
 
 const contextEdges: Record<string, string> = {
   pass: "border-primary/40",
   fail: "border-destructive/40",
+  unknown: "border-amber-500/40",
 };
 
 function statusColour(cell: StageCell) {
@@ -356,7 +359,7 @@ function EveningReport({
       </Joined>
       <Instruments
         id={id}
-        rows={report.instruments}
+        rows={report.instruments.filter(isStock)}
         paging={paging}
         base={base}
       />
@@ -411,14 +414,24 @@ function rawClose(row: Instrument) {
   return close === undefined ? undefined : cents(close);
 }
 
+// A row the universe excludes on its type (a sector fund, the benchmark, the market's index or
+// volatility) is an input of the scan, not a stock: the table leaves it out, its page stays.
+function isStock(row: Instrument) {
+  return !row.stages.some(
+    (cell) =>
+      cell.stage === "universe" &&
+      cell.reason_code === "universe_instrument_type_excluded",
+  );
+}
+
 // The page and its size come from the address (`?sayfa=2&satir=50`), so the back button and a
 // reload keep them; a size off the list is twenty rows, a page past the end the last page.
 // The range is the page's first and last instrument, words of the report, never a count.
 // The search keeps the rows whose ticker holds it, in any case, and starts again at the first
 // page; it is the view's own, so the address and a reload drop it.
 // After the stock its price ("eksik" where missing), then a column per stage any row holds, in
-// the funnel's order and an unknown stage last; "—" where a row holds no cell for it (it
-// failed an earlier stage).
+// the funnel's order and an unknown stage last; an amber Bilinmiyor where a row holds no cell
+// for it (it failed an earlier stage).
 function Instruments({
   id,
   rows,
@@ -579,7 +592,12 @@ function Instruments({
                   return (
                     <td key={stage} className="p-2 align-middle">
                       {cell === undefined ? (
-                        <span className="text-muted-foreground">—</span>
+                        <Badge
+                          variant="secondary"
+                          className={statusColours.unknown}
+                        >
+                          {label(statusLabels, "unknown")}
+                        </Badge>
                       ) : (
                         <Badge
                           variant="secondary"

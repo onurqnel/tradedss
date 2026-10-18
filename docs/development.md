@@ -394,10 +394,12 @@ works:
   or older shows the gate's reason label instead), and its two legs (each
   value, the condition it must meet and its reference),
   the stage funnel and the candidates (shown only when there are any; with
-  none, "Geçen Hisse Olmadı" large and red under the sankey) in one card, then the "Stocks" table of every instrument, a "Stock" column and one per
-  stage named alone (Geçti green, Kaldı red, Bilinmiyor and every context stage grey, a context stage reading
-  Olumlu with a faint green edge or Olumsuz with a faint red one, there and on the row's
-  page, "—" where the row holds no cell for the stage),
+  none, "Geçen Hisse Olmadı" large and red under the sankey) in one card, then the "Stocks" table of every stock (a row the universe excludes on type,
+  `universe_instrument_type_excluded`, is left out: a sector fund, the benchmark, the market's
+  index or volatility, an input of the scan whose row page stays), a "Stock" column and one per
+  stage named alone (Geçti green, Kaldı red, Bilinmiyor amber, every context stage grey, a context stage reading
+  Olumlu with a faint green edge, Olumsuz with a faint red one or Bilinmiyor with a faint amber one, there and on the row's
+  page, an amber Bilinmiyor where the row holds no cell for a stage it never reached),
   which a phone scrolls sideways and whose rows slide in unless the system
   asks for reduced motion; it shows 10, 20, 50 or 100 rows a
   page (20 by default, chosen in a Select above the table, a Stock search beside it keeping the
@@ -454,7 +456,8 @@ owner's sets. Each scenario runs on the `desktop` and the `mobile` (375×812)
 project.
 
 [`web/tests/evenings.spec.ts`](../web/tests/evenings.spec.ts) holds twenty
-scenarios, ten on the README's hand values: the newest evening's list, with no
+scenarios, ten on the README's hand values: the newest evening's list, its six stocks
+without the four etf rows, with no
 title, badge or heading above it, the two green leg sentences as the market
 gate's verdict (#55), and its gate funnel, the sankey's node labels
 on the desktop project, none on the mobile one (#54); LR-1's detail with its
@@ -462,7 +465,7 @@ event and reference levels, and the way back; LR-3's expiry, LR-X's universe
 failure and an unknown row; the past evenings in order, with the market-closed
 evening opened from them, its red index sentence and green VIX sentence as the verdict, its closed gate in the funnel and the sankey ending in
 "Elenen 2" with no Kurulum node, no candidate section and the red "Geçen Hisse Olmadı"; the data shortage, the green index sentence and the grey unknown VIX sentence, its unknown gate in the
-funnel; the refused set and an unknown evening; an empty listing; a listing
+funnel and the leaders' Kurulum Bilinmiyor; the refused set and an unknown evening; an empty listing; a listing
 held, then failing, then retried; a report held, then not a report, then
 retried; a stored event and a null watched session written into the served
 report, which no database-free set holds. The eleventh folds the section menu by
@@ -471,10 +474,11 @@ opens a section from the keyboard; the folded pill must read opacity 0 and the
 focused one 1. The twelfth doubles the newest report's instruments (each copy
 named with "-B") so ten rows a page make two pages, then checks the range, the
 arrows, the page in the address through a row and back and a reload, and a size
-off the list. The thirteenth: the menu's Results and Stocks open the newest
+off the list. The thirteenth, on the same doubled report (six stocks leave too short a page to
+scroll Stocks to the top): the menu's Results and Stocks open the newest
 evening's results card at its market gate and instrument table, from a bare address, from another
 view and again from the top. The fourteenth: a price drops only the zeros past
-its cents, never a digit. The fifteenth routes the newest set's report into its
+its cents, never a digit, and reads "eksik" where the report lists it missing. The fifteenth routes the newest set's report into its
 report-v3 form, which keeps the stage list (#54). The sixteenth keeps, from a
 Stock search, the rows whose ticker holds the text, from the first page; the
 seventeenth opens a stock's detail from a click anywhere on its row. The
