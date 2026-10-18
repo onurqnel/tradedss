@@ -308,7 +308,12 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   `Stage`), the instruments that passed every earlier step and how many of them pass, fail or are
   unknown; the run's market verdict decides every leader, and an UNKNOWN stops an instrument apart
   from a FAIL; stages 1, 3 and 4 are named as context. The snapshot carries it outside the
-  canonical document: `result.json`, both golden masters and the pinned bytes stay.
+  canonical document: `result.json`, both golden masters and the pinned bytes stay. An instrument
+  the universe fails on its type (`universe_instrument_type_excluded`: a sector fund, the
+  benchmark, the market's index or volatility) reaches no step (2026-10-18, #58: the Stocks table
+  leaves those rows out, and Evren counted them among the eliminated; the owner's open point 2
+  (a)). No key changes, so report-v5 stays, and a kept evening shows the new counts once
+  `make evenings` makes it again.
 - **Market legs** (2026-10-18, #55: the owner wants the VIX leg's verdict even on an evening the
   index closes the gate; their D1 and open point 3). `market_legs` gives each leg of the market
   gate its own PASS, FAIL or UNKNOWN by the gate's strict comparisons on the eight-decimal values,
@@ -480,7 +485,7 @@ look of a 21st.dev animated navigation, rebuilt rather than copied, so no regist
 new package enter; the header removed the same day, the pipeline placed first later that day). The evening's instruments are a table whose rows slide in, rebuilt the same
 way (2026-10-17, owner: the look of 21st.dev's animated table rows, without its framer-motion,
 its delete button or its computed total), with a column per stage named alone, the section "Stocks" and its first column
-"Stock" (owner, the same day: English names, no "(bağlam)" in a header), then "Fiyat", the universe stage's `raw_close` text as served with the zeros past its cents dropped and never a non-zero digit ("130.00000000" reads "130.00", "130.12340000" "130.1234"; the screen check counts that form as served), or "eksik" where the report lists it missing (2026-10-17, owner: the price of 21st.dev's financial markets table; its daily performance and a daily-close sparkline are not shown, since the report serves neither and the owner cancelled their issue draft unfiled on 2026-10-17), Geçti green and Kaldı red on a deciding stage, a context stage grey and reading Olumlu with a faint green edge or Olumsuz with a faint red one, in the table and on the row's page, since it decides nothing (owner, the same day), Bilinmiyor amber, a context stage's with a faint amber edge, and an amber Bilinmiyor in the cell of a stage the row never reached, where "—" stood (2026-10-18, owner: the unknowns as badges like Olumlu and Olumsuz, in yellow; the rules panel's amber), scrolling sideways on a phone (2026-10-17,
+"Stock" (owner, the same day: English names, no "(bağlam)" in a header), then "Fiyat", the universe stage's `raw_close` text as served with the zeros past its cents dropped and never a non-zero digit ("130.00000000" reads "130.00", "130.12340000" "130.1234"; the screen check counts that form as served), or "eksik" where the report lists it missing (2026-10-17, owner: the price of 21st.dev's financial markets table; its daily performance and a daily-close sparkline are not shown, since the report serves neither and the owner cancelled their issue draft unfiled on 2026-10-17), Geçti green and Kaldı red on a deciding stage, a context stage grey and reading Olumlu with a faint green edge or Olumsuz with a faint red one, in the table and on the row's page, since it decides nothing (owner, the same day), Bilinmiyor amber, a context stage's with a faint amber edge, and an amber badge in the cell of a stage the row never reached, where "—" stood (2026-10-18, owner: the unknowns as badges like Olumlu and Olumsuz, in yellow; the rules panel's amber), reading "Ulaşmadı" (2026-10-18, #58: as Bilinmiyor it also meant a stage never reached, while the funnel's Bilinmiyor node counts the engine's unknown alone; the owner's open point 1 (a)), scrolling sideways on a phone (2026-10-17,
 owner: the stage names belong in the header, not in every cell; the cut check spares a box that
 scrolls), opening a row's page on a click anywhere on the row, its stock's link kept for the keyboard, a screen reader and a new tab (2026-10-17, owner: the whole row leads to the detail), paged by shadcn's Select (`@radix-ui/react-select`) of 10, 20, 50 or 100 rows
 (20 by default), the page and size in the address so the back button and a reload keep them,
@@ -491,9 +496,9 @@ and a Stock search after the size that keeps the rows whose ticker holds it, in 
 the first page, "Aramayla eşleşen stock yok" where none does; the view's own, not in the address
 (2026-10-17, owner: a Stock search bar in that space). The table leaves out a row the universe
 excludes on type (`universe_instrument_type_excluded`: a sector fund, the benchmark, the market's
-index or volatility), an input of the scan rather than a stock, which the funnel's served counts
-still hold and whose row page stays (2026-10-18, owner: XLB to XLY do not belong among the
-stocks). The evening view
+index or volatility), an input of the scan rather than a stock, which the funnel does not count
+either (2026-10-18, #58: [Gate funnel](#daily-funnel-and-versioned-setups)) and whose row page stays
+(2026-10-18, owner: XLB to XLY do not belong among the stocks). The evening view
 shows no evening information (set, watched session, cutoffs, run, data and setup), the row's
 Kaynaklar keeping it (2026-10-17, owner: the block meant nothing to them; replaces the evening's
 facts keeping the run, data and setup references); the market gate, the stage funnel and the
@@ -513,8 +518,9 @@ verdict as a large fixed sentence in the shape of the reason labels, the index f
 endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor." and "Oynaklık endeksi (VIX),
 kurulumun üst sınırının altında kapanıyor." in the table's Geçti green, their "kapanmıyor" forms
 in its Kaldı red, "Piyasa endeksinin kapanışı ya da ortalaması bilinmiyor." and "Oynaklık
-endeksinin (VIX) kapanışı bilinmiyor." in the muted grey; the page compares no value with its
-threshold (2026-10-18, #55: the owner's D1 and D2 and open points 1 and 2 gave a short "VIX koşulu
+endeksinin (VIX) kapanışı bilinmiyor." in its Bilinmiyor amber (2026-10-18, #58: the table's
+unknown turned amber after #55 had chosen the muted grey; the owner's open point 1); the page
+compares no value with its threshold (2026-10-18, #55: the owner's D1 and D2 and open points 1 and 2 gave a short "VIX koşulu
 tutuyor." under the reason label; on the review the owner chose the long shape in place of the
 label, and the index sentence too, since an evening with no leader has no stage-5 row carrying
 the market reason, so the label alone read as not recorded over a green VIX sentence). Without a
