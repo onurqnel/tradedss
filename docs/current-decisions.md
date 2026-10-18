@@ -41,7 +41,8 @@ with what it waits on.
 | Zod, Oxlint and Prettier | HTTP response validation, web lint and formatting on top of strict TypeScript. |
 | Tailwind CSS v4 and shadcn/ui | The look of `web/` (2026-10-16, #45: the owner wants a modern look from 21st.dev): `@tailwindcss/vite`; shadcn/ui primitives in style `radix-nova` under `web/src/components/ui/`, `cn()` on clsx and tailwind-merge, Slot from `@radix-ui/react-slot`, Select from `@radix-ui/react-select` (2026-10-17, owner: the page-size list in the app's look); a neutral palette with one accent colour as `--primary`, dark by `prefers-color-scheme`; the root font size 112.5% (18 px) and the page's column `max-w-6xl`, 1296 px at that size (2026-10-17, owner: every card a little wider than `max-w-5xl`, then wider again with a larger type); Geist Mono as the one font of the whole app, bundled from `@fontsource-variable/geist-mono` (2026-10-17, the owner's ask; it replaced the system font). A component enters by the `web/CLAUDE.md` intake rule; the shadcn CLI runs only through `npx` at a pinned version, outside the lock. |
 | Playwright | Desktop and mobile configuration against the real local API/proxy; the suite, its scenarios and how to run it: [`development.md`](development.md#browser-tests); its decisions: [Web app](#web-app). `make web-test` stays outside CI. |
-| Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet, DuckDB and object storage wait for real data volume. |
+| Local raw files | Enough for the [`design/06-mvp-scope.md`](design/06-mvp-scope.md) fixtures. Parquet and DuckDB wait for real data volume; a run's archive stays local while it runs, and its cloud copy is the `raw` bucket below (2026-10-18, #59). |
+| Supabase Storage over its REST API, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence ([Evening-set store](#storage-settings-and-migrations)) (2026-10-18, #59: #51 runs the evening job on Vercel, read-only but `/tmp`; the owner's round: REST, since S3 PutObject always overwrites, and no SDK for three calls). |
 | Loopback static server | The legacy `make dev` serves the report placeholder with `http.server`; it proves nothing about the application. |
 
 ## Directory mapping
@@ -53,7 +54,7 @@ with what it waits on.
 | Historical replay with the same engine | `src/swing/replay/` |
 | Explanations and HTML/JSON reports | `src/swing/reporting/` |
 | Command orchestration: demo, replay, verify | `src/swing/runs.py` |
-| PostgreSQL and raw archive adapters | `src/swing/infrastructure/` |
+| PostgreSQL, raw archive and evening-set store adapters (local and Supabase Storage) | `src/swing/infrastructure/` |
 | HTTP presentation layer | `src/swing/api/` |
 | React/TypeScript interface | `web/` |
 | Versioned database, extraction, setup and calendar contracts | `migrations/`, `schemas/`, `setups/`, `calendars/` |
@@ -193,7 +194,29 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   hold the status rules, the finality (0006, [#13][c13]) and the funnel reasons (0007, [#19][s19]);
   `feature_value` and `market_session` stay unwritten ([#7][c7]).
 - **Raw archive** ([#2][fix]). `SWING_RAW_DIR/<hh>/<sha256>`, written once and re-hashed on store
-  and on read; a mismatch is an error, never a replacement.
+  and on read; a mismatch is an error, never a replacement. An archive names every hash it stored
+  (`RawArchive.stored`); `swing demo`'s result and the fetch return those, and `publish_run` copies
+  exactly them, write-once, to the `raw` bucket as `raw/<hh>/<sha256>`, then the dataset directory
+  under `datasets/<dataset_version>/`, its manifest.json last (2026-10-18, #59: a run
+  works in a local directory and publishes after; no remote archive backend, so replay and #50's
+  measurement read a local archive until a later decision).
+- **Evening-set store** (2026-10-18, #59: candidates 1, 3 and 4 of the review of that day; the
+  owner's three rounds). `EveningStore` lists sets newest first with a change token, reads a set's
+  members as bytes and publishes a set; `LocalEvenings` is the evening root's layout, its token
+  the lstat signature, and `SupabaseEvenings` the `evenings` bucket: `sets/<name>/<member>` and the
+  set manifest `manifests/<name>.json`, uploaded last, a set listed once its manifest is there
+  and read as the manifest and every object under its prefix, which the reader judges.
+  A set is named by its fetch instant, and a publish is write-once in both adapters: a name that
+  holds a set is refused, an incomplete set is refused before anything is stored, and a Storage
+  object is never replaced (the server refuses a second POST to a name, HTTP 400
+  `KeyAlreadyExists`, and equal stored bytes count as already there). The Supabase adapter stores
+  every object gzip (level 9, mtime 0) under its name plus `.gz`, plain locally, every hash over
+  the plain bytes; it calls only `https://<ref>.supabase.co`, repeats no server text but its short
+  code and cuts the key and the token from every error. The job holds the publishable key and a
+  dedicated Auth user's password; the runner (#51) signs in and passes the token, and the policies
+  give that user INSERT and SELECT on `evenings` and `raw` and nobody UPDATE or DELETE.
+  **Unverified on a project**: the behaviour is read from the Storage server's code (tag v1.83.5)
+  and the documentation, the owner's choice of proceeding before #51's spike, which confirms it.
 
 ## Market-data ingestion (file-only boundary)
 
@@ -399,7 +422,9 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   revision and dirty flag as plain values, so no module of the replay and reporting import guards
   loads a network or process module, checked in a fresh interpreter each. `runs.py` refuses a
   stage-6 cutoff before the daily one, checks the output before any database work, ingests, makes
-  that call, stores the run, then swaps the artifact set in whole. `swing replay` reads no database
+  that call, stores the run, then swaps the artifact set in whole: its own `--output` only, since a set the
+  evening-set store published holds `set.json`, which that output refuses, and is never replaced
+  (2026-10-18, #59). `swing replay` reads no database
   (`run.json`, the frozen `setup.json`, the archive) and exits 0 only for `reproduced`. A signal
   event keeps its first run's row, with the run's clock as `created_at`. Provenance reads HEAD and
   the dirty state with git, the only spawned process, and never makes up a revision.
@@ -410,7 +435,12 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   holds one set of one kind; `verify` reads only canonical bytes that hash to the record, and the
   commands write a set only through `commit_demo_set` and `commit_replay_set`, which refuse an
   incomplete set and a result that does not hash to its record. The demo's ≤ 10 s target is
-  measured under emulation ([#6][a6]).
+  measured under emulation ([#6][a6]). A set is validated from its members' bytes,
+  `check_complete_set`, one read for an evening the API serves where three were (the preview's
+  placeholder line reads the directory again for its reason) (2026-10-18, #59: candidate 4); a published set holds `set.json` (`set-v1`: the kind and each other member's
+  sha256), which the store's publish writes and every reader then checks, so a member of another
+  run is refused by name; a set `swing demo` writes stays five members (the owner's round:
+  written at publish, so no existing set or test changed).
 - **Market ids** ([10-07][lr]). `swing demo` takes them from the fixture block (since M3-06).
 
 ## Reporting and artifacts
@@ -444,19 +474,24 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   engine computes them. A failed evening or a missing fetch ends either target with make's own
   exit 2 (the owner's round of 2026-10-18: GNU make exits 2 for any failed recipe). There is no
   old-version reader and no frozen set, and a re-generation works only while the code still
-  ingests an old fetch's dataset format.
+  ingests an old fetch's dataset format. A set the store publishes is never replaced: a re-run
+  replaces only the set `swing demo --output` writes, and a published one holds `set.json`, which
+  that output refuses; regenerating published (cloud) evenings is a later issue (2026-10-18, #59:
+  object storage cannot swap a set; the owner's open points 1 and 4).
 
 ## HTTP API
 
 `create_app` touches no external system; `/api/health` (`status=ok`, `scope=api`, `mode=scaffold`)
 is API liveness only ([09-07][ps]). `GET /api/evenings` and `/api/evenings/{id}` (2026-10-16, #52:
-evening scans on the web) serve `$SWING_ARTIFACT_DIR/owner-evening`'s sets as the preview does
-(`swing.infrastructure.evenings`): newest first, report.json unchanged, a refused set with its
-reason ([details](development.md#the-api-and-the-web-app)). No route writes, computes but a
-candidate count, or directly imports a database, calculation or ingestion module. The listing
-keeps each set's entry, never its report bytes, in a `functools.cache` (an `lru_cache` without a
-bound) under the set's path and lstat signature (the name, mode, inode, size, mtime and ctime of
-its directory and of each member), a set that cannot be stat'ed read afresh and
+evening scans on the web) serve `$SWING_ARTIFACT_DIR/owner-evening`'s sets as the preview does,
+through the evening-set store's `LocalEvenings` (`swing.infrastructure.evenings`; 2026-10-18, #59):
+newest first, report.json unchanged, a refused set with its reason
+([details](development.md#the-api-and-the-web-app)). No route writes, computes but a candidate
+count, or directly imports a database, calculation or ingestion module. The listing keeps each
+set's entry, never its report bytes, in a `functools.cache` (an `lru_cache` without a bound)
+under the store, the set's name and the store's change token, for `LocalEvenings` the lstat
+signature (the name, mode, inode, size, mtime and ctime of its directory and of each member), a
+set that cannot be stat'ed read afresh and
 `/api/evenings/{id}` uncached (2026-10-18, #56: every listing re-checked every set, 39 ms a real
 one and 10 s at 250 evenings; owner decision H3). The ctime is in the key since the review of
 2026-10-18: `commit_output`'s restore moves a set aside and back by rename, which keeps the other

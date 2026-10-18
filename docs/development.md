@@ -187,7 +187,9 @@ VIX row later, and without it the market gate is UNKNOWN for every stock.
 The fetch writes `.local/alpaca/<fetch instant>/`, a new `dataset_version` of
 dataset `owner-evening` per run, under feed `owner-evening-v1`. Every response
 is archived under `$SWING_RAW_DIR` (else `.local/raw`) and listed in the
-dataset's `responses.csv` with its URL, sha256, `X-Request-ID` and receipt. It
+dataset's `responses.csv` with its URL, sha256, `X-Request-ID` and receipt;
+`fetch` also returns the hashes it archived, which a publish copies
+([The evening-set store](#the-evening-set-store-and-supabase-storage)). It
 prints the directory, `d`, the suggested cutoff, each absent instrument, the
 absent sessions per basis and the next command, the evening scan (#56), with the
 database up:
@@ -202,7 +204,8 @@ newest fetch under `FETCH_ROOT` (default `.local/alpaca`), or on the one
 set to `$SWING_ARTIFACT_DIR/owner-evening/<fetch instant>` (else
 `artifacts/owner-evening/…`), where the API lists it. With no fetch it stops
 with a message (exit 2). A re-run on the same fetch replaces that evening's set;
-the database keeps every run.
+the database keeps every run. A set the evening-set store published holds
+`set.json` and is never replaced: `swing demo --output` refuses its directory.
 
 Keep the fetches and the raw archive (`.local/alpaca`, `.local/raw`): when a
 change makes the reader refuse older sets (a new record or report version) or
@@ -318,6 +321,7 @@ These are the files the acceptance tests read (`test_cli_demo.py`,
 | `report.json` | both | `report-v2` (`run` names `calendar_hash`, `calendar_version` and `tzdata_version`; [current decisions](current-decisions.md#reporting-and-artifacts)): `report_version`; `kind` (`original`, `replay`); `banner`; `run`; `replay` (null for a demo); `outcome` (`kind` one of `candidates`, `valid_empty`, `insufficient_data`, `data_failure`, with `headline` and `notices`); `stage_counts`; `candidates`; `beyond_limit` (the instruments that cleared every stage but rank beyond the row limit, in engine order, each `instrument_id`, `reason_code` `rank_beyond_limit` and `reason_text`; empty when nothing was cut); `instruments`; `sectors`; `stage_6` (null without a stage-6 result, else rows with `final`, `finality` and their events); `source_note`. `run` holds the recorded run's identifiers, and its `setup.matches_record` is false when a replay was given a setup file that is not the recorded one, whose `status` then reads `not the recorded setup` with `approved_by` and `approved_at` null. Every row of `candidates`, `instruments`, `sectors` and `stage_6.rows` has a `provenance` object: the recorded run, manifest, setup, dataset, code, lock and configuration identifiers, both cutoffs, the raw inputs of its instrument (a sector row: its proxy), and `computed_by`, null in an original report and in a replay the replay's `calculation_run_id`, `code_revision`, `code_revision_dirty` and `dependency_lock_hash`. A run recorded as `canonical-output-v2` writes `report-v5` instead ([current decisions](current-decisions.md#reporting-and-artifacts); its sets written before #55 hold `report-v4`, the same without each leg's `status`, and those written before #54 `report-v3`, also without `funnel`), the same document plus keys: `funnel` (`steps`, each `step`, `reached`, `passed`, `failed` and `unknown`, none of them counting an instrument the universe fails on its type since #58, and `context`, the stages no step reads; null when a replay produced no result), `market` (the market gate the run's snapshot carries, #57: `statement`, null unless the snapshot carries no gate, which only a hand-built snapshot does; `index` and `volatility`, each `value`, `edge`, `reference`, `missing` and `status`, the engine's verdict of the leg, `pass`, `fail` or `unknown`, both null when the snapshot carries no gate; `reason_code` and `reason_text`, the gate's own; null when a replay produced no result; a set written before #57 read the values and the reason from a stage-5 row, so it serves no leg on an evening with no universe member, no reason on one with no leader, and a statement on a passing gate) and `missing` in each candidate's `ranking` (empty, or the names of a null `sector_relative_strength` or `base_width`), and only where they apply `context` (the context label) on the stage cells of stages 1, 3 and 4, on their `stage_counts` entries and on every sector row, `label` on stage 5's `pivot_distance` and on each v1 reference threshold, a candidate's `context` block (`label`; `values`, each `name`, `value`, `unit` and `missing`, the sector proxy's share with a `label`) and an event's `reference_levels` (`session_low_to_signal`, `previous_session_low`, `session_vwap_to_signal`, `missing`, `label`, `vwap_label`) |
 | `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |
 | `setup.json` | both | demo: the exact bytes of the setup file the run froze; replay: the exact bytes of the setup file the replay evaluated under, by default the demo set's own `setup.json` beside `run.json` (the bytes the run froze), else the `--setup` file |
+| `set.json` | a published set only | `set-v1` (#59): canonical JSON of `kind` (`demo`, `replay`), `members` (each other member's name and sha256) and `set_version`, written by the evening-set store's publish; every reader of a complete set then refuses a member whose hash differs, naming it. `swing demo` and `swing replay` never write it, and their `--output` refuses a directory holding it |
 
 `swing demo` and `swing replay` write their sets only through `commit_demo_set`
 and `commit_replay_set` (#49), which render `run.json` or `replay.json` and both
@@ -366,16 +370,19 @@ repository root reads the owner's evenings:
 
 - `GET /api/evenings` lists every real subdirectory of the root whose name does
   not start with a dot, newest first by name; a file or a symlink is no set. A
-  set the preview would serve (every member a regular file, `read_side`
-  accepting the record and the result) comes with its report's `run`
+  set the preview would serve (every member a regular file, and
+  `check_complete_set` accepting its bytes: the record and the result as
+  `read_side` checks them, every member of its kind, and `set.json`'s binding
+  when it holds one) comes with its report's `run`
   (`calculation_run_id`, the daily cutoff `snapshot_as_of`, the stage-6 cutoff
   `as_of`), `outcome` (`kind`, `headline`), `stage_6.session_date` and its
   number of candidate rows; any other entry is `refused` with the reason, the
   root's path cut to the set's name.
 - `GET /api/evenings/{id}` returns that set's `report.json` bytes unchanged. A
   name the listing does not show is 404, a refused set 409 with the reason in
-  `detail`. `read_side` checks the record and the result only, so a report.json
-  without the run, outcome, stage-6 or candidate fields is refused on its own.
+  `detail`. A set `swing demo` wrote binds no report.json to its record, so a
+  report.json without the run, outcome, stage-6 or candidate fields is refused on
+  its own.
 
 The listing keeps each set's entry until the set changes on disk: the name,
 mode, inode, size, mtime or ctime of its directory or of a member, as lstat sees
@@ -445,6 +452,65 @@ in [`web/CLAUDE.md`](../web/CLAUDE.md). `make web-check` fails on any
 
 `make dev` serves the static placeholder of `src/swing/reporting/static/` on
 loopback and proves nothing about the application.
+
+## The evening-set store and Supabase Storage
+
+`swing.infrastructure.evenings` holds the evening-set store (#59): a store lists
+its sets newest first with a change token, reads a set's members as bytes and
+publishes a set under a name no set holds. A publish checks the set as every
+reader does (`check_complete_set`), adds its `set.json` (the
+[artifact contract](#artifact-contract)) and refuses an incomplete set or a name
+that holds a set, so a published set is never replaced. Two adapters pass one
+contract suite (`tests/reference/test_evening_store.py`):
+
+- `LocalEvenings(root)`, the evening root the API serves, its token the set's
+  lstat signature; a publish writes the set beside the root under a dot name and
+  renames it into place.
+- `SupabaseEvenings(SupabaseStorage(url, publishable_key, token))` in
+  `swing.infrastructure.supabase`, the bucket `evenings`: `sets/<name>/<member>`
+  and the manifest `manifests/<name>.json`, uploaded last, its object id the
+  token; a set without its manifest is an unfinished publish and is not listed.
+  A read takes the manifest and every object under `sets/<name>/`, and the
+  reader judges them, so a manifest that is no manifest is refused by name.
+
+`publish_run(storage, dataset=…, archive=…, stored=…)` copies a run's evidence to
+the bucket `raw`: each object the run stored (the fetch's returned hashes and
+`DemoResult.stored`, never a walk of the archive) as `raw/<hh>/<sha256>`, then
+the dataset directory under `datasets/<dataset_version>/`, its manifest.json
+last. A second publish of the same run stores nothing new, and a name holding
+other bytes stops it.
+
+The adapter talks to Storage's REST API through the standard library: the
+fetch's three-handler opener (no redirect, no proxy), only
+`https://<ref>.supabase.co`, the publishable key as `apikey` and the job user's
+access token as `Bearer`, both unredirected. Every object is gzip (level 9,
+mtime 0) under its name plus `.gz`, typed `application/gzip`, and is gunzipped on
+read; every hash names the plain bytes. Storage refuses a second upload to a
+name (HTTP 400, code `KeyAlreadyExists`, race-free), and the adapter then counts
+an object holding equal bytes as already there and refuses any other. An error
+names the operation, the object, the HTTP status and Storage's short code; it
+never repeats a server's text, never holds the key or the token, and chains no
+cause. The tests answer every request from a hand-written fake of the API, as
+Storage's server code (tag v1.83.5) answers: no socket, no account, no real key.
+
+The job's credential (the owner's round of 2026-10-18; the deploy is #51's) is a
+dedicated Supabase Auth user beside the two login accounts, its email and
+password Secrets of the job project; the runner signs in
+(`POST /auth/v1/token?grant_type=password`, a one-hour token). Both buckets stay
+private. The policies on `storage.objects`, unverified until #51's spike applies
+them:
+
+```sql
+create policy "job adds objects" on storage.objects for insert to authenticated
+  with check (bucket_id in ('evenings', 'raw') and (select auth.uid()) = '<job user id>');
+create policy "job reads objects" on storage.objects for select to authenticated
+  using (bucket_id in ('evenings', 'raw') and (select auth.uid()) = '<job user id>');
+```
+
+No policy grants UPDATE or DELETE, so the server itself refuses an overwrite (an
+upsert needs SELECT, INSERT and UPDATE) and a delete; the viewers' read of
+`evenings` comes with #60. The secret key bypasses every policy and is never the
+job's.
 
 ## Browser tests
 
