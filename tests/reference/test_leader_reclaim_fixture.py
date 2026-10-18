@@ -516,11 +516,12 @@ def test_the_cutoff_holds_by_four_minutes_over_mkt_vol_s_readiness(tmp_path: Pat
 
 # the two market reasons of design 07's legs, typed by hand
 MARKET_REASONS = {"market_index_not_above_ema", "market_volatility_not_below_max"}
-# The README's table as the funnel's counts: the ten instruments reach the universe, where LR-1 to
-# LR-5 pass and the four etf rows and LR-X fail; of the five, LR-1 and LR-3 lead (LR-2's close is
-# not above its EMA50, LR-4 and LR-5 fall below the cut of 3); stages 1, 3 and 4 are context.
+# The README's table as the funnel's counts: the six stocks reach the universe, where LR-1 to LR-5
+# pass and LR-X fails, and the four etf rows, which the setup's types exclude, reach no step (#58);
+# of the five, LR-1 and LR-3 lead (LR-2's close is not above its EMA50, LR-4 and LR-5 fall below
+# the cut of 3); stages 1, 3 and 4 are context.
 UNIVERSE_AND_LEADER_STEPS = [
-    {"step": "universe", "reached": 10, "passed": 5, "failed": 5, "unknown": 0},
+    {"step": "universe", "reached": 6, "passed": 5, "failed": 1, "unknown": 0},
     {"step": "leader", "reached": 5, "passed": 2, "failed": 3, "unknown": 0},
 ]
 FUNNEL_CONTEXT = ["sector", "consolidation", "accumulation"]

@@ -7,6 +7,10 @@ there, and E and F pass it. Every member's zero-weight context stages (1, 3 and 
 that would stop it if they gated. Each expected count is the issue's, counted by hand from these
 statuses: an instrument reaches a step only when it passed every earlier one, the market step's
 `reached` is the leader stage's `passed`, and the run's verdict decides all of them.
+
+Issue #58 adds the ten instruments of `fixtures/leader_reclaim`, their gating outcomes typed by hand
+from the fixture README's table: the four etf rows fail the universe on their type, and no step
+counts them.
 """
 
 from pathlib import Path
@@ -106,5 +110,41 @@ def test_an_open_market_passes_both_leaders_and_stage_5_decides_the_setup_step()
     )
     assert _read(funnel) == (
         [UNIVERSE_STEP, LEADER_STEP, ("market", 2, 2, 0, 0), ("setup", 2, 1, 0, 1)],
+        CONTEXT,
+    )
+
+
+def test_the_instruments_the_setup_s_types_exclude_reach_no_step() -> None:
+    """Issue #58 (the owner's open point 2 (a)): the fixture's ten instruments. BENCH, PROXY-T,
+    MKT-IDX and MKT-VOL fail the universe on their type, inputs of the scan rather than stocks, so
+    no step counts them, as the Stocks table lists none of them; LR-X fails on its index membership
+    and is counted. LR-1 and LR-3 lead (LR-2 closes below its EMA50, LR-4 and LR-5 fall below the
+    cut of 3), and the open market passes both, which pass stage 5."""
+    excluded = (FAIL, ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED)
+    led = ((PASS, None), (PASS, None))
+    cut = ((FAIL, ReasonCode.LEADER_BELOW_CUT), (FAIL, ReasonCode.PRIOR_STAGE_FAILED))
+    evaluations = [
+        *(
+            _evaluation(Stage.UNIVERSE, i, excluded)
+            for i in ("BENCH", "MKT-IDX", "MKT-VOL", "PROXY-T")
+        ),
+        _evaluation(Stage.UNIVERSE, "LR-X", (FAIL, ReasonCode.UNIVERSE_NOT_INDEX_MEMBER)),
+        *_member("LR-1", *led),
+        *_member(
+            "LR-2",
+            (FAIL, ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA),
+            (FAIL, ReasonCode.PRIOR_STAGE_FAILED),
+        ),
+        *_member("LR-3", *led),
+        *_member("LR-4", *cut),
+        *_member("LR-5", *cut),
+    ]
+    assert _read(gate_funnel(evaluations, PASS, gates=_gates())) == (
+        [
+            ("universe", 6, 5, 1, 0),
+            ("leader", 5, 2, 3, 0),
+            ("market", 2, 2, 0, 0),
+            ("setup", 2, 2, 0, 0),
+        ],
         CONTEXT,
     )

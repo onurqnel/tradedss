@@ -23,7 +23,7 @@ function region(page: Page, name: string) {
 }
 
 // The colour of the Stocks table's first status badge reading `text` (#55: the VIX sentence
-// takes the table's Geçti green and Kaldı red).
+// takes the table's Geçti green and Kaldı red, and since #58 its Bilinmiyor amber).
 async function badgeColour(page: Page, text: string) {
   return region(page, "Stocks")
     .locator("[data-slot=badge]", { hasText: new RegExp(`^${text}$`) })
@@ -62,6 +62,20 @@ async function expectSankey(stages: Locator, labels: string[]) {
     test.info().project.name === "desktop" ? labels : [],
   );
 }
+
+// The funnel's head in each of the three engine-written sets, by the README's table: the six
+// stocks reach Evren, where LR-X fails (the etf rows, which the setup's types exclude, reach no
+// step: #58), and of LR-1 to LR-5 the two leaders reach the market gate; as the figure's name
+// begins and as the sankey's first nodes.
+const FUNNEL_HEAD =
+  "Evren: Ulaştı 6, Elenen 1, Bilinmiyor 0; Lider: Ulaştı 5, Elenen 3, Bilinmiyor 0; ";
+const SANKEY_HEAD = [
+  "Evren 6",
+  "Lider 5",
+  "Elenen 1",
+  "Piyasa kapısı 2",
+  "Elenen 3",
+];
 
 test("the newest evening shows its market gate, stages, candidates and instruments", async ({
   page,
@@ -127,29 +141,22 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   await expect(
     region(page, "Piyasa kapısı").getByText("Rapor metni"),
   ).toHaveCount(0);
-  // report-v4's gate funnel (#54): every instrument reaches Evren, LR-1 to LR-5 Lider, the two
-  // leaders the open market gate and Kurulum; the context stages are named, never steps. The
+  // report-v4's gate funnel (#54): the six stocks reach Evren (the etf rows, which the setup's
+  // types exclude, reach no step, as the table lists none of them: #58), LR-1 to LR-5 Lider, the
+  // two leaders the open market gate and Kurulum; the context stages are named, never steps. The
   // step counts and the context stages are no text on screen: the sankey's figure name holds
   // them for a screen reader
   const stages = region(page, "Aşamalar");
   await expect(stages.getByRole("list")).toHaveCount(0);
   await expect(stages.getByText("Bağlam")).toHaveCount(0);
   await expect(stages.getByRole("figure")).toHaveAccessibleName(
-    "Evren: Ulaştı 10, Elenen 5, Bilinmiyor 0; Lider: Ulaştı 5, Elenen 3, Bilinmiyor 0; " +
+    FUNNEL_HEAD +
       "Piyasa kapısı: Ulaştı 2, Elenen 0, Bilinmiyor 0; Kurulum: Ulaştı 2, Elenen 0, " +
       "Bilinmiyor 0; Bağlam (eleme yapmaz): Sektör, Taban, Birikim",
   );
   // two stocks passed
   await expect(page.getByText("Geçen Hisse Olmadı")).toHaveCount(0);
-  await expectSankey(stages, [
-    "Evren 10",
-    "Lider 5",
-    "Elenen 5",
-    "Piyasa kapısı 2",
-    "Elenen 3",
-    "Kurulum 2",
-    "Geçti 2",
-  ]);
+  await expectSankey(stages, [...SANKEY_HEAD, "Kurulum 2", "Geçti 2"]);
   const candidates = region(page, "Adaylar");
   await expect(candidates.getByRole("listitem")).toHaveCount(2);
   await expectLines(candidates, [
@@ -158,8 +165,8 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   ]);
   const instruments = region(page, "Stocks");
   // the price, each row's close at `d` (the universe stage's raw_close); then a column per
-  // stage, named alone (a context stage shows in its cells); Bilinmiyor where a row that failed
-  // the universe holds no cell. The etf rows (BENCH, PROXY-T, MKT-IDX, MKT-VOL), which the
+  // stage, named alone (a context stage shows in its cells); Ulaşmadı where a row that failed
+  // the universe holds no cell (#58). The etf rows (BENCH, PROXY-T, MKT-IDX, MKT-VOL), which the
   // universe excludes on type, are inputs of the scan, not stocks, and are left out
   await expect(instruments.getByRole("columnheader")).toHaveText([
     "Stock",
@@ -184,7 +191,7 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   await expectLines(instruments, [
     "LR-1 130.00 Geçti Olumsuz Geçti Olumsuz Olumlu Geçti",
     "LR-2 317.90 Geçti Olumsuz Kaldı Olumsuz Olumlu Kaldı",
-    "LR-X 150.00 Kaldı Bilinmiyor Bilinmiyor Bilinmiyor Bilinmiyor Bilinmiyor",
+    "LR-X 150.00 Kaldı Ulaşmadı Ulaşmadı Ulaşmadı Ulaşmadı Ulaşmadı",
   ]);
   // a context stage is grey whatever its status (LR-1's Sektör Olumsuz, its Birikim Olumlu),
   // its edge a faint red (Olumsuz) or green (Olumlu); a deciding stage's Geçti (LR-1's Lider) and Kaldı
@@ -214,7 +221,7 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   expect(new Set([negative.fill, pass.fill, fail.fill]).size).toBe(3);
   expect(pass.text).not.toBe(fail.text);
   // a stage a row never reached (LR-X's Sektör) has a fill of its own, neither a context
-  // stage's grey nor Geçti's or Kaldı's
+  // stage's grey nor Geçti's or Kaldı's: Bilinmiyor's amber (the data shortage compares them)
   const unreached = await style("LR-X", 3);
   expect(
     new Set([negative.fill, pass.fill, fail.fill, unreached.fill]).size,
@@ -545,16 +552,11 @@ test("past evenings list every set newest first and open one", async ({
   // reaches Kurulum, whose node is left out
   const funnel = region(page, "Aşamalar");
   await expect(funnel.getByRole("figure")).toHaveAccessibleName(
-    /Piyasa kapısı: Ulaştı 2, Elenen 2, Bilinmiyor 0; Kurulum: Ulaştı 0, Elenen 0, Bilinmiyor 0;/,
+    new RegExp(
+      `^${FUNNEL_HEAD}Piyasa kapısı: Ulaştı 2, Elenen 2, Bilinmiyor 0; Kurulum: Ulaştı 0, Elenen 0, Bilinmiyor 0;`,
+    ),
   );
-  await expectSankey(funnel, [
-    "Evren 10",
-    "Lider 5",
-    "Elenen 5",
-    "Piyasa kapısı 2",
-    "Elenen 3",
-    "Elenen 2",
-  ]);
+  await expectSankey(funnel, [...SANKEY_HEAD, "Elenen 2"]);
   // no candidate, so no candidate section; the chart's card says no stock passed, in the
   // table's Kaldı red (LR-1's Kurulum)
   await expect(region(page, "Adaylar")).toHaveCount(0);
@@ -624,8 +626,9 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
     "Oynaklık endeksinin (VIX) kapanışı bilinmiyor.",
     "Oynaklık eksik volatility_close < altında olmalı 17.00 max_volatility_close",
   ]);
-  // the index leg holds, in the table's Geçti green; an unknown VIX leg (#55) reads in the
-  // legs header's muted grey, never green or red; the gate's bars_missing label is not shown
+  // the index leg holds, in the table's Geçti green; an unknown VIX leg reads in the table's
+  // Bilinmiyor amber (#58; #55's muted grey before), never green or red; the gate's bars_missing
+  // label is not shown
   const gate = region(page, "Piyasa kapısı");
   await expect(gate.getByText("Bu aşamanın ihtiyaç duyduğu")).toHaveCount(0);
   await expect(
@@ -638,36 +641,28 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
     gate.getByText("Oynaklık endeksinin (VIX) kapanışı bilinmiyor.", {
       exact: true,
     }),
-  ).toHaveCSS(
-    "color",
-    await gate
-      .getByRole("columnheader", { name: "Değer" })
-      .evaluate((header) => getComputedStyle(header).color),
-  );
+  ).toHaveCSS("color", await badgeColour(page, "Bilinmiyor"));
   // an unknown gate stops both leaders apart from a fail
   const funnel = region(page, "Aşamalar");
   await expect(funnel.getByRole("figure")).toHaveAccessibleName(
-    /Piyasa kapısı: Ulaştı 2, Elenen 0, Bilinmiyor 2; Kurulum: Ulaştı 0, Elenen 0, Bilinmiyor 0;/,
+    new RegExp(
+      `^${FUNNEL_HEAD}Piyasa kapısı: Ulaştı 2, Elenen 0, Bilinmiyor 2; Kurulum: Ulaştı 0, Elenen 0, Bilinmiyor 0;`,
+    ),
   );
   await expect(
     funnel.getByText("Geçen Hisse Olmadı", { exact: true }),
   ).toBeVisible();
-  await expectSankey(funnel, [
-    "Evren 10",
-    "Lider 5",
-    "Elenen 5",
-    "Piyasa kapısı 2",
-    "Elenen 3",
-    "Bilinmiyor 2",
-  ]);
+  await expectSankey(funnel, [...SANKEY_HEAD, "Bilinmiyor 2"]);
   await expect(region(page, "Adaylar")).toHaveCount(0);
-  // the unknown gate leaves both leaders' Kurulum Bilinmiyor, in the amber of a stage a row
-  // never reached (LR-X's); MKT-VOL, whose `d` bar is not ready at this cutoff, is an etf row
-  // the table leaves out, its missing close shown in the market gate
+  // the unknown gate leaves both leaders' Kurulum Bilinmiyor, the engine's unknown, which the
+  // funnel's Bilinmiyor node counts; LR-X's stages it never reached read Ulaşmadı in the same
+  // amber (#58). MKT-VOL, whose `d` bar is not ready at this cutoff, is an etf row the table
+  // leaves out, its missing close shown in the market gate
   const stocks = region(page, "Stocks");
   await expectLines(stocks, [
     "LR-1 130.00 Geçti Olumsuz Geçti Olumsuz Olumlu Bilinmiyor",
     "LR-3 105.00 Geçti Olumsuz Geçti Olumsuz Olumlu Bilinmiyor",
+    "LR-X 150.00 Kaldı Ulaşmadı Ulaşmadı Ulaşmadı Ulaşmadı Ulaşmadı",
   ]);
   await expect(stocks.getByRole("link", { name: "MKT-VOL" })).toHaveCount(0);
   const fill = (instrument: string) =>
