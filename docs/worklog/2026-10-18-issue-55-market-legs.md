@@ -117,6 +117,10 @@ From the worktree, `make` ran with `UV=<main>/.tools/bootstrap/bin/uv` and `UV_C
 | `make web-test` | 0 | `48 passed` (46 before Review 2's scenario) |
 | `uv lock --check --offline` | 0 | `Resolved 34 packages` |
 | `git diff --check`; `--no-index --check` on this entry | 0; 1 | no output; no output |
+| `git commit` twice: the code and tests, then the records | 0; 0 | `dc4773b`; `f1a6b5b` |
+| `git push origin issue-55:main` | 0 | `9a97e4a..f1a6b5b`, a fast-forward; #56 lands on top |
+| `gh run watch 39144195881 --exit-status`; `gh run view --json status,conclusion,headSha` | 0; 0 | `completed`, `success`, `f1a6b5b…`: `All checks passed!`, `165 files already formatted`, mypy no issues in 99 files, `1258 passed, 114 skipped` |
+| `gh issue comment 55 --body-file <draft>`; `gh issue close 55 --reason completed`; `gh issue view 55 --json state,stateReason,closedAt` | 0; 0; 0 | issuecomment-6252279440, the posted body equal to the draft; `CLOSED`, `COMPLETED`, 2026-10-18T16:26:59Z |
 
 ## Not done
 
@@ -126,11 +130,12 @@ From the worktree, `make` ran with `UV=<main>/.tools/bootstrap/bin/uv` and `UV_C
 - **A run where no instrument passes the universe**: the report has no stage-5 row to read the
   legs' values from (`MARKET_NOT_RECORDED`). It serves no leg, so no `status` and no VIX
   sentence, although the snapshot carries the legs. Serving a verdict without its values is the
-  owner's call.
+  owner's call: filed as #57 (M5-07) in the review's part C.
 - **The owner's own evenings** (`artifacts/owner-evening/`, report-v4) show no VIX sentence until
   they are re-run: `make evening`/`make evenings` from #56, or `swing demo` on the same fetch.
 - **#55's body** still names the daily-performance draft as pending in its header and open point
-  4. Editing the issue waits for the owner's ask.
+  4; the review's part C added one line under "Owner decisions" that supersedes them, on the
+  owner's delegation.
 - **Review points kept, each a judgement call**:
   - the test helpers `_legs` and `_market`, and the row split in two test files, stay separate,
     explicit tests;
