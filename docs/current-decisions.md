@@ -313,8 +313,14 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   index closes the gate; their D1 and open point 3). `market_legs` gives each leg of the market
   gate its own PASS, FAIL or UNKNOWN by the gate's strict comparisons on the eight-decimal values,
   a missing value making its leg UNKNOWN, and `market_verdict`'s pair reads them, unchanged. The
-  snapshot carries both legs outside the canonical document, as the gate funnel: `result.json`,
-  `run-record-v3`, both golden masters and the pinned bytes stay.
+  snapshot carries both legs, since #57 inside the run's market gate (below).
+- **Market gate** (2026-10-18, #57: with no universe member no stage-5 row exists, so the report
+  showed no verdict although the engine had decided the gate; the owner's open point 1 (c)). The
+  snapshot carries the run's market gate, `MarketGate`: both legs, the (status, reason) pair stage
+  5 reads, and the values compared in stage 5's order, each quantized once and stamped with the
+  index's or the volatility index's id or named missing, beside the setup's maximum. It sits
+  outside the canonical document, as the gate funnel: `result.json`, `run-record-v3`, both golden
+  masters and the pinned bytes stay.
 
 ## Stage 6, sessions and calendar
 
@@ -415,10 +421,15 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   `report-v2` ([#7][c7]); for v2 runs `report-v5`: `report-v3` ([#41][rv]) plus `funnel`, the gate
   funnel the snapshot carries (null when it carries none), in the JSON only (2026-10-17, #54: the
   owner's F4 and F5, the report version following the output version; that was report-v4), and
-  each market leg's `status`, the engine's verdict the snapshot carries (null when it carries
-  none), in the JSON and as a status column of the page's legs table (2026-10-18, #55: the owner's
-  D1 and open points 2 and 3, both legs served; report-v5 alone, the daily-performance draft
-  cancelled); older sets keep report-v4 or report-v3.
+  each market leg's `status`, the engine's verdict the snapshot carries, in the JSON and as a
+  status column of the page's legs table (2026-10-18, #55: the owner's D1 and open points 2 and 3,
+  both legs served; report-v5 alone, the daily-performance draft cancelled); older sets keep
+  report-v4 or report-v3. The market section is built from the gate the snapshot carries, never a
+  stage-5 row, so it shows the gate on an evening with no universe member and the gate's own
+  reason on one with no leader; it has no statement but "The run recorded no market values." for a
+  v2 snapshot carrying no gate, which only a hand builds, and the page's reason row reads "reason
+  of the market gate" (2026-10-18, #57: the owner's open points 1 (c) and 2; report-v5 stays, no
+  key added or removed).
 - **Evening sets** (2026-10-18, #56: History held only what the owner's routine wrote by hand;
   owner decisions H2 and H5). `make evening` writes the demo of `leader_reclaim_v1` on a fetch,
   by default the newest under `.local/alpaca`, to `owner-evening/<fetch instant>`: one evening
@@ -507,7 +518,8 @@ threshold (2026-10-18, #55: the owner's D1 and D2 and open points 1 and 2 gave a
 tutuyor." under the reason label; on the review the owner chose the long shape in place of the
 label, and the index sentence too, since an evening with no leader has no stage-5 row carrying
 the market reason, so the label alone read as not recorded over a green VIX sentence). Without a
-served leg, a report-v4 or older or an evening with no stage-5 row, the verdict is the market
+served leg, a report-v4 or older or a report-v5 written before #57 for an evening with no stage-5
+row, the verdict is the market
 reason's Turkish label large, in the table's Kaldı red when the reason closes the gate
 (`market_index_not_above_ema`, `market_volatility_not_below_max`), the report's statement under
 it and the report's sentence for the reason not shown (2026-10-17, owner: the English line
