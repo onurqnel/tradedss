@@ -709,10 +709,11 @@ test("the VIX sentence reads the served verdict, never a comparison", async ({
 test("a hidden market reason changes nothing on the card: the legs' sentences stand", async ({
   page,
 }) => {
-  // #55 review (2026-10-18): on an evening with no leader, no stage-5 row carries the market
-  // reason; the market-closed set served that way still reads the index sentence in Kaldı's
-  // red beside the green VIX sentence, each the leg's served verdict, with no "not recorded"
-  // label and no report statement
+  // #55 review (2026-10-18): a report-v5 written before #57 serves no market reason on an
+  // evening with no leader, since no stage-5 row carries it (#57 serves the gate's own); the
+  // market-closed set served that way still reads the index sentence in Kaldı's red beside the
+  // green VIX sentence, each the leg's served verdict, with no "not recorded" label and no
+  // report statement
   await page.route("**/api/evenings/3-market-closed", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
@@ -741,15 +742,77 @@ test("a hidden market reason changes nothing on the card: the legs' sentences st
   await expectSafeScreen(page, watched);
 });
 
+test("an evening with no universe member shows the gate the run decided", async ({
+  page,
+}) => {
+  // #57 (owner, open point 1 (c)): the report builds its market section from the gate the run's
+  // snapshot carries, so an evening where no instrument passes the universe, with no stage-5
+  // row, reads like any other: the market-closed set served as such an evening, every row
+  // stopped at a failed universe and the funnel passing none, its gate as the report serves it
+  await page.route("**/api/evenings/3-market-closed", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    for (const row of report.instruments as {
+      stages: { status: string }[];
+    }[])
+      row.stages = row.stages.slice(0, 1).map((universe) =>
+        universe.status === "pass"
+          ? {
+              ...universe,
+              status: "fail",
+              reason_code: "universe_price_below_min",
+              reason_text:
+                "The raw close is below the universe's minimum price.",
+            }
+          : universe,
+      );
+    report.funnel.steps = report.funnel.steps.map(
+      (step: { step: string; reached: number }) => {
+        const first = step.step === "universe";
+        return {
+          ...step,
+          reached: first ? step.reached : 0,
+          passed: 0,
+          failed: first ? step.reached : 0,
+          unknown: 0,
+        };
+      },
+    );
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/#/evening/3-market-closed");
+  const gate = region(page, "Piyasa kapısı");
+  await expectLines(gate, [
+    "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
+    "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanıyor.",
+    "Endeks 600.00 market_index_close > üstünde olmalı 622.57843137 market_index_ema_50",
+    "Oynaklık 15.50 volatility_close < altında olmalı 17.00 max_volatility_close",
+  ]);
+  for (const text of [
+    "Kaydedilmedi",
+    "Piyasa nedeni kaydedilmedi",
+    "Rapor metni",
+  ])
+    await expect(gate.getByText(text)).toHaveCount(0);
+  await expect(
+    region(page, "Aşamalar").getByText("Geçen Hisse Olmadı", { exact: true }),
+  ).toBeVisible();
+  await expect(region(page, "Adaylar")).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+});
+
 test("a report-v4 set shows no leg sentence", async ({ page }) => {
   // Sets written before #55 are report-v4, with no leg verdicts: the newest set's report in
-  // that form, its version and no `status` keys, is the bytes the code wrote for it before #55.
+  // that form, its version, no `status` keys and the passing gate's statement (none since #57),
+  // is the bytes the code wrote for it before #55.
   await page.route("**/api/evenings/4-candidates", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
     report.report_version = "report-v4";
     delete report.market.index.status;
     delete report.market.volatility.status;
+    report.market.statement =
+      "No stage-5 evaluation records a market reason: a passing market records none, and a reason that takes precedence in stage 5 can hide one.";
     await route.fulfill({ response, json: report });
   });
   await page.goto("/");

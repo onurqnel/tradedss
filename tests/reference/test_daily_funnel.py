@@ -2770,6 +2770,57 @@ def test_a_definition_without_the_market_section_ignores_the_market_inputs(
     assert candidate_snapshot_document(with_ids) == candidate_snapshot_document(snapshot)
 
 
+def test_an_evening_with_no_universe_member_still_carries_the_run_s_market_gate(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """Issue #57 (owner, open point 1 (c)): X1's index bars and VOL at 17.00 on `d` under the gated
+    definition with a raw close floor of 1000, above every fixture close, so every universe row
+    fails and no stage-5 row records the market. The snapshot still carries the gate the run
+    decided once on `d`: the index leg holds (101.00 above the EMA50 5102/51, 100.03921569), the
+    volatility leg fails (17.00 is not below 17), the pair is FAIL on the volatility code, and the
+    three values, each quantized once and stamped with its index's id, sit beside the 17.00000000
+    maximum, none missing. With neither market id the same evening carries no value, all three
+    names missing in stage 5's order, both legs UNKNOWN and the pair UNKNOWN bars_missing. The
+    canonical document holds none of it."""
+    floor = replace(
+        switch_setup, universe=replace(switch_setup.universe, min_raw_close=Decimal("1000"))
+    )
+    bars = [*_index_bars(inputs.sessions), _market_bar("VOL", inputs.sessions[D_INDEX], "17.00")]
+    snapshot = evaluate_daily(_with_market(inputs, bars), floor, as_of=AS_OF, run=RUN)
+    assert {(e.stage, e.status) for e in snapshot.evaluations} == {
+        (Stage.UNIVERSE, StageStatus.FAIL)
+    }
+    gate = snapshot.market
+    assert gate is not None
+    assert (gate.legs.index, gate.legs.volatility) == (StageStatus.PASS, StageStatus.FAIL)
+    assert (gate.status, gate.reason_code) == VOLATILITY_FAILS
+    assert [
+        (v.feature_name, canonical_numeric_text(v.value), v.unit, v.instrument_id)
+        for v in gate.values
+    ] == [
+        ("market_index_close", "101.00000000", "price", "IDX"),
+        ("market_index_ema_50", "100.03921569", "price", "IDX"),
+        ("volatility_close", "17.00000000", "price", "VOL"),
+    ]
+    assert {(v.calculation_run_id, v.as_of) for v in gate.values} == {
+        (RUN.calculation_run_id, AS_OF)
+    }
+    assert [(t.name, canonical_numeric_text(t.value), t.unit) for t in gate.thresholds] == [
+        ("max_volatility_close", "17.00000000", "price")
+    ]
+    assert gate.missing == ()
+    assert candidate_snapshot_document(snapshot) == candidate_snapshot_document(
+        replace(snapshot, market=None)
+    )
+    unnamed = evaluate_daily(_with_market(inputs, bars, ids=False), floor, as_of=AS_OF, run=RUN)
+    gate = unnamed.market
+    assert gate is not None
+    assert (gate.legs.index, gate.legs.volatility) == (StageStatus.UNKNOWN, StageStatus.UNKNOWN)
+    assert (gate.status, gate.reason_code) == UNKNOWN_BARS
+    assert gate.values == ()
+    assert gate.missing == ("market_index_close", "market_index_ema_50", "volatility_close")
+
+
 # --- the leader_and_market gates of stage 5 (issue #36) ------------------------------------------
 # Owner decisions of 2026-10-12 (the issue's proposals): one optional definition key `gates`, whose
 # one value "leader_and_market" makes stage 5 read only stage 2 among the four prior statuses

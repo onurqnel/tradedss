@@ -60,6 +60,7 @@ from swing.calculation.types import (
     FunnelEvaluation,
     GateFunnel,
     LLMExtractedRawData,
+    MarketGate,
     MarketLegs,
     PriceBasis,
     ReclaimEvaluation,
@@ -1238,8 +1239,9 @@ def test_the_demo_fixtures_v1_report_keeps_report_v2_and_its_bytes(tmp_path: Pat
 V2 = "canonical-output-v2"
 # A v2 stage-5 evaluation's thresholds: the market section's ceiling, then the setup rule's (the
 # v1 references 0.03 and 0.1), each quantised once at the contract boundary (17 -> 17.00000000).
+MAX_VOLATILITY = ThresholdValue("max_volatility_close", Decimal("17.00000000"), "price")
 SETUP_THRESHOLDS = (
-    ThresholdValue("max_volatility_close", Decimal("17.00000000"), "price"),
+    MAX_VOLATILITY,
     ThresholdValue("max_pivot_distance", Decimal("0.03000000"), "ratio"),
     ThresholdValue("epsilon_atr_multiple", Decimal("0.10000000"), "ratio"),
 )
@@ -1252,28 +1254,24 @@ PASSING_MARKET = (
     ("market_index_ema_50", "100.03921569"),
     ("volatility_close", "16.99000000"),
 )
-NO_MARKET_REASON = (
-    "No stage-5 evaluation records a market reason: a passing market records none, and a reason "
-    "that takes precedence in stage 5 can hide one."
-)
 MARKET_HEADING = "<h2>Market gate (stage 5, once per run)</h2>"
-# the section `PASSING_MARKET` gives (cases 1 and 8), typed from the values above; a hand snapshot
-# carries no leg verdicts, so each leg's `status` is null (#55)
+# the section a gate carrying `PASSING_MARKET` gives (cases 1 and 8), typed from the values above:
+# both legs hold, so the gate records no reason and the section no statement (#57, owner)
 PASSING_MARKET_SECTION: dict[str, Any] = {
-    "statement": NO_MARKET_REASON,
+    "statement": None,
     "index": {
         "value": {"name": "market_index_close", "unit": "price", "value": "101.00000000"},
         "edge": "strictly above",
         "reference": {"name": "market_index_ema_50", "unit": "price", "value": "100.03921569"},
         "missing": [],
-        "status": None,
+        "status": "pass",
     },
     "volatility": {
         "value": {"name": "volatility_close", "unit": "price", "value": "16.99000000"},
         "edge": "strictly below",
         "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
         "missing": [],
-        "status": None,
+        "status": "pass",
     },
     "reason_code": None,
     "reason_text": None,
@@ -1305,6 +1303,29 @@ def _setup_stage(
     )
 
 
+def _gate(
+    legs: tuple[StageStatus, StageStatus] = (StageStatus.PASS, StageStatus.PASS),
+    pair: tuple[StageStatus, ReasonCode | None] = (StageStatus.PASS, None),
+    *,
+    market: tuple[tuple[str, str], ...] = PASSING_MARKET,
+    missing: tuple[str, ...] = (),
+) -> MarketGate:
+    """A run's market gate as the engine carries it (#57): these leg verdicts and this pair, these
+    values in stage 5's order, the volatility close stamped VOL's and the index's IDX's, and the
+    17.00000000 maximum; a value the caller leaves out of `market` it names in `missing`."""
+    return MarketGate(
+        legs=MarketLegs(*legs),
+        status=pair[0],
+        reason_code=pair[1],
+        values=tuple(
+            _value(name, text, "price", "VOL" if name == "volatility_close" else "IDX")
+            for name, text in market
+        ),
+        thresholds=(MAX_VOLATILITY,),
+        missing=missing,
+    )
+
+
 def _v2_snapshot(*evaluations: FunnelEvaluation, **changes: Any) -> CandidateSnapshot:
     """`_snapshot()` as a `canonical-output-v2` result with these evaluations after its two
     universe rows, in the engine's order (stage, then instrument id), and these changes."""
@@ -1330,11 +1351,11 @@ def _market_html(report: Report) -> str:
 
 def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> None:
     """Issue #41 case 1: a run recorded as `canonical-output-v2` reports `report-v3`, whose market
-    section shows stage 5's four market values as recorded, each edge a fixed word, right after
-    the banner. No stage-5 evaluation records a market reason (a passing market records none), so
-    the section says so and gives no verdict. The same result under a run recorded as v1 keeps
+    section shows the gate's four market values as the snapshot carries them (#57), each edge a
+    fixed word, right after the banner. Both legs hold, so the gate records no reason and the
+    section gives no statement (#57, owner). The same result under a run recorded as v1 keeps
     `report-v2` with no market section: the layout follows the recorded contract version."""
-    snapshot = _v2_snapshot(_setup_stage())
+    snapshot = _v2_snapshot(_setup_stage(), market=_gate())
     report = _v2_original(snapshot)
     document = _document(report)
     assert document["report_version"] == "report-v5"
@@ -1349,9 +1370,9 @@ def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> 
         "volatility_close = 16.99000000 price",
         "strictly below",
         "max_volatility_close = 17.00000000 price",
-        "and a reason that takes precedence in stage 5 can hide one.",
     ):
         assert text in section
+    assert "<p>" not in section
     recorded_v1 = _original(snapshot=snapshot)
     assert _document(recorded_v1)["report_version"] == "report-v2"
     assert "market" not in _document(recorded_v1)
@@ -1396,9 +1417,9 @@ def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
     market leg's verdict as its snapshot carries it, the leg's `status`, in the JSON and in a
     status column of the page's legs table, and compares nothing: the hand values pass both legs
     (101.00 over 100.03921569, 16.99 under 17), the snapshot's verdicts read fail and unknown, and
-    the report writes those. A snapshot carrying none writes null (`PASSING_MARKET_SECTION`)."""
-    legs = MarketLegs(index=StageStatus.FAIL, volatility=StageStatus.UNKNOWN)
-    report = _v2_original(_v2_snapshot(_setup_stage(), market_legs=legs))
+    the report writes those."""
+    legs = (StageStatus.FAIL, StageStatus.UNKNOWN)
+    report = _v2_original(_v2_snapshot(_setup_stage(), market=_gate(legs)))
     market = _document(report)["market"]
     assert (market["index"]["status"], market["volatility"]["status"]) == ("fail", "unknown")
     section = _market_html(report)
@@ -1408,53 +1429,76 @@ def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
         assert row.endswith(f"<td>{status}</td>"), leg
 
 
-def test_a_failed_market_leg_shows_the_reason_stage_5_recorded() -> None:
-    """Issue #41 case 2: the index closes at 100.00 on an EMA50 of 100.00 (250 closes of 100.00:
-    equal, so not above), and stage 5 records #35's index reason. The section shows that code and
-    its sentence beside the values, and no text the engine did not record: no statement that no
-    reason was recorded."""
-    failed = _setup_stage(
-        StageStatus.FAIL,
-        ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA,
-        market=(
-            ("market_index_close", "100.00000000"),
-            ("market_index_ema_50", "100.00000000"),
-            ("volatility_close", "16.99000000"),
-        ),
-    )
-    report = _v2_original(_v2_snapshot(failed, watchlist=()), reclaim=_reclaim(with_row=False))
-    market = _document(report)["market"]
-    sentence = "The market index does not close above its exponential moving average."
-    assert (market["statement"], market["reason_code"], market["reason_text"]) == (
-        None,
-        "market_index_not_above_ema",
-        sentence,
-    )
-    assert market["index"] == {
+# Issue #41 case 2's market: the index closes at 100.00 on an EMA50 of 100.00 (250 closes of
+# 100.00: equal, so not above) and the volatility index at 16.99, below 17
+INDEX_FAILS_MARKET = (
+    ("market_index_close", "100.00000000"),
+    ("market_index_ema_50", "100.00000000"),
+    ("volatility_close", "16.99000000"),
+)
+INDEX_FAILS_GATE = _gate(
+    (StageStatus.FAIL, StageStatus.PASS),
+    (StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA),
+    market=INDEX_FAILS_MARKET,
+)
+INDEX_SENTENCE = "The market index does not close above its exponential moving average."
+INDEX_FAILS_SECTION: dict[str, Any] = {
+    "statement": None,
+    "index": {
         "value": {"name": "market_index_close", "unit": "price", "value": "100.00000000"},
         "edge": "strictly above",
         "reference": {"name": "market_index_ema_50", "unit": "price", "value": "100.00000000"},
         "missing": [],
-        "status": None,
-    }
+        "status": "fail",
+    },
+    "volatility": {
+        "value": {"name": "volatility_close", "unit": "price", "value": "16.99000000"},
+        "edge": "strictly below",
+        "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
+        "missing": [],
+        "status": "pass",
+    },
+    "reason_code": "market_index_not_above_ema",
+    "reason_text": INDEX_SENTENCE,
+}
+
+
+def test_a_failed_market_leg_shows_the_gate_s_reason() -> None:
+    """Issue #41 case 2: on case 2's market the gate fails on #35's index reason, and stage 5
+    records it too. The section shows the gate's code and its sentence beside the values, and no
+    text the engine did not record: no statement."""
+    failed = _setup_stage(
+        StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, market=INDEX_FAILS_MARKET
+    )
+    snapshot = _v2_snapshot(failed, watchlist=(), market=INDEX_FAILS_GATE)
+    report = _v2_original(snapshot, reclaim=_reclaim(with_row=False))
+    assert _document(report)["market"] == INDEX_FAILS_SECTION
     section = _market_html(report)
     assert "<code>market_index_not_above_ema</code>" in section
-    assert sentence in section
-    assert "records a market reason" not in section
+    assert INDEX_SENTENCE in section
+    assert "<p>" not in section
 
 
 def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_value() -> None:
-    """Issue #41 case 3: the volatility index's bar for `d` is not ready at `as_of`, so stage 5
-    records no volatility close, names it missing and gives #35's UNKNOWN reason `bars_missing`.
-    The section shows the missing name and the reason's sentence in that leg's place, never 0
-    and never an earlier session's close, beside the index's known values."""
+    """Issue #41 case 3: the volatility index's bar for `d` is not ready at `as_of`, so the gate
+    records no volatility close, names it missing, leaves that leg UNKNOWN and gives #35's UNKNOWN
+    reason `bars_missing`, as stage 5 does. The section shows the missing name and the reason's
+    sentence in that leg's place, never 0 and never an earlier session's close, beside the
+    index's known values."""
     unknown = _setup_stage(
         StageStatus.UNKNOWN,
         ReasonCode.BARS_MISSING,
         market=PASSING_MARKET[:2],
         missing=("volatility_close",),
     )
-    report = _v2_original(_v2_snapshot(unknown, watchlist=()), reclaim=_reclaim(with_row=False))
+    gate = _gate(
+        (StageStatus.PASS, StageStatus.UNKNOWN),
+        (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING),
+        market=PASSING_MARKET[:2],
+        missing=("volatility_close",),
+    )
+    snapshot = _v2_snapshot(unknown, watchlist=(), market=gate)
+    report = _v2_original(snapshot, reclaim=_reclaim(with_row=False))
     market = _document(report)["market"]
     sentence = "A closed, ready bar this stage needs is missing at the cutoff."
     assert (market["statement"], market["reason_code"], market["reason_text"]) == (
@@ -1467,7 +1511,7 @@ def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_valu
         "edge": "strictly below",
         "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
         "missing": ["volatility_close"],
-        "status": None,
+        "status": "unknown",
     }
     assert market["index"]["missing"] == []
     section = _market_html(report)
@@ -1476,23 +1520,33 @@ def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_valu
     assert "<div>volatility_close =" not in section
 
 
-def test_a_v2_run_without_a_stage_5_evaluation_says_the_market_was_not_recorded() -> None:
-    """Issue #41 case 4: every instrument of a v2 run fails the universe, so no stage-5
-    evaluation exists and none recorded the market values. The section says so and shows no
-    value, no edge and no reason."""
+def test_a_v2_run_without_a_stage_5_evaluation_shows_the_run_s_market_gate() -> None:
+    """Issue #57 (owner, open point 1 (c)), #41's case 4 read anew: every instrument of a v2 run
+    fails the universe, so no stage-5 evaluation exists, and the section shows the gate the
+    snapshot carries, case 2's market: each leg's values and verdict and the gate's own reason,
+    with no statement, in the JSON and on the page, whose reason row names the gate. A v2
+    snapshot carrying no gate, which only a hand can build, says the run recorded no market
+    values and shows no value, no edge and no reason."""
     failed = replace(
         _snapshot(with_row=False, hand_b=StageStatus.FAIL), canonical_output_contract_version=V2
     )
+    no_stage_6 = _reclaim(with_row=False)
+    report = _v2_original(replace(failed, market=INDEX_FAILS_GATE), reclaim=no_stage_6)
+    assert _document(report)["market"] == INDEX_FAILS_SECTION
+    section = _market_html(report)
+    reason = "<th>reason of the market gate</th><td><code>market_index_not_above_ema</code>"
+    assert reason in section
+    assert "<p>" not in section
     report = _v2_original(failed, reclaim=_reclaim(with_row=False))
     assert _document(report)["market"] == {
-        "statement": "No stage-5 evaluation recorded the market values in this run.",
+        "statement": "The run recorded no market values.",
         "index": None,
         "volatility": None,
         "reason_code": None,
         "reason_text": None,
     }
     section = _market_html(report)
-    assert "<p>No stage-5 evaluation recorded the market values in this run.</p>" in section
+    assert "<p>The run recorded no market values.</p>" in section
     assert "strictly" not in section and "<table>" not in section
 
 
@@ -1551,6 +1605,7 @@ def _context_snapshot() -> CandidateSnapshot:
             ("min_accumulation_ratio", "0.55000000", "ratio"),
         ),
         _setup_stage(),
+        market=_gate(),
         stage_counts=(
             StageCounts(Stage.UNIVERSE, passed=1, failed=0, unknown=1),
             StageCounts(Stage.SECTOR, passed=1, failed=0, unknown=0),
@@ -1852,7 +1907,6 @@ def test_every_new_label_is_a_sentence_that_claims_no_money_flow_and_escapes_a_n
         swing.reporting.templates.PROXY_LABEL,
         swing.reporting.templates.LEVELS_LABEL,
         swing.reporting.templates.VWAP_LABEL,
-        swing.reporting.templates.MARKET_NO_REASON,
         swing.reporting.templates.MARKET_NOT_RECORDED,
     }
     words = {swing.reporting.templates.EDGE_ABOVE, swing.reporting.templates.EDGE_BELOW}
@@ -1896,21 +1950,20 @@ def test_an_instant_in_a_context_block_is_refused_never_written_as_a_date() -> N
 # --- the review's market-section cases (issue #41 review, 2026-10-15) ---------------------------
 
 
-def test_a_failed_volatility_leg_shows_the_reason_stage_5_recorded() -> None:
+def test_a_failed_volatility_leg_shows_the_gate_s_reason() -> None:
     """Issue #41 review: the volatility index closes at 17.00 on a ceiling of 17.00 (equal, so not
-    below), and stage 5 records #35's volatility reason. The section shows that code and its
-    sentence beside the values, with no statement. A mutant dropping the volatility reason from
-    the market reasons survived the file's other tests."""
-    failed = _setup_stage(
-        StageStatus.FAIL,
-        ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX,
+    below), and the gate fails on #35's volatility reason. The section shows that code and its
+    sentence beside the values, with no statement."""
+    gate = _gate(
+        (StageStatus.PASS, StageStatus.FAIL),
+        (StageStatus.FAIL, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX),
         market=(
             ("market_index_close", "101.00000000"),
             ("market_index_ema_50", "100.03921569"),
             ("volatility_close", "17.00000000"),
         ),
     )
-    market = _document(_v2_original(_v2_snapshot(failed)))["market"]
+    market = _document(_v2_original(_v2_snapshot(market=gate)))["market"]
     assert (market["statement"], market["reason_code"], market["reason_text"]) == (
         None,
         "market_volatility_not_below_max",
@@ -1923,45 +1976,36 @@ def test_a_failed_volatility_leg_shows_the_reason_stage_5_recorded() -> None:
     }
 
 
-def test_a_bars_missing_that_names_no_market_value_is_not_the_markets_reason() -> None:
-    """Issue #41 review: stage 5 records `bars_missing` naming only the stock's own `pivot` (a
-    short base window) while every market value is recorded, so the section gives the statement,
-    no reason and no missing name in either leg."""
-    unknown = _setup_stage(StageStatus.UNKNOWN, ReasonCode.BARS_MISSING, missing=("pivot",))
-    market = _document(_v2_original(_v2_snapshot(unknown)))["market"]
-    assert (market["statement"], market["reason_code"]) == (NO_MARKET_REASON, None)
-    assert market["index"]["missing"] == [] and market["volatility"]["missing"] == []
-
-
-def test_the_market_reason_is_read_from_any_stage_5_row() -> None:
-    """Issue #41 review: the first stage-5 row by instrument id reads `prior_stage_failed`, which
-    precedes the market's reason in stage 5's order, and the second records the index reason.
-    The section reports that reason: the scan reads every stage-5 row, not the first alone."""
+def test_the_section_reads_the_gate_never_a_stage_5_row() -> None:
+    """Issue #57 (owner, open point 2): on an evening with no leader every stage-5 row reads
+    `prior_stage_failed`, which precedes the market's reason in stage 5's order, so no row records
+    the gate's reason, and here the rows record case 1's passing values. The section reports the
+    gate the snapshot carries, case 2's values and its index reason: no stage-5 row is read."""
     hidden = _setup_stage(StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
-    shown = _setup_stage(
-        StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, instrument_id="HAND-B"
+    also_hidden = _setup_stage(
+        StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED, instrument_id="HAND-B"
     )
-    market = _document(_v2_original(_v2_snapshot(hidden, shown)))["market"]
-    assert (market["statement"], market["reason_code"]) == (None, "market_index_not_above_ema")
+    snapshot = _v2_snapshot(hidden, also_hidden, market=INDEX_FAILS_GATE)
+    assert _document(_v2_original(snapshot))["market"] == INDEX_FAILS_SECTION
 
 
 def test_a_missing_index_leg_shows_both_missing_names_and_no_value() -> None:
-    """Issue #41 review: the index's bar for `d` is not ready, so stage 5 records neither the
-    close nor the EMA, names both missing and gives `bars_missing`. The index leg shows both
-    names, no value and no reference; the volatility leg is complete."""
-    unknown = _setup_stage(
-        StageStatus.UNKNOWN,
-        ReasonCode.BARS_MISSING,
+    """Issue #41 review: the index's bar for `d` is not ready, so the gate records neither the
+    close nor the EMA, names both missing, leaves the index leg UNKNOWN and gives `bars_missing`.
+    The index leg shows both names, no value and no reference; the volatility leg is complete."""
+    gate = _gate(
+        (StageStatus.UNKNOWN, StageStatus.PASS),
+        (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING),
         market=(("volatility_close", "16.99000000"),),
         missing=("market_index_close", "market_index_ema_50"),
     )
-    market = _document(_v2_original(_v2_snapshot(unknown)))["market"]
+    market = _document(_v2_original(_v2_snapshot(market=gate)))["market"]
     assert market["index"] == {
         "value": None,
         "edge": "strictly above",
         "reference": None,
         "missing": ["market_index_close", "market_index_ema_50"],
-        "status": None,
+        "status": "unknown",
     }
     assert market["reason_code"] == "bars_missing"
     assert market["volatility"]["missing"] == []
@@ -1971,14 +2015,14 @@ def test_the_ema_reference_follows_the_setups_window_by_name() -> None:
     """Issue #41 review: a definition with `index_ema_window` 21 records `market_index_ema_21`;
     the section's reference is that value, found by the engine's name prefix, so another window
     needs no reporting change."""
-    passed = _setup_stage(
+    gate = _gate(
         market=(
             ("market_index_close", "101.00000000"),
             ("market_index_ema_21", "100.50000000"),
             ("volatility_close", "16.99000000"),
         )
     )
-    market = _document(_v2_original(_v2_snapshot(passed)))["market"]
+    market = _document(_v2_original(_v2_snapshot(market=gate)))["market"]
     assert market["index"]["reference"] == {
         "name": "market_index_ema_21",
         "unit": "price",

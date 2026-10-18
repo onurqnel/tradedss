@@ -449,18 +449,16 @@ def _market_fixture(root: Path) -> Path:
 
 
 # #41 follow-up C1: the gated run's market section as report-v3 writes it, typed from the hand
-# values above (75.90, 73.45, 16.99 and the setup's ceiling 17, quantised once), the fixed edge
-# words and the no-reason sentence of the ADR section "`report-v3` (2026-10-15, issue #41)"; the
-# labels are the owner's texts of that section; SYN-A1's levels are #38's hand values from the
-# fixture CSVs (session low 99.50, `d`'s low 99.20, the session VWAP 100.03088889). Each leg's
-# `status` (#55) by the same values: 75.90 > 73.45 and 16.99 < 17, so both legs pass.
+# values above (75.90, 73.45, 16.99 and the setup's ceiling 17, quantised once) and the fixed edge
+# words of the ADR section "`report-v3` (2026-10-15, issue #41)"; the labels are the owner's texts
+# of that section; SYN-A1's levels are #38's hand values from the fixture CSVs (session low 99.50,
+# `d`'s low 99.20, the session VWAP 100.03088889). Each leg's `status` (#55) by the same values:
+# 75.90 > 73.45 and 16.99 < 17, so both legs pass, the gate records no reason and the section no
+# statement (#57, owner).
 CONTEXT_LABEL = "Context, zero weight: not a filter and not a rank."
 REFERENCE_LABEL = "v1 reference values: compared for context, never a gate."
 GATED_MARKET_SECTION = {
-    "statement": (
-        "No stage-5 evaluation records a market reason: a passing market records none, and a "
-        "reason that takes precedence in stage 5 can hide one."
-    ),
+    "statement": None,
     "index": {
         "value": {"name": "market_index_close", "unit": "price", "value": "75.90000000"},
         "edge": "strictly above",
