@@ -45,7 +45,8 @@ Where an issue is more precise than the design, the English files adopt the
 issue's precision and say so.
 
 This table is the only copy of the order. A plan ID `M<milestone>-<seq>` is
-never reused or renumbered; the row order is the order, and the next issue is
+never reused or renumbered (one move: M4-03 became M7-02 on 2026-10-18, and
+M4-03 stays retired); the row order is the order, and the next issue is
 the first open row. GitHub milestones hold the phases and GitHub's blocked-by
 links the edges
 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
@@ -58,14 +59,17 @@ The files to read per area are in the
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
-| M4-03 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on a rented server | open | – |
+| M7-01 | [#59](https://github.com/onurqnel/swing-trade/issues/59) one store for the evening sets, with a local and a Supabase adapter | open | – |
+| M7-02 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on Vercel | open | #59 |
+| M7-03 | [#60](https://github.com/onurqnel/swing-trade/issues/60) the owner's and Fuat's login to the evening views on Vercel | open | #59, #51 |
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
 | M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
 "M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI", `M6`
-"M6 Edge measurement". The owner set the row order on 2026-10-08: M3-01 and
+"M6 Edge measurement", `M7` "M7 Cloud: Vercel and Supabase". The owner set the
+row order on 2026-10-08: M3-01 and
 M3-02 before the remaining M2 cleanup, which M3-03 to M3-07 build on; on
 2026-10-15 the owner placed M2-19, M4-01 and M5-01, then M4-02 before M4-01 and
 M2-21 to M2-23 last (M2-20 stays with the follow-up the #43 entry names); on
@@ -95,6 +99,13 @@ type, and a never-reached cell's own word) from the Stocks table change and it
 was placed last as well. On the owner's `/work-issue 57` of the same day M5-07
 was worked in its own worktree while other sessions worked in the main checkout
 and on M5-08, and closed first, ahead of M4-03; M5-08 landed on top of it.
+Later on 2026-10-18 the owner re-scoped M4-03 (#51) from a rented server to
+Vercel and Supabase and moved it into the new milestone M7 as M7-02, in M4-03's
+place. The two issues its architecture review filed sit beside it: M7-01 (#59,
+the evening-set store) before it, M7-03 (#60, the owner's and Fuat's login)
+after it. A throwaway spike comes first, and all three wait for the owner's
+frontend work
+([#51 decisions](https://github.com/onurqnel/swing-trade/issues/51#issuecomment-6253052510)).
 Closed rows
 keep one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,

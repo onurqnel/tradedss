@@ -585,7 +585,8 @@ step 6 gets a panel once the owner supplies its text (owner, the same day).
   [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list,
   naming each area's section here.
 - **Work order** ([09-14][wo]). [The table](design/06-mvp-scope.md#work-order) is the only copy: IDs
-  are never reused, the row order is the order, blocked-by links carry real dependencies, every
+  are never reused (one ID moved: M4-03 became M7-02 on 2026-10-18, when the owner put #51 and
+  its two siblings in the new milestone M7 Cloud), the row order is the order, blocked-by links carry real dependencies, every
   closed row keeps one line (2026-10-15, #47–#49, when 06 had a 15,000-character cap), and an issue
   that must be split stays open as the parent; with none open, the owner picks the next
   ([09-24][doc]).
