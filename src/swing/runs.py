@@ -107,6 +107,8 @@ class DemoResult:
     candidates: int
     events_recorded_here: int
     events_recorded_before: int
+    # every raw object the run stored or found already stored: the publish copies these (#59)
+    stored: frozenset[str]
 
 
 @final
@@ -273,6 +275,7 @@ def _demo(
         candidates=len(result.snapshot.watchlist),
         events_recorded_here=sum(1 for event in stored.events if event.recorded_here),
         events_recorded_before=sum(1 for event in stored.events if not event.recorded_here),
+        stored=archive.stored,
     )
 
 

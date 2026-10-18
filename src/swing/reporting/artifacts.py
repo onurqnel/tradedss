@@ -20,10 +20,16 @@ that do not hash to it, and a `replay.json` that breaks the `replay-v1` rule `re
 `required_names` states which members a complete set holds.
 
 `read_side` reads one side for `swing verify`: the record the set holds decides how
-(`run.json` through `load_run_record`, `replay.json` through its own layout), the result must be
-canonical JSON whose sha256 is the recorded hash, and every decoding fault, a text that is not
-valid Unicode included, is an `ArtifactError` naming the file, never a traceback. No clock,
+(`run.json` through `load_run_record`'s rules, `replay.json` through its own layout), the result
+must be canonical JSON whose sha256 is the recorded hash, and every decoding fault, a text that is
+not valid Unicode included, is an `ArtifactError` naming the file, never a traceback. No clock,
 network or database.
+
+A set is validated from its members' bytes (#59): `side_from_files` makes `read_side`'s checks on
+a mapping of member names to bytes, and `check_complete_set` adds the members a complete set holds
+and, when the set holds `set.json`, its binding: the set manifest the evening store's publish
+writes (`bound_members`) names the kind and each other member's sha256, so a member of another
+run is refused by name. A set `swing demo` writes holds no manifest and is read as before.
 """
 
 import contextlib
@@ -42,7 +48,7 @@ from typing import Final, final
 from swing.calculation.contracts import CanonicalValue, canonical_json_bytes
 from swing.calculation.timebase import canonical_instant_text
 from swing.replay.original import ReplayOutcome, ReplayStatus
-from swing.replay.record import RecordError, RunRecord, load_run_record, run_record_document
+from swing.replay.record import RecordError, RunRecord, run_record_document, run_record_from_bytes
 from swing.reporting.model import ReplayExecution, Report
 from swing.reporting.render import report_html_bytes, report_json_bytes
 
@@ -55,6 +61,9 @@ SETUP_COPY: Final = "setup.json"
 DEMO_FILES: Final = (RUN_RECORD, RESULT, REPORT_JSON, REPORT_HTML, SETUP_COPY)
 REPLAY_FILES: Final = (REPLAY_RECORD, RESULT, REPORT_JSON, REPORT_HTML, SETUP_COPY)
 REPLAY_VERSION: Final = "replay-v1"
+SET_MANIFEST: Final = "set.json"
+SET_VERSION: Final = "set-v1"
+_SET_KEYS: Final = frozenset({"kind", "members", "set_version"})
 _REPLAY_KEYS: Final = frozenset(
     {
         "replay_version",
@@ -300,7 +309,7 @@ def commit_replay_set(
     try:
         result_member = _result_member(result, outcome.result_hash)
         document = replay_record_document(outcome, execution)
-        _replay_fields(document, Path(REPLAY_RECORD))
+        _replay_fields(document, REPLAY_RECORD)
         files = {
             REPLAY_RECORD: canonical_json_bytes(document),
             REPORT_JSON: report_json_bytes(report),
@@ -334,7 +343,6 @@ def _result_member(result: bytes | None, result_hash: str | None) -> dict[str, b
 class ResultSide:
     """One side of `swing verify`: what the set records and, when it has one, its result."""
 
-    directory: Path
     kind: ArtifactKind
     label: str
     status: str
@@ -344,48 +352,60 @@ class ResultSide:
 
 
 def read_side(directory: Path) -> ResultSide:
+    """`side_from_files` on the record and the result a directory holds."""
     if not directory.is_dir():
         raise ArtifactError(f"{directory} is absent or not a directory; verify reads artifact sets")
-    has_run = (directory / RUN_RECORD).is_file()
-    has_replay = (directory / REPLAY_RECORD).is_file()
+    files: dict[str, bytes] = {}
+    for name in (RUN_RECORD, REPLAY_RECORD, RESULT):
+        path = directory / name
+        if path.is_file():
+            try:
+                files[name] = path.read_bytes()
+            except OSError as error:
+                what = "the run record " if name == RUN_RECORD else ""
+                raise ArtifactError(f"cannot read {what}{path}: {error}") from None
+    return side_from_files(files, str(directory))
+
+
+def side_from_files(files: Mapping[str, bytes], label: str) -> ResultSide:
+    """One side from a set's members as bytes, `label` naming the set in every refusal."""
+    has_run = RUN_RECORD in files
+    has_replay = REPLAY_RECORD in files
     if has_run and has_replay:
-        raise ArtifactError(f"{directory} holds both {RUN_RECORD} and {REPLAY_RECORD}")
+        raise ArtifactError(f"{label} holds both {RUN_RECORD} and {REPLAY_RECORD}")
     if has_run:
         try:
-            record = load_run_record(directory / RUN_RECORD)
+            record = run_record_from_bytes(files[RUN_RECORD], f"{label}/{RUN_RECORD}")
         except RecordError as error:
             raise ArtifactError(str(error)) from None
         if record.result_hash is None:
             raise ArtifactError(
-                f"{directory / RUN_RECORD} records no result hash; an original run records one"
+                f"{label}/{RUN_RECORD} records no result hash; an original run records one"
             )
-        document = _read_result(directory / RESULT, record.result_hash)
         return ResultSide(
-            directory=directory,
             kind=ArtifactKind.DEMO,
-            label=f"run {record.execution.calculation_run_id} ({directory})",
+            label=f"run {record.execution.calculation_run_id} ({label})",
             status="recorded",
             problems=(),
             result_hash=record.result_hash,
-            document=document,
+            document=_result(files, label, record.result_hash),
         )
     if not has_replay:
-        raise ArtifactError(f"{directory} holds neither {RUN_RECORD} nor {REPLAY_RECORD}")
-    path = directory / REPLAY_RECORD
-    replay = _read_canonical_object(path)
-    status, problems, result_hash, label = _replay_fields(replay, path)
+        raise ArtifactError(f"{label} holds neither {RUN_RECORD} nor {REPLAY_RECORD}")
+    where = f"{label}/{REPLAY_RECORD}"
+    replay = _canonical_object(files[REPLAY_RECORD], where)
+    status, problems, result_hash, replay_label = _replay_fields(replay, where)
     replayed: dict[str, CanonicalValue] | None = None
     if result_hash is None:
-        if (directory / RESULT).exists():
+        if RESULT in files:
             raise ArtifactError(
-                f"{directory / RESULT} exists although {path} records no result; the set is stale"
+                f"{label}/{RESULT} exists although {where} records no result; the set is stale"
             )
     else:
-        replayed = _read_result(directory / RESULT, result_hash)
+        replayed = _result(files, label, result_hash)
     return ResultSide(
-        directory=directory,
         kind=ArtifactKind.REPLAY,
-        label=f"{label} ({directory})",
+        label=f"{replay_label} ({label})",
         status=status,
         problems=problems,
         result_hash=result_hash,
@@ -393,92 +413,147 @@ def read_side(directory: Path) -> ResultSide:
     )
 
 
+def check_complete_set(files: Mapping[str, bytes], label: str) -> ResultSide:
+    """A complete set from its members' bytes: its side, then every member its kind requires and
+    none it does not, then, when it holds `set.json`, each member bound by its hash (#59)."""
+    side = side_from_files(files, label)
+    names = set(files) - {SET_MANIFEST}
+    missing = sorted(required_names(side.kind) - names)
+    if missing:
+        raise ArtifactError(f"{label} lacks {', '.join(missing)}")
+    foreign = sorted(names - artifact_names(side.kind))
+    if foreign:
+        raise ArtifactError(
+            f"{label} holds {', '.join(foreign)}, which is not part of a {side.kind.value} "
+            "artifact set"
+        )
+    if SET_MANIFEST in files:
+        _check_binding(files, label, side.kind)
+    return side
+
+
+def bound_members(members: Mapping[str, bytes], label: str) -> dict[str, bytes]:
+    """A complete set's members with its `set.json` (#59): the kind and each other member's
+    sha256 under `set-v1`, in the canonical form; a set already bound returns as it is."""
+    side = check_complete_set(members, label)
+    manifest: dict[str, CanonicalValue] = {
+        "kind": side.kind.value,
+        "members": {
+            name: hashlib.sha256(data).hexdigest()
+            for name, data in sorted(members.items())
+            if name != SET_MANIFEST
+        },
+        "set_version": SET_VERSION,
+    }
+    return {**members, SET_MANIFEST: canonical_json_bytes(manifest)}
+
+
+def _check_binding(files: Mapping[str, bytes], label: str, kind: ArtifactKind) -> None:
+    where = f"{label}/{SET_MANIFEST}"
+    document = _canonical_object(files[SET_MANIFEST], where)
+    if set(document) != _SET_KEYS:
+        raise ArtifactError(f"{where} has the keys {sorted(document)}, not {sorted(_SET_KEYS)}")
+    if document["set_version"] != SET_VERSION or document["kind"] != kind.value:
+        raise ArtifactError(
+            f"{where} must name set_version {SET_VERSION!r} and kind {kind.value!r}"
+        )
+    members = document["members"]
+    names = sorted(set(files) - {SET_MANIFEST})
+    if not isinstance(members, dict) or sorted(members) != names:
+        raise ArtifactError(f"{where} must name the members {names}")
+    for name in names:
+        actual = hashlib.sha256(files[name]).hexdigest()
+        if members[name] != actual:
+            raise ArtifactError(f"{label}/{name} hashes to {actual}; {where} names {members[name]}")
+
+
 def _replay_fields(
-    document: Mapping[str, CanonicalValue], path: Path
+    document: Mapping[str, CanonicalValue], where: str
 ) -> tuple[str, tuple[str, ...], str | None, str]:
     if set(document) != _REPLAY_KEYS:
-        raise ArtifactError(f"{path} has the keys {sorted(document)}, not {sorted(_REPLAY_KEYS)}")
+        raise ArtifactError(f"{where} has the keys {sorted(document)}, not {sorted(_REPLAY_KEYS)}")
     if document["replay_version"] != REPLAY_VERSION:
-        raise ArtifactError(f"{path}: replay_version must be {REPLAY_VERSION!r}")
+        raise ArtifactError(f"{where}: replay_version must be {REPLAY_VERSION!r}")
     status = document["status"]
     if not isinstance(status, str) or status not in {item.value for item in ReplayStatus}:
-        raise ArtifactError(f"{path}: status {status!r} is not a replay status")
+        raise ArtifactError(f"{where}: status {status!r} is not a replay status")
     problems = document["problems"]
     if not isinstance(problems, list) or not all(isinstance(item, str) for item in problems):
-        raise ArtifactError(f"{path}: problems must be a list of texts")
+        raise ArtifactError(f"{where}: problems must be a list of texts")
     result_hash = document["result_hash"]
     if result_hash is not None and (
         not isinstance(result_hash, str) or _SHA256_HEX.fullmatch(result_hash) is None
     ):
-        raise ArtifactError(f"{path}: result_hash must be null or a sha256 hex digest")
+        raise ArtifactError(f"{where}: result_hash must be null or a sha256 hex digest")
     recorded = document["recorded"]
     replay = document["replay"]
     if not isinstance(recorded, dict) or not isinstance(replay, dict):
-        raise ArtifactError(f"{path}: recorded and replay must be objects")
+        raise ArtifactError(f"{where}: recorded and replay must be objects")
     if status in _STATUSES_WITH_RESULT and result_hash is None:
-        raise ArtifactError(f"{path}: status {status} always has a result, yet result_hash is null")
+        raise ArtifactError(
+            f"{where}: status {status} always has a result, yet result_hash is null"
+        )
     if status not in _STATUSES_WITH_RESULT and result_hash is not None:
         raise ArtifactError(
-            f"{path}: status {status} never has a result, yet result_hash names {result_hash}"
+            f"{where}: status {status} never has a result, yet result_hash names {result_hash}"
         )
     recorded_hash = recorded.get("result_hash")
     if status == ReplayStatus.REPRODUCED.value and result_hash != recorded_hash:
         raise ArtifactError(
-            f"{path}: a reproduced replay's result_hash {result_hash} is not the recorded "
+            f"{where}: a reproduced replay's result_hash {result_hash} is not the recorded "
             f"result_hash {recorded_hash!r}"
         )
     if status == ReplayStatus.DIVERGED.value and (
         recorded_hash is None or result_hash == recorded_hash
     ):
         raise ArtifactError(
-            f"{path}: a diverged replay's result_hash {result_hash} must differ from a recorded "
+            f"{where}: a diverged replay's result_hash {result_hash} must differ from a recorded "
             f"result_hash, and the record names {recorded_hash!r}"
         )
     if status == ReplayStatus.UNVERIFIED.value and recorded_hash is not None:
         raise ArtifactError(
-            f"{path}: an unverified replay's record names the result_hash {recorded_hash!r}; "
+            f"{where}: an unverified replay's record names the result_hash {recorded_hash!r}; "
             "a replay is unverified only when the record names none"
         )
     recorded_run = recorded.get("calculation_run_id")
     replay_run = replay.get("calculation_run_id")
     if not isinstance(recorded_run, str) or not isinstance(replay_run, str):
-        raise ArtifactError(f"{path}: both execution identities must name their run")
+        raise ArtifactError(f"{where}: both execution identities must name their run")
     texts = tuple(item for item in problems if isinstance(item, str))
     return status, texts, result_hash, f"replay {replay_run} of run {recorded_run}"
 
 
-def _read_result(path: Path, expected_hash: str) -> dict[str, CanonicalValue]:
-    if not path.is_file():
-        raise ArtifactError(f"{path} is missing; the record names the result {expected_hash}")
-    document = _read_canonical_object(path)
-    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+def _result(
+    files: Mapping[str, bytes], label: str, expected_hash: str
+) -> dict[str, CanonicalValue]:
+    where = f"{label}/{RESULT}"
+    if RESULT not in files:
+        raise ArtifactError(f"{where} is missing; the record names the result {expected_hash}")
+    document = _canonical_object(files[RESULT], where)
+    actual = hashlib.sha256(files[RESULT]).hexdigest()
     if actual != expected_hash:
-        raise ArtifactError(f"{path} hashes to {actual}; the record names {expected_hash}")
+        raise ArtifactError(f"{where} hashes to {actual}; the record names {expected_hash}")
     return document
 
 
-def _read_canonical_object(path: Path) -> dict[str, CanonicalValue]:
+def _canonical_object(data: bytes, where: str) -> dict[str, CanonicalValue]:
     """A JSON object in the #1 canonical byte form, with integers only; refused otherwise."""
-    try:
-        data = path.read_bytes()
-    except OSError as error:
-        raise ArtifactError(f"cannot read {path}: {error}") from None
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise ArtifactError(f"{path} is not UTF-8: {error}") from None
+        raise ArtifactError(f"{where} is not UTF-8: {error}") from None
     try:
         value = json.loads(text, parse_float=_refuse_number, parse_constant=_refuse_number)
         document = _canonical_value(value)
     except RecursionError:
-        raise ArtifactError(f"{path} is nested too deeply to be an artifact") from None
+        raise ArtifactError(f"{where} is nested too deeply to be an artifact") from None
     except ValueError as error:
-        raise ArtifactError(f"{path} is not a canonical JSON document: {error}") from None
+        raise ArtifactError(f"{where} is not a canonical JSON document: {error}") from None
     if not isinstance(document, dict):
-        raise ArtifactError(f"{path} must hold a JSON object")
+        raise ArtifactError(f"{where} must hold a JSON object")
     if canonical_json_bytes(document) != data:
         raise ArtifactError(
-            f"{path} is not in the canonical form (sorted keys, no whitespace, ASCII escapes)"
+            f"{where} is not in the canonical form (sorted keys, no whitespace, ASCII escapes)"
         )
     return document
 

@@ -1,0 +1,279 @@
+"""Supabase Storage through its REST API (#59): the evening-set store's second adapter, and the
+publish of a run's evidence to the `raw` bucket.
+
+Standard library only (the owner's round of 2026-10-18): an opener of exactly three handlers, as
+the fetch's, so a redirect is an error and no proxy is used; the project URL is
+`https://<ref>.supabase.co` and nothing else; the publishable key (`apikey`) and the bearer token
+are added unredirected. The token is the job user's access token: a Supabase Auth user whose
+policies allow INSERT and SELECT on the buckets `evenings` and `raw` and nothing else, signed in
+by the runner (#51). Every object is gzip, level 9 with mtime 0, stored under its name plus `.gz`
+and gunzipped on read; every hash names the uncompressed bytes. No upload asks to overwrite: the
+server refuses a second POST to a name, race-free (HTTP 400, code KeyAlreadyExists; storage
+v1.83.5), and the adapter then compares the stored bytes, equal bytes being already there. No text
+a server sends is repeated but its short error code, the key and the token are cut from every text
+the adapter raises, and no error chains its cause.
+"""
+
+import gzip
+import http.client
+import json
+import re
+import urllib.request
+import zlib
+from collections.abc import Hashable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, final
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlsplit
+
+from swing.infrastructure.archive import RawArchive
+from swing.infrastructure.evenings import already_published, is_plain_name, publishable
+from swing.reporting.artifacts import SET_MANIFEST
+
+EVENINGS_BUCKET: Final = "evenings"
+RAW_BUCKET: Final = "raw"
+TIMEOUT_SECONDS: Final = 60
+LIST_LIMIT: Final = 1000
+_PROJECT_HOST: Final = re.compile(r"[a-z0-9]+\.supabase\.co")
+_ERROR_CODE: Final = re.compile(r"[A-Za-z]{1,64}")
+
+
+class StorageError(Exception):
+    """A request failed or an answer is not one Storage gives; the text holds no key or token."""
+
+
+@final
+class SupabaseStorage:
+    """One project's Storage, through one key and one bearer token."""
+
+    def __init__(
+        self,
+        url: str,
+        apikey: str,
+        token: str,
+        *,
+        transport: urllib.request.BaseHandler | None = None,
+    ) -> None:
+        parts = urlsplit(url)
+        if (
+            parts.scheme != "https"
+            or parts.hostname is None
+            or _PROJECT_HOST.fullmatch(parts.hostname) is None
+            or parts.username is not None
+            or parts.password is not None
+            or parts.port is not None
+            or parts.path not in ("", "/")
+            or parts.query
+            or parts.fragment
+        ):
+            raise StorageError("the project URL must be https://<ref>.supabase.co and nothing else")
+        if not apikey or not token:
+            raise StorageError("Storage needs both the publishable key and a bearer token")
+        self._base = f"https://{parts.hostname}/storage/v1"
+        self._secrets = (apikey, token)
+        self._headers = (("apikey", apikey), ("Authorization", f"Bearer {token}"))
+        self._opener = _opener(transport)
+
+    def put_new(self, bucket: str, key: str, data: bytes) -> bool:
+        """Store `data` under `key` unless the name holds an object: True when stored, False when
+        the object there holds the same bytes; a StorageError when it holds others."""
+        packed = gzip.compress(data, compresslevel=9, mtime=0)
+        path = f"/object/{bucket}/{_object_name(key)}"
+        status, code, _ = self._call("POST", path, packed, "gzip")
+        if status == 200:
+            return True
+        if code == "KeyAlreadyExists":
+            if self.get(bucket, key) == data:
+                return False
+            raise self._error(f"{bucket}/{key} holds other bytes; an object is never replaced")
+        raise self._failed("POST", bucket, key, status, code)
+
+    def get(self, bucket: str, key: str) -> bytes | None:
+        """The bytes stored under `key`; None when the name holds no object."""
+        path = f"/object/authenticated/{bucket}/{_object_name(key)}"
+        status, code, body = self._call("GET", path)
+        if status == 200:
+            try:
+                return gzip.decompress(body)
+            except OSError, EOFError, zlib.error:
+                raise self._error(f"{bucket}/{key} is not a gzip object") from None
+        if code == "NoSuchKey":
+            return None
+        raise self._failed("GET", bucket, key, status, code)
+
+    def names(self, bucket: str, prefix: str) -> list[tuple[str, str]]:
+        """Each object directly below `prefix/`, by its name without `.gz`, with its id; a folder
+        (id null) and an object the adapter never writes (no `.gz`) are left out, and an entry
+        that is no object with a name is an error, never skipped."""
+        found: list[tuple[str, str]] = []
+        offset = 0
+        while True:
+            query = {
+                "prefix": prefix,
+                "limit": LIST_LIMIT,
+                "offset": offset,
+                "sortBy": {"column": "name", "order": "asc"},
+            }
+            body = json.dumps(query).encode("utf-8")
+            status, code, reply = self._call("POST", f"/object/list/{bucket}", body, "json")
+            if status != 200:
+                raise self._failed("list", bucket, prefix, status, code)
+            try:
+                page = json.loads(reply)
+            except ValueError:
+                raise self._error(f"list {bucket}/{prefix}: the answer is not JSON") from None
+            if not isinstance(page, list):
+                raise self._error(f"list {bucket}/{prefix}: the answer is not a list")
+            for entry in page:
+                if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                    raise self._error(f"list {bucket}/{prefix}: an entry is malformed")
+                name, object_id = entry["name"], entry.get("id")
+                if isinstance(object_id, str) and name.endswith(".gz"):
+                    found.append((name.removesuffix(".gz"), object_id))
+            if len(page) < LIST_LIMIT:
+                return found
+            offset += LIST_LIMIT
+
+    def _call(
+        self, method: str, path: str, data: bytes | None = None, subtype: str | None = None
+    ) -> tuple[int, str, bytes]:
+        """The answer's HTTP status, the code an error names (else ""), and a success's body."""
+        request = urllib.request.Request(f"{self._base}{path}", data=data, method=method)
+        for name, value in self._headers:
+            request.add_unredirected_header(name, value)
+        if subtype is not None:
+            request.add_unredirected_header("Content-Type", f"application/{subtype}")
+        try:
+            with self._opener.open(request, timeout=TIMEOUT_SECONDS) as reply:
+                return reply.status, "", reply.read()
+        except HTTPError as error:
+            return error.code, _error_code(error), b""
+        except (URLError, OSError, http.client.HTTPException) as error:
+            raise self._error(f"{method} {path}: {type(error).__name__}: {error}") from None
+
+    def _failed(
+        self, operation: str, bucket: str, key: str, status: int, code: str
+    ) -> StorageError:
+        named = f" {code}" if code else ""
+        return self._error(f"{operation} {bucket}/{key}: HTTP {status}{named}")
+
+    def _error(self, text: str) -> StorageError:
+        for secret in self._secrets:
+            text = text.replace(secret, "[redacted]")
+        return StorageError(text)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class SupabaseEvenings:
+    """The evening sets in the `evenings` bucket: a set's members under `sets/<name>/`, its
+    manifest, uploaded last, as `manifests/<name>.json`; a set is listed once its manifest is
+    there, its token the manifest's object id, which a set written once keeps. A read takes the
+    manifest and every object under the set's prefix, and the reader judges them."""
+
+    storage: SupabaseStorage
+
+    def listing(self) -> list[tuple[str, Hashable | None]]:
+        found: list[tuple[str, Hashable | None]] = [
+            (name.removesuffix(".json"), object_id)
+            for name, object_id in self.storage.names(EVENINGS_BUCKET, "manifests")
+            if name.endswith(".json") and is_plain_name(name.removesuffix(".json"))
+        ]
+        return sorted(found, key=lambda item: item[0], reverse=True)
+
+    def read(self, name: str) -> Mapping[str, bytes] | None:
+        if not is_plain_name(name):
+            return None
+        manifest = self.storage.get(EVENINGS_BUCKET, f"manifests/{name}.json")
+        if manifest is None:
+            return None
+        files = {SET_MANIFEST: manifest}
+        for member, _ in self.storage.names(EVENINGS_BUCKET, f"sets/{name}"):
+            data = self.storage.get(EVENINGS_BUCKET, f"sets/{name}/{member}")
+            if data is not None:
+                files[member] = data
+        return files
+
+    def publish(self, name: str, members: Mapping[str, bytes]) -> None:
+        files = publishable(name, members)
+        manifest = f"manifests/{name}.json"
+        if self.storage.get(EVENINGS_BUCKET, manifest) is not None:
+            raise already_published(name)
+        for member, data in sorted(files.items()):
+            if member != SET_MANIFEST:
+                self.storage.put_new(EVENINGS_BUCKET, f"sets/{name}/{member}", data)
+        self.storage.put_new(EVENINGS_BUCKET, manifest, files[SET_MANIFEST])
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class Published:
+    """What a publish stored and what it found already there."""
+
+    created: int
+    existing: int
+
+
+def publish_run(
+    storage: SupabaseStorage, *, dataset: Path, archive: RawArchive, stored: Iterable[str]
+) -> Published:
+    """A run's evidence in the `raw` bucket, write-once (#59, candidate 1): each object the run
+    stored, read back through the archive's re-hash, as `raw/<hh>/<sha256>`, and no other object
+    of the archive; then every file of the dataset directory under `datasets/<dataset_version>/`
+    (the owner's round-2 layout), in name order with its manifest.json last, so a dataset whose
+    manifest is there is whole. An object already there with equal bytes is counted, never
+    stored again; one holding other bytes stops the publish."""
+    document = json.loads((dataset / "manifest.json").read_bytes())
+    prefix = f"datasets/{_segment(document, 'dataset_version')}"
+    objects = [
+        (f"raw/{content_hash[:2]}/{content_hash}", archive.read(content_hash))
+        for content_hash in sorted(set(stored))
+    ]
+    files = []
+    for path in sorted(dataset.rglob("*")):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise StorageError(f"{path.relative_to(dataset)} is not a regular file of the dataset")
+        if path.is_file():
+            files.append(path.relative_to(dataset).as_posix())
+    files.sort(key=lambda name: name == "manifest.json")  # stable: name order, the manifest last
+    objects += [(f"{prefix}/{name}", (dataset / name).read_bytes()) for name in files]
+    created = sum(storage.put_new(RAW_BUCKET, key, data) for key, data in objects)
+    return Published(created=created, existing=len(objects) - created)
+
+
+def _segment(document: object, field: str) -> str:
+    """A manifest's text field as one key segment, refused when it could be more."""
+    value = document.get(field) if isinstance(document, dict) else None
+    if not isinstance(value, str) or not is_plain_name(value):
+        raise StorageError(f"the dataset manifest's {field} cannot name a key segment")
+    return value
+
+
+def _opener(transport: urllib.request.BaseHandler | None) -> urllib.request.OpenerDirector:
+    """Exactly three handlers, as the fetch's: HTTPS (or the tests' transport), the default error
+    handler and the error processor; with no redirect handler a 3xx is an error."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPSHandler() if transport is None else transport,
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+def _object_name(key: str) -> str:
+    """The stored object's name: the key plus `.gz`, quoted for the URL path."""
+    return quote(f"{key}.gz", safe="/")
+
+
+def _error_code(error: HTTPError) -> str:
+    """The short code an error answer names (KeyAlreadyExists, NoSuchKey, ...); "" for any other
+    answer, whose text is never repeated."""
+    try:
+        body = json.loads(error.read(4096))
+    except OSError, ValueError, http.client.HTTPException:
+        return ""
+    code = body.get("code") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else ""

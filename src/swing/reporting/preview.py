@@ -5,17 +5,18 @@ serves the files of one complete artifact set of one kind (a demo set, or a repl
 without `result.json`): every member is read once, at start, through one descriptor of the
 directory, and only after `lstat` shows a regular file, then opened with `O_NOFOLLOW`, so a
 symlinked member is never followed and a FIFO never blocks the command. A set is complete only
-when `read_side`, the reader of `swing verify`, accepts it too and the served `result.json` is
-the one its record names. Any other path is 404 and there is no directory listing, so `.env`,
+when `check_complete_set` accepts those bytes (#59): the checks of `read_side`, the reader of
+`swing verify`, on the very bytes served, so the served `result.json` is the one its record
+names, and every member a complete set holds. Any other path is 404 and there is no directory
+listing, so `.env`,
 the repository root or a parent directory is never served. A directory that is not a complete
 set gets the static placeholder instead, and the command says that the placeholder proves
-nothing about the demo and names why `read_side` refuses the directory, if it does (a set
-written before #13 holds a `run-record-v2` run.json, one written before #7 a `run-record-v1`).
+nothing about the demo and names why the directory is refused, if it can say (a set written
+before #13 holds a `run-record-v2` run.json, one written before #7 a `run-record-v1`).
 A port it cannot listen on is one line on stderr and exit 1.
 """
 
 import argparse
-import hashlib
 import os
 import stat
 import sys
@@ -27,15 +28,12 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from swing.reporting.artifacts import (
-    REPLAY_RECORD,
     REPORT_HTML,
-    RESULT,
-    RUN_RECORD,
+    SET_MANIFEST,
     ArtifactError,
     ArtifactKind,
     artifact_names,
-    read_side,
-    required_names,
+    check_complete_set,
 )
 
 LOOPBACK: Final = "127.0.0.1"
@@ -48,56 +46,53 @@ _HEADERS: Final = (
     ("Cache-Control", "no-store"),
 )
 
+_MEMBER_NAMES: Final = (
+    artifact_names(ArtifactKind.DEMO) | artifact_names(ArtifactKind.REPLAY) | {SET_MANIFEST}
+)
+
 type Pages = Mapping[str, tuple[bytes, str]]
 
 
 def read_complete_set(directory: Path) -> dict[str, bytes] | None:
-    """The bytes of a complete artifact set, or None when the directory is anything else.
-
-    Any OSError at any step means the set is not complete. After the read, `read_side` must
-    accept the directory, and the served `result.json` must hash to the result the record it
-    checked names (or be absent when it names none), which closes the gap between the two.
-    """
-    try:
-        files = _read_members(directory)
-        if files is None:
-            return None
-        side = read_side(directory)
-    except ArtifactError, OSError:
+    """The bytes of a complete artifact set, or None when the directory is anything else: an
+    unreadable member, a member that is no regular file, or bytes `check_complete_set` refuses."""
+    files = read_members(directory)
+    if files is None:
         return None
-    served = files.get(RESULT)
-    served_hash = None if served is None else hashlib.sha256(served).hexdigest()
-    if served_hash != side.result_hash:
+    try:
+        check_complete_set(files, str(directory))
+    except ArtifactError:
         return None
     return files
 
 
 def refusal(directory: Path) -> str | None:
-    """Why `read_side` refuses the directory, for the placeholder line; None when it accepts
-    it or cannot say (an unreadable directory)."""
+    """Why `check_complete_set` refuses the directory's bytes, for the placeholder line; None when
+    it accepts them or cannot say (an unreadable directory or member)."""
+    files = read_members(directory)
+    if files is None:
+        return None
     try:
-        read_side(directory)
+        check_complete_set(files, str(directory))
     except ArtifactError as error:
         return str(error)
-    except OSError:
-        return None
     return None
 
 
-def _read_members(directory: Path) -> dict[str, bytes] | None:
-    # a symlinked directory is ENOTDIR under O_NOFOLLOW, an unreadable one EACCES
-    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+def read_members(directory: Path) -> dict[str, bytes] | None:
+    """Every entry of the directory as bytes, each read once and only as a regular file; None
+    when the directory or any entry cannot be read so, or an entry is no member of a set (#59:
+    the bytes a set is checked from)."""
+    try:
+        # a symlinked directory is ENOTDIR under O_NOFOLLOW, an unreadable one EACCES
+        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return None
     try:
         with os.scandir(directory_fd) as entries:
             names = {entry.name for entry in entries}
-        if RUN_RECORD in names:
-            kind = ArtifactKind.DEMO
-        elif REPLAY_RECORD in names:
-            kind = ArtifactKind.REPLAY
-        else:
-            return None
-        if not required_names(kind) <= names or not names <= artifact_names(kind):
-            return None
+        if not names <= _MEMBER_NAMES:
+            return None  # a file of no set, such as `.env`, is never opened
         files: dict[str, bytes] = {}
         for name in sorted(names):
             # lstat before open: opening a FIFO that has no writer would block for ever
@@ -113,6 +108,8 @@ def _read_members(directory: Path) -> dict[str, bytes] | None:
                     return None
                 files[name] = handle.read()
         return files
+    except OSError:
+        return None
     finally:
         os.close(directory_fd)
 

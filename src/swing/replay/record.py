@@ -362,27 +362,35 @@ def run_record_from_document(document: Mapping[str, object]) -> RunRecord:
 
 def load_run_record(path: Path) -> RunRecord:
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        data = path.read_bytes()
     except OSError as error:
         raise RecordError(f"cannot read the run record {path}: {error}") from error
+    return run_record_from_bytes(data, str(path))
+
+
+def run_record_from_bytes(data: bytes, where: str) -> RunRecord:
+    """The record a run.json's bytes hold; `where` names them in every refusal (#59: a set is
+    validated from its members' bytes)."""
+    try:
+        document = json.loads(data.decode("utf-8"))
     except UnicodeDecodeError as error:
-        raise RecordError(f"the run record {path} is not UTF-8: {error}") from error
+        raise RecordError(f"the run record {where} is not UTF-8: {error}") from error
     except ValueError as error:
-        raise RecordError(f"the run record {path} is not valid JSON: {error}") from error
+        raise RecordError(f"the run record {where} is not valid JSON: {error}") from error
     except RecursionError as error:
-        raise RecordError(f"the run record {path} is nested too deeply to be a record") from error
+        raise RecordError(f"the run record {where} is nested too deeply to be a record") from error
     if not isinstance(document, dict):
-        raise RecordError(f"the run record {path} must hold a JSON object")
+        raise RecordError(f"the run record {where} must hold a JSON object")
     if not _encodes_as_utf_8(document):
         raise RecordError(
-            f"the run record {path} holds a text that is not valid Unicode "
+            f"the run record {where} holds a text that is not valid Unicode "
             "(a lone surrogate escape)"
         )
     try:
         return run_record_from_document(document)
     except RecordError as error:
         # name the file: `swing verify` and the preview read several sets
-        raise RecordError(f"the run record {path}: {error}") from error
+        raise RecordError(f"the run record {where}: {error}") from error
 
 
 def _encodes_as_utf_8(document: object) -> bool:

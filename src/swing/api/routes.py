@@ -1,9 +1,10 @@
-"""Service liveness and the evening artifact sets, read only (#52). Nothing is computed here but
-the number of a report's candidate rows, which the listing repeats beside the report's head; the
-listing keeps each set's entry while the set's signature holds (#56)."""
+"""Service liveness and the evening artifact sets, read only (#52), through the evening-set store
+(#59). Nothing is computed here but the number of a report's candidate rows, which the listing
+repeats beside the report's head; the listing keeps each set's entry while the set's token holds
+(#56: the local store's token is the set's lstat signature)."""
 
 import functools
-from pathlib import Path
+from collections.abc import Hashable
 from typing import Final
 
 from fastapi import APIRouter, HTTPException, Response
@@ -18,13 +19,11 @@ from swing.api.schemas import (
 )
 from swing.infrastructure.evenings import (
     Evening,
+    EveningStore,
     RefusedEvening,
-    Signature,
-    evening_ids,
-    evenings_root,
+    evening_store,
     read_evening,
     read_set,
-    signature,
 )
 
 NOT_A_REPORT: Final = (
@@ -46,8 +45,10 @@ async def health(response: Response) -> HealthResponse:
 def evenings(response: Response) -> EveningsResponse:
     """The evening artifact sets, newest first, a refused one with its reason."""
     response.headers["Cache-Control"] = "no-store"
-    root = evenings_root()
-    return EveningsResponse(evenings=[_listed(root / name) for name in evening_ids(root)])
+    store = evening_store()
+    return EveningsResponse(
+        evenings=[_listed(store, name, token) for name, token in store.listing()]
+    )
 
 
 @router.get(
@@ -62,7 +63,7 @@ def evenings(response: Response) -> EveningsResponse:
 )
 def evening(evening_id: str) -> Response:
     """The evening's report.json bytes as its set holds them."""
-    found = read_evening(evenings_root(), evening_id)
+    found = read_evening(evening_store(), evening_id)
     if found is None:
         raise HTTPException(status_code=404, detail="no evening of that name")
     if isinstance(found, RefusedEvening):
@@ -74,10 +75,9 @@ def evening(evening_id: str) -> Response:
     )
 
 
-def _listed(directory: Path) -> AcceptedEntry | RefusedEntry:
-    """The set's entry, kept while its signature holds; a set without one is read every time."""
-    key = signature(directory)
-    return _entry(read_set(directory)) if key is None else _cached_entry(directory, key)
+def _listed(store: EveningStore, name: str, token: Hashable | None) -> AcceptedEntry | RefusedEntry:
+    """The set's entry, kept while its token holds; a set without one is read every time."""
+    return _entry(read_set(store, name)) if token is None else _cached_entry(store, name, token)
 
 
 # ponytail: the first listing after an API start reads every set (39 ms a real one), so past ~250
@@ -85,8 +85,8 @@ def _listed(directory: Path) -> AcceptedEntry | RefusedEntry:
 # stays until a restart; an in-place, same-size edit within one timestamp tick can go unseen, since
 # sets are only ever swapped whole. Upgrade path: paging, or heads written at demo time.
 @functools.cache
-def _cached_entry(directory: Path, _signature: Signature) -> AcceptedEntry | RefusedEntry:
-    return _entry(read_set(directory))
+def _cached_entry(store: EveningStore, name: str, _token: Hashable) -> AcceptedEntry | RefusedEntry:
+    return _entry(read_set(store, name))
 
 
 def _entry(evening: Evening) -> AcceptedEntry | RefusedEntry:

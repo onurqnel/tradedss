@@ -8,8 +8,8 @@ holds the owner's files: `instruments.csv`, `identifier_history.csv`, `sector_me
 request. The daily bars of every instrument but the volatility one come from Alpaca on three
 bases, that one's from Cboe's VIX file, the splits and cash dividends from Alpaca. The dataset is
 written to `.local/alpaca/<fetch instant>/`, a new `dataset_version` per fetch, and then each
-response is archived under SWING_RAW_DIR (default `.local/raw`). Any failure exits non-zero with
-no dataset written.
+response is archived under SWING_RAW_DIR (default `.local/raw`); `fetch` also returns the hashes it
+archived, which a publish copies (#59). Any failure exits non-zero with no dataset written.
 
 Usage: uv run --frozen --offline python scripts/fetch_alpaca.py INPUT_DIR
 """
@@ -21,9 +21,10 @@ import shutil
 import sys
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, final
 from zoneinfo import ZoneInfo
 
 from swing.calculation.contracts import ContractError, make_source_record, sha256_hex
@@ -115,6 +116,15 @@ _FAILURES: Final = (
 )
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class Fetched:
+    """The summary lines and every hash the fetch archived."""
+
+    lines: tuple[str, ...]
+    stored: frozenset[str]
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -135,7 +145,7 @@ def main(
         "APCA-API-SECRET-KEY": environ["APCA_API_SECRET_KEY"],
     }
     try:
-        lines = fetch(
+        fetched = fetch(
             arguments.input,
             headers=headers,
             opener=alpaca.data_opener(transport),
@@ -147,7 +157,7 @@ def main(
         text = printable_text(f"{type(error).__name__}: {error}")
         print(f"fetch_alpaca: {text}; no dataset was written", file=sys.stderr)
         return 1
-    for line in lines:
+    for line in fetched.lines:
         print(printable_text(line))
     return 0
 
@@ -160,9 +170,9 @@ def fetch(
     clock: Callable[[], datetime],
     output_root: Path,
     raw_dir: Path,
-) -> list[str]:
+) -> Fetched:
     """Check the owner's files, fetch, convert, write the dataset and archive the responses; the
-    summary lines."""
+    summary lines and the archived hashes."""
     started = to_utc_instant(clock())
     names = (*REFERENCE_FILES, "note.md", "claim.json", "config.json")
     owner = {name: (input_dir / name).read_bytes() for name in names}
@@ -362,7 +372,8 @@ def fetch(
         # a dataset whose responses are not archived is not written: the owner runs it again
         shutil.rmtree(target, ignore_errors=True)
         raise
-    return _summary(target, content, files, len(windows), outside, symbols, volatility)
+    lines = _summary(target, content, files, len(windows), outside, symbols, volatility)
+    return Fetched(tuple(lines), archive.stored)
 
 
 def _config(data: bytes, instrument_ids: set[str]) -> dict[str, Any]:
