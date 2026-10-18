@@ -61,7 +61,6 @@ The files to read per area are in the
 | M4-03 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on a rented server | open | – |
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
-| M5-07 | [#57](https://github.com/onurqnel/swing-trade/issues/57) the market card on an evening with no universe member | open | – |
 | M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
@@ -93,7 +92,9 @@ M5-05's review filed M5-07 (the market card on an evening with no universe
 member) the same day and placed it last, for the owner to move; the owner then
 filed M5-08 (the funnel's Evren count without the rows the universe excludes on
 type, and a never-reached cell's own word) from the Stocks table change and it
-was placed last as well.
+was placed last as well. On the owner's `/work-issue 57` of the same day M5-07
+was worked in its own worktree while other sessions worked in the main checkout
+and on M5-08, and closed first, ahead of M4-03; M5-08 landed on top of it.
 Closed rows
 keep one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
@@ -102,7 +103,7 @@ M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
 M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
 M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43, M5-01 #45, M4-02 #46,
 M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55,
-M5-06 #56 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
+M5-06 #56, M5-07 #57 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5, all closed; the
 [worklog](../worklog.md) is their history.
 

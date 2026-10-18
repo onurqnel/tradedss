@@ -74,7 +74,15 @@
   - the tests share `MAX_VOLATILITY` rather than `SETUP_THRESHOLDS[:1]`;
   - the "Market legs" bullet points to the gate bullet instead of repeating its clause;
   - S3's "before" was run, not only argued: with `src/swing` stashed, the API served the sets
-    HEAD's code writes.
+    HEAD's code writes;
+  - the Standards review's question on the root rule "change an independent reference expected
+    value only in its own change", raised for the passing statement's pins and case 4's text:
+    they landed in the tests commit, apart from the code commit, with the owner's statement
+    answer of 2026-10-18 as their rationale.
+- **Landed** on the owner's "yapılmayanları yapalım" (do what was not done) of 2026-10-18: three
+  commits (tests red alone, code, records) pushed to `main` as a fast-forward, CI green, #57
+  commented and closed. #58 landed on top (`114aff0..b0a970b`), and this close-out record on
+  top of it, the work-order table losing the M5-07 row.
 - **Records.**
   - Current decisions: "Market legs" and a new "Market gate" bullet, report-v5's sentence and
     the card's clause on unserved legs.
@@ -104,26 +112,21 @@ From the worktree, `make` ran with `UV=<main>/.tools/bootstrap/bin/uv` and `UV_C
 | `make web-test` | 0 | `50 passed` |
 | `uv lock --check --offline` | 0 | `Resolved 34 packages` |
 | `git diff --check`; `--no-index --check` on this entry | 0; 1 | no output; no output |
+| `git commit` three times: the tests, the code, the records | 0; 0; 0 | `7415cf8`; `8f8debd`; `114aff0`, the tree equal to the gated one (`0eb91fa`) |
+| `git push origin issue-57:main` | 0 | `9667866..114aff0`, a fast-forward |
+| `gh run watch 39150663167 --exit-status`; `gh run view --json status,conclusion,headSha` | 0; 0 | `completed`, `success`, `114aff0…`: `All checks passed!`, `173 files already formatted`, mypy no issues in 99 source files, `1267 passed, 114 skipped` |
+| `make compose-check` | 0 | the Compose file valid with `.env.example` |
+| `gh issue comment 57 --body-file <draft>`; `gh issue close 57 --reason completed`; `gh issue view 57 --json state,stateReason,closedAt` | 0; 0; 0 | issuecomment-6253066464, the posted body equal to the draft bar the API read's trailing newline; `CLOSED`, `COMPLETED`, 2026-10-18T17:43:07Z |
 
 ## Not done
 
-- **Commit, push and the issue's close**: not asked.
 - **The owner's own evenings** keep the earlier report until they are made again: `make
   evenings` (#56) re-generates every kept fetch's evening with this code. That is the owner's
-  run.
-- **Merging into main**: `docs/worklog.md` will meet #58's filing row, uncommitted in the main
-  checkout. Keep both rows, in date order. #58's worktree edits `evenings.spec.ts` too; its
-  session reports other hunks (the newest-evening, market-closed and data-shortage scenarios and
-  two constants).
-- **`make compose-check`**: no Compose file changed.
+  run: it reads the owner's real fetches, and agents work on fixtures only.
 - **Review points kept**, each a judgement call:
   - `funnel.py` names the three market values in both `_evaluate_setup` and `_market_gate`. A
     shared helper would need the instrument ids zipped beside it, and S1 and #35's stage-5 tests
     pin both lists.
   - Cases 2 and 3 of `test_reporting.py` pass the same values to the stage-5 row and to the
     gate, as the engine records both.
-- **For the owner to confirm**: the Standards review read the root rule "change an independent
-  reference expected value only in its own change" as possibly covering three texts changed in
-  this change. They are the passing statement's pins and case 4's statement. They follow the
-  owner's statement answer of 2026-10-18, typed by hand, and are display texts, not numbers.
 - **No ponytail marker** was added: a search of `git diff HEAD` and the new files finds none.
