@@ -1,8 +1,8 @@
 """Read-only adapter over the evening artifact sets the API serves (issue #52).
 
-The evening routine writes one demo set per dataset version under
-`$SWING_ARTIFACT_DIR/owner-evening` (else `artifacts/owner-evening`), the set named by the version,
-the fetch instant. Every real subdirectory of that root whose name does not start with a dot is an
+`make evening` writes one demo set per fetch under `$SWING_ARTIFACT_DIR/owner-evening` (else
+`artifacts/owner-evening`), the set named by the fetch's dataset version, the fetch instant (#56).
+Every real subdirectory of that root whose name does not start with a dot is an
 evening, newest first by name (the owner's round of 2026-10-16); a dot names the staging and
 set-aside directories `commit_output` keeps beside a set, and a file or a symlink is no set. The
 CLI's variable and default are repeated here, since importing `swing.cli` loads the database
@@ -10,7 +10,8 @@ adapter. An evening is served only when its set is complete exactly as the previ
 (`read_complete_set`: every member a regular file read once, `read_side` accepting the record and
 its result); otherwise it is listed with the reason, never dropped, the root's path cut to the
 set's name so no local path reaches a viewer. Nothing is written, computed or cached, and no
-database is read.
+database is read; a set's `signature`, its lstat, is the key under which the API keeps the set's
+listing entry (#56).
 """
 
 import os
@@ -47,6 +48,7 @@ class RefusedEvening:
 
 
 type Evening = ServedEvening | RefusedEvening
+type Signature = tuple[tuple[str, int, int, int, int, int], ...]
 
 
 def evenings_root() -> Path:
@@ -55,18 +57,17 @@ def evenings_root() -> Path:
 
 def list_evenings(root: Path) -> list[Evening]:
     """Every evening under the root, newest first; none when the root is absent."""
-    # ponytail: every listing re-reads and re-checks each set (2.7 ms for a 150 KB synthetic set);
-    # cache on the members' mtimes once the root outgrows a few hundred evenings
-    return [_evening(root / name) for name in _names(root)]
+    return [read_set(root / name) for name in evening_ids(root)]
 
 
 def read_evening(root: Path, evening_id: str) -> Evening | None:
     """The evening the listing names `evening_id`, else None: never a parent, a path below a set
     or a hidden directory."""
-    return _evening(root / evening_id) if evening_id in _names(root) else None
+    return read_set(root / evening_id) if evening_id in evening_ids(root) else None
 
 
-def _names(root: Path) -> list[str]:
+def evening_ids(root: Path) -> list[str]:
+    """The names of the evenings under the root, newest first; none when the root is absent."""
     try:
         with os.scandir(root) as entries:
             names = [
@@ -79,7 +80,26 @@ def _names(root: Path) -> list[str]:
     return sorted(names, reverse=True)
 
 
-def _evening(directory: Path) -> Evening:
+def signature(directory: Path) -> Signature | None:
+    """The set's directory, then each member by name, as lstat sees them: (name, mode, inode,
+    size, mtime and ctime in ns). A `commit_output` swap changes every inode, a write in place the
+    size or the mtime, and a set moved aside and back by a failed swap's restore keeps those but
+    not the directory's ctime, which every rename changes and no user-space call sets (the review
+    of 2026-10-18). None when the set cannot be read, gone or unreadable since the scan."""
+    try:
+        with os.scandir(directory) as entries:
+            stats = sorted((entry.name, entry.stat(follow_symlinks=False)) for entry in entries)
+        stats.insert(0, (directory.name, directory.lstat()))
+    except OSError:
+        return None
+    return tuple(
+        (name, s.st_mode, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns) for name, s in stats
+    )
+
+
+def read_set(directory: Path) -> Evening:
+    """The evening of a set directory the listing found, served or refused with the reason; a
+    name from a request goes through `read_evening`."""
     files = read_complete_set(directory)
     if files is not None:
         return ServedEvening(directory.name, files[REPORT_JSON])

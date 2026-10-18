@@ -1,4 +1,5 @@
-"""Independent references for the evening routes and their reader (issue #52).
+"""Independent references for the evening routes and their reader (issue #52), the listing's
+cache and the make targets that write the sets (issue #56).
 
 The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
 with no database, plus a hidden staging directory such as `commit_output` leaves beside a set.
@@ -6,7 +7,8 @@ The expected values are hand values: the set names and their order (names descen
 owner's round of 2026-10-16), the README's cutoffs, watchlist and stage-6 session, the report
 sentences as `test_reporting.py` pins their templates, and a refusal's hashes computed here with
 `hashlib` over the bytes on disk; the recorded hash is the golden master
-`LEADER_RECLAIM_RESULT_HASH`.
+`LEADER_RECLAIM_RESULT_HASH`. The make targets' commands are the issue's, written out by hand and
+read through `make -n`.
 """
 
 import ast
@@ -14,10 +16,12 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterable, MutableMapping
 from pathlib import Path
 from types import ModuleType
@@ -37,12 +41,15 @@ from swing.calculation.reasons import (
     StageStatus,
 )
 from swing.infrastructure.evenings import (
+    Evening,
     RefusedEvening,
     ServedEvening,
     list_evenings,
     read_evening,
+    read_set,
 )
 from swing.reporting.model import FINALITY_DERIVED, FINALITY_STORED, OutcomeKind
+from swing.reporting.preview import read_complete_set
 from swing.reporting.templates import EDGE_ABOVE, EDGE_BELOW
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -341,6 +348,185 @@ def test_an_empty_variable_means_the_demo_s_default_root(
     assert [(entry["id"], entry["status"]) for entry in listing] == [
         ("3-market-closed", "accepted")
     ]
+
+
+def test_a_second_listing_reads_no_unchanged_set_again(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The listing keeps each set's entry while the set is unchanged (#56, owner decision H3): on
+    a copy of the root the first listing reads its four sets, the second none, and both answer
+    alike."""
+    shutil.copytree(root, tmp_path / "owner-evening", symlinks=True)
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
+    read: list[Path] = []
+
+    def counted(directory: Path) -> dict[str, bytes] | None:
+        read.append(directory)
+        return read_complete_set(directory)
+
+    monkeypatch.setattr("swing.infrastructure.evenings.read_complete_set", counted)
+    first = _get("/api/evenings")
+    after_first = len(read)
+    second = _get("/api/evenings")
+    assert (after_first, len(read) - after_first, second) == (4, 0, first)
+
+
+def test_a_set_changed_after_a_listing_is_listed_as_it_is_now(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report.json rewritten in place with another headline, so another size, is read again
+    and listed with that headline (#56)."""
+    shutil.copytree(root / "4-candidates", tmp_path / "owner-evening" / "4-candidates")
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
+    _get("/api/evenings")
+    report = tmp_path / "owner-evening" / "4-candidates" / "report.json"
+    document = json.loads(report.read_bytes())
+    document["outcome"]["headline"] = "Rewritten."
+    report.write_bytes(json.dumps(document).encode("utf-8"))
+    listing = json.loads(_get("/api/evenings")[2])["evenings"]
+    assert [entry["outcome"] for entry in listing] == [
+        {"kind": "candidates", "headline": "Rewritten."}
+    ]
+
+
+CLOCK_REALTIME_COARSE = 5  # Linux's id of the clock file timestamps use; `time` has no name for it
+
+
+def test_a_set_moved_aside_and_back_during_a_listing_s_read_is_listed_as_it_is_now(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`commit_output` moves the previous set aside and, when its swap fails, back by rename,
+    which keeps every inode and mtime. A listing whose signature came before the move and whose
+    read fell into the gap keeps the refusal it saw; the next listing must not serve it, since
+    the two moves changed the directory's ctime (the review of 2026-10-18)."""
+    evenings = tmp_path / "owner-evening"
+    directory = evenings / "4-candidates"
+    shutil.copytree(root / "4-candidates", directory)
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
+    # a kernel with coarse timestamps stamps a whole tick (3-4 ms): the moves must fall in a
+    # later one than the copy, or their ctime would be the copy's
+    created = directory.lstat().st_ctime_ns
+    while time.clock_gettime_ns(CLOCK_REALTIME_COARSE) <= created:
+        pass
+
+    def read_in_the_gap(found: Path) -> Evening:
+        aside = evenings / ".4-candidates.k2j8.old"
+        aside.mkdir()
+        os.rename(found, aside / "set")
+        try:
+            return read_set(found)
+        finally:
+            os.rename(aside / "set", found)
+            aside.rmdir()
+
+    monkeypatch.setattr("swing.api.routes.read_set", read_in_the_gap)
+    raced = json.loads(_get("/api/evenings")[2])["evenings"]
+    monkeypatch.setattr("swing.api.routes.read_set", read_set)
+    listing = json.loads(_get("/api/evenings")[2])["evenings"]
+    assert [entry["status"] for entry in raced] == ["refused"]
+    assert [(entry["id"], entry["status"]) for entry in listing] == [("4-candidates", "accepted")]
+
+
+# --- the targets that write the evenings (#56) --------------------------------------------------
+
+OLDER, NEWER = "20261015T201500.000001Z", "20261016T201500.000002Z"  # fetch instants, the names
+LOAD_ENV = "if [ -f .env ]; then set -ae; . ./.env; set +ae; fi"  # as `make demo` loads .env
+
+
+def _make(*arguments: str, dry_run: bool = True) -> subprocess.CompletedProcess[str]:
+    """make at the repository root as the owner types it: no flag, level or variable of a make
+    running this suite (`make test`) and no EVENING from the shell; `uv` as UV."""
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in {"MAKEFLAGS", "MAKELEVEL", "EVENING"}
+    }
+    return subprocess.run(
+        ["make", *(["-n"] if dry_run else []), "UV=uv", *arguments],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def _fetches(tmp_path: Path) -> Path:
+    """Two fetch directories, named as the fetch names them, each with its manifest.json."""
+    fetches = tmp_path / "alpaca"
+    for name in (NEWER, OLDER):
+        (fetches / name).mkdir(parents=True)
+        (fetches / name / "manifest.json").write_text("{}\n", encoding="utf-8")
+    return fetches
+
+
+def _evening_command(manifest: Path, name: str, *, load_env: str = LOAD_ENV, uv: str = "uv") -> str:
+    """The issue's command: the demo of leader_reclaim on the fetch, its set under owner-evening
+    named by the fetch, the raw archive as `make demo` names it."""
+    return (
+        f"{load_env}; {uv} run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json "
+        f'--manifest {manifest} --output "${{SWING_ARTIFACT_DIR:-artifacts}}/owner-evening/{name}" '
+        '--raw-dir "${SWING_RAW_DIR:-.local/raw}"'
+    )
+
+
+def test_make_evening_runs_the_demo_on_the_newest_fetch(tmp_path: Path) -> None:
+    """With no EVENING, the newest fetch under FETCH_ROOT by its name, the fetch instant; the set
+    lands in owner-evening under that name, the root the listing reads."""
+    fetches = _fetches(tmp_path)
+    completed = _make("evening", f"FETCH_ROOT={fetches}")
+    assert (completed.returncode, completed.stdout, completed.stderr) == (
+        0,
+        _evening_command(fetches / NEWER / "manifest.json", NEWER) + "\n",
+        "",
+    )
+
+
+def test_make_evening_names_the_set_after_the_fetch_evening_names(tmp_path: Path) -> None:
+    manifest = tmp_path / "X" / "manifest.json"
+    completed = _make("evening", f"EVENING={manifest}", f"FETCH_ROOT={tmp_path / 'empty'}")
+    assert (completed.returncode, completed.stdout) == (0, _evening_command(manifest, "X") + "\n")
+
+
+def test_make_evenings_runs_every_fetch_oldest_first(tmp_path: Path) -> None:
+    """After a format change every evening is made again (owner decision H5): `make evening` once
+    per fetch, oldest first; under -n the recursive make lines still run and print."""
+    fetches = _fetches(tmp_path)
+    completed = _make("evenings", f"FETCH_ROOT={fetches}")
+    assert completed.returncode == 0
+    assert [line for line in completed.stdout.splitlines() if " swing demo " in line] == [
+        _evening_command(fetches / OLDER / "manifest.json", OLDER),
+        _evening_command(fetches / NEWER / "manifest.json", NEWER),
+    ]
+
+
+def test_make_evenings_goes_on_past_a_failed_evening_and_then_fails(tmp_path: Path) -> None:
+    """Every demo failing (UV=false, .env not loaded): both evenings are tried, oldest first, each
+    failure reported, and make exits 2, its status for the loop's Error 1 (owner's round of
+    2026-10-18)."""
+    fetches = _fetches(tmp_path)
+    completed = _make("evenings", f"FETCH_ROOT={fetches}", "UV=false", "LOAD_ENV=:", dry_run=False)
+    assert completed.returncode == 2
+    assert [line for line in completed.stdout.splitlines() if " swing demo " in line] == [
+        _evening_command(fetches / name / "manifest.json", name, load_env=":", uv="false")
+        for name in (OLDER, NEWER)
+    ]
+    failures = [line.rsplit(": ", 1)[-1] for line in completed.stderr.splitlines() if "***" in line]
+    assert failures == ["evening] Error 1", "evening] Error 1", "evenings] Error 1"]
+
+
+@pytest.mark.parametrize("target", ["evening", "evenings"])
+def test_make_stops_when_no_fetch_is_under_the_root(tmp_path: Path, target: str) -> None:
+    """make's own status for an error, 2, with the message and no command run (owner's round of
+    2026-10-18: `evenings` stops as `evening` does)."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    completed = _make(target, f"FETCH_ROOT={empty}")
+    assert (completed.returncode, completed.stdout) == (2, "")
+    assert f"*** no fetch under {empty}: run the fetch first, or set FETCH_ROOT.  Stop." in (
+        completed.stderr
+    )
 
 
 # --- what the API may do and load ---------------------------------------------------------------

@@ -7,15 +7,16 @@ export UV_CACHE_DIR ?= $(CURDIR)/.cache/uv
 export npm_config_cache ?= $(CURDIR)/.cache/npm
 
 # Local database settings: the ignored .env, when it exists, is sourced by the shell of the
-# `test`, `db-upgrade` and `demo` recipes only (`LOAD_ENV` below), never by make itself, so no other
-# target sees POSTGRES_* and `compose-check` validates the checked-in example. The file is a
-# POSIX shell fragment (quote a value with spaces or `$`; a line the shell cannot run stops
-# the recipe, so a malformed file is loud, never a silent skip); every name in it is exported
-# into those three recipes, and a value in .env wins over one exported in the calling shell.
+# `test`, `db-upgrade`, `demo` and `evening` recipes only (`LOAD_ENV` below), never by make
+# itself, so no other target sees POSTGRES_* and `compose-check` validates the checked-in example.
+# The file is a POSIX shell fragment (quote a value with spaces or `$`; a line the shell cannot
+# run stops the recipe, so a malformed file is loud, never a silent skip); every name in it is
+# exported into those four recipes, and a value in .env wins over one exported in the calling
+# shell.
 # Python reads the process environment and never a file.
 LOAD_ENV = if [ -f .env ]; then set -ae; . ./.env; set +ae; fi
 
-.PHONY: install python-install web-install check test db-upgrade demo report-preview lint typecheck config-check compose-check dev api-dev web-dev web-check web-build web-test
+.PHONY: install python-install web-install check test db-upgrade demo evening evenings report-preview lint typecheck config-check compose-check dev app api-dev web-dev web-check web-build web-test
 
 install: python-install web-install
 
@@ -43,6 +44,24 @@ db-upgrade:
 # database and run as plain `uv run --frozen --offline swing ...` commands.
 demo:
 	$(LOAD_ENV); $(UV) run --frozen --offline swing demo --manifest fixtures/demo/manifest.json --output artifacts/demo --raw-dir "$${SWING_RAW_DIR:-.local/raw}"
+
+# The evening scan (#56): the demo of `leader_reclaim` on a fetch, its set written to
+# owner-evening/<fetch instant>, the root the API lists; a fetch's directory is named by its
+# dataset_version, the fetch instant. EVENING names the fetch's manifest.json, by default the
+# newest under FETCH_ROOT. A re-run on the same fetch replaces its set; the database keeps every
+# run. `evenings` makes every fetch's evening again, oldest first, after a format change (owner
+# decision H5): it goes on past a failed one and fails at the end, make then exiting 2.
+FETCH_ROOT ?= .local/alpaca
+FETCHES = $(sort $(wildcard $(FETCH_ROOT)/*/manifest.json))
+EVENING ?= $(lastword $(FETCHES))
+NO_FETCH = no fetch under $(FETCH_ROOT): run the fetch first, or set FETCH_ROOT
+evening:
+	$(if $(EVENING),,$(error $(NO_FETCH)))
+	$(LOAD_ENV); $(UV) run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json --manifest $(EVENING) --output "$${SWING_ARTIFACT_DIR:-artifacts}/owner-evening/$(notdir $(patsubst %/,%,$(dir $(EVENING))))" --raw-dir "$${SWING_RAW_DIR:-.local/raw}"
+
+evenings:
+	$(if $(FETCHES),,$(error $(NO_FETCH)))
+	@failed=0; for evening in $(FETCHES); do $(MAKE) evening EVENING=$$evening || failed=1; done; exit $$failed
 
 # Serves one complete generated artifact set on 127.0.0.1 only, else the placeholder, which
 # proves nothing. Never the repository root or .env: see src/swing/reporting/preview.py.

@@ -1,6 +1,9 @@
 """Service liveness and the evening artifact sets, read only (#52). Nothing is computed here but
-the number of a report's candidate rows, which the listing repeats beside the report's head."""
+the number of a report's candidate rows, which the listing repeats beside the report's head; the
+listing keeps each set's entry while the set's signature holds (#56)."""
 
+import functools
+from pathlib import Path
 from typing import Final
 
 from fastapi import APIRouter, HTTPException, Response
@@ -16,9 +19,12 @@ from swing.api.schemas import (
 from swing.infrastructure.evenings import (
     Evening,
     RefusedEvening,
+    Signature,
+    evening_ids,
     evenings_root,
-    list_evenings,
     read_evening,
+    read_set,
+    signature,
 )
 
 NOT_A_REPORT: Final = (
@@ -40,9 +46,8 @@ async def health(response: Response) -> HealthResponse:
 def evenings(response: Response) -> EveningsResponse:
     """The evening artifact sets, newest first, a refused one with its reason."""
     response.headers["Cache-Control"] = "no-store"
-    return EveningsResponse(
-        evenings=[_entry(evening) for evening in list_evenings(evenings_root())]
-    )
+    root = evenings_root()
+    return EveningsResponse(evenings=[_listed(root / name) for name in evening_ids(root)])
 
 
 @router.get(
@@ -67,6 +72,21 @@ def evening(evening_id: str) -> Response:
     return Response(
         found.report, media_type="application/json", headers={"Cache-Control": "no-store"}
     )
+
+
+def _listed(directory: Path) -> AcceptedEntry | RefusedEntry:
+    """The set's entry, kept while its signature holds; a set without one is read every time."""
+    key = signature(directory)
+    return _entry(read_set(directory)) if key is None else _cached_entry(directory, key)
+
+
+# ponytail: the first listing after an API start reads every set (39 ms a real one), so past ~250
+# sets it outlasts the client's 10 s once and the retry is fast; a replaced set's entry (3 KiB)
+# stays until a restart; an in-place, same-size edit within one timestamp tick can go unseen, since
+# sets are only ever swapped whole. Upgrade path: paging, or heads written at demo time.
+@functools.cache
+def _cached_entry(directory: Path, _signature: Signature) -> AcceptedEntry | RefusedEntry:
+    return _entry(read_set(directory))
 
 
 def _entry(evening: Evening) -> AcceptedEntry | RefusedEntry:

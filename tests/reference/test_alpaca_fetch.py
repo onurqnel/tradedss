@@ -578,11 +578,14 @@ def test_an_absent_symbol_stays_absent_and_is_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Criterion 1: AFB is in no response. AF-2 keeps its place among the instruments, has no bar
-    file and no bar, and the output names it; nothing is filled in for it."""
+    file and no bar, and the output names it; nothing is filled in for it. The last line names
+    the evening's command on the written manifest (#56)."""
     assert _run(tmp_path, _Transport(_replies())) == 0
     out = capsys.readouterr().out
     assert "absent: AF-2 (AFB) has no bar on any basis" in out.splitlines()
-    loaded = load_manifest(_dataset(tmp_path) / "manifest.json", schema_dir=SCHEMA_DIR)
+    manifest = _dataset(tmp_path) / "manifest.json"
+    assert out.splitlines()[-1] == f"next: make evening EVENING={manifest}"
+    loaded = load_manifest(manifest, schema_dir=SCHEMA_DIR)
     assert "AF-2" in loaded.manifest.instrument_ids
     bars = sorted((_dataset(tmp_path) / "bars").rglob("*.csv"))
     assert bars and not [path for path in bars if path.name.startswith("AF-2.")]

@@ -473,10 +473,7 @@ def _summary(
             )
     if outside:
         lines.append(f"left out: {outside} bars on no listed session up to {cutoff.session_date}")
-    lines.append(
-        "next: uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json "
-        f"--manifest {target / 'manifest.json'}"
-    )
+    lines.append(f"next: make evening EVENING={target / 'manifest.json'}")
     return lines
 
 

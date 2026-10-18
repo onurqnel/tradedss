@@ -82,11 +82,12 @@ uv run --frozen --offline swing --help
 SWING_REQUIRE_DATABASE=1 make test
 ```
 
-`make db-upgrade`, `make test` and `make demo` source `.env` as a POSIX shell
-fragment inside their own recipe: every name in it, a value there wins over the
-calling shell, and a value with spaces or `$` needs quoting. No other target
-sees it and Python never opens `.env`. To work outside those three targets,
-export the names yourself with `set -a; . ./.env; set +a`.
+`make db-upgrade`, `make test`, `make demo` and `make evening` (so each evening
+of `make evenings`) source `.env` as a POSIX shell fragment inside their own
+recipe: every name in it, a value there wins over the calling shell, and a value
+with spaces or `$` needs quoting. No other target sees it and Python never opens
+`.env`. To work outside those targets, export the names yourself with
+`set -a; . ./.env; set +a`.
 
 `swing db upgrade` holds one advisory lock for the run and checks the recorded
 history against the checkout before applying anything: a version the checkout
@@ -188,12 +189,28 @@ dataset `owner-evening` per run, under feed `owner-evening-v1`. Every response
 is archived under `$SWING_RAW_DIR` (else `.local/raw`) and listed in the
 dataset's `responses.csv` with its URL, sha256, `X-Request-ID` and receipt. It
 prints the directory, `d`, the suggested cutoff, each absent instrument, the
-absent sessions per basis and the next command:
+absent sessions per basis and the next command, the evening scan (#56), with the
+database up:
 
 ```sh
-uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json \
-  --manifest .local/alpaca/<fetch instant>/manifest.json
+make evening        # make UV=… evening with a local uv
 ```
+
+`make evening` runs `swing demo --setup setups/leader_reclaim_v1.json` on the
+newest fetch under `FETCH_ROOT` (default `.local/alpaca`), or on the one
+`EVENING=<fetch>/manifest.json` names, as the printed line does, and writes its
+set to `$SWING_ARTIFACT_DIR/owner-evening/<fetch instant>` (else
+`artifacts/owner-evening/…`), where the API lists it. With no fetch it stops
+with a message (exit 2). A re-run on the same fetch replaces that evening's set;
+the database keeps every run.
+
+Keep the fetches and the raw archive (`.local/alpaca`, `.local/raw`): when a
+change makes the reader refuse older sets (a new record or report version), run
+`make evenings`, which makes every kept fetch's evening again, oldest first, so
+History shows past evenings as the current engine computes them. It needs the
+database up, and each re-run stores a new run. It goes on past a failed evening
+and then fails (make exits 2), with no fetch it stops as `make evening` does, and
+it works only while the code still ingests an old fetch's dataset format.
 
 Without minute data every watchlist row stays UNKNOWN `interval_pending` at
 stage 6. A missing variable exits 2. Any other failure exits 1, names it and
@@ -357,7 +374,12 @@ owner's evenings:
   `detail`. `read_side` checks the record and the result only, so a report.json
   without the run, outcome, stage-6 or candidate fields is refused on its own.
 
-Every listing re-reads and re-checks each set. React sends relative `/api`
+The listing keeps each set's entry until the set changes on disk: the name,
+mode, inode, size, mtime or ctime of its directory or of a member, as lstat sees
+them, which a `make evening` re-run always changes, and so does a set moved
+aside and back (#56). So only the first listing after an API start reads and
+checks every set, about 39 ms a real one, and at about 250 sets it outlasts the
+page's 10-second limit once; the retry is fast. React sends relative `/api`
 requests through the Vite proxy and validates each response with Zod. The page
 is in Turkish and has three views behind hash addresses, so the back button
 works:

@@ -168,7 +168,8 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
 
 - **Settings** ([#1][core], [#11][r11], [#5][d5]). The five `POSTGRES_*` names come from the process
   environment only; an empty value is unset and the password stays out of every text. Only the
-  `test`, `db-upgrade` and `demo` recipes source `.env`, each in its own shell.
+  `test`, `db-upgrade`, `demo` and `evening` recipes source `.env`, each in its own shell
+  (2026-10-18, #56: the evening scan stores its run as the demo does).
 - **Database** ([#1][core], [#11][r11]). Compose PostgreSQL 17 on loopback, on a network that is not
   `internal`. Every connection sets and checks `TimeZone=UTC`; every instant passes `to_utc_instant`
   before it is bound. A refused session raises `DatabaseSessionError` without a chained cause and
@@ -418,6 +419,16 @@ validation of external values is `contracts.py` ([#1][core]), which reads market
   none), in the JSON and as a status column of the page's legs table (2026-10-18, #55: the owner's
   D1 and open points 2 and 3, both legs served; report-v5 alone, the daily-performance draft
   cancelled); older sets keep report-v4 or report-v3.
+- **Evening sets** (2026-10-18, #56: History held only what the owner's routine wrote by hand;
+  owner decisions H2 and H5). `make evening` writes the demo of `leader_reclaim_v1` on a fetch,
+  by default the newest under `.local/alpaca`, to `owner-evening/<fetch instant>`: one evening
+  per fetch, a re-run replacing its set while the database keeps every run. The fetches and the
+  raw archive are kept; after a format change `make evenings` makes every kept fetch's evening
+  again, oldest first, going on past a failure, so History shows past evenings as the current
+  engine computes them. A failed evening or a missing fetch ends either target with make's own
+  exit 2 (the owner's round of 2026-10-18: GNU make exits 2 for any failed recipe). There is no
+  old-version reader and no frozen set, and a re-generation works only while the code still
+  ingests an old fetch's dataset format.
 
 ## HTTP API
 
@@ -426,7 +437,15 @@ is API liveness only ([09-07][ps]). `GET /api/evenings` and `/api/evenings/{id}`
 evening scans on the web) serve `$SWING_ARTIFACT_DIR/owner-evening`'s sets as the preview does
 (`swing.infrastructure.evenings`): newest first, report.json unchanged, a refused set with its
 reason ([details](development.md#the-api-and-the-web-app)). No route writes, computes but a
-candidate count, or directly imports a database, calculation or ingestion module.
+candidate count, or directly imports a database, calculation or ingestion module. The listing
+keeps each set's entry, never its report bytes, in a `functools.cache` (an `lru_cache` without a
+bound) under the set's path and lstat signature (the name, mode, inode, size, mtime and ctime of
+its directory and of each member), a set that cannot be stat'ed read afresh and
+`/api/evenings/{id}` uncached (2026-10-18, #56: every listing re-checked every set, 39 ms a real
+one and 10 s at 250 evenings; owner decision H3). The ctime is in the key since the review of
+2026-10-18: `commit_output`'s restore moves a set aside and back by rename, which keeps the other
+five values, so a listing that read the set in that gap could have kept its refusal; every rename
+changes the ctime, and no user-space call sets it.
 
 ## Web app
 
