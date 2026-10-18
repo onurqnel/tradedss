@@ -328,7 +328,7 @@ export function EveningView({
           id={id}
           report={report}
           paging={paging}
-          base={newest ? "#/" : eveningHref(id)}
+          base={newest ? "#/evening" : eveningHref(id)}
         />
       )}
     </WithReport>

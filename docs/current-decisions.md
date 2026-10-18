@@ -592,7 +592,7 @@ the stage list (2026-10-17, #54: the owner's look after the plain bar funnel, th
 owner's choice, the 21st.dev route needing an API key; amends #52's E2, "no chart", and #54's
 "no package"). The vendored files change only for `react/no-danger` and the strict TypeScript
 options.
-The evening views (`#/`, `#/evening/<id>`) open, right below the section menu, with the evening
+The evening views (`#/evening`, `#/evening/<id>`) open, right below the section menu, with the evening
 pipeline of `leader_reclaim` v1: the evening scan's six step cards, a gate's solid and the
 context step's dashed, over a native `<details>` rules panel per step, closed on load and without
 headings (`web/src/rules.tsx`; 2026-10-17, owner: the owner's diagram and text, "on top of UI
@@ -604,6 +604,38 @@ screen check excuses each of its digit words once (owner, the same day: neither 
 definition, which needs its own issue, nor digit-free wording). Where the owner's text and the
 setup or designs 03 and 07 differed, the sources' wording stands and the step order is kept;
 step 6 gets a panel once the owner supplies its text (owner, the same day).
+The app opens on a landing hero at `#/`, where an unknown address lands too, and the newest
+evening moved to `#/evening` (its sections at `#/evening?bolum=…`, its table's page at
+`#/evening?sayfa=…`), the open pill's icon going home to the hero (2026-10-18, owner: 21st.dev's
+Hero Section by reuno-ui, pasted, as the main landing page over the Aurora; its own page rather
+than a hero above the newest evening, which keeps the evening view opening on its pipeline). It is
+rebuilt in `web/src/landing.tsx`, the paste's keyframes in `web/src/styles.css`: no registry URL
+was named and the item states no licence, so no registry item and no package, the paste's
+`tw-animate-css` included, enter, and the paste's olive gradient, grid pattern and palette gave
+way to the Aurora and the app's tokens. Its text is English under `lang="en"`, so its capitals
+are English, and holds no digit: the title "Trade Decision Support System" in bold, right on the
+guide line a fifth of the way down, then "Every evening, every stock through the setup's gates.",
+"Gates gives verdicts and reasons." over "Unknown stays unknown." on a line of its own, and "No
+orders · no broker keys · no guessed data · decision support, not advice." (owner, the same day:
+English over a Turkish draft, the paste's StackPilot copy being demo data; the title's "Welcome
+to TradeDSS — " dropped and the title moved onto the line, its short rule going with it; the
+second line, at first "Passed, failed or unknown — each gate with its reason.", reworded and its
+last sentence put on a line of its own, the wording the owner's own edit in the file). Its words
+rise out of a blur one by one, guide lines draw in, dots pulse and drift and a click leaves a dot
+that pulses once, nothing moving under reduced motion (owner, the same day: every effect of the
+paste kept); the glow that followed the pointer is gone, and every decoration of the hero, the
+guide lines and their dots, the corner marks, the drifting dots, the closing line's rule and dots
+and a click's dot, is a light bluish white, `blue-100` on dark and `blue-300` on light, in place
+of the app's green, which only the words' hover glow keeps (owner, the same day).
+The hero shows no section menu, which stays on the other views, its icon going home to the hero
+(2026-10-18, owner). Below the hero an empty page follows (owner, the same day: 21st.dev's
+Cinematic Footer, pasted, "scroll to reveal" for the rest of the page; every item of it removed,
+then a white page in the light theme tried and dropped). It has nothing of its own, so the
+page's fixed Aurora shows through it as behind the hero, and it carries the hero's guide lines
+and dots, held until the page is half in view so they draw in as the hero's do; it is
+decoration, hidden from the accessibility tree. Rebuilt in `web/src/landing.tsx` like the hero,
+so no package enters: no gsap, no `dangerouslySetInnerHTML`, no font from another host, none of
+the demo copy.
 
 ## Agent tooling, docs, CI and checks
 

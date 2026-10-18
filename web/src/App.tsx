@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 import { fetchEvenings } from "./api/client";
 import type { Evenings } from "./api/schemas";
+import { Landing } from "./landing";
 import { useLoad, type Load } from "./load";
 import { EveningRules } from "./rules";
 import {
@@ -16,10 +17,12 @@ import {
   WithListing,
 } from "./views";
 
-// Hash routes, so the browser's back button works without a router package:
-// `#/` the newest evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`;
-// an evening's instrument table keeps its page in a query (`#/?sayfa=2&satir=50`).
+// Hash routes, so the browser's back button works without a router package: `#/` the landing
+// hero, `#/evening` the newest evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`,
+// `#/history`, any other address the landing; an evening's instrument table keeps its page in
+// a query (`#/evening?sayfa=2&satir=50`).
 type Route =
+  | { view: "landing" }
   | { view: "evening"; id: string | null; paging: URLSearchParams }
   | { view: "row"; id: string; instrument: string }
   | { view: "history" };
@@ -31,15 +34,13 @@ function parseRoute(hash: string): Route {
   try {
     parts = path.split("/").map(decodeURIComponent);
   } catch {
-    return { view: "evening", id: null, paging };
+    return { view: "landing" };
   }
   const [view, id, row, instrument] = parts;
   if (view === "history") return { view: "history" };
-  if (view === "evening" && id) {
-    if (row === "row" && instrument) return { view: "row", id, instrument };
-    return { view: "evening", id, paging };
-  }
-  return { view: "evening", id: null, paging };
+  if (view !== "evening") return { view: "landing" };
+  if (id && row === "row" && instrument) return { view: "row", id, instrument };
+  return { view: "evening", id: id || null, paging };
 }
 
 function subscribe(onChange: () => void) {
@@ -67,7 +68,7 @@ const sectionLink =
 // A link to one section of the newest evening, which scrolls it into view (`views.tsx`); on
 // that address already, the hash does not change, so the click scrolls.
 function EveningLink({ anchor, label }: { anchor: string; label: string }) {
-  const href = `#/?bolum=${anchor}`;
+  const href = `#/evening?bolum=${anchor}`;
   return (
     <a
       className={sectionLink}
@@ -132,7 +133,7 @@ function SectionMenu() {
           !open && hidden,
         )}
       >
-        {/* the open pill's icon goes home, to the top of the newest evening, even on that
+        {/* the open pill's icon goes home, to the top of the landing hero, even on that
             address already; folded, the round button above only opens the pill */}
         <a
           href="#/"
@@ -161,7 +162,7 @@ function View({
   listing,
   retryListing,
 }: {
-  route: Route;
+  route: Exclude<Route, { view: "landing" }>;
   listing: Load<Evenings>;
   retryListing: () => void;
 }) {
@@ -214,12 +215,17 @@ export function App() {
   return (
     <div className="min-h-svh">
       <AuroraBackground />
-      <SectionMenu />
-      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 pt-24 pb-8 sm:px-8 sm:pb-10">
-        {/* an evening view opens with the evening pipeline, right below the menu */}
-        {route.view === "evening" && <EveningRules />}
-        <View route={route} listing={listing} retryListing={retryListing} />
-      </main>
+      {/* the landing hero shows no menu (the owner, 2026-10-18) */}
+      {route.view !== "landing" && <SectionMenu />}
+      {route.view === "landing" ? (
+        <Landing />
+      ) : (
+        <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 pt-24 pb-8 sm:px-8 sm:pb-10">
+          {/* an evening view opens with the evening pipeline, right below the menu */}
+          {route.view === "evening" && <EveningRules />}
+          <View route={route} listing={listing} retryListing={retryListing} />
+        </main>
+      )}
     </div>
   );
 }

@@ -26,7 +26,7 @@ function region(page: Page, name: string) {
 test("the evening pipeline opens the evening views below the menu: six cards, step 4 dashed, the setup's hash held", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#/evening");
   const pipeline = region(page, "Akşam akışı");
   await expect(
     page.locator("main > :first-child").getByRole("region", {
@@ -96,7 +96,7 @@ test("the evening pipeline opens the evening views below the menu: six cards, st
 test("each rules panel is closed on load and opens from its summary by a click, Enter or Space", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#/evening");
   const rules = region(page, "Akşam kuralları");
   const panels = rules.locator("details");
   await expect(panels.locator("summary")).toHaveText(

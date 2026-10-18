@@ -80,7 +80,7 @@ const SANKEY_HEAD = [
 test("the newest evening shows its market gate, stages, candidates and instruments", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#/evening");
   // the evening view shows no evening information (set, cutoffs, run, data, setup); the row's
   // Kaynaklar keeps it
   await expect(region(page, "Akşam bilgisi")).toHaveCount(0);
@@ -251,7 +251,7 @@ test("the instrument table pages, and the page stays in the address", async ({
   // one page at any size; the served report gets a copy of each, named with "-B", so ten rows
   // a page make two pages of the twelve stocks: LR-1 to LR-X, then LR-1-B to LR-X-B.
   await copyInstruments(page);
-  await page.goto("/");
+  await page.goto("/#/evening");
   const instruments = region(page, "Stocks");
   const size = instruments.getByLabel("Satır", { exact: true });
   const button = (name: string) => instruments.getByRole("button", { name });
@@ -275,13 +275,13 @@ test("the instrument table pages, and the page stays in the address", async ({
   await size.click();
   await expect(page.getByRole("option")).toHaveText(["10", "20", "50", "100"]);
   await page.getByRole("option", { name: "10", exact: true }).click();
-  await expect(page).toHaveURL(/#\/\?sayfa=1&satir=10$/);
+  await expect(page).toHaveURL(/#\/evening\?sayfa=1&satir=10$/);
   await expect(instruments.getByRole("row")).toHaveCount(11);
   await expectLines(instruments, ["LR-1 – LR-4-B"]);
   await expect(button("Önceki sayfa")).toBeDisabled();
 
   await link("Sonraki sayfa").click();
-  await expect(page).toHaveURL(/#\/\?sayfa=2&satir=10$/);
+  await expect(page).toHaveURL(/#\/evening\?sayfa=2&satir=10$/);
   await expect(
     instruments.getByRole("table").getByRole("link").first(),
   ).toHaveText("LR-5-B");
@@ -289,7 +289,7 @@ test("the instrument table pages, and the page stays in the address", async ({
   await expect(button("Sonraki sayfa")).toBeDisabled();
   await expect(link("Önceki sayfa")).toHaveAttribute(
     "href",
-    "#/?sayfa=1&satir=10",
+    "#/evening?sayfa=1&satir=10",
   );
   await expectSafeScreen(page, watched);
 
@@ -303,7 +303,7 @@ test("the instrument table pages, and the page stays in the address", async ({
   await expect(size).toHaveText("10");
 
   // a size outside the list and a page past the end: twenty rows, the last page
-  await page.goto("/#/?sayfa=9&satir=7");
+  await page.goto("/#/evening?sayfa=9&satir=7");
   await expect(size).toHaveText("20");
   await expectLines(instruments, ["LR-1 – LR-X-B"]);
   await expectSafeScreen(page, watched);
@@ -315,7 +315,7 @@ test("every page size slides each row in again, staggered down the whole page", 
   // the twelve stocks of the paging test; the stagger spreads 500 ms over a page's size, so a
   // row's delay is its index times 50, 25 or 5 ms at ten, twenty or a hundred rows
   await copyInstruments(page);
-  await page.goto("/#/?sayfa=1&satir=10");
+  await page.goto("/#/evening?sayfa=1&satir=10");
   const instruments = region(page, "Stocks");
   const rows = instruments.locator("tbody tr");
   const delays = () =>
@@ -389,7 +389,7 @@ test("a search keeps the stocks whose ticker holds it, from the first page", asy
 }) => {
   // the ten synthetic instruments and a "-B" copy of each, as in the paging test
   await copyInstruments(page);
-  await page.goto("/#/?sayfa=2&satir=10");
+  await page.goto("/#/evening?sayfa=2&satir=10");
   const instruments = region(page, "Stocks");
   const search = instruments.getByRole("searchbox", {
     name: "Stock",
@@ -405,7 +405,7 @@ test("a search keeps the stocks whose ticker holds it, from the first page", asy
 
   // any case, any part of the ticker; the list starts again at the first page
   await search.fill("lr-1");
-  await expect(page).toHaveURL(/#\/\?sayfa=1&satir=10$/);
+  await expect(page).toHaveURL(/#\/evening\?sayfa=1&satir=10$/);
   await expect(stocks).toHaveText(["LR-1", "LR-1-B"]);
   await expectLines(instruments, ["LR-1 – LR-1-B"]);
   await expectSafeScreen(page, watched);
@@ -456,7 +456,7 @@ test("a price drops only the zeros past its cents, never a digit, and reads eksi
     lrx.missing.push(...shortage);
     await route.fulfill({ response, json: report });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expectLines(region(page, "Stocks"), [
     "LR-1 130.1234 Geçti",
     "LR-2 317.90 Geçti",
@@ -466,7 +466,7 @@ test("a price drops only the zeros past its cents, never a digit, and reads eksi
 });
 
 test("a click anywhere on a stock's row opens its detail", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#/evening");
   // the price cell, away from the row's link
   await region(page, "Stocks")
     .getByRole("cell", { name: "317.90", exact: true })
@@ -479,7 +479,7 @@ test("a click anywhere on a stock's row opens its detail", async ({ page }) => {
 test("a candidate's detail shows its levels, stages, references and stage 6", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#/evening");
   await region(page, "Adaylar").getByRole("link", { name: "LR-1" }).click();
   await expect(page).toHaveURL(/#\/evening\/4-candidates\/row\/LR-1$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("LR-1");
@@ -764,7 +764,7 @@ test("the VIX sentence reads the served verdict, never a comparison", async ({
     report.market.volatility.status = "fail";
     await route.fulfill({ response, json: report });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   const gate = region(page, "Piyasa kapısı");
   await expect(
     gate.getByText(
@@ -885,7 +885,7 @@ test("a report-v4 set shows no leg sentence", async ({ page }) => {
       "No stage-5 evaluation records a market reason: a passing market records none, and a reason that takes precedence in stage 5 can hide one.";
     await route.fulfill({ response, json: report });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   const gate = region(page, "Piyasa kapısı");
   await expect(
     gate.getByText("Piyasa nedeni kaydedilmedi", { exact: true }),
@@ -906,7 +906,7 @@ test("a report-v3 set keeps the stage list", async ({ page }) => {
     delete report.funnel;
     await route.fulfill({ response, json: report });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   const stages = region(page, "Aşamalar");
   await expect(stages.getByRole("listitem")).toHaveText([
     /^Evren/,
@@ -959,7 +959,7 @@ test("no evening set yet is said plainly, on the list and in the history", async
   await page.route("**/api/evenings", (route) =>
     route.fulfill({ json: { evenings: [] } }),
   );
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Henüz akşam seti yok",
   );
@@ -980,7 +980,7 @@ test("a listing that is loading, then fails, recovers on a retry", async ({
     await held;
     await route.fulfill({ status: 500, json: { evenings: [] } });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Akşamlar yükleniyor",
   );
@@ -1008,7 +1008,7 @@ test("a report that is loading, then not a report, is a failure and recovers", a
     await held;
     await route.fulfill({ json: { report_version: "report-v3" } });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Rapor yükleniyor",
   );
@@ -1046,7 +1046,7 @@ test("a stored event and an unknown watched session show as the report holds the
     };
     await route.fulfill({ response, json: report });
   });
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expect(region(page, "Adaylar")).toBeVisible();
   await expectSafeScreen(page, watched);
 
@@ -1072,7 +1072,7 @@ test("the section menu folds into a round button on the way down and opens on th
   const pill = latest.locator("..");
   const scrollTo = (top: number) =>
     page.evaluate((y) => window.scrollTo(0, y), top);
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expect(region(page, "Piyasa kapısı")).toBeVisible();
   await expect(menu).toHaveAttribute("data-state", "open");
   await expect(pill).toHaveCSS("opacity", "1");
@@ -1119,9 +1119,9 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   // the six stocks alone leave too short a page to scroll Stocks to the top
   await copyInstruments(page);
 
-  // from the newest evening at a bare address, where the app is opened
-  await page.goto("/");
-  await expect.poll(top).toBeGreaterThan(200);
+  // from the newest evening's top (the landing hero has no menu since 2026-10-18)
+  await page.goto("/#/evening");
+  await expect(region(page, "Piyasa kapısı")).toBeVisible();
   await stocks.click();
   await expect.poll(top).toBeLessThan(200);
   await expectSafeScreen(page, watched);
@@ -1140,8 +1140,8 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   await stocks.click();
   await expect.poll(top).toBeLessThan(200);
 
-  // Home: folded, the round button only opens the pill; open, its icon goes to the top of
-  // the newest evening, the view already shown
+  // Home: folded, the round button only opens the pill; open, its icon goes home, to the top
+  // of the landing hero
   await expect(menu).toHaveAttribute("data-state", "closed");
   await menu.click();
   await expect(menu).toHaveAttribute("data-state", "open");
@@ -1149,11 +1149,15 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   await menu.getByRole("link", { name: "Home" }).click();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page).toHaveURL(/#\/$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Every evening",
+  );
+  await expect(menu).toHaveCount(0);
 
   // Results opens the card of the market gate, the funnel and the candidates at the gate, the
   // same way, on screen and lower than 200 px at the top of the page
   const gateTop = distance("Piyasa kapısı");
-  await page.goto("/");
+  await page.goto("/#/evening");
   await expect.poll(gateTop).toBeGreaterThan(200);
   await page.goto("/#/history");
   await menu.getByRole("link", { name: "Results", exact: true }).click();

@@ -391,10 +391,18 @@ aside and back (#56). So only the first listing after an API start reads and
 checks every set, about 39 ms a real one, and at about 250 sets it outlasts the
 page's 10-second limit once; the retry is fast. React sends relative `/api`
 requests through the Vite proxy and validates each response with Zod. The page
-is in Turkish and has three views behind hash addresses, so the back button
-works:
+is in Turkish, its landing hero in English, and has four views behind hash
+addresses, so the back button works:
 
-- `#/` the newest evening and `#/evening/<id>` any one, its sections showing
+- `#/`, and any address not below: the landing hero (`web/src/landing.tsx`),
+  its bold title "Trade Decision Support System" right on the guide line a fifth
+  of the way down, a headline and a closing line, their words rising in one by
+  one over the Aurora while guide lines draw in and dots pulse and drift; a
+  click leaves a dot that pulses once, and under reduced motion nothing moves;
+  no section menu; below it an empty page on the page's own Aurora, as behind
+  the hero, with the hero's guide lines and dots drawing in once it is half in
+  view;
+- `#/evening` the newest evening and `#/evening/<id>` any one, its sections showing
   no heading (each keeps its name, such as "Piyasa kapısı" or "Stocks", as its
   `aria-label`) and no evening information (the row's Kaynaklar keeps the
   cutoffs and the run, data and setup references), in this order: the market
@@ -416,7 +424,7 @@ works:
   page (20 by default, chosen in a Select above the table, a Stock search beside it keeping the
   rows whose ticker holds the text, from the first page) with the page's first and last
   instrument as its range,
-  and keeps the page in a query (`#/?sayfa=2&satir=50`,
+  and keeps the page in a query (`#/evening?sayfa=2&satir=50`,
   `#/evening/<id>?sayfa=…`), so the back button and a reload return to it;
 - `#/evening/<id>/row/<instrument>`: one row's stages with their values,
   thresholds and reasons, its setup levels when it is a candidate, its run,
@@ -425,11 +433,12 @@ works:
 - `#/history`: every evening, newest first, with its watched session, daily
   cutoff, outcome and candidate count.
 
-The section menu ("Results", "Stocks", "History") floats at the top as a pill
-that folds into a round button once the page is scrolled down past 150 px and
+The section menu ("Results", "Stocks", "History") floats at the top of every
+view but the landing hero as a pill that folds into a round button once the page is scrolled down past 150 px and
 opens again after scrolling back up by more than 80 px or on a click; a link
-reached with Tab shows it in either state. Nothing else sits above the content:
-the evening view has no heading at all, and there is no title or connection badge.
+reached with Tab shows it in either state; its icon goes home, to the landing
+hero. Nothing else sits above the content: the evening view has no heading at
+all, and there is no title or connection badge.
 
 A code (outcome, stage, status, reason, stage-6 state, event, finality, edge,
 unit) shows a fixed Turkish label from `web/src/labels.ts` and, where the report
@@ -546,8 +555,10 @@ named with "-B") so ten rows a page make two pages, then checks the range, the
 arrows, the page in the address through a row and back and a reload, and a size
 off the list. The thirteenth, on the same doubled report (six stocks leave too short a page to
 scroll Stocks to the top): the menu's Results and Stocks open the newest
-evening's results card at its market gate and instrument table, from a bare address, from another
-view and again from the top. The fourteenth: a price drops only the zeros past
+evening's results card at its market gate and instrument table, from the newest evening's top,
+from another view and again from the top, and the icon goes back to the hero, which shows no
+menu. The
+fourteenth: a price drops only the zeros past
 its cents, never a digit, and reads "eksik" where the report lists it missing. The fifteenth routes the newest set's report into its
 report-v3 form, which keeps the stage list (#54). The sixteenth keeps, from a
 Stock search, the rows whose ticker holds the text, from the first page; the
@@ -573,6 +584,21 @@ definition hash of the one `leader_reclaim` file in `setups/`, and shows on no
 other view; every rules panel is closed on load and
 opens by a click, Enter or Space, with its check ids in order, 3a to 3c for
 step 3, and the screen check passes with every panel open.
+
+[`web/tests/landing.spec.ts`](../web/tests/landing.spec.ts) holds four
+scenarios on the landing hero: the app opens on it, its bold title ending on
+the guide line a fifth of the way down, English with English capitals
+("DECISION" under the page's Turkish `lang`), with no evening pipeline,
+results or section menu, and the menu's icon from another view and an unknown
+address lead back to it, still without the menu, and the
+headline's last row holds "Unknown stays unknown." alone; the headline's words
+rise in reading order from 1.6 s, nothing follows the pointer, and a click
+leaves one dot that goes; the one page below is empty and hidden from the
+accessibility tree, with the hero's six lines, five dots and eight marks, paused
+while it is a quarter in and running once it fills the window, without a
+background of its own and in the hero's line colour on a light and a dark
+screen; under reduced motion nothing in the hero or the page animates and a
+click leaves no dot.
 
 Every state a test waits for is checked by `web/tests/screen.ts` for no
 horizontal overflow (`scrollWidth <= clientWidth`) and no element whose content
