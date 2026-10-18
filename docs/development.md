@@ -342,9 +342,10 @@ traceback.
 
 ## The API and the web app
 
-Run them in two terminals from the repository root:
+Run both in one terminal from the repository root, or each in its own:
 
 ```sh
+make app       # both at once: make -j2 api-dev web-dev
 make api-dev   # http://127.0.0.1:8001/api/evenings, /api/health, /api/docs
 make web-dev   # http://127.0.0.1:5173/
 ```
@@ -352,14 +353,14 @@ make web-dev   # http://127.0.0.1:5173/
 Both listen on loopback only and are not production servers; stop them with
 Ctrl-C. Swagger UI on `/api/docs` loads its assets from a CDN. If a port is
 taken, use `make API_PORT=8002 api-dev` and
-`make API_PORT=8002 WEB_PORT=5174 web-dev`; Vite does not move to another port
-on its own.
+`make API_PORT=8002 WEB_PORT=5174 web-dev` (or `… app`); Vite does not move to
+another port on its own.
 
 The API serves the evening artifact sets read only (#52). Its root is
 `$SWING_ARTIFACT_DIR/owner-evening`, else `artifacts/owner-evening` under the
-directory the API starts in, where the evening routine writes one `swing demo`
-set per dataset version, so `make api-dev` from the repository root reads the
-owner's evenings:
+directory the API starts in, where `make evening` writes one set per fetch
+([Fetching real data](#fetching-real-data)), so `make api-dev` from the
+repository root reads the owner's evenings:
 
 - `GET /api/evenings` lists every real subdirectory of the root whose name does
   not start with a dot, newest first by name; a file or a symlink is no set. A
@@ -524,9 +525,11 @@ tests do not verify the engine.
 `make compose-check` validates the database configuration with a non-secret test
 value and starts no container. Run it after any Compose edit.
 
-`UV`, `NPM` and `COMPOSE` override the tool locations. Example with this
-workspace's temporary tools in the ignored `.tools/` directory (use a normal
-installation on a fresh checkout):
+`UV`, `NPM` and `COMPOSE` override the tool locations. With no `uv` on PATH,
+make uses `.tools/bootstrap/bin/uv` on its own, so a bare `make app` or
+`make check` works in this workspace; `UV=` is for another location. Example
+with this workspace's temporary tools in the ignored `.tools/` directory (use a
+normal installation on a fresh checkout):
 
 ```sh
 make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' install

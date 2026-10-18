@@ -1,4 +1,5 @@
-UV ?= uv
+# uv from PATH, else the bootstrap copy of docs/development.md; UV=… on the command line still wins.
+UV ?= $(if $(shell command -v uv 2>/dev/null),uv,.tools/bootstrap/bin/uv)
 NPM ?= npm
 COMPOSE ?= docker compose
 API_PORT ?= 8001
@@ -94,6 +95,10 @@ api-dev:
 
 web-dev:
 	SWING_API_PROXY_TARGET=http://127.0.0.1:$(API_PORT) $(NPM) --prefix web run dev -- --port $(WEB_PORT)
+
+# Both dev servers in one terminal, side by side under `-j2`; Ctrl-C stops both.
+app:
+	$(MAKE) -j2 api-dev web-dev
 
 web-check:
 	$(NPM) --prefix web run check
