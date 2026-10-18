@@ -309,6 +309,81 @@ test("the instrument table pages, and the page stays in the address", async ({
   await expectSafeScreen(page, watched);
 });
 
+test("every page size slides each row in again, staggered down the whole page", async ({
+  page,
+}) => {
+  // the twelve stocks of the paging test; the stagger spreads 500 ms over a page's size, so a
+  // row's delay is its index times 50, 25 or 5 ms at ten, twenty or a hundred rows
+  await copyInstruments(page);
+  await page.goto("/#/?sayfa=1&satir=10");
+  const instruments = region(page, "Stocks");
+  const rows = instruments.locator("tbody tr");
+  const delays = () =>
+    rows.evaluateAll((all) =>
+      all.map((row) => getComputedStyle(row).animationDelay),
+    );
+  await expect(rows).toHaveCount(10);
+  expect(await delays()).toEqual([
+    "0s",
+    "0.05s",
+    "0.1s",
+    "0.15s",
+    "0.2s",
+    "0.25s",
+    "0.3s",
+    "0.35s",
+    "0.4s",
+    "0.45s",
+  ]);
+
+  for (const [option, expected] of [
+    [
+      "20",
+      [
+        "0s",
+        "0.025s",
+        "0.05s",
+        "0.075s",
+        "0.1s",
+        "0.125s",
+        "0.15s",
+        "0.175s",
+        "0.2s",
+        "0.225s",
+        "0.25s",
+        "0.275s",
+      ],
+    ],
+    [
+      "100",
+      [
+        "0s",
+        "0.005s",
+        "0.01s",
+        "0.015s",
+        "0.02s",
+        "0.025s",
+        "0.03s",
+        "0.035s",
+        "0.04s",
+        "0.045s",
+        "0.05s",
+        "0.055s",
+      ],
+    ],
+  ] as const) {
+    // a row still on screen from the last size is marked; a new element replays its slide-in
+    await rows.evaluateAll((all) =>
+      all.forEach((row) => row.setAttribute("data-seen", "")),
+    );
+    await instruments.getByLabel("Satır", { exact: true }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await expect(rows).toHaveCount(12);
+    await expect(instruments.locator("tbody tr[data-seen]")).toHaveCount(0);
+    expect(await delays()).toEqual(expected);
+  }
+});
+
 test("a search keeps the stocks whose ticker holds it, from the first page", async ({
   page,
 }) => {

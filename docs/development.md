@@ -404,7 +404,8 @@ works:
   Olumlu with a faint green edge, Olumsuz with a faint red one or Bilinmiyor with a faint amber one, there and on the row's
   page, an amber Ulaşmadı where the row holds no cell for a stage it never reached),
   which a phone scrolls sideways and whose rows slide in unless the system
-  asks for reduced motion; it shows 10, 20, 50 or 100 rows a
+  asks for reduced motion, again on every page and size, staggered over 500 ms
+  whatever the size; it shows 10, 20, 50 or 100 rows a
   page (20 by default, chosen in a Select above the table, a Stock search beside it keeping the
   rows whose ticker holds the text, from the first page) with the page's first and last
   instrument as its range,

@@ -561,7 +561,8 @@ function Instruments({
               ))}
             </tr>
           </thead>
-          <tbody className="[&_tr:last-child]:border-0">
+          {/* keyed by the page and its size, so a new page or size slides every row in again */}
+          <tbody key={`${page}/${size}`} className="[&_tr:last-child]:border-0">
             {shown.map((row, index) => (
               <tr
                 key={row.instrument_id}
@@ -572,8 +573,9 @@ function Instruments({
                 }}
                 // the hover tints the row with the Aurora's indigo, not a grey over the glass
                 className="animate-row-in cursor-pointer border-b transition-colors hover:bg-indigo-500/3 motion-reduce:animate-none dark:hover:bg-indigo-400/5"
-                // the stagger stops at the tenth row, so a long list is not kept waiting
-                style={{ animationDelay: `${Math.min(index, 10) * 50}ms` }}
+                // the stagger spreads 500 ms over the page's size, so a long list is not kept
+                // waiting and no rows slide in as one block
+                style={{ animationDelay: `${(index * 500) / size}ms` }}
               >
                 <td className="p-2 align-middle">
                   <a
