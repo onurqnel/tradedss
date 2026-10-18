@@ -1,7 +1,6 @@
 import { ChevronDown, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -22,11 +21,11 @@ const caps = "text-xs font-semibold tracking-[0.2em]";
 
 // [label, title, detail]; step 4 is context, the one dashed card
 const steps = [
-  ["ADIM 1", "Hisse Evreni", "Nasdaq-100 · en az 5 $ · 250 günlük geçmiş"],
-  ["ADIM 2", "Piyasa Kapısı", "QQQ > EMA50 · VIX < 17"],
-  ["ADIM 3", "Sektör Lideri ve Trend", "Sektörde ilk 3 · kapanış > EMA50"],
+  ["ADIM 1", "Hisse Evreni", "En az 5 $ ve 250 günlük geçmiş"],
+  ["ADIM 2", "Piyasa Kapısı", "QQQ > EMA50 ve VIX < 17"],
+  ["ADIM 3", "Sektör Lideri ve Trend", "Sektörde ilk 3 ve kapanış > EMA50"],
   ["ADIM 4", "Bağlam Bilgileri", "Yalnızca gösterilir, eleme yapmaz"],
-  ["ADIM 5", "Kurulumun Sabitlenmesi", "Pivot · taban dibi · bant"],
+  ["ADIM 5", "Kurulumun Sabitlenmesi", "Pivot, taban dibi, bant"],
   ["ADIM 6", "Sıralama ve Liste", "Göreli getiriye göre ilk 33 hisse"],
 ] as const;
 const CONTEXT_STEP = 3;
@@ -110,12 +109,6 @@ function Note({ children }: { children: string }) {
     </p>
   );
 }
-
-const pill = {
-  pass: "bg-primary/15 text-primary",
-  unknown: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-  fail: "bg-destructive/15 text-destructive",
-};
 
 function Panel({
   step,
@@ -207,15 +200,11 @@ export function EveningRules() {
               ids
               head={["#", "Kontrol", "Sonuç"]}
               rows={[
-                [
-                  "1a",
-                  "Adi hisse mi? (ETF, endeks ya da oynaklık ürünü değil)",
-                  "Değilse **elenir**.",
-                ],
+                ["1a", "Adi hisse mi?", "Değilse **elenir**."],
                 [
                   "1b",
                   "Tarama günü Nasdaq-100 üyesi mi?",
-                  "Değilse **elenir**. Üyelik listesi yoksa bütün hisseler için sonuç **bilinmiyor**.",
+                  "Değilse **elenir**.",
                 ],
                 [
                   "1c",
@@ -234,134 +223,52 @@ export function EveningRules() {
                 ],
               ]}
             />
-            <p>
-              Piyasa değerinin 300 milyon doları aşması şartı ayrıca kontrol
-              edilmez, çünkü Nasdaq-100 üyeliği bunu zaten sağlar.
-            </p>
           </Panel>
 
-          <Panel
-            step="2"
-            title="Piyasa Kapısı"
-            subtitle="Günde bir kez bakılır"
-          >
+          <Panel step="2" title="Piyasa Kapısı">
             <Table
               ids
               head={["#", "Kontrol", "Sonuç"]}
               rows={[
                 [
                   "2a",
-                  "QQQ'nun kapanışı, 50 günlük EMA'sının üstünde mi?",
+                  "QQQ, 50 günlük EMA'sının üstünde mi?",
                   "Değilse o gün hiçbir hisse **geçmez**.",
                 ],
                 [
                   "2b",
-                  "VIX kapanışı 17'nin altında mı?",
+                  "VIX, 17'nin altında mı?",
                   "Değilse o gün hiçbir hisse **geçmez**.",
                 ],
               ]}
             />
-            <p>
-              {rich(
-                'Yalnızca tarama gününün kapanışına bakılır, bir önceki günün kapanışına değil. Kontrollerden biri kesin olarak "hayır" ise öteki bilinmese bile sonuç "hayır"dır. Hiçbiri "hayır" değil ama biri eksikse bütün hisseler için sonuç **bilinmiyor** olur.',
-              )}
-            </p>
-            <Note>
-              **Not:** VIX kapanışının New York saatiyle 16:15 civarında
-              yayımlandığı henüz doğrulanmadı; tarama bu saatten sonra
-              yapılmalıdır.
-            </Note>
           </Panel>
 
-          <Panel
-            step="3"
-            title="Sektör Lideri ve Trend"
-            subtitle="Her hisse için"
-          >
-            <ol className="flex flex-col">
-              {[
-                rich(
-                  "**Göreli getiriyi hesapla:** Hissenin 60 günlük getirisinden sektör ETF'inin 60 günlük getirisini çıkar. Hesaplanamıyorsa sonuç **bilinmiyor**.",
-                ),
-                <>
-                  <p>
-                    {rich(
-                      "**Sektör içinde sırala:** Aynı sektördeki, Adım 1'den geçmiş hisseleri göreli getiriye göre büyükten küçüğe sırala (eşitlik olursa hissenin sistemdeki kimliğine göre). Hissenin sıradaki yeri **p**, göreli getirisi hesaplanamayan üye sayısı **u** olsun:",
-                    )}
-                  </p>
-                  <Table
-                    head={["Durum", "Sonuç", "Neden"]}
-                    rows={[
-                      [
-                        "p + u ≤ 3",
-                        <Badge
-                          key="pass"
-                          variant="secondary"
-                          className={pill.pass}
-                        >
-                          geçer
-                        </Badge>,
-                        "Hisse ilk üçtedir ve göreli getirisi bilinmeyen üyelerin hepsi önüne geçse bile ilk üçten düşmez.",
-                      ],
-                      [
-                        "p ≤ 3 ama p + u > 3",
-                        <Badge
-                          key="unknown"
-                          variant="secondary"
-                          className={pill.unknown}
-                        >
-                          bilinmiyor
-                        </Badge>,
-                        "Göreli getirisi bilinmeyen üyeler onu ilk üçün dışına itebilir.",
-                      ],
-                      [
-                        "p > 3",
-                        <Badge
-                          key="fail"
-                          variant="secondary"
-                          className={pill.fail}
-                        >
-                          elenir
-                        </Badge>,
-                        "—",
-                      ],
-                    ]}
-                  />
-                </>,
-                rich(
-                  "**Trendi kontrol et:** Kapanış 50 günlük EMA'nın üstünde mi? Değilse **elenir**; EMA hesaplanamıyorsa sonuç **bilinmiyor**.",
-                ),
-              ].map((item, i) => (
-                <li
-                  key={i}
-                  className="flex gap-3 border-b py-3 last:border-b-0"
-                >
-                  <span className="grid size-6 shrink-0 place-items-center rounded-sm bg-muted text-xs font-medium text-muted-foreground">
-                    {i + 1}
-                  </span>
-                  <div className="flex min-w-0 flex-1 flex-col gap-3">
-                    {item}
-                  </div>
-                </li>
-              ))}
-            </ol>
-            <p>
-              Sıralama, trend kontrolünden önce yapılır. Yani ilk üçteki bir
-              hisse trend kontrolünden geçemezse dördüncü sıradaki hisse onun
-              yerine geçmez.
-            </p>
-            <p>
-              Sektörlerin kendisi elenmez. Güçlü sektörü seçmek insanın işidir;
-              sistem sektör gücünü yalnızca gösterir.
-            </p>
+          <Panel step="3" title="Sektör Lideri ve Trend">
+            <Table
+              ids
+              head={["#", "Kontrol", "Sonuç"]}
+              rows={[
+                [
+                  "3a",
+                  "Göreli getiriyi hesapla",
+                  "Hissenin 60 günlük getirisinden sektör ETF'inin 60 günlük getirisini çıkar.",
+                ],
+                [
+                  "3b",
+                  "Sektör içinde sırala",
+                  "Aynı sektördeki, Adım 1'den geçmiş hisseleri göreli getiriye göre büyükten küçüğe sırala.",
+                ],
+                [
+                  "3c",
+                  "Trendi kontrol et",
+                  "Kapanış 50 günlük EMA'nın üstünde mi? Değilse **elenir**. EMA hesaplanamıyorsa sonuç **bilinmiyor**.",
+                ],
+              ]}
+            />
           </Panel>
 
-          <Panel
-            step="4"
-            title="Bağlam Bilgileri"
-            subtitle="Her hisse için gösterilir; eleme yapmaz, sıralamayı etkilemez"
-            context
-          >
+          <Panel step="4" title="Bağlam Bilgileri" context>
             <Table
               head={["Gösterilen", "Hesap"]}
               rows={[
@@ -377,7 +284,7 @@ export function EveningRules() {
                 ],
                 [
                   "En büyük sıçrama",
-                  "Son 60 gündeki en büyük tek günlük yüzde getiri, bu günün tarihi ve o günkü RVOL50 (haberle gelen bir sıçramanın fiyattaki izi)",
+                  "Son 60 gündeki en büyük tek günlük yüzde getiri, bu günün tarihi ve o günkü RVOL5",
                 ],
                 [
                   "Sektör ETF'inde yükselen günlerin hacim payı",
@@ -410,11 +317,7 @@ export function EveningRules() {
             </Note>
           </Panel>
 
-          <Panel
-            step="5"
-            title="Kurulumun Sabitlenmesi"
-            subtitle="Her hisse için"
-          >
+          <Panel step="5" title="Kurulumun Sabitlenmesi">
             <Table
               ids
               head={["#", "Kontrol", "Sonuç"]}
@@ -422,9 +325,13 @@ export function EveningRules() {
                 [
                   "5a",
                   "Adım 3'ten geçti mi?",
-                  "Elendiyse **elenir**; bilinmiyorsa sonuç **bilinmiyor**.",
+                  "Değilse **elenir**; bilinmiyorsa sonuç **bilinmiyor**.",
                 ],
-                ["5b", "Adım 2'den geçti mi?", "Aynı şekilde."],
+                [
+                  "5b",
+                  "Adım 2'den geçti mi?",
+                  "Değilse **elenir**; bilinmiyorsa sonuç **bilinmiyor**.",
+                ],
                 [
                   "5c",
                   "Bilinen bütün bölünmeler fiyat serisine işlenmiş mi ve ertesi seansa kadar yeni bir bölünme yok mu?",
@@ -442,18 +349,13 @@ export function EveningRules() {
                 ],
               ]}
             />
-            <p>
-              base_reclaim_v1 kurulumunda eleme yapan sektör seçimi, sıkışma
-              ölçüleri, birikim oranı ve "pivota en fazla yüzde 3 uzaklık" şartı
-              burada eleme yapmaz.
-            </p>
             <p className="flex items-center gap-2 font-semibold">
               <Lock aria-hidden="true" className="size-4 text-primary" />
               Sabitlenen Değerler
             </p>
             <p>
               Bütün kontrollerden geçen hisse için aşağıdaki değerler
-              sabitlenir. Ertesi gün ne olursa olsun bu değerler değişmez.
+              sabitlenir.
             </p>
             <Table
               head={["Değer", "Hesap"]}

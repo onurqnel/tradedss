@@ -493,8 +493,8 @@ below the menu, with its six cards in order, the context step's card dashed,
 no next-session row, legend or setup line, and in `data-rules` the setup and
 definition hash of the one `leader_reclaim` file in `setups/`, and shows on no
 other view; every rules panel is closed on load and
-opens by a click, Enter or Space, with its check ids and step 3's three cases in
-order, and the screen check passes with every panel open.
+opens by a click, Enter or Space, with its check ids in order, 3a to 3c for
+step 3, and the screen check passes with every panel open.
 
 Every state a test waits for is checked by `web/tests/screen.ts` for no
 horizontal overflow (`scrollWidth <= clientWidth`) and no element whose content

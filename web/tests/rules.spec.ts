@@ -5,7 +5,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectSafeScreen, watch, type Watched } from "./screen";
 
 // The evening pipeline and its rules panels at the top of the evening views (`src/rules.tsx`,
-// the owner's text of 2026-10-17). The expected texts are that text, with the wording the
+// the owner's text of 2026-10-17 and their edits of 2026-10-18: shorter card lines, no panel
+// subtitles, step 1's note removed). The expected texts are that text, with the wording the
 // owner took from the setup and designs 03 and 07; the setup and definition hash the component
 // holds (`data-rules`) are read from the one leader_reclaim file under `setups/`, so a changed
 // definition or a new version fails here until the rules are rewritten for it (current
@@ -37,11 +38,11 @@ test("the evening pipeline opens the evening views below the menu: six cards, st
   await expect(cards).toHaveCount(6);
   await expect(cards).toContainText(
     [
-      "ADIM 1 Hisse Evreni Nasdaq-100 · en az 5 $ · 250 günlük geçmiş",
-      "ADIM 2 Piyasa Kapısı QQQ > EMA50 · VIX < 17",
-      "ADIM 3 Sektör Lideri ve Trend Sektörde ilk 3 · kapanış > EMA50",
+      "ADIM 1 Hisse Evreni En az 5 $ ve 250 günlük geçmiş",
+      "ADIM 2 Piyasa Kapısı QQQ > EMA50 ve VIX < 17",
+      "ADIM 3 Sektör Lideri ve Trend Sektörde ilk 3 ve kapanış > EMA50",
       "ADIM 4 Bağlam Bilgileri Yalnızca gösterilir, eleme yapmaz",
-      "ADIM 5 Kurulumun Sabitlenmesi Pivot · taban dibi · bant",
+      "ADIM 5 Kurulumun Sabitlenmesi Pivot, taban dibi, bant",
       "ADIM 6 Sıralama ve Liste Göreli getiriye göre ilk 33 hisse",
     ],
     { useInnerText: true },
@@ -101,10 +102,10 @@ test("each rules panel is closed on load and opens from its summary by a click, 
   await expect(panels.locator("summary")).toHaveText(
     [
       "1 Hisse Evreni",
-      "2 Piyasa Kapısı Günde bir kez bakılır",
-      "3 Sektör Lideri ve Trend Her hisse için",
-      "4 Bağlam Bilgileri Her hisse için gösterilir; eleme yapmaz, sıralamayı etkilemez",
-      "5 Kurulumun Sabitlenmesi Her hisse için",
+      "2 Piyasa Kapısı",
+      "3 Sektör Lideri ve Trend",
+      "4 Bağlam Bilgileri",
+      "5 Kurulumun Sabitlenmesi",
     ],
     { useInnerText: true },
   );
@@ -131,9 +132,6 @@ test("each rules panel is closed on load and opens from its summary by a click, 
     "1d",
     "1e",
   ]);
-  await expect(
-    universe.getByText("Nasdaq-100 üyeliği bunu zaten sağlar"),
-  ).toBeVisible();
 
   await market.locator("summary").focus();
   await page.keyboard.press("Enter");
@@ -145,16 +143,12 @@ test("each rules panel is closed on load and opens from its summary by a click, 
   await expect(market).toHaveJSProperty("open", true);
 
   await leader.locator("summary").click();
-  await expect(leader.getByRole("rowheader")).toHaveText([
-    "p + u ≤ 3",
-    "p ≤ 3 ama p + u > 3",
-    "p > 3",
+  await expect(leader.getByRole("columnheader")).toHaveText([
+    "#",
+    "Kontrol",
+    "Sonuç",
   ]);
-  await expect(leader.locator("tbody td:first-of-type")).toHaveText([
-    "geçer",
-    "bilinmiyor",
-    "elenir",
-  ]);
+  await expect(leader.getByRole("rowheader")).toHaveText(["3a", "3b", "3c"]);
 
   await context.locator("summary").click();
   await expect(context.getByRole("rowheader").first()).toHaveText(
