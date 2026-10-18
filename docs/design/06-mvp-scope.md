@@ -62,6 +62,7 @@ The files to read per area are in the
 | M6-01 | [#50](https://github.com/onurqnel/swing-trade/issues/50) forward returns of the evening watchlist | open | – |
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
 | M5-07 | [#57](https://github.com/onurqnel/swing-trade/issues/57) the market card on an evening with no universe member | open | – |
+| M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 
 `M1` is the milestone "M1 Core MVP", `M2` "M2 Post-MVP cleanup", `M3`
 "M3 leader_reclaim", `M4` "M4 Alpaca market data", `M5` "M5 Web UI", `M6`
@@ -89,7 +90,10 @@ closed first, from the commit M5-06 was to land on; M5-06 landed on top of it
 and closed the same day, so the unattended evening scan (M4-03) is the next
 open row;
 M5-05's review filed M5-07 (the market card on an evening with no universe
-member) the same day and placed it last, for the owner to move.
+member) the same day and placed it last, for the owner to move; the owner then
+filed M5-08 (the funnel's Evren count without the rows the universe excludes on
+type, and a never-reached cell's own word) from the Stocks table change and it
+was placed last as well.
 Closed rows
 keep one line, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
