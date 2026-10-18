@@ -22,6 +22,15 @@ function region(page: Page, name: string) {
   return page.getByRole("region", { name, exact: true });
 }
 
+// The colour of the Stocks table's first status badge reading `text` (#55: the VIX sentence
+// takes the table's Geçti green and Kaldı red).
+async function badgeColour(page: Page, text: string) {
+  return region(page, "Stocks")
+    .locator("[data-slot=badge]", { hasText: new RegExp(`^${text}$`) })
+    .first()
+    .evaluate((badge) => getComputedStyle(badge).color);
+}
+
 async function expectLines(locator: Locator, lines: string[]) {
   for (const line of lines) {
     await expect(locator).toContainText(line, { useInnerText: true });
@@ -65,12 +74,42 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   await expect(region(page, "Sonuç")).toHaveCount(0);
   await expect(page.getByText("İzleme listesinde aday var")).toHaveCount(0);
   await expectLines(region(page, "Piyasa kapısı"), [
-    "Piyasa nedeni kaydedilmedi",
-    "Rapor metni: No stage-5 evaluation records a market reason",
+    "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
+    "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanıyor.",
     "Değer Koşul Referans",
     "Endeks 649.00 market_index_close > üstünde olmalı 624.50 market_index_ema_50",
     "Oynaklık 15.50 volatility_close < altında olmalı 17.00 max_volatility_close",
   ]);
+  // report-v5's leg verdicts (#55) are the gate's verdict: two sentences larger than the
+  // table's text, the index first, each in the table's Geçti green, and neither a reason
+  // label nor the report's statement
+  await expect(region(page, "Piyasa kapısı")).toContainText(
+    /üstünde kapanıyor\.\s+Oynaklık endeksi \(VIX\), kurulumun üst sınırının altında kapanıyor\.\s+Değer/,
+    { useInnerText: true },
+  );
+  const headerSize = parseFloat(
+    await region(page, "Piyasa kapısı")
+      .getByRole("columnheader", { name: "Değer" })
+      .evaluate((header) => getComputedStyle(header).fontSize),
+  );
+  for (const sentence of [
+    "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
+    "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanıyor.",
+  ]) {
+    const line = region(page, "Piyasa kapısı").getByText(sentence, {
+      exact: true,
+    });
+    await expect(line).toHaveCSS("color", await badgeColour(page, "Geçti"));
+    expect(
+      parseFloat(await line.evaluate((p) => getComputedStyle(p).fontSize)),
+    ).toBeGreaterThan(headerSize);
+  }
+  await expect(
+    region(page, "Piyasa kapısı").getByText("Piyasa nedeni kaydedilmedi"),
+  ).toHaveCount(0);
+  await expect(
+    region(page, "Piyasa kapısı").getByText("Rapor metni"),
+  ).toHaveCount(0);
   // report-v4's gate funnel (#54): every instrument reaches Evren, LR-1 to LR-5 Lider, the two
   // leaders the open market gate and Kurulum; the context stages are named, never steps. The
   // step counts and the context stages are no text on screen: the sankey's figure name holds
@@ -162,10 +201,13 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   expect(positive.fill).toBe(negative.fill);
   expect(new Set([negative.fill, pass.fill, fail.fill]).size).toBe(3);
   expect(pass.text).not.toBe(fail.text);
-  // an open gate's verdict is not in Kaldı's red
+  // an open gate's index sentence is not in Kaldı's red
   expect(
     await region(page, "Piyasa kapısı")
-      .getByText("Piyasa nedeni kaydedilmedi", { exact: true })
+      .getByText(
+        "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
+        { exact: true },
+      )
       .evaluate((element) => getComputedStyle(element).color),
   ).not.toBe(fail.text);
   // the edge is faint: Kaldı's or Geçti's own colour, part transparent
@@ -522,13 +564,28 @@ test("past evenings list every set newest first and open one", async ({
     .last()
     .evaluate((badge) => getComputedStyle(badge).color);
   await expect(none).toHaveCSS("color", kaldi);
-  // the closed gate's verdict is in the same red
+  // the closed gate's verdict is the index leg's sentence, in the same red, once
   await expect(
     region(page, "Piyasa kapısı").getByText(
       "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
       { exact: true },
     ),
   ).toHaveCSS("color", kaldi);
+  await expect(
+    region(page, "Piyasa kapısı").getByText("üstünde kapanmıyor."),
+  ).toHaveCount(1);
+  // the VIX leg holds although the index closes the gate (#55): its sentence next, in the
+  // table's Geçti green
+  await expect(region(page, "Piyasa kapısı")).toContainText(
+    /kapanmıyor\.\s+Oynaklık endeksi \(VIX\), kurulumun üst sınırının altında kapanıyor\.[\s\S]*Endeks\s+600\.00/,
+    { useInnerText: true },
+  );
+  await expect(
+    region(page, "Piyasa kapısı").getByText(
+      "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanıyor.",
+      { exact: true },
+    ),
+  ).toHaveCSS("color", await badgeColour(page, "Geçti"));
   // centred, and larger than the page's text
   await expect(none).toHaveCSS("text-align", "center");
   expect(
@@ -559,9 +616,30 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
   await page.goto("/#/evening/2-data-shortage");
   await expect(region(page, "Sonuç")).toHaveCount(0);
   await expectLines(region(page, "Piyasa kapısı"), [
+    "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
+    "Oynaklık endeksinin (VIX) kapanışı bilinmiyor.",
     "Oynaklık eksik volatility_close < altında olmalı 17.00 max_volatility_close",
-    "Bu aşamanın ihtiyaç duyduğu kapanmış ve hazır bir çubuk kesim anında eksik.",
   ]);
+  // the index leg holds, in the table's Geçti green; an unknown VIX leg (#55) reads in the
+  // legs header's muted grey, never green or red; the gate's bars_missing label is not shown
+  const gate = region(page, "Piyasa kapısı");
+  await expect(gate.getByText("Bu aşamanın ihtiyaç duyduğu")).toHaveCount(0);
+  await expect(
+    gate.getByText(
+      "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
+      { exact: true },
+    ),
+  ).toHaveCSS("color", await badgeColour(page, "Geçti"));
+  await expect(
+    gate.getByText("Oynaklık endeksinin (VIX) kapanışı bilinmiyor.", {
+      exact: true,
+    }),
+  ).toHaveCSS(
+    "color",
+    await gate
+      .getByRole("columnheader", { name: "Değer" })
+      .evaluate((header) => getComputedStyle(header).color),
+  );
   // an unknown gate stops both leaders apart from a fail
   const funnel = region(page, "Aşamalar");
   await expect(funnel.getByRole("figure")).toHaveAccessibleName(
@@ -584,6 +662,86 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
     "MKT-IDX 649.00 Kaldı",
     "MKT-VOL eksik Kaldı",
   ]);
+  await expectSafeScreen(page, watched);
+});
+
+test("the VIX sentence reads the served verdict, never a comparison", async ({
+  page,
+}) => {
+  // #55: the page compares nothing: the newest set's volatility leg served as "fail", beside
+  // its own 15.50 under 17, reads "... altında kapanmıyor." in the table's Kaldı red
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.market.volatility.status = "fail";
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/");
+  const gate = region(page, "Piyasa kapısı");
+  await expect(
+    gate.getByText(
+      "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanmıyor.",
+      { exact: true },
+    ),
+  ).toHaveCSS("color", await badgeColour(page, "Kaldı"));
+  await expect(gate.getByText("altında kapanıyor.")).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+});
+
+test("a hidden market reason changes nothing on the card: the legs' sentences stand", async ({
+  page,
+}) => {
+  // #55 review (2026-10-18): on an evening with no leader, no stage-5 row carries the market
+  // reason; the market-closed set served that way still reads the index sentence in Kaldı's
+  // red beside the green VIX sentence, each the leg's served verdict, with no "not recorded"
+  // label and no report statement
+  await page.route("**/api/evenings/3-market-closed", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.market.reason_code = null;
+    report.market.reason_text = null;
+    report.market.statement =
+      "No stage-5 evaluation records a market reason: a passing market records none, and a reason that takes precedence in stage 5 can hide one.";
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/#/evening/3-market-closed");
+  const gate = region(page, "Piyasa kapısı");
+  await expect(gate.getByText("Piyasa nedeni kaydedilmedi")).toHaveCount(0);
+  await expect(gate.getByText("Rapor metni")).toHaveCount(0);
+  await expect(
+    gate.getByText(
+      "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
+      { exact: true },
+    ),
+  ).toHaveCSS("color", await badgeColour(page, "Kaldı"));
+  await expect(
+    gate.getByText(
+      "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanıyor.",
+      { exact: true },
+    ),
+  ).toHaveCSS("color", await badgeColour(page, "Geçti"));
+  await expectSafeScreen(page, watched);
+});
+
+test("a report-v4 set shows no leg sentence", async ({ page }) => {
+  // Sets written before #55 are report-v4, with no leg verdicts: the newest set's report in
+  // that form, its version and no `status` keys, is the bytes the code wrote for it before #55.
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.report_version = "report-v4";
+    delete report.market.index.status;
+    delete report.market.volatility.status;
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/");
+  const gate = region(page, "Piyasa kapısı");
+  await expect(
+    gate.getByText("Piyasa nedeni kaydedilmedi", { exact: true }),
+  ).toBeVisible();
+  await expect(gate.getByText("Rapor metni")).toBeVisible();
+  await expect(gate.getByText("Oynaklık endeksi")).toHaveCount(0);
+  await expect(gate.getByText("üstünde kapanıyor.")).toHaveCount(0);
   await expectSafeScreen(page, watched);
 });
 

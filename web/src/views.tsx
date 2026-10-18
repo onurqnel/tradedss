@@ -50,9 +50,11 @@ import {
   stageLabels,
   contextStatusLabels,
   stageOrder,
+  indexLegLabels,
   statusLabels,
   stepLabels,
   unitLabels,
+  volatilityLegLabels,
 } from "./labels";
 
 // Every value below is the served report's own text; a code is shown by its Turkish label
@@ -662,8 +664,35 @@ const closingReasons = new Set([
   "market_volatility_not_below_max",
 ]);
 
-// The verdict first, as the report's market reason in Turkish without the report's sentence
-// (2026-10-17, owner), then the two legs in one table.
+// A leg's served verdict in the table's Geçti green or Kaldı red, an unknown one in the muted
+// grey (#55); the page compares no value with its threshold.
+const legColours: Record<string, string> = {
+  pass: "text-primary",
+  fail: "text-destructive",
+  unknown: "text-muted-foreground",
+};
+
+// One market leg's served verdict as its fixed sentence, large as the gate's verdict; nothing
+// for a report without one.
+function LegSentence({
+  labels,
+  status,
+}: {
+  labels: Record<string, string>;
+  status: string | null | undefined;
+}) {
+  if (status === undefined || status === null) return null;
+  return (
+    <p className={cn("text-lg font-medium", legColours[status])}>
+      {label(labels, status)}
+    </p>
+  );
+}
+
+// The verdict first: in a report-v5 each leg's served verdict as a large sentence, the index
+// first (#55; 2026-10-18, owner, on the review); without a served leg (a report-v4 or older, an
+// evening with no stage-5 row) the report's market reason in Turkish without the report's
+// sentence (2026-10-17, owner) and the report's statement; then the two legs in one table.
 function MarketGate({ report }: { report: Report }) {
   const market = report.market;
   if (market === undefined || market === null) {
@@ -673,21 +702,36 @@ function MarketGate({ report }: { report: Report }) {
       </Section>
     );
   }
+  const served = [market.index?.status, market.volatility?.status].some(
+    (status) => status !== undefined && status !== null,
+  );
   return (
     <Section untitled bare title="Piyasa kapısı" anchor="sonuc">
-      {market.reason_code === null ? (
-        <p className="text-lg font-medium">Piyasa nedeni kaydedilmedi</p>
+      {served ? (
+        <>
+          <LegSentence labels={indexLegLabels} status={market.index?.status} />
+          <LegSentence
+            labels={volatilityLegLabels}
+            status={market.volatility?.status}
+          />
+        </>
       ) : (
-        <p
-          className={cn(
-            "text-lg font-medium",
-            closingReasons.has(market.reason_code) && "text-destructive",
+        <>
+          {market.reason_code === null ? (
+            <p className="text-lg font-medium">Piyasa nedeni kaydedilmedi</p>
+          ) : (
+            <p
+              className={cn(
+                "text-lg font-medium",
+                closingReasons.has(market.reason_code) && "text-destructive",
+              )}
+            >
+              {label(reasonLabels, market.reason_code)}
+            </p>
           )}
-        >
-          {label(reasonLabels, market.reason_code)}
-        </p>
+          {market.statement !== null && <ReportText text={market.statement} />}
+        </>
       )}
-      {market.statement !== null && <ReportText text={market.statement} />}
       <table className="w-full text-sm">
         <thead className="border-b">
           <tr>
@@ -712,7 +756,8 @@ function MarketGate({ report }: { report: Report }) {
 }
 
 function Funnel({ report }: { report: Report }) {
-  // a report-v4 draws its gate funnel (#54); report-v2 and report-v3 keep the stage list
+  // a report-v4 or report-v5 draws its gate funnel (#54); report-v2 and report-v3 keep the
+  // stage list
   if (report.funnel) return <FunnelChart funnel={report.funnel} />;
   const stages = [
     ...stageOrder,

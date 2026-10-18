@@ -28,7 +28,7 @@ export const eveningsSchema = z.strictObject({
 
 export const refusalSchema = z.strictObject({ detail: z.string() });
 
-// The parts of a set's report.json (report-v2, report-v3 and report-v4,
+// The parts of a set's report.json (report-v2 to report-v5,
 // `swing.reporting.render`) the views show; other keys are left out. Every value stays the
 // report's text.
 const valueCell = z.object({
@@ -125,6 +125,8 @@ const marketLeg = z.object({
   edge: z.string(),
   reference: valueCell.nullable(),
   missing: z.array(z.string()),
+  // the engine's verdict of the leg (report-v5, #55); absent in a report-v3 or report-v4
+  status: z.string().nullable().optional(),
 });
 
 const event = z.object({
@@ -203,7 +205,7 @@ const gateFunnel = z.object({
 });
 
 export const reportSchema = z.object({
-  report_version: z.enum(["report-v2", "report-v3", "report-v4"]),
+  report_version: z.enum(["report-v2", "report-v3", "report-v4", "report-v5"]),
   kind: z.string(),
   banner: z.array(z.string()),
   run: z.object({

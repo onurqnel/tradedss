@@ -10,7 +10,8 @@ stage applies to its inputs are public and testable without the engine: `evaluat
 `setup_verdict` (stage 5) and `rank_candidates` (the watchlist order); `output_contract_version`
 names the result form a definition's runs carry, for the run manifest and the replay too (#39);
 `gate_funnel` counts how far the instruments got through the definition's gates, a snapshot value
-outside the canonical document that only the report shows (#54).
+outside the canonical document that only the report shows (#54), as are the market gate's two
+legs, each with its own verdict from `market_legs`, which `market_verdict` reads (#55).
 
 Under the definition's `universe.index_ids` (#40, design 07 "Universe") the universe checks a
 stock's dated index membership right after its instrument type: without a binding to a named
@@ -127,6 +128,7 @@ from swing.calculation.types import (
     GateFunnel,
     IndexMembership,
     Instrument,
+    MarketLegs,
     PriceBasis,
     SectorEvaluation,
     SectorMembership,
@@ -332,11 +334,13 @@ class _SetupValues:
 
 @dataclass(frozen=True, slots=True)
 class _Market:
-    """The run's market gate, decided once on `d`: its rule, its values and its verdict."""
+    """The run's market gate, decided once on `d`: its rule, its values, its verdict and each
+    leg's own verdict (#55)."""
 
     rule: MarketRule
     values: MarketValues
     verdict: tuple[StageStatus, ReasonCode | None]
+    legs: MarketLegs
 
 
 # --- entry point -----------------------------------------------------------------------------
@@ -450,7 +454,8 @@ def evaluate_daily(
             index_ema=_ema(index_levels, setup.market.index_ema_window),
             volatility_close=_last_close(volatility_levels),
         )
-        market = _Market(setup.market, values, market_verdict(values, setup.market))
+        legs = market_legs(values, setup.market)
+        market = _Market(setup.market, values, _market_pair(legs), legs)
 
     leaders = _evaluate_leaders(members, proxy_returns, context)
     records: list[RankingRecord] = []
@@ -543,6 +548,7 @@ def evaluate_daily(
         funnel=None
         if setup.gates is None or market is None
         else gate_funnel(ordered, market.verdict[0], gates=setup.gates),
+        market_legs=None if market is None else market.legs,
     )
 
 
@@ -1126,25 +1132,43 @@ def corporate_action_status(
     return SplitCheck(status, reason, len(in_window), before_window)
 
 
-def market_verdict(values: MarketValues, rule: MarketRule) -> tuple[StageStatus, ReasonCode | None]:
-    """Apply the market gate of design 07 to its values; the (status, reason) pair of the run.
-
-    The index leg passes when its close is above its EMA, the volatility leg when its close is below
-    `max_volatility_close`; both comparisons are strict, on the eight-decimal contract values
-    (decimal-v1). The legs are checked in design 07's table order, index first, and a known failure
-    wins over an unknown value: `MARKET_INDEX_NOT_ABOVE_EMA`, else
-    `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a value is None (#35 decision 3).
-    """
+def market_legs(values: MarketValues, rule: MarketRule) -> MarketLegs:
+    """Each leg of design 07's market gate with its own verdict (#55): the index leg passes when its
+    close is above its EMA, the volatility leg when its close is below `max_volatility_close`, each
+    fails otherwise and is UNKNOWN when one of its values is None; both comparisons are strict, on
+    the eight-decimal contract values (decimal-v1)."""
     index_close = _optional_contract_value(values.index_close)
     index_ema = _optional_contract_value(values.index_ema)
     volatility_close = _optional_contract_value(values.volatility_close)
+    index = StageStatus.UNKNOWN
+    if index_close is not None and index_ema is not None:
+        index = StageStatus.PASS if index_close > index_ema else StageStatus.FAIL
+    volatility = StageStatus.UNKNOWN
+    if volatility_close is not None:
+        volatility = (
+            StageStatus.PASS if volatility_close < rule.max_volatility_close else StageStatus.FAIL
+        )
+    return MarketLegs(index=index, volatility=volatility)
+
+
+def market_verdict(values: MarketValues, rule: MarketRule) -> tuple[StageStatus, ReasonCode | None]:
+    """Apply the market gate of design 07 to its values; the (status, reason) pair of the run.
+
+    The pair reads the legs' own verdicts (`market_legs`) in design 07's table order, index first,
+    and a known failure wins over an unknown value: `MARKET_INDEX_NOT_ABOVE_EMA`, else
+    `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a value is None (#35 decision 3).
+    """
+    return _market_pair(market_legs(values, rule))
+
+
+def _market_pair(legs: MarketLegs) -> tuple[StageStatus, ReasonCode | None]:
     fail: ReasonCode | None = None
-    if index_close is not None and index_ema is not None and index_close <= index_ema:
+    if legs.index is StageStatus.FAIL:
         fail = ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA
-    if volatility_close is not None and volatility_close >= rule.max_volatility_close:
+    if legs.volatility is StageStatus.FAIL:
         fail = fail or ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX
     unknown: ReasonCode | None = None
-    if index_close is None or index_ema is None or volatility_close is None:
+    if StageStatus.UNKNOWN in (legs.index, legs.volatility):
         unknown = ReasonCode.BARS_MISSING
     return _status(fail, unknown)
 

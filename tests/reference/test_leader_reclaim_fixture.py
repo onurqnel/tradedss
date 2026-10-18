@@ -469,7 +469,7 @@ def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
     alone and the context label on `pivot_distance`."""
     assert attached.result.reclaim is not None
     document = _report_document(attached)
-    assert document["report_version"] == "report-v4"
+    assert document["report_version"] == "report-v5"
     assert [row["instrument_id"] for row in document["candidates"]] == ["LR-1", "LR-3"]
     assert document["market"] == LEADER_RECLAIM_MARKET_SECTION
     for row in document["candidates"]:
@@ -541,7 +541,7 @@ def test_the_offline_report_v4_s_funnel_is_the_readme_s(attached: AttachedRun) -
     LR-1 and LR-3, and both pass stage 5 (the watchlist). No stage-5 row carries a market reason,
     as many as the market step failed."""
     document = _report_document(attached)
-    assert document["report_version"] == "report-v4"
+    assert document["report_version"] == "report-v5"
     assert document["funnel"] == {
         "steps": [
             *UNIVERSE_AND_LEADER_STEPS,
@@ -590,3 +590,37 @@ def test_a_closed_market_fails_both_leaders_as_many_as_carry_its_reason(tmp_path
         "context": FUNNEL_CONTEXT,
     }
     assert _market_reason_rows(document) == ["LR-1", "LR-3"]
+
+
+# --- #55: each market leg's own verdict in report-v5, offline -----------------------------------
+
+# Each evening set's (index leg, volatility leg), typed by hand: the README's market lines
+# (649 > 624.50, 15.50 < 17), the market-closed set's index (600 is not above 622.57843137, the
+# script's docstring) and the data shortage's volatility bar, not ready one second before 20:16Z
+# (open point 4 above), beside the README's index.
+MARKET_LEGS = {
+    "4-candidates": ("pass", "pass"),
+    "3-market-closed": ("fail", "pass"),
+    "2-data-shortage": ("pass", "unknown"),
+}
+
+
+def test_report_v5_serves_each_market_leg_s_own_verdict(tmp_path: Path) -> None:
+    """Issue #55 (owner D1, open points 2 and 3): on the browser tests' three evening sets the
+    engine's verdict of each leg, both legs, reaches report.json as the leg's `status` and
+    report.html as a status column of the legs table; on the market-closed set the volatility leg
+    holds although the index closes the gate."""
+    _load_script().write_sets(tmp_path)
+    for name, (index, volatility) in MARKET_LEGS.items():
+        document = json.loads((tmp_path / name / "report.json").read_bytes())
+        market = document["market"]
+        assert (
+            document["report_version"],
+            market["index"]["status"],
+            market["volatility"]["status"],
+        ) == ("report-v5", index, volatility), name
+        page = (tmp_path / name / "report.html").read_text(encoding="utf-8")
+        assert "<th>missing</th><th>status</th></tr>" in page, name
+        for leg, status in (("index", index), ("volatility", volatility)):
+            row = page.split(f"<tr><td>{leg}</td>")[1].split("</tr>")[0]
+            assert row.endswith(f"<td>{status}</td>"), (name, leg)

@@ -47,6 +47,22 @@ export const statusLabels: Record<string, string> = {
   unknown: "Bilinmiyor",
 };
 
+// The market gate's two legs, each by its served verdict (report-v5, #55), as the gate's
+// verdict in the shape of the reason labels, the index first (2026-10-18, owner, on the review:
+// an evening with no leader records no market reason, so the reason label alone did not say the
+// index closed the gate; a short "VIX koşulu tutuyor." under the label came before).
+export const indexLegLabels: Record<string, string> = {
+  pass: "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
+  fail: "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
+  unknown: "Piyasa endeksinin kapanışı ya da ortalaması bilinmiyor.",
+};
+
+export const volatilityLegLabels: Record<string, string> = {
+  pass: "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanıyor.",
+  fail: "Oynaklık endeksi (VIX), kurulumun üst sınırının altında kapanmıyor.",
+  unknown: "Oynaklık endeksinin (VIX) kapanışı bilinmiyor.",
+};
+
 // A context stage decides nothing, so its status reads as no verdict.
 export const contextStatusLabels: Record<string, string> = {
   pass: "Olumlu",

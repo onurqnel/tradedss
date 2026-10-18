@@ -493,6 +493,17 @@ class GateFunnel:
 
 @final
 @dataclass(frozen=True, slots=True)
+class MarketLegs:
+    """Each leg of a run's market gate with its own verdict on `d` (#55): the index leg, its close
+    above its EMA, and the volatility leg, its close below the maximum. The report shows them; the
+    canonical output holds none of it, as with the gate funnel."""
+
+    index: StageStatus
+    volatility: StageStatus
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class ContextValue:
     """One zero-weight context value of a watchlist row (#37, design 07 "Context (zero weight)"):
     a quantized value, the session date of the largest jump (unit `date`), or None when it cannot
@@ -537,7 +548,8 @@ class CandidateSnapshot:
     `evaluate_daily` sets it from the definition (#36), and the default is the
     `contracts.CANONICAL_OUTPUT_CONTRACT_VERSION` text. `funnel`, the gate funnel `evaluate_daily`
     counts under the definition's `gates` key and None without it, stays outside the canonical
-    document too: only the report shows it (#54).
+    document too: only the report shows it (#54). So does `market_legs`, each market leg's own
+    verdict under a definition with the market section, None without one (#55).
     """
 
     as_of: datetime
@@ -558,6 +570,7 @@ class CandidateSnapshot:
     beyond_limit: tuple[str, ...]
     canonical_output_contract_version: str = "canonical-output-v1"
     funnel: GateFunnel | None = None
+    market_legs: MarketLegs | None = None
 
 
 @final

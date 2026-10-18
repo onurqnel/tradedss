@@ -43,6 +43,7 @@ from swing.calculation.funnel import (
     evaluate_daily,
     evaluate_leaders,
     evaluate_sectors,
+    market_legs,
     market_verdict,
     rank_candidates,
     setup_verdict,
@@ -2253,6 +2254,48 @@ def test_an_unknown_index_value_leaves_the_market_unknown() -> None:
     builds, since the EMA's window ends at `d` (the review of 2026-10-09)."""
     assert _market("101.00", None, "16.99") == UNKNOWN_BARS
     assert _market(None, EMA_5102_51, "16.99") == UNKNOWN_BARS
+
+
+def _legs(
+    index_close: str | None, index_ema: str | None, volatility_close: str | None
+) -> tuple[StageStatus, StageStatus]:
+    """Each market leg's own verdict, index then volatility, on hand values under design 07's
+    maximum 17; None is a value that cannot be determined."""
+    legs = market_legs(
+        MarketValues(
+            index_close=None if index_close is None else Decimal(index_close),
+            index_ema=None if index_ema is None else Decimal(index_ema),
+            volatility_close=None if volatility_close is None else Decimal(volatility_close),
+        ),
+        MARKET_RULE,
+    )
+    return legs.index, legs.volatility
+
+
+def test_each_market_leg_has_its_own_verdict_beside_the_gate_s() -> None:
+    """Issue #55 (owner D1): each leg is PASS, FAIL or UNKNOWN by the gate's own strict comparisons
+    on the eight-decimal values, and the gate's (status, reason) pair stays as #35 fixed it. On the
+    browser tests' market-closed set MKT-IDX closes at 600 under its EMA50
+    (2 x 600 + 49 x 623.50) / 51 = 31751.5 / 51 = 622.57843137 and MKT-VOL at 15.50 under 17: the
+    index leg fails, the volatility leg holds, and the gate reports the index code. The index
+    holding at 101.00 over 5102/51 beside a volatility close of 17.50 fails the volatility leg
+    alone; a close of exactly 17.00 fails it too (strict, never `<=`), 16.99 holds. A missing
+    volatility close leaves that leg UNKNOWN beside a holding index, a gap in the index's window
+    (no EMA) leaves the index leg UNKNOWN beside a holding volatility leg, the gate UNKNOWN
+    bars_missing in both; both legs failing are each FAIL, the gate on the index code."""
+    fail, holds, unknown = StageStatus.FAIL, StageStatus.PASS, StageStatus.UNKNOWN
+    assert _legs("600.00", "622.57843137", "15.50") == (fail, holds)
+    assert _market("600.00", "622.57843137", "15.50") == INDEX_FAILS
+    assert _legs("101.00", EMA_5102_51, "17.50") == (holds, fail)
+    assert _market("101.00", EMA_5102_51, "17.50") == VOLATILITY_FAILS
+    assert _legs("101.00", EMA_5102_51, "17.00") == (holds, fail)
+    assert _legs("101.00", EMA_5102_51, "16.99") == (holds, holds)
+    assert _legs("101.00", EMA_5102_51, None) == (holds, unknown)
+    assert _market("101.00", EMA_5102_51, None) == UNKNOWN_BARS
+    assert _legs("101.00", None, "16.99") == (unknown, holds)
+    assert _market("101.00", None, "16.99") == UNKNOWN_BARS
+    assert _legs("100.00", "100.00000000", "17.50") == (fail, fail)
+    assert _market("100.00", "100.00000000", "17.50") == INDEX_FAILS
 
 
 def _stage_5(

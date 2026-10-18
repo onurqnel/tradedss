@@ -60,6 +60,7 @@ from swing.calculation.types import (
     FunnelEvaluation,
     GateFunnel,
     LLMExtractedRawData,
+    MarketLegs,
     PriceBasis,
     ReclaimEvaluation,
     ReclaimSnapshot,
@@ -1256,20 +1257,23 @@ NO_MARKET_REASON = (
     "that takes precedence in stage 5 can hide one."
 )
 MARKET_HEADING = "<h2>Market gate (stage 5, once per run)</h2>"
-# the section `PASSING_MARKET` gives (cases 1 and 8), typed from the values above
-PASSING_MARKET_SECTION = {
+# the section `PASSING_MARKET` gives (cases 1 and 8), typed from the values above; a hand snapshot
+# carries no leg verdicts, so each leg's `status` is null (#55)
+PASSING_MARKET_SECTION: dict[str, Any] = {
     "statement": NO_MARKET_REASON,
     "index": {
         "value": {"name": "market_index_close", "unit": "price", "value": "101.00000000"},
         "edge": "strictly above",
         "reference": {"name": "market_index_ema_50", "unit": "price", "value": "100.03921569"},
         "missing": [],
+        "status": None,
     },
     "volatility": {
         "value": {"name": "volatility_close", "unit": "price", "value": "16.99000000"},
         "edge": "strictly below",
         "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
         "missing": [],
+        "status": None,
     },
     "reason_code": None,
     "reason_text": None,
@@ -1333,7 +1337,7 @@ def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> 
     snapshot = _v2_snapshot(_setup_stage())
     report = _v2_original(snapshot)
     document = _document(report)
-    assert document["report_version"] == "report-v4"
+    assert document["report_version"] == "report-v5"
     assert document["market"] == PASSING_MARKET_SECTION
     page = report_html_bytes(report).decode()
     assert page.rindex('class="banner"') < page.index(MARKET_HEADING)
@@ -1387,6 +1391,23 @@ def test_report_v4_writes_the_snapshot_s_funnel_in_its_json_alone() -> None:
     assert "funnel" not in _document(recorded_v1)
 
 
+def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
+    """Issue #55 (owner D1, open point 3): a run recorded as `canonical-output-v2` writes each
+    market leg's verdict as its snapshot carries it, the leg's `status`, in the JSON and in a
+    status column of the page's legs table, and compares nothing: the hand values pass both legs
+    (101.00 over 100.03921569, 16.99 under 17), the snapshot's verdicts read fail and unknown, and
+    the report writes those. A snapshot carrying none writes null (`PASSING_MARKET_SECTION`)."""
+    legs = MarketLegs(index=StageStatus.FAIL, volatility=StageStatus.UNKNOWN)
+    report = _v2_original(_v2_snapshot(_setup_stage(), market_legs=legs))
+    market = _document(report)["market"]
+    assert (market["index"]["status"], market["volatility"]["status"]) == ("fail", "unknown")
+    section = _market_html(report)
+    assert "<th>missing</th><th>status</th></tr>" in section
+    for leg, status in (("index", "fail"), ("volatility", "unknown")):
+        row = section.split(f"<tr><td>{leg}</td>")[1].split("</tr>")[0]
+        assert row.endswith(f"<td>{status}</td>"), leg
+
+
 def test_a_failed_market_leg_shows_the_reason_stage_5_recorded() -> None:
     """Issue #41 case 2: the index closes at 100.00 on an EMA50 of 100.00 (250 closes of 100.00:
     equal, so not above), and stage 5 records #35's index reason. The section shows that code and
@@ -1414,6 +1435,7 @@ def test_a_failed_market_leg_shows_the_reason_stage_5_recorded() -> None:
         "edge": "strictly above",
         "reference": {"name": "market_index_ema_50", "unit": "price", "value": "100.00000000"},
         "missing": [],
+        "status": None,
     }
     section = _market_html(report)
     assert "<code>market_index_not_above_ema</code>" in section
@@ -1445,6 +1467,7 @@ def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_valu
         "edge": "strictly below",
         "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
         "missing": ["volatility_close"],
+        "status": None,
     }
     assert market["index"]["missing"] == []
     section = _market_html(report)
@@ -1787,7 +1810,7 @@ def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observ
         record=_record(V2),
     )
     replayed = _document(report)
-    assert (replayed["report_version"], replayed["kind"]) == ("report-v4", "replay")
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v5", "replay")
     assert replayed["market"] == original["market"] == PASSING_MARKET_SECTION
     [candidate], [recorded] = replayed["candidates"], original["candidates"]
     for key in ("ranking", "stages", "context"):
@@ -1814,7 +1837,7 @@ def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observ
         assert text in page
     failure = _replay(ReplayStatus.NON_REPRODUCIBLE, with_result=False, record=_record(V2))
     document = _document(failure)
-    assert (document["report_version"], document["market"]) == ("report-v4", None)
+    assert (document["report_version"], document["market"]) == ("report-v5", None)
     assert MARKET_HEADING not in report_html_bytes(failure).decode()
 
 
@@ -1938,6 +1961,7 @@ def test_a_missing_index_leg_shows_both_missing_names_and_no_value() -> None:
         "edge": "strictly above",
         "reference": None,
         "missing": ["market_index_close", "market_index_ema_50"],
+        "status": None,
     }
     assert market["reason_code"] == "bars_missing"
     assert market["volatility"]["missing"] == []

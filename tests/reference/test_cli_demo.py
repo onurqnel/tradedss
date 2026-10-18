@@ -452,7 +452,8 @@ def _market_fixture(root: Path) -> Path:
 # values above (75.90, 73.45, 16.99 and the setup's ceiling 17, quantised once), the fixed edge
 # words and the no-reason sentence of the ADR section "`report-v3` (2026-10-15, issue #41)"; the
 # labels are the owner's texts of that section; SYN-A1's levels are #38's hand values from the
-# fixture CSVs (session low 99.50, `d`'s low 99.20, the session VWAP 100.03088889).
+# fixture CSVs (session low 99.50, `d`'s low 99.20, the session VWAP 100.03088889). Each leg's
+# `status` (#55) by the same values: 75.90 > 73.45 and 16.99 < 17, so both legs pass.
 CONTEXT_LABEL = "Context, zero weight: not a filter and not a rank."
 REFERENCE_LABEL = "v1 reference values: compared for context, never a gate."
 GATED_MARKET_SECTION = {
@@ -465,12 +466,14 @@ GATED_MARKET_SECTION = {
         "edge": "strictly above",
         "reference": {"name": "market_index_ema_50", "unit": "price", "value": "73.45000000"},
         "missing": [],
+        "status": "pass",
     },
     "volatility": {
         "value": {"name": "volatility_close", "unit": "price", "value": "16.99000000"},
         "edge": "strictly below",
         "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
         "missing": [],
+        "status": "pass",
     },
     "reason_code": None,
     "reason_text": None,
@@ -578,7 +581,7 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     assert report["run"]["canonical_output_contract_version"] == "canonical-output-v2"
     assert [row["instrument_id"] for row in report["candidates"]] == watchlist
     # #41 follow-up C1: the first real report-v3, its market section, labels and levels typed
-    assert report["report_version"] == "report-v4"
+    assert report["report_version"] == "report-v5"
     assert report["market"] == GATED_MARKET_SECTION
     for row in report["candidates"]:
         assert row["ranking"]["missing"] == [] and "context" not in row
@@ -606,7 +609,7 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
     assert (replay["status"], replay["result_hash"]) == ("reproduced", record["result_hash"])
     replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
-    assert (replayed["report_version"], replayed["kind"]) == ("report-v4", "replay")
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v5", "replay")
     assert replayed["market"] == GATED_MARKET_SECTION
     [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
     assert observed["reference_levels"] == SYN_A1_LEVELS
@@ -754,7 +757,8 @@ LEADER_RECLAIM_MANIFEST = ROOT / "fixtures" / "leader_reclaim" / "manifest.json"
 LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
 # the hand values of fixtures/leader_reclaim/README.md: MKT-IDX closes 649 over its EMA50 624.50
 # (400 + i lags 24.5), MKT-VOL 15.50 under the file's 17; LR-1's event levels 130.20, 128 and
-# 15,717,000 / 120,000; the texts are report-v3's (#41), as in GATED_MARKET_SECTION above
+# 15,717,000 / 120,000; the texts are report-v3's (#41), as in GATED_MARKET_SECTION above; both
+# legs pass by those values (649 > 624.50, 15.50 < 17), each leg's `status` (#55)
 LEADER_RECLAIM_MARKET_SECTION = {
     "statement": GATED_MARKET_SECTION["statement"],
     "index": {
@@ -762,12 +766,14 @@ LEADER_RECLAIM_MARKET_SECTION = {
         "edge": "strictly above",
         "reference": {"name": "market_index_ema_50", "unit": "price", "value": "624.50000000"},
         "missing": [],
+        "status": "pass",
     },
     "volatility": {
         "value": {"name": "volatility_close", "unit": "price", "value": "15.50000000"},
         "edge": "strictly below",
         "reference": {"name": "max_volatility_close", "unit": "price", "value": "17.00000000"},
         "missing": [],
+        "status": "pass",
     },
     "reason_code": None,
     "reason_text": None,
@@ -792,12 +798,13 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     """Issue #42 case 5: `swing demo --setup setups/leader_reclaim_v1.json --manifest
     fixtures/leader_reclaim/manifest.json` stores a `canonical-output-v2` run, `swing replay`
     reproduces it and `swing verify` prints `equal: canonical-output-v2` with the sha256 of the
-    result.json, the pinned `LEADER_RECLAIM_RESULT_HASH` (follow-up C1); the report is report-v4
-    (#54): report-v2's 13 keys, report-v3's `market` (#41) and `funnel`, the market
-    section with the README's values, the watchlist LR-1 then LR-3, the context and reference
-    labels as `_assert_report_v3_labels` reads them, LR-1's pivot distance 1/131 labelled context
-    in the page, LR-1's one event with its levels, and the replay's report the same under its
-    observation label. Its own database: one database per definition (#39's note)."""
+    result.json, the pinned `LEADER_RECLAIM_RESULT_HASH` (follow-up C1); the report is report-v5
+    (#55): report-v2's 13 keys, report-v3's `market` (#41) and `funnel` (#54), the market
+    section with the README's values and each leg's status, the watchlist LR-1 then LR-3, the
+    context and reference labels as `_assert_report_v3_labels` reads them, LR-1's pivot distance
+    1/131 labelled context in the page, LR-1's one event with its levels, and the replay's report
+    the same under its observation label. Its own database: one database per definition (#39's
+    note)."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
     monkeypatch.setattr(swing.cli, "_context", lambda: context)
@@ -826,7 +833,7 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     assert stored == [("leader_reclaim", "canonical-output-v2", result_hash)]
     report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
     assert set(report) == REPORT_KEYS | {"market", "funnel"}
-    assert (report["report_version"], report["outcome"]["kind"]) == ("report-v4", "candidates")
+    assert (report["report_version"], report["outcome"]["kind"]) == ("report-v5", "candidates")
     assert report["market"] == LEADER_RECLAIM_MARKET_SECTION
     assert [row["instrument_id"] for row in report["candidates"]] == ["LR-1", "LR-3"]
     for row in report["candidates"]:
@@ -854,7 +861,7 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
     assert (replay["status"], replay["result_hash"]) == ("reproduced", result_hash)
     replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
-    assert (replayed["report_version"], replayed["kind"]) == ("report-v4", "replay")
+    assert (replayed["report_version"], replayed["kind"]) == ("report-v5", "replay")
     assert replayed["market"] == LEADER_RECLAIM_MARKET_SECTION
     [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
     assert observed["reference_levels"] == LR_1_LEVELS

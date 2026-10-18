@@ -1,8 +1,8 @@
 """Deterministic JSON and HTML renderings of a `Report` (issue #5).
 
 The JSON form is the `report-v2` document, or for a run recorded as `canonical-output-v2` the
-`report-v4` one (#54: report-v3's keys, #41, and the gate funnel the HTML page leaves out), in the
-#1 canonical JSON (sorted keys, no whitespace, ASCII escapes):
+`report-v5` one (#55: report-v3's keys, #41, the gate funnel the HTML page leaves out, #54, and
+each market leg's verdict), in the #1 canonical JSON (sorted keys, no whitespace, ASCII escapes):
 computed values are decimal-v1 text and a missing value is null beside its names. The HTML page
 is built by one escaping element builder: every text that enters it passes `html.escape` with
 quotes, tag names and class names are constants of this module, the style is inline, and the
@@ -18,7 +18,7 @@ from swing.calculation.contracts import CanonicalValue, canonical_json_bytes
 from swing.calculation.timebase import canonical_instant_text
 from swing.calculation.types import GateFunnel
 from swing.reporting.model import (
-    REPORT_V4_VERSION,
+    REPORT_V5_VERSION,
     BeyondLimitRow,
     CandidateRow,
     ClaimSection,
@@ -61,9 +61,9 @@ _STYLE: Final = (
 
 def report_document(report: Report) -> dict[str, CanonicalValue]:
     """The `report-v2` document (#7: the run block names `calendar_hash`, where `report-v1`
-    named `session_list_hash`), or for a run recorded as `canonical-output-v2` the `report-v4`
-    one, the same document plus report-v3's keys (#41) and `funnel` (#54); the renderer adds no
-    value the report does not hold."""
+    named `session_list_hash`), or for a run recorded as `canonical-output-v2` the `report-v5`
+    one, the same document plus report-v3's keys (#41), `funnel` (#54) and each market leg's
+    `status` (#55); the renderer adds no value the report does not hold."""
     document: dict[str, CanonicalValue] = {
         "report_version": report.version,
         "kind": report.kind.value,
@@ -98,8 +98,8 @@ def report_document(report: Report) -> dict[str, CanonicalValue]:
         "stage_6": None if report.stage_6 is None else _reclaim_document(report.stage_6),
         "source_note": _note_document(report.source_note),
     }
-    if report.version == REPORT_V4_VERSION:
-        # a report-v2 writes none of report-v4's keys, so its bytes stay
+    if report.version == REPORT_V5_VERSION:
+        # a report-v2 writes none of report-v5's keys, so its bytes stay
         document["market"] = None if report.market is None else _market_document(report.market)
         document["funnel"] = None if report.funnel is None else _funnel_document(report.funnel)
     return document
@@ -162,6 +162,7 @@ def _leg_document(leg: MarketLeg | None) -> CanonicalValue:
         "edge": leg.edge,
         "reference": None if leg.reference is None else _cell(leg.reference),
         "missing": list(leg.missing),
+        "status": leg.status,
     }
 
 
@@ -960,12 +961,13 @@ def _market_markup(market: MarketSection) -> Markup:
             _text(leg.edge),
             _cell_markup(leg.reference),
             _missing_markup(leg.missing),
+            _optional(leg.status),
         )
         for name, leg in (("index", market.index), ("volatility", market.volatility))
         if leg is not None
     ]
     if rows:
-        parts.append(_table(("leg", "value", "edge", "reference", "missing"), rows))
+        parts.append(_table(("leg", "value", "edge", "reference", "missing", "status"), rows))
     if market.reason_code is not None:
         reason = _join((_code(market.reason_code), _text(" "), _optional(market.reason_text)))
         parts.append(_pairs((("reason recorded by stage 5", reason),)))

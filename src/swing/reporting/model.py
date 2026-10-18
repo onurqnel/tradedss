@@ -15,12 +15,12 @@ only once the claim and its extraction were, and a claim's text never becomes a 
 (`ComputedText` is minted from computed values only). A replay report is labelled an
 observation, never a live entry signal, and a data failure is never an empty result.
 
-A run recorded as `canonical-output-v2` gets `report-v4` (#54): `report-v3`'s keys (#41), the
+A run recorded as `canonical-output-v2` gets `report-v5` (#55): `report-v3`'s keys (#41), the
 market gate as stage 5 recorded it, with the engine's own reason and no comparison made here; the
 context label on stages 1, 3 and 4 and the pivot distance, the v1 reference label on their
-thresholds; a row's block and null values as missing names; the values beside each event; and
-the gate funnel the engine counted (#54). The layout follows the recorded contract version, never
-the setup's id.
+thresholds; a row's block and null values as missing names; the values beside each event; the
+gate funnel the engine counted (#54); and each market leg's verdict the engine gave (#55). The
+layout follows the recorded contract version, never the setup's id.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -81,8 +81,9 @@ from swing.reporting.templates import (
 
 REPORT_VERSION: Final = "report-v2"
 # the report of a run recorded as `canonical-output-v2`: report-v2's document plus report-v3's keys
-# (#41) and the gate funnel (#54); this code writes report-v3 no more, older sets keep it
-REPORT_V4_VERSION: Final = "report-v4"
+# (#41), the gate funnel (#54) and each market leg's verdict (#55); this code writes report-v3 and
+# report-v4 no more, older sets keep them
+REPORT_V5_VERSION: Final = "report-v5"
 # what a v2 run computes as zero-weight context (design 07): stages 1, 3 and 4, and in stage 5 the
 # pivot distance with its v1 reference (`PIVOT_DISTANCE`, `MAX_PIVOT_DISTANCE`, the setup module's)
 _CONTEXT_STAGES: Final = frozenset({Stage.SECTOR, Stage.CONSOLIDATION, Stage.ACCUMULATION})
@@ -526,19 +527,22 @@ class Outcome:
 @dataclass(frozen=True, slots=True)
 class MarketLeg:
     """One leg of the market gate as stage 5 recorded it (#41): its value and reference, each
-    None when stage 5 named it in `missing` instead, and the leg's fixed edge word."""
+    None when stage 5 named it in `missing` instead, and the leg's fixed edge word; `status` is
+    the engine's verdict of the leg, as the snapshot carries it, None when it carries none (#55)."""
 
     value: ValueCell | None
     edge: str
     reference: ValueCell | None
     missing: tuple[str, ...]
+    status: str | None
 
 
 @final
 @dataclass(frozen=True, slots=True)
 class MarketSection:
     """The market gate of a `report-v3` (#41): the values stage 5 recorded once per run and the
-    engine's own verdict, a market reason it recorded; the report compares nothing."""
+    engine's own verdict, a market reason it recorded, and since `report-v5` each leg's verdict
+    (#55); the report compares nothing."""
 
     statement: str | None
     index: MarketLeg | None
@@ -556,9 +560,9 @@ class Report:
     run: RunSection
     replay: ReplaySection | None
     outcome: Outcome
-    # None in a report-v2, and in a report-v4 whose replay produced no result
+    # None in a report-v2, and in a report-v5 whose replay produced no result
     market: MarketSection | None
-    # the engine's gate funnel (#54); None also in a report-v4 whose snapshot carries none
+    # the engine's gate funnel (#54); None also in a report-v5 whose snapshot carries none
     funnel: GateFunnel | None
     stage_counts: tuple[StageCountCell, ...]
     candidates: tuple[CandidateRow, ...]
@@ -714,10 +718,11 @@ def _instant(value: datetime) -> str:
 
 
 def _report_version(run: RunSection) -> str:
-    """`report-v4` for a run recorded as `canonical-output-v2` (#54, `report-v3` before it, #41),
-    else `report-v2`: the layout follows the recorded contract version, never the setup's id."""
+    """`report-v5` for a run recorded as `canonical-output-v2` (#55; `report-v4` before it, #54,
+    `report-v3` before that, #41), else `report-v2`: the layout follows the recorded contract
+    version, never the setup's id."""
     if run.canonical_output_contract_version == CANONICAL_OUTPUT_V2_CONTRACT_VERSION:
-        return REPORT_V4_VERSION
+        return REPORT_V5_VERSION
     return REPORT_VERSION
 
 
@@ -904,7 +909,7 @@ def _result_parts(
 ) -> _ResultParts:
     """Build the shared sections from the result and the provenance, computing nothing."""
     snapshot = result.snapshot
-    v3 = _report_version(run) == REPORT_V4_VERSION  # report-v3's keys, which report-v4 keeps
+    v3 = _report_version(run) == REPORT_V5_VERSION  # report-v3's keys, which report-v5 keeps
     stages_of: dict[str, list[StageCell]] = {}
     for evaluation in snapshot.evaluations:  # already in stage order, then instrument id
         stages_of.setdefault(evaluation.instrument_id, []).append(_stage_cell(evaluation, v3=v3))
@@ -1059,6 +1064,7 @@ def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
     # the engine's own verdict: a market reason one of them recorded (a passing market records
     # none; an earlier stage's reason, or a later known failure such as a split's, hides one)
     reason = next((e.reason_code for e in setups if records_market(e)), None)
+    legs = snapshot.market_legs  # each leg's own verdict, as the engine gave it (#55)
     return MarketSection(
         statement=MARKET_NO_REASON if reason is None else None,
         index=MarketLeg(
@@ -1066,12 +1072,14 @@ def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
             edge=EDGE_ABOVE,
             reference=pick(first.values, is_ema),
             missing=tuple(name for name in first.missing if is_close(name) or is_ema(name)),
+            status=None if legs is None else legs.index.value,
         ),
         volatility=MarketLeg(
             value=pick(first.values, is_volatility),
             edge=EDGE_BELOW,
             reference=pick(first.thresholds, lambda name: name == MAX_VOLATILITY_CLOSE),
             missing=tuple(name for name in first.missing if is_volatility(name)),
+            status=None if legs is None else legs.volatility.value,
         ),
         reason_code=None if reason is None else reason.value,
         reason_text=reason_text(reason),
