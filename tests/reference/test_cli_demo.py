@@ -872,6 +872,68 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     assert lines[-1] == f"equal: canonical-output-v2 {result_hash}"
 
 
+# the leader_reclaim README's "Instruments, memberships and files", listed by hand
+LEADER_RECLAIM_FILES = (
+    *(
+        f"bars/daily/{instrument}.{basis}.csv"
+        for instrument in (
+            "BENCH",
+            "LR-1",
+            "LR-2",
+            "LR-3",
+            "LR-4",
+            "LR-5",
+            "LR-X",
+            "MKT-IDX",
+            "MKT-VOL",
+            "PROXY-T",
+        )
+        for basis in ("raw", "split_adjusted", "total_return")
+    ),
+    "bars/minute/LR-1.2026-08-14.csv",
+    "bars/minute/LR-3.2026-08-14.csv",
+    "instruments/instruments.csv",
+    "instruments/identifier_history.csv",
+    "instruments/sector_membership.csv",
+    "instruments/index_membership.csv",
+    "text/note-0001.md",
+    "text/note-0001.claim.json",
+    "corporate_actions.csv",
+)
+
+
+@pytest.mark.postgres
+def test_the_demo_names_every_raw_object_it_stored(
+    isolated_database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Issue #59 (candidate 1): the leader_reclaim run stores 40 objects, counted by hand. The
+    README's file list gives the manifest's 38 inputs: 10 instruments on 3 bases, 2 minute files,
+    4 reference files, the note and its claim. Of the fixture block's data-only files the run
+    archives only the corporate actions (sessions.csv is "not loaded, calendars/nyse-v1.json
+    reproduces it"), beside the calendar it reads (docs/development.md "The demo, replay and
+    verify": the demo "checks the corporate actions ... and stores both in the raw archive"); the
+    manifest itself is the record's. The result names exactly these hashes, the objects the run's
+    fresh archive holds, so a publish needs no walk of the archive."""
+    fixture = LEADER_RECLAIM_MANIFEST.parent
+    expected = frozenset({_sha256(fixture / name) for name in LEADER_RECLAIM_FILES})
+    expected |= {_sha256(CALENDAR)}
+    assert len(expected) == 40
+    _configure(monkeypatch, isolated_database)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    result = swing.runs.run_demo(
+        manifest=LEADER_RECLAIM_MANIFEST,
+        output=tmp_path / "demo",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=LEADER_RECLAIM_SETUP,
+        calendar_path=CALENDAR,
+        settings=isolated_database,
+        context=fixed_run_context(),
+    )
+    archived = frozenset(path.name for path in (tmp_path / "raw").glob("*/*"))
+    assert (result.stored, archived) == (expected, expected)
+
+
 # --- verify: differences and missing evidence ------------------------------------------------
 
 

@@ -1,0 +1,579 @@
+"""Independent references for the evening-set store (issue #59): a set validated from its member
+bytes and bound by the set manifest the store's publish writes.
+
+The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
+with no database (as `test_evenings_api.py` reads them). The expected values are hand values:
+every hash is taken here with `hashlib` over the bytes on disk, the set manifest is written out
+with the plain `json` module in the #1 canonical form (sorted keys, no whitespace, ASCII
+escapes), and the refusals are the owner's rules of 2026-10-18: a published set is bound member
+by member, and a member that hashes otherwise is refused by name.
+"""
+
+import gzip
+import hashlib
+import io
+import itertools
+import json
+import re
+import traceback
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from http import HTTPStatus
+from http.client import HTTPResponse
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import pytest
+from golden_master import LEADER_RECLAIM_RESULT_HASH
+from test_evenings_api import NEWER, OLDER, SET_NAMES, _load_script
+
+from swing.infrastructure.archive import RawArchive
+from swing.infrastructure.evenings import (
+    EveningStore,
+    LocalEvenings,
+    RefusedEvening,
+    ServedEvening,
+    read_set,
+)
+from swing.infrastructure.supabase import (
+    Published,
+    StorageError,
+    SupabaseEvenings,
+    SupabaseStorage,
+    publish_run,
+)
+from swing.reporting.artifacts import ArtifactError, bound_members, check_complete_set
+
+MEMBERS = ("report.html", "report.json", "result.json", "run.json", "setup.json")
+
+
+@pytest.fixture(scope="module")
+def sets(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, bytes]]:
+    """The four synthetic sets, each as its members' bytes."""
+    root = tmp_path_factory.mktemp("artifacts") / "owner-evening"
+    _load_script().write_sets(root)
+    return {
+        name: {path.name: path.read_bytes() for path in (root / name).iterdir()}
+        for name in SET_NAMES
+    }
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _canonical(document: object) -> bytes:
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
+        "utf-8"
+    )
+
+
+def _bound(members: dict[str, bytes]) -> dict[str, bytes]:
+    """A demo set's members with the set manifest written out by hand."""
+    manifest = {
+        "kind": "demo",
+        "members": {name: _sha256(members[name]) for name in MEMBERS},
+        "set_version": "set-v1",
+    }
+    return {**members, "set.json": _canonical(manifest)}
+
+
+# --- a set validated from its member bytes (candidate 4) ----------------------------------------
+
+
+def test_a_set_validates_from_its_member_bytes_as_its_directory_did(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """Candidate 4: the three served sets are complete from their bytes alone, the candidates'
+    naming the golden master; the refused one keeps its reason, the label standing where the
+    directory's path stood."""
+    for name in SET_NAMES[:3]:
+        assert sorted(sets[name]) == sorted(MEMBERS)
+        check_complete_set(sets[name], name)
+    side = check_complete_set(sets["4-candidates"], "4-candidates")
+    assert side.result_hash == LEADER_RECLAIM_RESULT_HASH
+    refused = sets["1-refused"]
+    with pytest.raises(ArtifactError) as raised:
+        check_complete_set(refused, "1-refused")
+    assert str(raised.value) == (
+        f"1-refused/result.json hashes to {_sha256(refused['result.json'])}; the record names "
+        f"{LEADER_RECLAIM_RESULT_HASH}"
+    )
+
+
+def test_publishing_binds_every_member_by_its_hash_in_set_json(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """The owner's round of 2026-10-18: the store's publish adds `set.json`, naming the kind and
+    each other member's sha256 under `set-v1`; the members themselves are unchanged, and a set
+    already bound binds to itself."""
+    bound = bound_members(sets["4-candidates"], "4-candidates")
+    assert bound == _bound(sets["4-candidates"])
+    assert check_complete_set(bound, "4-candidates").result_hash == LEADER_RECLAIM_RESULT_HASH
+    assert bound_members(bound, "4-candidates") == bound
+
+
+def test_a_report_json_of_another_set_is_refused_by_name(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """Every member is bound to the record through set.json, which names run.json's hash too: the
+    market-closed evening's report.json beside the candidates' record is refused, naming the
+    member, its hash and the one set.json names."""
+    bound = bound_members(sets["4-candidates"], "4-candidates")
+    other = sets["3-market-closed"]["report.json"]
+    with pytest.raises(ArtifactError) as raised:
+        check_complete_set({**bound, "report.json": other}, "4-candidates")
+    assert str(raised.value) == (
+        f"4-candidates/report.json hashes to {_sha256(other)}; 4-candidates/set.json names "
+        f"{_sha256(sets['4-candidates']['report.json'])}"
+    )
+
+
+def test_an_incomplete_set_is_refused_naming_what_it_lacks(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """A set without report.html is no complete set, bound or not, and publish refuses to bind
+    it; a set holding a file of no set is refused too."""
+    full = sets["4-candidates"]
+    members = {name: data for name, data in full.items() if name != "report.html"}
+    manifest = bound_members(full, "4-candidates")["set.json"]
+    for files in (members, {**members, "set.json": manifest}):
+        with pytest.raises(ArtifactError, match=r"^4-candidates lacks report\.html$"):
+            check_complete_set(files, "4-candidates")
+    with pytest.raises(ArtifactError, match=r"^4-candidates lacks report\.html$"):
+        bound_members(members, "4-candidates")
+    with pytest.raises(
+        ArtifactError,
+        match=r"^4-candidates holds notes\.txt, which is not part of a demo artifact set$",
+    ):
+        check_complete_set({**full, "notes.txt": b"x"}, "4-candidates")
+
+
+# --- one contract suite for every store adapter (candidate 3) -----------------------------------
+
+
+@dataclass(frozen=True)
+class _Backend:
+    """A store, and a hand's way to change a member of a published set behind its back."""
+
+    store: EveningStore
+    overwrite: Callable[[str, str, bytes], None]
+
+
+def _local(tmp_path: Path) -> _Backend:
+    root = tmp_path / "owner-evening"
+
+    def overwrite(name: str, member: str, data: bytes) -> None:
+        (root / name / member).write_bytes(data)
+
+    return _Backend(LocalEvenings(root), overwrite)
+
+
+# --- Supabase Storage, offline: a hand-written fake of its REST API ----------------------------
+
+PROJECT_URL = "https://abcdefghijklmnopqrst.supabase.co"
+PUBLISHABLE_KEY = "sb_publishable_fake-key-0003"  # fakes: no real key enters a test
+JOB_TOKEN = "eyJfake.job-token.0004"
+
+
+class _Sock:
+    def __init__(self, raw: bytes) -> None:
+        self._raw = raw
+
+    def makefile(self, mode: str) -> io.BytesIO:
+        return io.BytesIO(self._raw)
+
+
+@dataclass
+class _Object:
+    data: bytes
+    content_type: str
+    object_id: str
+
+
+class _FakeStorage(urllib.request.BaseHandler):
+    """Storage as its server code answers (tag v1.83.5, read 2026-10-18): a POST stores a new
+    object and is refused, HTTP 400 with the code KeyAlreadyExists, for a name that holds one; a
+    GET of a missing object is HTTP 400 with NoSuchKey; a list answers one level below a prefix,
+    in name order, a folder with id null; a request without the key and the token is HTTP 400
+    with AccessDenied. Every request is recorded with its headers."""
+
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], _Object] = {}
+        self.requests: list[tuple[str, str, dict[str, str]]] = []
+        self._ids = itertools.count(1)
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        method, url = request.get_method(), request.full_url
+        headers = {name.lower(): value for name, value in request.header_items()}
+        self.requests.append((method, url, headers))
+        if headers.get("apikey") != PUBLISHABLE_KEY or (
+            headers.get("authorization") != f"Bearer {JOB_TOKEN}"
+        ):
+            return self._error("403", "AccessDenied", "invalid signature")
+        path = unquote(urlsplit(url).path)
+        data = request.data if isinstance(request.data, bytes) else b""
+        if method == "POST" and path.startswith("/storage/v1/object/list/"):
+            body = json.loads(data)
+            listed = self._list(path.removeprefix("/storage/v1/object/list/"), body["prefix"])
+            offset, limit = int(body.get("offset", 0)), min(int(body.get("limit", 100)), 1500)
+            return self._reply(200, json.dumps(listed[offset : offset + limit]).encode())
+        if method == "POST" and path.startswith("/storage/v1/object/"):
+            bucket, _, key = path.removeprefix("/storage/v1/object/").partition("/")
+            if (bucket, key) in self.objects and headers.get("x-upsert") != "true":
+                return self._error("409", "KeyAlreadyExists", "The resource already exists")
+            object_id = f"00000000-0000-0000-0000-{next(self._ids):012d}"
+            self.objects[(bucket, key)] = _Object(data, headers["content-type"], object_id)
+            return self._reply(
+                200, json.dumps({"Id": object_id, "Key": f"{bucket}/{key}"}).encode()
+            )
+        if method == "GET" and path.startswith("/storage/v1/object/authenticated/"):
+            bucket, _, key = path.removeprefix("/storage/v1/object/authenticated/").partition("/")
+            found = self.objects.get((bucket, key))
+            if found is None:
+                return self._error("404", "NoSuchKey", "Object not found")
+            return self._reply(200, found.data, found.content_type)
+        raise AssertionError(f"no route for {method} {url}")
+
+    def _list(self, bucket: str, prefix: str) -> list[dict[str, object]]:
+        below = prefix.rstrip("/") + "/"
+        entries: dict[str, dict[str, object]] = {}
+        for (held, key), found in self.objects.items():
+            if held != bucket or not key.startswith(below):
+                continue
+            rest = key.removeprefix(below)
+            if "/" in rest:
+                folder = rest.split("/")[0]
+                entries[folder] = {"name": folder, "id": None, "metadata": None}
+            else:
+                entries[rest] = {
+                    "name": rest,
+                    "id": found.object_id,
+                    "metadata": {"size": len(found.data), "mimetype": found.content_type},
+                }
+        return [entries[name] for name in sorted(entries)]
+
+    def _error(self, status_code: str, code: str, message: str) -> HTTPResponse:
+        body = {"statusCode": status_code, "code": code, "error": code, "message": message}
+        return self._reply(400, json.dumps(body).encode())
+
+    @staticmethod
+    def _reply(status: int, body: bytes, content_type: str = "application/json") -> HTTPResponse:
+        head = [f"HTTP/1.1 {status} {HTTPStatus(status).phrase}", f"Content-Type: {content_type}"]
+        head.append(f"Content-Length: {len(body)}")
+        response = HTTPResponse(_Sock(("\r\n".join(head) + "\r\n\r\n").encode() + body))  # type: ignore[arg-type]
+        response.begin()
+        response.msg = response.reason  # type: ignore[assignment]
+        return response
+
+
+def _supabase(tmp_path: Path) -> _Backend:
+    fake = _FakeStorage()
+
+    def overwrite(name: str, member: str, data: bytes) -> None:
+        key = f"manifests/{name}.json.gz" if member == "set.json" else f"sets/{name}/{member}.gz"
+        fake.objects[("evenings", key)].data = gzip.compress(data, mtime=0)
+
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    return _Backend(SupabaseEvenings(storage), overwrite)
+
+
+BACKENDS: dict[str, Callable[[Path], _Backend]] = {"local": _local, "supabase": _supabase}
+
+
+@pytest.fixture(params=sorted(BACKENDS))
+def backend(request: pytest.FixtureRequest, tmp_path: Path) -> _Backend:
+    return BACKENDS[request.param](tmp_path)
+
+
+def test_a_published_set_is_listed_newest_first_and_read_back_bound(
+    backend: _Backend, sets: dict[str, dict[str, bytes]]
+) -> None:
+    """List, read and publish: names descending (fetch instants), each with a change token that
+    holds while the set does; a set reads back as published with its set manifest, and serves its
+    report.json."""
+    store = backend.store
+    assert store.listing() == []
+    store.publish(OLDER, sets["3-market-closed"])
+    store.publish(NEWER, sets["4-candidates"])
+    listing = store.listing()
+    assert [name for name, _ in listing] == [NEWER, OLDER]
+    assert all(token is not None for _, token in listing)
+    assert store.listing() == listing
+    for name, source in ((NEWER, "4-candidates"), (OLDER, "3-market-closed")):
+        assert store.read(name) == _bound(sets[source])
+        assert read_set(store, name) == ServedEvening(name, sets[source]["report.json"])
+    assert store.read("20261017T201500.000003Z") is None
+
+
+def test_a_published_name_is_never_replaced(
+    backend: _Backend, sets: dict[str, dict[str, bytes]]
+) -> None:
+    """Write-once, the owner's round of 2026-10-18: a second publish under a listed name is
+    refused and the first set stays as it was."""
+    store = backend.store
+    store.publish(NEWER, sets["4-candidates"])
+    with pytest.raises(
+        ArtifactError, match=rf"^the evening {re.escape(NEWER)} exists; a published set is never"
+    ):
+        store.publish(NEWER, sets["3-market-closed"])
+    assert store.read(NEWER) == _bound(sets["4-candidates"])
+
+
+def test_an_incomplete_set_is_never_published(
+    backend: _Backend, sets: dict[str, dict[str, bytes]]
+) -> None:
+    """A set lacking report.html is refused before anything is stored."""
+    store = backend.store
+    members = {name: data for name, data in sets["4-candidates"].items() if name != "report.html"}
+    with pytest.raises(ArtifactError, match=rf"^{re.escape(NEWER)} lacks report\.html$"):
+        store.publish(NEWER, members)
+    assert (store.listing(), store.read(NEWER)) == ([], None)
+
+
+def test_a_member_changed_after_publishing_is_refused_by_name(
+    backend: _Backend, sets: dict[str, dict[str, bytes]]
+) -> None:
+    """Every member is bound: a report.json swapped for another evening's behind the store's back
+    is refused when the set is read, naming the member, its hash and the one set.json names."""
+    store = backend.store
+    store.publish(NEWER, sets["4-candidates"])
+    other = sets["3-market-closed"]["report.json"]
+    backend.overwrite(NEWER, "report.json", other)
+    own = _sha256(sets["4-candidates"]["report.json"])
+    assert read_set(store, NEWER) == RefusedEvening(
+        NEWER, f"{NEWER}/report.json hashes to {_sha256(other)}; {NEWER}/set.json names {own}"
+    )
+
+
+def test_a_set_manifest_that_is_no_manifest_is_refused_by_name(
+    backend: _Backend, sets: dict[str, dict[str, bytes]]
+) -> None:
+    """Unknown data stays explicit (root CLAUDE.md): a set.json that is not JSON makes the set
+    refused for its set.json, never read as a set without members."""
+    store = backend.store
+    store.publish(NEWER, sets["4-candidates"])
+    backend.overwrite(NEWER, "set.json", b"not json")
+    refused = read_set(store, NEWER)
+    assert isinstance(refused, RefusedEvening)
+    assert refused.reason.startswith(f"{NEWER}/set.json is not a canonical JSON document")
+
+
+def test_the_supabase_store_uploads_gzip_members_then_the_manifest_and_never_asks_to_overwrite(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """The owner's rounds of 2026-10-18 (gzip in the adapter, Storage REST): a set's members go
+    to `sets/<name>/<member>.gz` in name order, its manifest last to `manifests/<name>.json.gz`,
+    each the gzip of the bytes; no request asks to overwrite (`x-upsert`), each carries the key
+    and the token, and a second publish of the name is refused before anything is uploaded."""
+    fake = _FakeStorage()
+    store = SupabaseEvenings(
+        SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    )
+    store.publish(NEWER, sets["4-candidates"])
+    uploads = [unquote(urlsplit(url).path) for method, url, _ in fake.requests if method == "POST"]
+    assert uploads == [
+        *(f"/storage/v1/object/evenings/sets/{NEWER}/{name}.gz" for name in MEMBERS),
+        f"/storage/v1/object/evenings/manifests/{NEWER}.json.gz",
+    ]
+    bound = _bound(sets["4-candidates"])
+    for name in MEMBERS:
+        held = fake.objects[("evenings", f"sets/{NEWER}/{name}.gz")]
+        assert (gzip.decompress(held.data), held.content_type) == (bound[name], "application/gzip")
+    assert (
+        gzip.decompress(fake.objects[("evenings", f"manifests/{NEWER}.json.gz")].data)
+        == (bound["set.json"])
+    )
+    before = len(fake.requests)
+    with pytest.raises(ArtifactError, match="exists"):
+        store.publish(NEWER, sets["3-market-closed"])
+    assert [method for method, _, _ in fake.requests[before:]] == ["GET"]
+    for _, url, headers in fake.requests:
+        assert urlsplit(url).hostname == "abcdefghijklmnopqrst.supabase.co"
+        assert "x-upsert" not in headers
+        assert (headers["apikey"], headers["authorization"]) == (
+            PUBLISHABLE_KEY,
+            f"Bearer {JOB_TOKEN}",
+        )
+
+
+# --- no secret in any raised or printed text ----------------------------------------------------
+
+
+class _Echo(urllib.request.BaseHandler):
+    """The worst answer a server, or anything in front of it, can give: Storage's error shape
+    with every request header echoed in its message, and once as a plain-text body."""
+
+    def __init__(self, status: int, *, plain: bool = False) -> None:
+        self.status = status
+        self.plain = plain
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        seen = str(dict(request.header_items()))
+        body = {"statusCode": "500", "code": "InternalError", "error": "x", "message": seen}
+        data = seen.encode() if self.plain else json.dumps(body).encode()
+        return _FakeStorage._reply(self.status, data)
+
+
+class _Broken(urllib.request.BaseHandler):
+    """A transport failing with the request's token in its message."""
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        raise urllib.error.URLError(f"refused {request.get_header('Authorization')}")
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [_Echo(500), _Echo(400), _Echo(503, plain=True), _Broken()],
+    ids=["500", "400", "plain-503", "transport"],
+)
+def test_no_key_or_token_reaches_a_raised_or_printed_text(
+    transport: urllib.request.BaseHandler,
+    sets: dict[str, dict[str, bytes]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """AC1: every operation of the adapter, and the store over it, fails without the publishable
+    key or the token in the error's text, its repr, its formatted traceback or any output, and
+    chains no cause that could print them."""
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport)
+    store = SupabaseEvenings(storage)
+    archive = RawArchive(tmp_path / "raw")
+    archive.store(b"abc")
+    calls: list[Callable[[], object]] = [
+        lambda: storage.put_new("raw", "raw/ab/x", b"x"),
+        lambda: storage.get("evenings", f"manifests/{NEWER}.json"),
+        lambda: storage.names("evenings", "manifests"),
+        store.listing,
+        lambda: store.read(NEWER),
+        lambda: store.publish(NEWER, sets["4-candidates"]),
+        lambda: publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored),
+    ]
+    for call in calls:
+        with pytest.raises(StorageError) as raised:
+            call()
+        texts = (
+            str(raised.value),
+            repr(raised.value),
+            "".join(traceback.format_exception(raised.value)),
+        )
+        for text in texts:
+            assert PUBLISHABLE_KEY not in text and JOB_TOKEN not in text
+        error = raised.value
+        assert error.__cause__ is None and (error.__context__ is None or error.__suppress_context__)
+    captured = capsys.readouterr()
+    assert PUBLISHABLE_KEY not in captured.out + captured.err
+    assert JOB_TOKEN not in captured.out + captured.err
+
+
+def test_a_failed_request_names_the_operation_the_object_and_the_status() -> None:
+    """The error keeps what the owner needs: the operation, the object and the status, with the
+    short code Storage names, never its message."""
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Echo(500))
+    with pytest.raises(StorageError) as raised:
+        storage.get("evenings", f"manifests/{NEWER}.json")
+    assert str(raised.value) == f"GET evenings/manifests/{NEWER}.json: HTTP 500 InternalError"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://abcdefghijklmnopqrst.supabase.co",
+        "https://abcdefghijklmnopqrst.supabase.co.example",
+        "https://collector.example",
+        "https://abcdefghijklmnopqrst.supabase.co@collector.example",
+        "https://user@abcdefghijklmnopqrst.supabase.co",
+        "https://abcdefghijklmnopqrst.supabase.co:8443",
+        "https://abcdefghijklmnopqrst.supabase.co/storage",
+    ],
+)
+def test_only_a_project_url_ever_receives_the_key(url: str) -> None:
+    """The key and the token go to `https://<ref>.supabase.co` alone: any other scheme, host,
+    user-info prefix, port or path is refused before a request exists."""
+    fake = _FakeStorage()
+    with pytest.raises(StorageError, match="must be https://<ref>.supabase.co"):
+        SupabaseStorage(url, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    assert fake.requests == []
+
+
+# --- the publish of a run's evidence to the raw bucket (candidate 1) ----------------------------
+
+FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "leader_reclaim"
+
+
+def test_the_publish_copies_only_the_run_s_objects_and_its_dataset_write_once(
+    tmp_path: Path,
+) -> None:
+    """Candidate 1: the objects the run stored go to `raw/<hh>/<sha256>.gz`, never another object
+    of the archive's root; then the dataset directory's 42 files (the fixture's, counted by hand)
+    under `datasets/<dataset_version>/` (the owner's round-2 layout), in name order with
+    manifest.json last; each
+    object the gzip of the bytes. A second publish of the same run stores nothing new."""
+    root = tmp_path / "raw"
+    RawArchive(root).store(b"another run's object")
+    archive = RawArchive(root)
+    for data in (b"abc", b""):
+        archive.store(data)
+    fake = _FakeStorage()
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    first = publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
+    files = sorted(
+        path.relative_to(FIXTURE).as_posix() for path in FIXTURE.rglob("*") if path.is_file()
+    )
+    assert len(files) == 42
+    order = [name for name in files if name != "manifest.json"] + ["manifest.json"]
+    expected = {
+        f"raw/{_sha256(data)[:2]}/{_sha256(data)}.gz": data
+        for data in sorted((b"abc", b""), key=_sha256)
+    } | {f"datasets/1/{name}.gz": (FIXTURE / name).read_bytes() for name in order}
+    assert [bucket for bucket, _ in fake.objects] == ["raw"] * 44
+    assert [key for _, key in fake.objects] == list(expected)
+    for (_, key), held in fake.objects.items():
+        assert gzip.decompress(held.data) == expected[key]
+    assert first == Published(created=44, existing=0)
+    second = publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
+    assert (second, len(fake.objects)) == (Published(created=0, existing=44), 44)
+
+
+def test_an_object_holding_other_bytes_is_refused_and_kept(tmp_path: Path) -> None:
+    """Write-once: when a name already holds other bytes than the publish brings, the publish
+    stops there, naming the object, and the object stays as it was."""
+    archive = RawArchive(tmp_path / "raw")
+    archive.store(b"abc")
+    fake = _FakeStorage()
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
+    key = f"raw/ba/{_sha256(b'abc')}"
+    held = fake.objects[("raw", f"{key}.gz")]
+    held.data = gzip.compress(b"abd", mtime=0)
+    with pytest.raises(StorageError, match=rf"^raw/{key} holds other bytes; an object is never"):
+        publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
+    assert gzip.decompress(fake.objects[("raw", f"{key}.gz")].data) == b"abd"
+
+
+class _Listing(urllib.request.BaseHandler):
+    """Answers every list request with the given entries."""
+
+    def __init__(self, entries: list[object]) -> None:
+        self.entries = entries
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        return _FakeStorage._reply(200, json.dumps(self.entries).encode())
+
+
+def test_a_listing_skips_folders_and_foreign_objects_and_refuses_a_malformed_entry() -> None:
+    """A folder (id null) and an object the adapter never writes (no `.gz`) are no sets; an entry
+    without a name, or no object at all, is a malformed answer and an error, never skipped."""
+    folder = {"name": "sets", "id": None, "metadata": None}
+    foreign = {"name": "notes.txt", "id": "00000000-0000-0000-0000-000000000009", "metadata": {}}
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Listing([folder, foreign])
+    )
+    assert storage.names("evenings", "manifests") == []
+    for malformed in ({"id": "00000000-0000-0000-0000-000000000009"}, "manifests"):
+        transport = _Listing([folder, malformed])
+        storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport)
+        with pytest.raises(StorageError, match=r"^list evenings/manifests: an entry is malformed$"):
+            storage.names("evenings", "manifests")

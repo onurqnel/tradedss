@@ -42,6 +42,8 @@ from swing.calculation.reasons import (
 )
 from swing.infrastructure.evenings import (
     Evening,
+    EveningStore,
+    LocalEvenings,
     RefusedEvening,
     ServedEvening,
     list_evenings,
@@ -49,7 +51,7 @@ from swing.infrastructure.evenings import (
     read_set,
 )
 from swing.reporting.model import FINALITY_DERIVED, FINALITY_STORED, OutcomeKind
-from swing.reporting.preview import read_complete_set
+from swing.reporting.preview import read_members
 from swing.reporting.templates import EDGE_ABOVE, EDGE_BELOW
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,7 +98,7 @@ def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_
     set carries its report.json bytes, a refused one `read_side`'s reason with the root's path
     cut to the set's name (a local path never reaches a viewer)."""
     refused = root / "1-refused" / "result.json"
-    assert list_evenings(root) == [
+    assert list_evenings(LocalEvenings(root)) == [
         *(
             ServedEvening(name, (root / name / "report.json").read_bytes())
             for name in SET_NAMES[:3]
@@ -110,9 +112,10 @@ def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_
 
 
 def test_the_reader_reads_one_evening_as_the_listing_shows_it(root: Path) -> None:
-    listed = {evening.evening_id: evening for evening in list_evenings(root)}
+    store = LocalEvenings(root)
+    listed = {evening.evening_id: evening for evening in list_evenings(store)}
     for name in ("4-candidates", "1-refused"):
-        assert read_evening(root, name) == listed[name]
+        assert read_evening(store, name) == listed[name]
 
 
 @pytest.mark.parametrize(
@@ -132,7 +135,7 @@ def test_the_reader_reads_one_evening_as_the_listing_shows_it(root: Path) -> Non
 def test_the_reader_finds_no_evening_the_root_does_not_list(root: Path, evening_id: str) -> None:
     """Only a name the listing shows is an evening: never a parent, a path below a set or the
     hidden staging directory."""
-    assert read_evening(root, evening_id) is None
+    assert read_evening(LocalEvenings(root), evening_id) is None
 
 
 # --- the routes, called in process: the ASGI app takes one GET as uvicorn hands it over ---------
@@ -362,9 +365,9 @@ def test_a_second_listing_reads_no_unchanged_set_again(
 
     def counted(directory: Path) -> dict[str, bytes] | None:
         read.append(directory)
-        return read_complete_set(directory)
+        return read_members(directory)
 
-    monkeypatch.setattr("swing.infrastructure.evenings.read_complete_set", counted)
+    monkeypatch.setattr("swing.infrastructure.evenings.read_members", counted)
     first = _get("/api/evenings")
     after_first = len(read)
     second = _get("/api/evenings")
@@ -409,12 +412,13 @@ def test_a_set_moved_aside_and_back_during_a_listing_s_read_is_listed_as_it_is_n
     while time.clock_gettime_ns(CLOCK_REALTIME_COARSE) <= created:
         pass
 
-    def read_in_the_gap(found: Path) -> Evening:
+    def read_in_the_gap(store: EveningStore, name: str) -> Evening:
+        found = evenings / name
         aside = evenings / ".4-candidates.k2j8.old"
         aside.mkdir()
         os.rename(found, aside / "set")
         try:
-            return read_set(found)
+            return read_set(store, name)
         finally:
             os.rename(aside / "set", found)
             aside.rmdir()

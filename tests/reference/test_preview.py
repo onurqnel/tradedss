@@ -18,7 +18,6 @@ import socket
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -40,7 +39,6 @@ from swing.replay.record import (
     run_record_document,
 )
 from swing.reporting import preview
-from swing.reporting.artifacts import ResultSide, read_side
 from swing.reporting.preview import LOOPBACK, main, make_server, pages_for, read_complete_set
 
 
@@ -292,26 +290,17 @@ def test_a_replay_record_naming_a_missing_result_gets_the_placeholder(tmp_path: 
     assert b"No report generated" in pages["/"][0]
 
 
-def test_the_served_result_is_the_one_the_checked_record_names(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # the check stands in for a record rewritten between the read of the bytes and the check:
-    # the directory's name says which result the record names by then
-    named: dict[str, str | None] = {
-        "same": RESULT_HASH,
-        "other": "ab" * 32,
-        "absent": RESULT_HASH,
-        "unnamed": None,
-    }
-
-    def rewritten(directory: Path) -> ResultSide:
-        return replace(read_side(directory), result_hash=named[directory.name])
-
-    monkeypatch.setattr(preview, "read_side", rewritten)
+def test_the_served_result_is_the_one_the_checked_record_names(tmp_path: Path) -> None:
+    # #59: the record and the served result.json are checked from one read of the set's bytes,
+    # so no rewrite comes between them; the records name the served result, another one, one
+    # the set lacks, and none beside a result.json
+    other = DEMO | {"run.json": _run_record("ab" * 32)}
+    absent = {k: v for k, v in REPLAY.items() if k != "result.json"}
+    unnamed = REPLAY_WITHOUT_RESULT | {"result.json": RESULT_BODY}
     assert read_complete_set(_set(tmp_path / "same", DEMO)) == DEMO
-    assert read_complete_set(_set(tmp_path / "other", DEMO)) is None
-    assert read_complete_set(_set(tmp_path / "absent", REPLAY_WITHOUT_RESULT)) is None
-    assert read_complete_set(_set(tmp_path / "unnamed", REPLAY)) is None
+    assert read_complete_set(_set(tmp_path / "other", other)) is None
+    assert read_complete_set(_set(tmp_path / "absent", absent)) is None
+    assert read_complete_set(_set(tmp_path / "unnamed", unnamed)) is None
 
 
 def test_a_port_in_use_is_one_line_on_stderr_and_exit_1(

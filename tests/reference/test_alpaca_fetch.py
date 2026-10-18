@@ -470,6 +470,25 @@ def test_a_fetch_writes_a_dataset_the_run_loads_with_one_symbol_joined_across_tw
         )
 
 
+def test_the_fetch_names_every_response_it_archived(tmp_path: Path) -> None:
+    """Issue #59 (candidate 1): beside its summary lines the fetch returns the hashes it archived:
+    the six hand-written responses (two raw pages, the split and the split-and-dividend pages, the
+    corporate actions and the VIX file), which are exactly the objects of its archive."""
+    transport = _Transport(_replies())
+    fetched = _script().fetch(
+        _input(tmp_path),
+        headers=KEYS,
+        opener=alpaca.data_opener(transport),
+        clock=transport.clock,
+        output_root=tmp_path / "out",
+        raw_dir=tmp_path / "raw",
+    )
+    expected = {hashlib.sha256(reply.body).hexdigest() for reply in _replies().values()}
+    archived = {path.name for path in (tmp_path / "raw").rglob("*") if path.is_file()}
+    assert len(expected) == 6
+    assert (fetched.stored, archived) == (expected, expected)
+
+
 def _dataset(tmp_path: Path, version: str = VERSION) -> Path:
     return tmp_path / "out" / version
 
