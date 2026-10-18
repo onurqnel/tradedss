@@ -54,15 +54,16 @@ import {
   statusLabels,
   stepLabels,
   unitLabels,
+  unreachedLabel,
   volatilityLegLabels,
 } from "./labels";
 
 // Every value below is the served report's own text; a code is shown by its Turkish label
 // and, where the report holds one, beside the report's English sentence.
 
-// Geçti green, Kaldı red, Bilinmiyor amber, wherever a status shows (on a secondary badge); a
-// context stage stays grey, since it decides nothing, with a faint edge of the same green, red
-// or amber.
+// Geçti green, Kaldı red, Bilinmiyor amber, wherever a status shows (on a secondary badge), and
+// Ulaşmadı, a stage never reached, amber too; a context stage stays grey, since it decides
+// nothing, with a faint edge of the same green, red or amber.
 const statusColours: Record<string, string> = {
   pass: "bg-primary/15 text-primary",
   fail: "bg-destructive/15 text-destructive",
@@ -430,8 +431,8 @@ function isStock(row: Instrument) {
 // The search keeps the rows whose ticker holds it, in any case, and starts again at the first
 // page; it is the view's own, so the address and a reload drop it.
 // After the stock its price ("eksik" where missing), then a column per stage any row holds, in
-// the funnel's order and an unknown stage last; an amber Bilinmiyor where a row holds no cell
-// for it (it failed an earlier stage).
+// the funnel's order and an unknown stage last; an amber Ulaşmadı where a row holds no cell
+// for it (it stopped at an earlier stage, failed or unknown there; #58).
 function Instruments({
   id,
   rows,
@@ -596,7 +597,7 @@ function Instruments({
                           variant="secondary"
                           className={statusColours.unknown}
                         >
-                          {label(statusLabels, "unknown")}
+                          {unreachedLabel}
                         </Badge>
                       ) : (
                         <Badge
@@ -682,12 +683,12 @@ const closingReasons = new Set([
   "market_volatility_not_below_max",
 ]);
 
-// A leg's served verdict in the table's Geçti green or Kaldı red, an unknown one in the muted
-// grey (#55); the page compares no value with its threshold.
+// A leg's served verdict in the table's Geçti green, Kaldı red or Bilinmiyor amber (#55; the
+// amber since #58, #55's muted grey before); the page compares no value with its threshold.
 const legColours: Record<string, string> = {
   pass: "text-primary",
   fail: "text-destructive",
-  unknown: "text-muted-foreground",
+  unknown: "text-amber-700 dark:text-amber-400",
 };
 
 // One market leg's served verdict as its fixed sentence, large as the gate's verdict; nothing
@@ -935,7 +936,7 @@ function Candidates({
   id: string;
   candidates: Candidate[];
 }) {
-  // no candidate, no section: the funnel above shows where every instrument stopped
+  // no candidate, no section: the funnel above shows where every stock stopped
   if (candidates.length === 0) return null;
   return (
     <Section untitled bare title="Adaylar">

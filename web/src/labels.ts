@@ -4,7 +4,7 @@
 // rule itself names (the fifty-session average, the thirty-minute interval) is written in
 // words. The report's own text is shown beside it. No label holds a digit, so every digit on
 // screen comes from the served data, the evening pipeline's rules text (`rules.tsx`) aside. A
-// code without a label shows the report's text alone.
+// code without a label shows the report's text alone; `unreachedLabel` alone names no code.
 
 export const outcomeLabels: Record<string, string> = {
   candidates: "İzleme listesinde aday var",
@@ -46,6 +46,11 @@ export const statusLabels: Record<string, string> = {
   fail: "Kaldı",
   unknown: "Bilinmiyor",
 };
+
+// A stage a row never reached, having stopped at an earlier one, failed or unknown there (#58,
+// the owner's round of 2026-10-18): a word of its own, so Bilinmiyor is the engine's unknown
+// alone, which the funnel's Bilinmiyor node counts.
+export const unreachedLabel = "Ulaşmadı";
 
 // The market gate's two legs, each by its served verdict (report-v5, #55), as the gate's
 // verdict in the shape of the reason labels, the index first (2026-10-18, owner, on the review:

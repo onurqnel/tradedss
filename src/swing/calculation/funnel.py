@@ -1893,17 +1893,24 @@ def gate_funnel(
     """The gate funnel of a run under the definition's `gates` (#54): per step in order, how many
     instruments reached it and how many of them passed, failed or were unknown there.
 
-    Every instrument with a universe evaluation reaches the first step, and an instrument reaches
-    a later step only when it passed every earlier one, so an UNKNOWN stops it as a FAIL does and
-    is counted apart. The market step has no evaluation of its own: `market`, the run's verdict,
-    passes, fails or leaves unknown every instrument reaching it. The stages no step reads (1, 3
-    and 4 under `leader_and_market`) are named as context. Unlike `stage_counts`, which counts each
-    stage over the whole universe, the funnel is not part of the canonical output."""
-    status_of = {(e.stage, e.instrument_id): e.status for e in evaluations}
-    reached = [instrument for stage, instrument in status_of if stage is Stage.UNIVERSE]
+    Every instrument with a universe evaluation reaches the first step but one the universe fails
+    on its type, an input of the scan such as a sector fund or the benchmark, which no step counts
+    (#58: the Stocks table leaves it out). An instrument reaches a later step only when it passed
+    every earlier one, so an UNKNOWN stops it as a FAIL does and is counted apart. The market step
+    has no evaluation of its own: `market`, the run's verdict, passes, fails or leaves unknown
+    every instrument reaching it. The stages no step reads (1, 3 and 4 under `leader_and_market`)
+    are named as context. Unlike `stage_counts`, which counts each stage over the whole universe,
+    the funnel is not part of the canonical output."""
+    evaluation_of = {(e.stage, e.instrument_id): e for e in evaluations}
+    reached = [
+        instrument
+        for (stage, instrument), evaluation in evaluation_of.items()
+        if stage is Stage.UNIVERSE
+        and evaluation.reason_code is not ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
+    ]
     steps = []
     for step, stage in _FUNNEL_STEPS[gates]:
-        statuses = [market if stage is None else status_of[stage, i] for i in reached]
+        statuses = [market if stage is None else evaluation_of[stage, i].status for i in reached]
         steps.append(
             FunnelCount(
                 step=step,
