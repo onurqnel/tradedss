@@ -157,7 +157,9 @@ export function EveningRules() {
     <Card data-rules={`${SETUP} ${DEFINITION_HASH}`}>
       <CardContent className="flex flex-col gap-3">
         <section aria-label="Akşam akışı" className="flex flex-col gap-4">
-          <p className={cn(caps, "text-white")}>HER AKŞAM · KAPANIŞTAN SONRA</p>
+          <p className={cn(caps, "text-foreground")}>
+            HER AKŞAM · KAPANIŞTAN SONRA
+          </p>
           {/* a "›" between the cards on a wide screen, each in its own track so no card
               reaches past its box; wrapped without them on a narrow one */}
           <ol className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(5,minmax(0,1fr)_1.5rem)_minmax(0,1fr)] lg:gap-0">

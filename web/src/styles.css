@@ -67,12 +67,17 @@
    pulsing and drifting, and the dot a click leaves pulsing once. A line is drawn with
    `pathLength` 1, so its dash runs 1 to 0 where the paste's 1000 left the end of a wide
    screen's line undrawn; the paste lacked the classes setting the lines', dots' and drift's
-   durations, chosen here. */
+   durations, chosen here; every length halved on the owner's ask (2026-10-18: every animation
+   faster), the endless pulse and drift excepted. */
 @theme {
-  --animate-word-appear: word-appear 0.8s ease-out both;
-  --animate-grid-draw: grid-draw 2s ease-out both;
+  --animate-word-appear: word-appear 0.4s ease-out both;
+  /* rising, then sinking back by the same keyframes run backwards; the second fills only
+     forwards, so it leaves the word hidden before the first runs */
+  --animate-word-appear-sink:
+    word-appear 0.4s ease-out both, word-appear 0.4s ease-out reverse forwards;
+  --animate-grid-draw: grid-draw 1s ease-out both;
   --animate-pulse-glow: pulse-glow 3s ease-in-out infinite both;
-  --animate-ripple: pulse-glow 1s ease-out forwards;
+  --animate-ripple: pulse-glow 0.5s ease-out forwards;
   --animate-float: float 4s ease-in-out infinite both;
   @keyframes word-appear {
     0% {
@@ -136,45 +141,10 @@
   }
 }
 
-/* Liquid glass for the cards and the section menu: a thin tint of the card colour that blurs
+/* Liquid glass: a thin tint of the card colour that blurs
    and saturates the Aurora behind it, a light ring, a bright top edge and a soft shadow. */
 @utility glass {
   @apply bg-card/35 shadow-lg ring-1 ring-white/40 inset-shadow-[0_1px_0_rgb(255_255_255/0.6)] backdrop-blur-xl backdrop-saturate-150 dark:bg-card/30 dark:ring-white/10 dark:inset-shadow-white/10;
-}
-
-/* The section menu's border beam, after 21st.dev's Border Beam pasted by the owner: a whitish
-   comet circling the pill in 5 s, then resting 2 s before every lap (an animation-delay would
-   wait before the first lap only). A conic sweep, clipped to a 1 px ring by an XOR mask, turns
-   with a registered angle, which only `@property` makes animatable. */
-@property --border-beam-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-@keyframes border-beam {
-  /* 5 s of the 7 s cycle; the rest is the pause */
-  71.43%,
-  to {
-    --border-beam-angle: 360deg;
-  }
-}
-@utility border-beam {
-  padding: 1px;
-  background: conic-gradient(
-    from var(--border-beam-angle),
-    transparent,
-    oklch(1 0 0 / 80%) 10%,
-    transparent 12%
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  animation: border-beam 7s linear infinite;
 }
 
 /* shadcn/ui's neutral palette with one accent colour, the skeleton's green (#237151), as

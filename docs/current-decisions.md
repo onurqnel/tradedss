@@ -513,11 +513,16 @@ report lacks. `react/no-danger` fails `make web-check` (2026-10-16, #45: no exte
 raw HTML). Every package added to
 `web/` is pinned exactly at its newest version at least 7 days old (`npm_config_before`), the shadcn
 CLI's installs included (2026-10-16, #45: a compromised release is usually caught within days).
-The section menu is a floating pill that folds into a round button on the way down, in Tailwind
-CSS without an animation package; on the evening view no title, connection badge or heading
-sits above the content, which opens with the evening pipeline (below) (2026-10-17, owner: the
-look of a 21st.dev animated navigation, rebuilt rather than copied, so no registry item and no
-new package enter; the header removed the same day, the pipeline placed first later that day). The evening's instruments are a table whose rows slide in, rebuilt the same
+The menu over every view, the landing hero's too, is the root layout of Tailwind Plus's Studio
+template rebuilt in `web/src/menu.tsx` on the installed `motion`: a glass strip over a sheet with
+round top corners, the logo and a toggle floating on it; the toggle pulls the sheet down in a
+layout animation to show a glass panel of four tabs, Results, Stocks, History and a placeholder
+Watchlist that is no link; a link closes it at once, a new view remounts it closed, and under
+reduced motion nothing moves. The sheet has no colour of its own, so the Aurora is its ground. On
+the evening view no title, connection badge or heading sits above the content, which opens with
+the evening pipeline (below) (2026-10-18, owner: Studio's navbar pasted in place of the folding
+pill, without its Contact pill or offices; the Aurora kept; the landing footer's glass; the
+landing under it too; 2026-10-17 for the evening view's top). The evening's instruments are a table whose rows slide in, rebuilt the same
 way (2026-10-17, owner: the look of 21st.dev's animated table rows, without its framer-motion,
 its delete button or its computed total), with a column per stage named alone, the section "Stocks" and its first column
 "Stock" (owner, the same day: English names, no "(bağlam)" in a header), then "Fiyat", the universe stage's `raw_close` text as served with the zeros past its cents dropped and never a non-zero digit ("130.00000000" reads "130.00", "130.12340000" "130.1234"; the screen check counts that form as served), or "eksik" where the report lists it missing (2026-10-17, owner: the price of 21st.dev's financial markets table; its daily performance and a daily-close sparkline are not shown, since the report serves neither and the owner cancelled their issue draft unfiled on 2026-10-17), Geçti green and Kaldı red on a deciding stage, a context stage grey and reading Olumlu with a faint green edge or Olumsuz with a faint red one, in the table and on the row's page, since it decides nothing (owner, the same day), Bilinmiyor amber, a context stage's with a faint amber edge, and an amber badge in the cell of a stage the row never reached, where "—" stood (2026-10-18, owner: the unknowns as badges like Olumlu and Olumsuz, in yellow; the rules panel's amber), reading "Ulaşmadı" (2026-10-18, #58: as Bilinmiyor it also meant a stage never reached, while the funnel's Bilinmiyor node counts the engine's unknown alone; the owner's open point 1 (a)), scrolling sideways on a phone (2026-10-17,
@@ -564,19 +569,14 @@ row, the verdict is the market
 reason's Turkish label large, in the table's Kaldı red when the reason closes the gate
 (`market_index_not_above_ema`, `market_volatility_not_below_max`), the report's statement under
 it and the report's sentence for the reason not shown (2026-10-17, owner: the English line
-replaced). The cards and the
-section menu are liquid glass, one `glass` utility in `web/src/styles.css`: a thin tint of the
-card colour that blurs the Aurora behind it, a light ring and a bright top edge (2026-10-17,
-owner: the boxes more transparent). A whitish border beam circles the section menu's pill
-in 5 s and rests 2 s before every lap, hidden under reduced motion (2026-10-17, owner:
-21st.dev's Border Beam, rebuilt as one CSS utility, so no registry item, no button and no
-package enter; the green was too loud, and on the cards it did not look good). The menu's
-links are Results, Stocks and History, in English, and the open pill's icon goes home:
-Results and Stocks open the newest evening's results card at its market gate and its instrument
-table (`?bolum=`), even from a view already shown; folded, the round button only opens the pill
-(2026-10-17, owner; the gate since it tops the card, the same day). The pill is a step larger than
-the cards' scale, its links in `text-base` from the `sm` width up, a phone keeping `text-sm` so the pill
-fits 375 px (2026-10-17, owner: the navbar and its text larger).
+replaced). The cards, the
+menu's strip and panel and the evening's footer are liquid glass, one `glass` utility in
+`web/src/styles.css`: a thin tint of the card colour that blurs the Aurora behind it, a light ring
+and a bright top edge (2026-10-17, owner: the boxes more transparent; the menu and the footer
+2026-10-18). The menu's links are in English and its logo goes home: Results and Stocks open the
+newest evening's results card at its market gate and its instrument table (`?bolum=`), even from
+a view already shown (2026-10-17, owner; the gate since it tops the card, the same day). The
+evening view ends with the landing's empty glass footer (2026-10-18, owner).
 The report's banner lines (Rapor notları) are not shown (2026-10-17, owner).
 A report-v4's "Aşamalar", and since #55 a report-v5's, is EvilCharts' ECharts sankey, added from
 `https://evilcharts.com/r/echarts-sankey-chart.json` (Legion Dev, MIT) with its two registry
@@ -592,7 +592,7 @@ the stage list (2026-10-17, #54: the owner's look after the plain bar funnel, th
 owner's choice, the 21st.dev route needing an API key; amends #52's E2, "no chart", and #54's
 "no package"). The vendored files change only for `react/no-danger` and the strict TypeScript
 options.
-The evening views (`#/evening`, `#/evening/<id>`) open, right below the section menu, with the evening
+The evening views (`#/evening`, `#/evening/<id>`) open, right below the menu, with the evening
 pipeline of `leader_reclaim` v1: the evening scan's six step cards, a gate's solid and the
 context step's dashed, over a native `<details>` rules panel per step, closed on load and without
 headings (`web/src/rules.tsx`; 2026-10-17, owner: the owner's diagram and text, "on top of UI
@@ -627,15 +627,30 @@ paste kept); the glow that followed the pointer is gone, and every decoration of
 guide lines and their dots, the corner marks, the drifting dots, the closing line's rule and dots
 and a click's dot, is a light bluish white, `blue-100` on dark and `blue-300` on light, in place
 of the app's green, which only the words' hover glow keeps (owner, the same day).
-The hero shows no section menu, which stays on the other views, its icon going home to the hero
-(2026-10-18, owner). Below the hero an empty page follows (owner, the same day: 21st.dev's
+The hero stands under the menu like every view, rising under its floating header so it still
+fills the window (2026-10-18, owner: first without a menu, then under the new one). Below the hero an empty page follows (owner, the same day: 21st.dev's
 Cinematic Footer, pasted, "scroll to reveal" for the rest of the page; every item of it removed,
 then a white page in the light theme tried and dropped). It has nothing of its own, so the
 page's fixed Aurora shows through it as behind the hero, and it carries the hero's guide lines
 and dots, held until the page is half in view so they draw in as the hero's do; it is
 decoration, hidden from the accessibility tree. Rebuilt in `web/src/landing.tsx` like the hero,
 so no package enters: no gsap, no `dangerouslySetInnerHTML`, no font from another host, none of
-the demo copy.
+the demo copy. On it "Let's get started" stands a little above the middle guide line: half a
+second after the page comes into view its words rise like the hero's, hold one and a half
+seconds and sink back by the same keyframes run backwards, last word first, and the chat
+rises in from `startedGone`, when all of it is gone; under reduced motion it never shows
+(2026-10-18, owner: in sync with the chat; then every animation of the landing at twice its
+speed).
+That page is the onboarding chat (`web/src/chat.tsx`), v0 scripted: the opening, four suggested
+questions, a link to the newest evening and every answer are fixed English text without a
+digit, and a typed question finds its answer by keyword or gets the honest unknown; no model is
+called while "LLM calls" stays Deferred. The bot's lines decrypt through `EncryptedText`
+(`web/src/components/ui/encrypted-text.tsx`, rebuilt from a 21st.dev paste, no package added,
+the real text read out once), 8 ms a letter, in the visitor's colour; the conversation scrolls
+inside the page, so the page and its lines never move, and an empty glass footer stands at the
+page's foot. It writes in the hero title's spaced capitals, semibold only in the suggestions and
+the question box (2026-10-18, owner: the landing's second page becomes a chat; sign-up, the
+model router and logging free text undecided).
 
 ## Agent tooling, docs, CI and checks
 

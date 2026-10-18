@@ -399,9 +399,10 @@ addresses, so the back button works:
   of the way down, a headline and a closing line, their words rising in one by
   one over the Aurora while guide lines draw in and dots pulse and drift; a
   click leaves a dot that pulses once, and under reduced motion nothing moves;
-  no section menu; below it an empty page on the page's own Aurora, as behind
+  under the menu; below it a page on the page's own Aurora, as behind
   the hero, with the hero's guide lines and dots drawing in once it is half in
-  view;
+  view, "Let's get started" rising and sinking, then the scripted onboarding
+  chat (`web/src/chat.tsx`), its conversation scrolling inside the page;
 - `#/evening` the newest evening and `#/evening/<id>` any one, its sections showing
   no heading (each keeps its name, such as "Piyasa kapısı" or "Stocks", as its
   `aria-label`) and no evening information (the row's Kaynaklar keeps the
@@ -433,12 +434,13 @@ addresses, so the back button works:
 - `#/history`: every evening, newest first, with its watched session, daily
   cutoff, outcome and candidate count.
 
-The section menu ("Results", "Stocks", "History") floats at the top of every
-view but the landing hero as a pill that folds into a round button once the page is scrolled down past 150 px and
-opens again after scrolling back up by more than 80 px or on a click; a link
-reached with Tab shows it in either state; its icon goes home, to the landing
-hero. Nothing else sits above the content: the evening view has no heading at
-all, and there is no title or connection badge.
+The menu (Tailwind Plus's Studio navbar, `src/menu.tsx`) sits at the top of
+every view: a glass strip over the page's sheet, the logo and a toggle floating
+on it. The toggle pulls the sheet down to show a glass panel with Results,
+Stocks, History and a placeholder Watchlist; the logo goes home, to the landing
+hero, and a link closes the menu at once. Nothing else sits above the content:
+the evening view has no heading at all, and there is no title or connection
+badge. The evening view ends with an empty glass footer.
 
 A code (outcome, stage, status, reason, stage-6 state, event, finality, edge,
 unit) shows a fixed Turkish label from `web/src/labels.ts` and, where the report
@@ -547,17 +549,18 @@ evening opened from them, its red index sentence and green VIX sentence as the v
 funnel and the leaders' Kurulum Bilinmiyor beside LR-X's Ulaşmadı in the same amber; the refused set and an unknown evening; an empty listing; a listing
 held, then failing, then retried; a report held, then not a report, then
 retried; a stored event and a null watched session written into the served
-report, which no database-free set holds. The eleventh folds the section menu by
-scrolling down, opens it by scrolling back up and by a click, and, folded again,
-opens a section from the keyboard; the folded pill must read opacity 0 and the
-focused one 1. The twelfth doubles the newest report's instruments (each copy
+report, which no database-free set holds. The eleventh opens the menu: the
+sheet's 40 px corners, the Aurora as its ground and the glass footer, a layout
+animation on a click, the focus moving to the panel's toggle and back, no Tab
+stop in the hidden header or the closed panel, the keyboard, and under reduced
+motion no frame between closed and open (counted in the page). The twelfth doubles the newest report's instruments (each copy
 named with "-B") so ten rows a page make two pages, then checks the range, the
 arrows, the page in the address through a row and back and a reload, and a size
 off the list. The thirteenth, on the same doubled report (six stocks leave too short a page to
 scroll Stocks to the top): the menu's Results and Stocks open the newest
 evening's results card at its market gate and instrument table, from the newest evening's top,
-from another view and again from the top, and the icon goes back to the hero, which shows no
-menu. The
+from another view and again from the top, each closing the menu with no frame between open and
+closed, and the logo goes back to the hero, under the same menu, closed. The
 fourteenth: a price drops only the zeros past
 its cents, never a digit, and reads "eksik" where the report lists it missing. The fifteenth routes the newest set's report into its
 report-v3 form, which keeps the stage list (#54). The sixteenth keeps, from a
@@ -586,19 +589,26 @@ opens by a click, Enter or Space, with its check ids in order, 3a to 3c for
 step 3, and the screen check passes with every panel open.
 
 [`web/tests/landing.spec.ts`](../web/tests/landing.spec.ts) holds four
-scenarios on the landing hero: the app opens on it, its bold title ending on
+scenarios on the landing hero and five on its chat. The hero's: the app opens on it, its bold title ending on
 the guide line a fifth of the way down, English with English capitals
 ("DECISION" under the page's Turkish `lang`), with no evening pipeline,
-results or section menu, and the menu's icon from another view and an unknown
-address lead back to it, still without the menu, and the
+results, under the menu, which opens there to the same links, and the menu's
+logo from another view and an unknown address lead back to it, and the
 headline's last row holds "Unknown stays unknown." alone; the headline's words
 rise in reading order from 1.6 s, nothing follows the pointer, and a click
-leaves one dot that goes; the one page below is empty and hidden from the
+leaves one dot that goes; the one page below, its decoration hidden from the
 accessibility tree, with the hero's six lines, five dots and eight marks, paused
 while it is a quarter in and running once it fills the window, without a
 background of its own and in the hero's line colour on a light and a dark
-screen; under reduced motion nothing in the hero or the page animates and a
-click leaves no dot.
+screen, says "Let's get started" and starts the chat once that is gone; under
+reduced motion nothing in the hero, the page or the chat animates and a click
+leaves no dot. The chat's: it greets in English with two questions and the way
+to the newest evening; its opening ends just above the upper guide line and its
+suggestions stand over a narrower question box centred where the middle lines
+cross; a suggestion asks its question and brings the next ones, the keyboard
+carries on and the window never moves; it writes in the hero title's type,
+semibold only in the suggestions and the box; a typed question finds its
+answer by keyword, and one it cannot place gets the honest unknown.
 
 Every state a test waits for is checked by `web/tests/screen.ts` for no
 horizontal overflow (`scrollWidth <= clientWidth`) and no element whose content

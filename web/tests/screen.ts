@@ -71,6 +71,8 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
     [...root.querySelectorAll("*")]
       // an SVG element has no CSS box of its own (the funnel's sankey, #54)
       .filter((element) => !(element instanceof SVGElement))
+      // text for screen readers only, clipped to nothing on purpose (the chat's answers)
+      .filter((element) => !element.classList.contains("sr-only"))
       .filter(
         (element) =>
           element.scrollWidth > element.clientWidth + 1 &&

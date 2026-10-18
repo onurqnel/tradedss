@@ -964,6 +964,7 @@ test("no evening set yet is said plainly, on the list and in the history", async
     "Henüz akşam seti yok",
   );
   await expectSafeScreen(page, watched);
+  await page.getByRole("button", { name: "Toggle navigation" }).click();
   await page.getByRole("link", { name: "History", exact: true }).click();
   await expect(page.getByText("Henüz akşam seti yok")).toBeVisible();
   await expectSafeScreen(page, watched);
@@ -1064,53 +1065,151 @@ test("a stored event and an unknown watched session show as the report holds the
   await expectSafeScreen(page, watched);
 });
 
-test("the section menu folds into a round button on the way down and opens on the way up, on a click and from the keyboard", async ({
+// The menu (`src/menu.tsx`), Tailwind Plus Studio's (the owner, 2026-10-18): a toggle at the
+// top of the page pulls the page down on its sheet to show a dark panel of links, which a
+// link closes at once.
+function menuParts(page: Page) {
+  const toggle = page.getByRole("button", { name: "Toggle navigation" });
+  return {
+    toggle,
+    menu: page.getByRole("navigation", { name: "Bölümler" }),
+    // the sheet holding the page, two levels above its main
+    sheet: page.locator("main").locator("xpath=../.."),
+    // the height of the panel the toggle controls, a strip half a root em high while closed
+    strip: async () => {
+      const id = await toggle.getAttribute("aria-controls");
+      return (await page.locator(`[id="${id}"]`).boundingBox())?.height;
+    },
+    // The frames, over the second from `act` on, in which the panel stands between the heights
+    // it starts and ends with, counted in the page: a layout animation draws dozens (measured
+    // 2026-10-18: about 0.6 s), a change at once none, however slow the machine.
+    midFrames: async (act: () => Promise<void>) => {
+      const id = (await toggle.getAttribute("aria-controls")) ?? "";
+      const [frames] = await Promise.all([
+        page.evaluate(
+          (id) =>
+            new Promise<number>((resolve) => {
+              const panel = document.getElementById(id);
+              const heights: number[] = [];
+              const start = performance.now();
+              const tick = () => {
+                heights.push(panel?.getBoundingClientRect().height ?? NaN);
+                if (performance.now() - start < 1000)
+                  return requestAnimationFrame(tick);
+                const [low = NaN, high = NaN] = [
+                  heights[0] ?? NaN,
+                  heights.at(-1) ?? NaN,
+                ].sort((a, b) => a - b);
+                resolve(
+                  heights.filter((h) => h > low + 1 && h < high - 1).length,
+                );
+              };
+              requestAnimationFrame(tick);
+            }),
+          id,
+        ),
+        act(),
+      ]);
+      return frames;
+    },
+  };
+}
+
+// Whether the sheet is in a layout animation: motion moves it by a transform, `none` at rest.
+function moving(sheet: Locator) {
+  return () =>
+    sheet.evaluate((element) => getComputedStyle(element).transform !== "none");
+}
+
+// Opens the menu by its toggle and waits until the sheet has come to rest.
+async function openMenu(page: Page) {
+  const { toggle, sheet, strip } = menuParts(page);
+  const closed = (await strip()) ?? NaN;
+  await toggle.click();
+  await expect.poll(strip).toBeGreaterThan(closed + 200);
+  await expect.poll(moving(sheet)).toBe(false);
+}
+
+test("the menu pulls the page down to show its links and folds back, the focus following its toggle", async ({
   page,
 }) => {
-  const menu = page.getByRole("navigation", { name: "Bölümler" });
-  const latest = menu.getByRole("link", { name: "Results", exact: true });
-  const pill = latest.locator("..");
-  const scrollTo = (top: number) =>
-    page.evaluate((y) => window.scrollTo(0, y), top);
+  const { toggle, menu, sheet, strip, midFrames } = menuParts(page);
   await page.goto("/#/evening");
   await expect(region(page, "Piyasa kapısı")).toBeVisible();
-  await expect(menu).toHaveAttribute("data-state", "open");
-  await expect(pill).toHaveCSS("opacity", "1");
-
-  await scrollTo(400);
-  await expect(menu).toHaveAttribute("data-state", "closed");
-  await expect(pill).toHaveCSS("opacity", "0");
-  await expectSafeScreen(page, watched);
-  await scrollTo(300); // back up by more than 80 px
-  await expect(menu).toHaveAttribute("data-state", "open");
-
-  await scrollTo(500);
-  await expect(menu).toHaveAttribute("data-state", "closed");
-  await menu.click(); // the round button in its middle
-  await expect(menu).toHaveAttribute("data-state", "open");
-
-  // Folded again: a link reached with Tab shows the pill and opens its section.
-  await scrollTo(700);
-  await expect(menu).toHaveAttribute("data-state", "closed");
-  await page.keyboard.press("Tab");
-  await expect(menu.getByRole("link", { name: "Home" })).toBeFocused();
-  await expect(pill).toHaveCSS("opacity", "1");
-  await page.keyboard.press("Tab");
-  await expect(latest).toBeFocused();
-  await page.keyboard.press("Tab"); // Stocks
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Geçmiş kapanışlar",
+  // closed: one toggle, no links, the page on a sheet with round top corners below the strip
+  await expect(sheet).toHaveCSS("border-top-left-radius", "40px");
+  // the sheet has no colour of its own, so the page's Aurora is its ground, as before the menu
+  // (the owner, 2026-10-18)
+  await expect(page.locator('[class*="animate-aurora"]')).toHaveCount(1);
+  await expect(sheet).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  // the landing's empty glass footer closes the evening view (the owner, 2026-10-18)
+  await expect(page.locator("main + footer")).toHaveCSS(
+    "backdrop-filter",
+    /blur/,
   );
-  await expect(menu).toHaveAttribute("data-state", "open");
+  await expect(toggle).toHaveCount(1);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(menu).toHaveCount(0);
+  const closed = await strip();
+  expect(closed).toBeLessThanOrEqual(9);
+  const closedTop = (await sheet.boundingBox())?.y ?? NaN;
+
+  // a click pulls the sheet down in a layout animation; the panel's toggle takes the focus
+  await toggle.click();
+  await expect.poll(moving(sheet), { intervals: [20] }).toBe(true);
+  await expect.poll(moving(sheet)).toBe(false);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toBeFocused();
+  await expect(menu.getByRole("link")).toHaveText([
+    "Results",
+    "Stocks",
+    "History",
+  ]);
+  // a fourth tab fills the grid, a placeholder leading nowhere (the owner, 2026-10-18)
+  await expect(menu.getByText("Watchlist", { exact: true })).toBeVisible();
+  expect((await sheet.boundingBox())?.y).toBeGreaterThan(closedTop + 200);
+  const open = await strip();
   await expectSafeScreen(page, watched);
+  // the hidden header holds no stop: Tab goes from the panel's toggle to its first link
+  await page.keyboard.press("Tab");
+  await expect(menu.getByRole("link", { name: "Results" })).toBeFocused();
+
+  // the panel's toggle folds it back up and returns the focus
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(moving(sheet)).toBe(false);
+  expect((await sheet.boundingBox())?.y).toBe(closedTop);
+  // the closed panel holds no stop either: Tab goes on into the page
+  await page.keyboard.press("Tab");
+  await expect(page.locator("main :focus")).toHaveCount(1);
+  await expectSafeScreen(page, watched);
+
+  // back from the page to the toggle, which opens the menu from the keyboard too
+  await page.keyboard.press("Shift+Tab");
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(strip).toBe(open);
+
+  // under reduced motion, which motion reads as a view opens, the panel opens and closes at
+  // once
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(region(page, "Piyasa kapısı")).toBeVisible();
+  expect(await midFrames(() => toggle.click())).toBe(0);
+  await expect.poll(strip).toBe(open);
+  await expect(toggle).toBeFocused();
+  expect(await midFrames(() => page.keyboard.press("Enter"))).toBe(0);
+  await expect.poll(strip).toBe(closed);
 });
 
-test("Results and Stocks in the section menu open the newest evening's sections, again from the top", async ({
+test("Results and Stocks in the menu open the newest evening's sections, the menu closing at once", async ({
   page,
 }) => {
-  const menu = page.getByRole("navigation", { name: "Bölümler" });
+  const { toggle, menu, strip, midFrames } = menuParts(page);
   const stocks = menu.getByRole("link", { name: "Stocks" });
   // a section's distance from the top of the window (px)
   const distance = (name: string) => async () =>
@@ -1119,17 +1218,23 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   // the six stocks alone leave too short a page to scroll Stocks to the top
   await copyInstruments(page);
 
-  // from the newest evening's top (the landing hero has no menu since 2026-10-18)
+  // from the newest evening's top; the menu closes with no animation folding it
   await page.goto("/#/evening");
   await expect(region(page, "Piyasa kapısı")).toBeVisible();
-  await stocks.click();
+  const closed = await strip();
+  await openMenu(page);
+  expect(await midFrames(() => stocks.click())).toBe(0);
+  await expect.poll(strip).toBe(closed);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect.poll(top).toBeLessThan(200);
   await expectSafeScreen(page, watched);
 
   // the same address a second time: the link scrolls by itself
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect.poll(top).toBeGreaterThan(200);
-  await stocks.click();
+  await openMenu(page);
+  expect(await midFrames(() => stocks.click())).toBe(0);
+  await expect.poll(strip).toBe(closed);
   await expect.poll(top).toBeLessThan(200);
 
   // from another view, before the evening has loaded
@@ -1137,22 +1242,19 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Geçmiş kapanışlar",
   );
+  await toggle.click();
   await stocks.click();
   await expect.poll(top).toBeLessThan(200);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-  // Home: folded, the round button only opens the pill; open, its icon goes home, to the top
-  // of the landing hero
-  await expect(menu).toHaveAttribute("data-state", "closed");
-  await menu.click();
-  await expect(menu).toHaveAttribute("data-state", "open");
-  await expect.poll(top).toBeLessThan(200);
-  await menu.getByRole("link", { name: "Home" }).click();
+  // Home: the logo goes to the top of the landing hero, under the same menu, closed
+  await page.getByRole("link", { name: "Home" }).click();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page).toHaveURL(/#\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     "Every evening",
   );
-  await expect(menu).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
   // Results opens the card of the market gate, the funnel and the candidates at the gate, the
   // same way, on screen and lower than 200 px at the top of the page
@@ -1160,6 +1262,7 @@ test("Results and Stocks in the section menu open the newest evening's sections,
   await page.goto("/#/evening");
   await expect.poll(gateTop).toBeGreaterThan(200);
   await page.goto("/#/history");
+  await toggle.click();
   await menu.getByRole("link", { name: "Results", exact: true }).click();
   await expect.poll(gateTop).toBeLessThan(200);
   await expect.poll(gateTop).toBeGreaterThanOrEqual(0);
