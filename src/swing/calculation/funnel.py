@@ -10,8 +10,10 @@ stage applies to its inputs are public and testable without the engine: `evaluat
 `setup_verdict` (stage 5) and `rank_candidates` (the watchlist order); `output_contract_version`
 names the result form a definition's runs carry, for the run manifest and the replay too (#39);
 `gate_funnel` counts how far the instruments got through the definition's gates, a snapshot value
-outside the canonical document that only the report shows (#54), as are the market gate's two
-legs, each with its own verdict from `market_legs`, which `market_verdict` reads (#55).
+outside the canonical document that only the report shows (#54), as is the run's market gate: its
+two legs, each with its own verdict from `market_legs`, which `market_verdict` reads (#55), its
+pair and the values it compared, so the report shows the gate on an evening with no stage-5 row
+(#57).
 
 Under the definition's `universe.index_ids` (#40, design 07 "Universe") the universe checks a
 stock's dated index membership right after its instrument type: without a binding to a named
@@ -128,6 +130,7 @@ from swing.calculation.types import (
     GateFunnel,
     IndexMembership,
     Instrument,
+    MarketGate,
     MarketLegs,
     PriceBasis,
     SectorEvaluation,
@@ -548,7 +551,7 @@ def evaluate_daily(
         funnel=None
         if setup.gates is None or market is None
         else gate_funnel(ordered, market.verdict[0], gates=setup.gates),
-        market_legs=None if market is None else market.legs,
+        market=None if market is None else _market_gate(market, inputs, context),
     )
 
 
@@ -1173,6 +1176,36 @@ def _market_pair(legs: MarketLegs) -> tuple[StageStatus, ReasonCode | None]:
     return _status(fail, unknown)
 
 
+def _market_gate(market: _Market, inputs: DailyInputs, context: _Context) -> MarketGate:
+    """The run's market gate as its snapshot carries it (#57): the legs and the pair, and the values
+    compared in stage 5's order, each stamped with its index's id or named missing, beside the
+    rule's maximum."""
+    values: list[ComputedNumericResult] = []
+    missing: list[str] = []
+    for name, value, instrument_id in (
+        (MARKET_INDEX_CLOSE, market.values.index_close, inputs.index_instrument_id),
+        (
+            f"{MARKET_INDEX_EMA_PREFIX}{market.rule.index_ema_window}",
+            market.values.index_ema,
+            inputs.index_instrument_id,
+        ),
+        (VOLATILITY_CLOSE, market.values.volatility_close, inputs.volatility_instrument_id),
+    ):
+        if value is None or instrument_id is None:
+            missing.append(name)
+        else:
+            values.append(_computed_value(name, value, UNIT_PRICE, instrument_id, context))
+    status, reason = market.verdict
+    return MarketGate(
+        legs=market.legs,
+        status=status,
+        reason_code=reason,
+        values=tuple(values),
+        thresholds=market.rule.thresholds(),
+        missing=tuple(missing),
+    )
+
+
 def setup_verdict(
     prior: Sequence[StageStatus],
     distance: Decimal | None,
@@ -1760,20 +1793,28 @@ def _recorder(
         if value is None:
             missing.append(name)
             return None
-        result = ComputedNumericResult(
-            feature_name=name,
-            value=quantize_contract_value(value),
-            unit=unit,
-            instrument_id=stock.instrument_id,
-            calculation_run_id=context.run.calculation_run_id,
-            dataset_manifest_id=context.run.dataset_manifest_hash,
-            setup_version=context.setup.setup_version,
-            as_of=context.as_of,
-        )
+        result = _computed_value(name, value, unit, stock.instrument_id, context)
         values.append(result)
         return result.value
 
     return values, missing, record
+
+
+def _computed_value(
+    name: str, value: Decimal, unit: str, instrument_id: str, context: _Context
+) -> ComputedNumericResult:
+    """A value of `instrument_id`, quantized once and stamped with its run, dataset, setup and
+    cutoff provenance."""
+    return ComputedNumericResult(
+        feature_name=name,
+        value=quantize_contract_value(value),
+        unit=unit,
+        instrument_id=instrument_id,
+        calculation_run_id=context.run.calculation_run_id,
+        dataset_manifest_id=context.run.dataset_manifest_hash,
+        setup_version=context.setup.setup_version,
+        as_of=context.as_of,
+    )
 
 
 def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, CanonicalValue]:

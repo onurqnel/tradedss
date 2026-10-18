@@ -708,9 +708,10 @@ function LegSentence({
 }
 
 // The verdict first: in a report-v5 each leg's served verdict as a large sentence, the index
-// first (#55; 2026-10-18, owner, on the review); without a served leg (a report-v4 or older, an
-// evening with no stage-5 row) the report's market reason in Turkish without the report's
-// sentence (2026-10-17, owner) and the report's statement; then the two legs in one table.
+// first (#55; 2026-10-18, owner, on the review); without a served leg (a report-v4 or older, or
+// a report-v5 written before #57 for an evening with no stage-5 row) the report's market reason
+// in Turkish without the report's sentence (2026-10-17, owner) and the report's statement; then
+// the two legs in one table.
 function MarketGate({ report }: { report: Report }) {
   const market = report.market;
   if (market === undefined || market === null) {

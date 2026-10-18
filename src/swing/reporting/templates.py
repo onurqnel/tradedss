@@ -120,11 +120,7 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
 
 # The fixed texts of a `report-v3` (#41, the owner's round of 2026-10-15): like the sentences above,
 # none restates or recomputes a value, says "money flow" or names an institution.
-MARKET_NO_REASON: Final = (
-    "No stage-5 evaluation records a market reason: a passing market records none, and a reason "
-    "that takes precedence in stage 5 can hide one."
-)
-MARKET_NOT_RECORDED: Final = "No stage-5 evaluation recorded the market values in this run."
+MARKET_NOT_RECORDED: Final = "The run recorded no market values."
 # stages 1, 3 and 4, the pivot distance and the per-row block are context under the gates key
 # (design 07, "Context (zero weight)"); their thresholds stay as base_reclaim_v1's references
 CONTEXT_LABEL: Final = "Context, zero weight: not a filter and not a rank."

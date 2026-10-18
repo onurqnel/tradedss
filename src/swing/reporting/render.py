@@ -961,7 +961,7 @@ def _market_markup(market: MarketSection) -> Markup:
             _text(leg.edge),
             _cell_markup(leg.reference),
             _missing_markup(leg.missing),
-            _optional(leg.status),
+            _text(leg.status),
         )
         for name, leg in (("index", market.index), ("volatility", market.volatility))
         if leg is not None
@@ -970,7 +970,7 @@ def _market_markup(market: MarketSection) -> Markup:
         parts.append(_table(("leg", "value", "edge", "reference", "missing", "status"), rows))
     if market.reason_code is not None:
         reason = _join((_code(market.reason_code), _text(" "), _optional(market.reason_text)))
-        parts.append(_pairs((("reason recorded by stage 5", reason),)))
+        parts.append(_pairs((("reason of the market gate", reason),)))
     return _el("section", *parts)
 
 

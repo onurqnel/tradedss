@@ -16,10 +16,10 @@ only once the claim and its extraction were, and a claim's text never becomes a 
 observation, never a live entry signal, and a data failure is never an empty result.
 
 A run recorded as `canonical-output-v2` gets `report-v5` (#55): `report-v3`'s keys (#41), the
-market gate as stage 5 recorded it, with the engine's own reason and no comparison made here; the
-context label on stages 1, 3 and 4 and the pivot distance, the v1 reference label on their
-thresholds; a row's block and null values as missing names; the values beside each event; the
-gate funnel the engine counted (#54); and each market leg's verdict the engine gave (#55). The
+market gate as the run's snapshot carries it (#57), with the engine's own reason and no comparison
+made here; the context label on stages 1, 3 and 4 and the pivot distance, the v1 reference label
+on their thresholds; a row's block and null values as missing names; the values beside each event;
+the gate funnel the engine counted (#54); and each market leg's verdict the engine gave (#55). The
 layout follows the recorded contract version, never the setup's id.
 """
 
@@ -40,7 +40,6 @@ from swing.calculation.reasons import ReasonCode, Stage, StageStatus
 from swing.calculation.setup import (
     MARKET_INDEX_CLOSE,
     MARKET_INDEX_EMA_PREFIX,
-    MARKET_REASONS,
     MAX_PIVOT_DISTANCE,
     MAX_VOLATILITY_CLOSE,
     PIVOT_DISTANCE,
@@ -70,7 +69,6 @@ from swing.reporting.templates import (
     EDGE_ABOVE,
     EDGE_BELOW,
     LEVELS_LABEL,
-    MARKET_NO_REASON,
     MARKET_NOT_RECORDED,
     PROXY_LABEL,
     REASON_TEXT,
@@ -526,23 +524,23 @@ class Outcome:
 @final
 @dataclass(frozen=True, slots=True)
 class MarketLeg:
-    """One leg of the market gate as stage 5 recorded it (#41): its value and reference, each
-    None when stage 5 named it in `missing` instead, and the leg's fixed edge word; `status` is
-    the engine's verdict of the leg, as the snapshot carries it, None when it carries none (#55)."""
+    """One leg of the market gate as the run's snapshot carries it (#41, #57): its value and
+    reference, each None when the gate named it in `missing` instead, the leg's fixed edge word
+    and `status`, the engine's verdict of the leg (#55)."""
 
     value: ValueCell | None
     edge: str
     reference: ValueCell | None
     missing: tuple[str, ...]
-    status: str | None
+    status: str
 
 
 @final
 @dataclass(frozen=True, slots=True)
 class MarketSection:
-    """The market gate of a `report-v3` (#41): the values stage 5 recorded once per run and the
-    engine's own verdict, a market reason it recorded, and since `report-v5` each leg's verdict
-    (#55); the report compares nothing."""
+    """The market gate of a `report-v3` (#41): the values the run compared once on `d`, the
+    engine's own reason, and since `report-v5` each leg's verdict (#55), all as the run's snapshot
+    carries them (#57), or a statement that it carries none; the report compares nothing."""
 
     statement: str | None
     index: MarketLeg | None
@@ -1028,10 +1026,11 @@ def _context_block(values: tuple[ContextValue, ...]) -> ContextBlock:
 
 
 def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
-    """The market gate as stage 5 recorded it, once per run, so every stage-5 evaluation carries
-    the same values; reporting compares none of them."""
-    setups = [e for e in snapshot.evaluations if e.stage is Stage.SETUP]
-    if not setups:  # no instrument passed the universe: stage 5 runs for every member
+    """The market gate the run decided once on `d`, as its snapshot carries it (#57): each leg's
+    values and verdict and the gate's own reason, on an evening with no stage-5 row too;
+    reporting compares none of them."""
+    gate = snapshot.market
+    if gate is None:  # the engine carries one under the market section; only a hand omits it
         return MarketSection(
             statement=MARKET_NOT_RECORDED,
             index=None,
@@ -1039,7 +1038,8 @@ def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
             reason_code=None,
             reason_text=None,
         )
-    first = _stage_cell(setups[0])
+    values = tuple(ValueCell(v.feature_name, computed_text(v), v.unit) for v in gate.values)
+    thresholds = _thresholds(gate.thresholds, lambda _: False)
 
     def is_close(name: str) -> bool:
         return name == MARKET_INDEX_CLOSE
@@ -1053,36 +1053,24 @@ def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
     def pick(cells: tuple[ValueCell, ...], named: Callable[[str], bool]) -> ValueCell | None:
         return next((cell for cell in cells if named(cell.name)), None)
 
-    def records_market(evaluation: FunnelEvaluation) -> bool:
-        if evaluation.reason_code in MARKET_REASONS:
-            return True
-        # an unknown market value is `bars_missing` naming it (#35)
-        return evaluation.reason_code is ReasonCode.BARS_MISSING and any(
-            is_close(name) or is_ema(name) or is_volatility(name) for name in evaluation.missing
-        )
-
-    # the engine's own verdict: a market reason one of them recorded (a passing market records
-    # none; an earlier stage's reason, or a later known failure such as a split's, hides one)
-    reason = next((e.reason_code for e in setups if records_market(e)), None)
-    legs = snapshot.market_legs  # each leg's own verdict, as the engine gave it (#55)
     return MarketSection(
-        statement=MARKET_NO_REASON if reason is None else None,
+        statement=None,
         index=MarketLeg(
-            value=pick(first.values, is_close),
+            value=pick(values, is_close),
             edge=EDGE_ABOVE,
-            reference=pick(first.values, is_ema),
-            missing=tuple(name for name in first.missing if is_close(name) or is_ema(name)),
-            status=None if legs is None else legs.index.value,
+            reference=pick(values, is_ema),
+            missing=tuple(name for name in gate.missing if is_close(name) or is_ema(name)),
+            status=gate.legs.index.value,
         ),
         volatility=MarketLeg(
-            value=pick(first.values, is_volatility),
+            value=pick(values, is_volatility),
             edge=EDGE_BELOW,
-            reference=pick(first.thresholds, lambda name: name == MAX_VOLATILITY_CLOSE),
-            missing=tuple(name for name in first.missing if is_volatility(name)),
-            status=None if legs is None else legs.volatility.value,
+            reference=pick(thresholds, lambda name: name == MAX_VOLATILITY_CLOSE),
+            missing=tuple(name for name in gate.missing if is_volatility(name)),
+            status=gate.legs.volatility.value,
         ),
-        reason_code=None if reason is None else reason.value,
-        reason_text=reason_text(reason),
+        reason_code=None if gate.reason_code is None else gate.reason_code.value,
+        reason_text=reason_text(gate.reason_code),
     )
 
 
