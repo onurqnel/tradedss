@@ -1,15 +1,5 @@
 # Funnel stages and the reclaim state machine
 
-*Formerly section 3 of the Turkish design document (git history
-`7f767f1:swingtrade-system-design.md`); translated and condensed 2026-09-09.
-Target design, not implementation status — see
-[current decisions](../current-decisions.md) and the
-[worklog](../worklog.md).*
-
-Read this for the initial universe, stages 1–5 with thresholds and reason
-codes, the frozen setup, stage 6 with its sessions and bars, the fixture
-thresholds and minute data, and the stage counts and metrics.
-
 ## Hypothesis warning
 
 **The thresholds below are proposed starting hypotheses. They are not the
@@ -59,14 +49,6 @@ the intraday reclaim. All six run in the single calculation package
 | **5. Setup** | Results of stages 1–4, the base, data quality, corporate-action status | `base_reclaim_v1` (`leader_reclaim`: [07](07-leader-reclaim.md)): stages 1–4 passed; close at most 3% below the top of the base; pivot `P = max(H20)`; invalidation boundary and next-session expiry frozen. | An immutable setup instance. An unresolved split, missing history or an ambiguous definition produces no candidate. Effort: medium. |
 | **6. 30-minute reclaim** | The frozen setup and closed RTH bars | The frozen pivot is crossed above, then lost, then reclaimed (state machine below). | A "reclaim condition observed" event. An open or missing bar, delayed data or a first breakout is not a signal. Effort: medium–high. |
 
-What these stages do not prove: stage 1 does not measure real fund inflow;
-in stage 2, ranking the past with today's universe creates survivorship bias,
-which is why membership is point-in-time; stage 3 can mistake illiquidity for
-consolidation, and its window is never chosen against a later breakout; stage
-4 proves neither buyer identity nor institutional intent — the arithmetic is
-trivial while the interpretation is unsafe, which is why it is a proxy, not an
-indicator.
-
 Fewer than three sectors: every sector with positive RS20 that passes the
 breadth gate is selected, up to three; ties at the cut are broken as the setup
 definition fixes them. When no sector qualifies, stage 1 is `FAIL` for every
@@ -83,11 +65,7 @@ sector mapping partly offsets this limitation. Source:
 accessed 2026-09-07. The demo fixtures exercise stage 1 with two synthetic
 sector proxies and one benchmark, so the cap of three is never reached.
 
-Do not make 13F data a mandatory gate for stage 4. Filings may arrive up to 45
-days after quarter end, and visible ownership does not show today's buying
-support. If 13F data is added later, use the real publication time alongside
-the report period. Source: [SEC Form 13F](https://www.sec.gov/pdf/form13f.pdf),
-accessed 2026-09-07.
+Do not make 13F data a mandatory gate for stage 4.
 
 ## The frozen setup
 
@@ -192,8 +170,8 @@ End of session: EXPIRED.
   no `UNKNOWN` sector could outrank it
   ([current decisions](../current-decisions.md#daily-funnel-and-versioned-setups)).
 - Report the `PASS`/`FAIL`/`UNKNOWN` counts of every stage. A data shortage
-  must never be presented as "no eligible stock" (from the former section 7);
-  the report's outcome kinds `valid_empty`, `insufficient_data` and
+  must never be presented as "no eligible stock"; the report's outcome kinds
+  `valid_empty`, `insufficient_data` and
   `data_failure` keep them apart.
 - Survivors of stages 1–5 are ranked by the rule in
   [01-architecture.md](01-architecture.md#deterministic-ranking)
@@ -223,24 +201,3 @@ threshold, window or pivot is ever re-derived from what price did afterwards.
   reported. Measurable quantities: signal count, price moves 5/10/20 sessions
   later, maximum favourable and adverse excursion, and human review time. The
   signal bar's close is not a realised entry price.
-
-## Clarifications added in the English edition
-
-- `SMAn` is defined as the n-session simple moving average of the close.
-- ATR warm-up: fewer than n true ranges gives `UNKNOWN`, never zero.
-- Stage 1 reads "at most the top three sectors"; the fewer-than-three and
-  zero-sector behaviour (valid empty result) is added.
-- The invalidation boundary is identified with the lower bound of the
-  20-session base (min L).
-- The frozen setup is stated once with #3's field list (creation/cutoff and
-  identity added) and tied to decimal-v1 quantisation.
-- Corporate-action status is named as an input with no contract yet.
-- Equality at `P ± ε` is inside the neutral band (strict inequalities);
-  repeated bars in one state emit no extra events (from #4).
-- The holiday count of 0, the "covered fixture sessions" exception and the
-  60-second wait as an unmeasured value come from #2, #4 and #7.
-- The reason-code vocabulary is assigned to #3, its extension to #4.
-- Stage 1's 55% breadth share and stage 4's 0.55 accumulation ratio are kept
-  as distinct units (percentage versus ratio) so they are versioned apart.
-- The stage-1 cut a passing sector cannot win for certain is `UNKNOWN` (#19).
-- Calibration is marked post-MVP.

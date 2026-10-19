@@ -1,6 +1,6 @@
 ---
 name: work-issue
-description: Work one swing-trade GitHub issue end to end - read the rules, the design files and the issue, put open decisions to the owner, measure before designing, write the failing reference test first, verify with exit codes, review against the issue, write the worklog entry and report Done / Not done. The argument is the issue number.
+description: Work one swing-trade GitHub issue end to end - read the rules, the design files and the issue, put open decisions to the owner, measure before designing, write the failing reference test first, verify with exit codes, review against the issue, record decisions and report Done / Not done. The argument is the issue number.
 argument-hint: "[issue-number]"
 disable-model-invocation: true
 ---
@@ -20,7 +20,6 @@ checkout. Finish each step before starting the next.
 4. The row of each area the change touches in the per-area table in
    `docs/design/README.md`, as its head says, plus any file the issue's
    "Design coverage" line names.
-5. The last two worklog entries, as the root "Read first" says.
 
 When the issue will span sessions, or a plan for it already exists under
 `.planning/`, call the Skill tool for `planning-with-files:planning-with-files`
@@ -62,16 +61,14 @@ The correctness review stays with the owner's built-in `/code-review`.
 
 ## 6. Record
 
-Write the worklog entry and its index row as the root "Working protocol"
-says. Its Not done lists each `ponytail:` marker the change adds: search
-`git diff HEAD` and the untracked files for `ponytail:`.
-
-With a plan, carry its measured probes, decisions and open items into the
-worklog and `docs/current-decisions.md`, then delete its
+Write each new or changed decision into `docs/current-decisions.md` as the
+root "Working protocol" says. With a plan, carry its decisions and open items
+there and its measured probes into the report, then delete its
 `.planning/<date>-issue-$ARGUMENTS/` directory: a second plan directory stops
 the planning hooks from injecting either plan.
 
 ## 7. Report
 
 Report **Done** and **Not done** as the root "Working protocol" says; each
-Done item also names the test count, and each Not done item its reason.
+Done item also names the test count, and Not done lists each `ponytail:`
+marker the change adds (search `git diff HEAD` and the untracked files).

@@ -1,7 +1,6 @@
 # Local demo fixtures
 
-The fixed-scope synthetic dataset of
-[`docs/design/06-mvp-scope.md`](../../docs/design/06-mvp-scope.md): 12
+The fixed-scope synthetic dataset of the MVP: 12
 synthetic stocks, two sector proxies, one benchmark, 260 daily sessions up to
 the demo cutoff plus the following session, minute bars for one regular and one
 13:00 early-close session, one original note and one prepared raw claim.

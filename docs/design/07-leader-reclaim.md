@@ -1,23 +1,13 @@
 # Fuat's setup `leader_reclaim`
 
-*New on 2026-10-07 from Fuat's written answer
-([verbatim, clauses F1–F19](../meetings/2026-10-07-fuat-answer.md)) to the
-2026-10-06 questionnaire. Target design, not implementation status: the
-decisions are in the
-[current decisions](../current-decisions.md#daily-funnel-and-versioned-setups)
-and the issues in the [work order](06-mvp-scope.md#work-order) (milestone M3).*
-
-Read this for the main setup `leader_reclaim`: its gates and each number's
-source, the zero-weight context, the stop reference levels, which v1 rules it
-keeps, the contracts every M3 issue keeps, and what waits on Fuat.
-
 ## Status and source
 
 - `leader_reclaim` is the project's main setup; `base_reclaim_v1`
   ([03](03-funnel-and-reclaim.md)) stays byte-identical for the demo and the
   golden master. `setups/leader_reclaim_v1.json` arrives with M3-09 at status
   `hypothesis`, `approved_by` null until the owner's review.
-- Number sources: **F** Fuat's (clause F*n*), **E** an engine hypothesis,
+- Number sources: **F** Fuat's (clause F*n* of
+  [his answer](../meetings/2026-10-07-fuat-answer.md)), **E** an engine hypothesis,
   **B** blocked on Fuat or on data. Nothing here is a verified edge.
 - Gates and context. Fuat asked for rules fifty percent firm and fifty
   percent personal preference (F7), so only his clear numeric rules gate
@@ -199,16 +189,9 @@ without a decision (ADR 2026-10-10).
 ## Waiting on Fuat or on data
 
 **Decision needed:** most blocking first; each becomes an issue once answered.
-Items 1 and 2 were answered on 2026-10-10; the owner does not send items 3–11
+Items 1 and 2 were answered (see "Gates"); the owner does not send items 3–11
 for now, so the readings under "Clarifications" stand.
 
-1. L-CAP (F3): "300bin dolar": thousand, million or billion; market cap or
-   volume? Answered: market cap, USD 300 million (F20); not a gate.
-2. L-ENTRY (F16): what "2 kez" means (the second close above the pivot, two
-   confirming closes, two cycles, a retry after a failed reclaim, or "come
-   back twice"); "açtıysa": the opening print or the first close; a pullback
-   that closes below the pivot or only touches it; a breakout without a gap.
-   Answered: not encoded (F21); the trader follows the event by hand.
 3. L-BREAK (F17): before or after entry; a touch or a close; the daily or the
    intraday EMA50; when the stop is the LOD and when the previous day's.
 4. L-TF15 (F15): 15 or 30 minutes; what makes a stock "volatile", or 15 for
