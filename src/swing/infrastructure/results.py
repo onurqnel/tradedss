@@ -1,27 +1,16 @@
-"""Write adapter for the results of one calculation run (issue #5): one transaction per run.
+"""Write adapter for the results of one calculation run: one transaction per run.
 
-`persist_run` stores what an original run produced, all or nothing: the setup version (its
-definition hash compared, the approval and validity first-observation metadata, owner decision
-7), the `calculation_run` row with the hashed manifest document and the canonical result hash,
-the frozen setup instances, the displayed watchlist, one `funnel_evaluation` per instrument and
-stage, one `reclaim_evaluation` per watchlist row with its finality from
-`finality.stage6_finality`, the signal events, and the canonical result and run-record documents.
-Values and thresholds live in the stored canonical document; no `feature_value` row is written.
+`persist_run` stores what an original run produced, all or nothing; values and thresholds live
+in the stored canonical document, so no `feature_value` row is written. The run arrives checked
+and finished by `swing.replay.original.attach_result`; the refusals left here are storage's
+own: a setup version known under another definition hash, a stage-6 triple outside the finality
+table, a closing revision that is not exactly one stored row, an event row gone between its
+insert and its read-back, and a stored document that does not re-hash.
 
-The run arrives as `swing.replay.original.attach_result` returns it (#30): the record, the
-result and the setup were checked there to describe one run, and the record was finished. The
-refusals left here are storage's own: a setup version known under another definition hash, a
-stage-6 triple outside the finality table, a closing revision that is not exactly one stored
-row, an event row gone between its insert and its read-back (a concurrent delete), and a
-stored document that does not re-hash.
-
-A signal event is content addressed by its idempotency key (#4): a key already stored keeps its
+A signal event is content addressed by its idempotency key: a key already stored keeps its
 first run and trigger, nothing is compared, and both the stored triggering revision and this
 run's observation are reported, because a corrected revision may move the trigger under the
-same key. The triggering revision is the stored `bar_revision` whose logical key and content
-hash name the event's closing minute; anything but exactly one row is a `StoredRecordConflict`.
-The stored result document is read back and must re-hash to the recorded result hash. Every
-instant passes `to_utc_instant` before it is bound (#1).
+same key. Every instant passes `to_utc_instant` before it is bound.
 """
 
 from collections.abc import Mapping

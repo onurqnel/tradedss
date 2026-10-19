@@ -1,10 +1,9 @@
-"""Validated construction of the #1 contracts and their canonical hash forms.
+"""Validated construction of the domain contracts and their canonical hash forms.
 
 This module is the input boundary where decimal-v1 (`numeric.py`) and utc-v1
 (`timebase.py`) are applied: every instant passes `to_utc_instant`, every market number
 enters as `MarketDecimalText` through `to_policy_decimal`, and contract-boundary values
-are fixed by `quantize_contract_value`. It is pure: no network, database, file system or
-clock.
+are fixed by `quantize_contract_value`. Pure: no network, database, file system or clock.
 """
 
 import dataclasses
@@ -59,13 +58,12 @@ from swing.calculation.types import (
 )
 
 CANONICAL_OUTPUT_CONTRACT_VERSION: Final = "canonical-output-v1"
-"""Names the canonical result form (#5/#6 compare it) of a definition without the `gates` key;
-a run manifest names the version its result carries, this one or v2 below (#39)."""
+"""The canonical result form of a definition without the `gates` key; a run manifest names the
+version its result carries, this one or v2 below."""
 CANONICAL_OUTPUT_V2_CONTRACT_VERSION: Final = "canonical-output-v2"
-"""The result form under the `gates` `leader_and_market` (#36, design 07 "Output and data
-contracts"): v1's document with nullable watchlist values, the reference levels beside each event
-(#38) and, under the context section (#37), a context block on each row; `evaluate_daily` names it
-on the snapshot."""
+"""The result form under the `gates` `leader_and_market` (design 07 "Output and data contracts"):
+v1's document with nullable watchlist values, the reference levels beside each event and, under
+the context section, a context block on each row; `evaluate_daily` names it on the snapshot."""
 
 type CanonicalValue = str | int | bool | None | list[CanonicalValue] | dict[str, CanonicalValue]
 
@@ -73,17 +71,15 @@ _SHA256_HEX: Final = re.compile(r"^[0-9a-f]{64}$")
 _GIT_COMMIT_HEX: Final = re.compile(r"^[0-9a-f]{40}$")
 _MIN_EXPONENT: Final = int(CONTRACT_QUANTUM.as_tuple().exponent)
 """The decimal-v1 quantum as an exponent (-8): a value written with more decimals is refused
-where it enters, the ingestion grammar's bound applied to OHLCV (`make_bar_revision`), the
-dividend amount (`make_corporate_action_revision`) and every setup threshold (`setup._decimal`,
-#15), so none of these three sites admits a finer value than the file grammars do, nor a wider
-one than decimal-v1 renders; a computed setup value (`make_setup_instance`) is quantized
-instead."""
+where it enters, in OHLCV (`make_bar_revision`), a dividend amount
+(`make_corporate_action_revision`) and every setup threshold (`setup._decimal`); a computed setup
+value (`make_setup_instance`) is quantized instead."""
 _KEY_SEPARATOR: Final = "|"
 """The join of `bar_logical_key_text`; no key part may contain it, so the text is injective."""
 
 
 class ContractError(ValueError):
-    """A value violates a #1 contract rule that is not a decimal-v1 or utc-v1 rule."""
+    """A value violates a contract rule that is not a decimal-v1 or utc-v1 rule."""
 
 
 def canonical_json_bytes(document: Mapping[str, CanonicalValue]) -> bytes:
@@ -301,11 +297,10 @@ def make_bar_revision(
 ) -> BarRevision:
     """Read OHLCV through decimal-v1 without quantizing; hash the source texts.
 
-    A closed revision is ready no earlier than its interval ends (decided with #4): a
-    "closed" bar that is usable before its interval is over would let stage 6 trigger
-    before the close it claims to report. No value has more than eight decimals (decided
-    with #12): the canonical document renders eight, so a finer value would let a state
-    rest on a close the document cannot show.
+    A closed revision is ready no earlier than its interval ends, or stage 6 could trigger
+    before the close it claims to report. No value has more than eight decimals: the canonical
+    document renders eight, so a finer value would let a state rest on a close the document
+    cannot show.
     """
     if not isinstance(is_closed, bool):
         raise ContractError("is_closed must be a bool")
@@ -419,9 +414,8 @@ def make_corporate_action_revision(
 ) -> CorporateActionRevision:
     """A split names its share ratio and no amount; a cash dividend the reverse.
 
-    The amount is bounded like OHLCV (#15): at most eight decimals and renderable at the
-    28-digit precision, so this constructor admits no finer value than the file grammar does
-    and no wider one than decimal-v1 renders.
+    The amount is bounded like OHLCV: at most eight decimals and renderable at the 28-digit
+    precision.
     """
     kind = _vocabulary(CorporateActionType, "action_type", action_type)
     _require_calendar_date("announced_date", announced_date)
@@ -487,8 +481,8 @@ def make_dataset_manifest(
 ) -> DatasetManifest:
     """Members and inputs are sorted so the hash does not depend on arrival order.
 
-    The feed is hashed (2026-09-13): the same files loaded under another feed are another
-    bar set, so they must be another dataset identity.
+    The feed is hashed: the same files loaded under another feed are another bar set, so they
+    must be another dataset identity.
     """
     _require_calendar_date("coverage_start", coverage_start)
     _require_calendar_date("coverage_end", coverage_end)
@@ -631,7 +625,7 @@ def _require_policy_versions(numeric_policy_version: str, time_policy_version: s
 
 def _require_key_text(name: str, value: str) -> str:
     """A logical-key part: non-empty and free of the `|` that `bar_logical_key_text` joins
-    with, so the key text is injective over valid keys (issue #12). Every constructor that
+    with, so the key text is injective over valid keys. Every constructor that
     names an instrument applies it, so one id is valid or refused everywhere."""
     text = require_text(name, value)
     if _KEY_SEPARATOR in text:
@@ -643,8 +637,7 @@ def _require_key_text(name: str, value: str) -> str:
 
 def require_contract_decimals(name: str, value: Decimal) -> Decimal:
     """Refuse a value written with more decimals than decimal-v1 renders, and one too wide to
-    be rendered at all (`quantize_contract_value` raises); the value itself stays unquantized.
-    Shared by the bar and corporate-action constructors and the setup definition (#15)."""
+    be rendered at all (`quantize_contract_value` raises); the value itself stays unquantized."""
     exponent = value.as_tuple().exponent
     if isinstance(exponent, int) and exponent < _MIN_EXPONENT:
         raise ContractError(
@@ -655,7 +648,7 @@ def require_contract_decimals(name: str, value: Decimal) -> Decimal:
 
 
 def require_text(name: str, value: str) -> str:
-    """A non-empty string; shared by every contract and the setup definition (#10)."""
+    """A non-empty string."""
     if not isinstance(value, str) or value == "":
         raise ContractError(f"{name} must be a non-empty string")
     return value
@@ -668,7 +661,7 @@ def optional_text(name: str, value: str | None) -> str | None:
 def require_run_id(name: str, value: str) -> str:
     """A calculation run id: non-empty and free of the ':' that joins `setup_instance_id` as
     `<calculation_run_id>:<instrument_id>`, so the first ':' of a stored instance id splits it
-    back and the join is injective (issue #5, folded from the #12 review)."""
+    back and the join is injective."""
     text = require_text(name, value)
     if ":" in text:
         raise ContractError(f"{name} must not contain ':', the separator of setup_instance_id")
@@ -698,7 +691,7 @@ def _run_mode(value: object) -> RunMode:
 
 
 def require_sha256(name: str, value: str) -> str:
-    """A lowercase sha256 hex digest; shared with the run record (#12)."""
+    """A lowercase sha256 hex digest."""
     if not isinstance(value, str) or _SHA256_HEX.fullmatch(value) is None:
         raise ContractError(f"{name} must be a 64-character lowercase sha256 hex digest")
     return value

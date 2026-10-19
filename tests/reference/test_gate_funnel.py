@@ -1,16 +1,15 @@
-"""Independent references for the gate funnel of issue #54.
+"""Independent references for the gate funnel.
 
 Six instruments under the shipped `setups/leader_reclaim_v1.json`, their evaluations written by
 hand, never by the engine: A fails the universe and B is unknown there, so neither has a later
 evaluation (stages 1-5 run for universe members only); C fails the leader stage, D is unknown
 there, and E and F pass it. Every member's zero-weight context stages (1, 3 and 4) carry statuses
-that would stop it if they gated. Each expected count is the issue's, counted by hand from these
-statuses: an instrument reaches a step only when it passed every earlier one, the market step's
-`reached` is the leader stage's `passed`, and the run's verdict decides all of them.
+that would stop it if they gated. Each expected count is counted by hand from these statuses: an
+instrument reaches a step only when it passed every earlier one, the market step's `reached` is
+the leader stage's `passed`, and the run's verdict decides all of them.
 
-Issue #58 adds the ten instruments of `fixtures/leader_reclaim`, their gating outcomes typed by hand
-from the fixture README's table: the four etf rows fail the universe on their type, and no step
-counts them.
+The ten instruments of `fixtures/leader_reclaim` have their gating outcomes typed by hand from the
+fixture README's table: the four etf rows fail the universe on their type, and no step counts them.
 """
 
 from pathlib import Path
@@ -24,8 +23,7 @@ from swing.infrastructure.setups import load_setup_file
 ROOT = Path(__file__).resolve().parents[2]
 PASS, FAIL, UNKNOWN = StageStatus.PASS, StageStatus.FAIL, StageStatus.UNKNOWN
 type Outcome = tuple[StageStatus, ReasonCode | None]
-# the issue's counts down to the market step, the same under both verdicts: (step, reached,
-# passed, failed, unknown)
+# (step, reached, passed, failed, unknown) before the market step, the same under both verdicts
 UNIVERSE_STEP = ("universe", 6, 4, 1, 1)
 LEADER_STEP = ("leader", 4, 2, 1, 1)
 CONTEXT = ["sector", "consolidation", "accumulation"]
@@ -85,9 +83,8 @@ def _read(funnel: GateFunnel) -> tuple[list[tuple[str, int, int, int, int]], lis
 
 
 def test_a_closed_market_fails_both_leaders_and_no_instrument_reaches_the_setup() -> None:
-    """Issue #54, the market at FAIL: D, E and F carry the market's reason in stage 5 (a known
-    failure wins over D's prior unknown), but only E and F reach the market step, which fails
-    both, so nothing reaches the setup step."""
+    """The market at FAIL: D, E and F carry its reason in stage 5 (a known failure wins over D's
+    prior unknown); only E and F reach the market step, which fails both."""
     market = (FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA)
     funnel = gate_funnel(_evaluations(market, market, market), FAIL, gates=_gates())
     assert _read(funnel) == (
@@ -97,8 +94,8 @@ def test_a_closed_market_fails_both_leaders_and_no_instrument_reaches_the_setup(
 
 
 def test_an_open_market_passes_both_leaders_and_stage_5_decides_the_setup_step() -> None:
-    """Issue #54, the market at PASS: E passes stage 5 and F is unknown there (`bars_missing`),
-    so the market step passes both and the setup step counts F's unknown apart from a fail."""
+    """The market at PASS: E passes stage 5 and F is unknown there (`bars_missing`), so the
+    setup step counts F's unknown apart from a fail."""
     funnel = gate_funnel(
         _evaluations(
             (UNKNOWN, ReasonCode.PRIOR_STAGE_UNKNOWN),
@@ -115,11 +112,10 @@ def test_an_open_market_passes_both_leaders_and_stage_5_decides_the_setup_step()
 
 
 def test_the_instruments_the_setup_s_types_exclude_reach_no_step() -> None:
-    """Issue #58 (the owner's open point 2 (a)): the fixture's ten instruments. BENCH, PROXY-T,
-    MKT-IDX and MKT-VOL fail the universe on their type, inputs of the scan rather than stocks, so
-    no step counts them, as the Stocks table lists none of them; LR-X fails on its index membership
-    and is counted. LR-1 and LR-3 lead (LR-2 closes below its EMA50, LR-4 and LR-5 fall below the
-    cut of 3), and the open market passes both, which pass stage 5."""
+    """The fixture's ten instruments: BENCH, PROXY-T, MKT-IDX and MKT-VOL fail the universe on
+    their type, inputs of the scan rather than stocks, so no step counts them; LR-X fails on its
+    index membership and is counted. LR-1 and LR-3 lead (LR-2 closes below its EMA50, LR-4 and
+    LR-5 fall below the cut of 3), and the open market passes both, which pass stage 5."""
     excluded = (FAIL, ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED)
     led = ((PASS, None), (PASS, None))
     cut = ((FAIL, ReasonCode.LEADER_BELOW_CUT), (FAIL, ReasonCode.PRIOR_STAGE_FAILED))

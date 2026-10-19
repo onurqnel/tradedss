@@ -1,10 +1,10 @@
 """File-only market-data boundary: the `fixture-csv-v1` grammar for bar and instrument files.
 
-No provider is contacted. A file is parsed as a whole and either yields validated #1 contract
+No provider is contacted. A file is parsed as a whole and either yields validated contract
 values (`make_bar_revision` and the instrument constructors bind decimal-v1 and utc-v1) or is
 rejected with the offending row named; a partial load never happens here. Column names are
 matched by header, never by position; unknown, missing or duplicate columns reject the file.
-The write direction (#46) renders typed `BarRow`s by the same grammar (`bar_file_bytes`) and any
+The write direction renders typed `BarRow`s by the same grammar (`bar_file_bytes`) and any
 fixture CSV from its column constant (`csv_bytes`).
 """
 
@@ -132,7 +132,7 @@ def parse_bar_file(
 
     `received_at` and `ready_at` are the raw object's when the caller has them (ingestion
     does; the replay re-reads bytes ingestion accepted): a row received or ready after the
-    object that carries it contradicts its own receipt and rejects the file (issue #11).
+    object that carries it contradicts its own receipt and rejects the file.
     """
     revisions: list[BarRevision] = []
     seen: set[BarKey] = set()
@@ -181,7 +181,7 @@ def parse_sector_membership_file(data: bytes) -> tuple[SectorMembership, ...]:
 
 
 def parse_index_membership_file(data: bytes) -> tuple[IndexMembership, ...]:
-    """Read a dated index-membership file (#40, design 07 "Universe") into its contract."""
+    """Read a dated index-membership file (design 07 "Universe") into its contract."""
     return tuple(
         _guard(number, row, _index_membership)
         for number, row in _rows(data, INDEX_MEMBERSHIP_COLUMNS)
@@ -189,7 +189,7 @@ def parse_index_membership_file(data: bytes) -> tuple[IndexMembership, ...]:
 
 
 def parse_corporate_actions_file(data: bytes) -> tuple[CorporateActionRevision, ...]:
-    """Read `corporate_actions.csv` (data-only in #2) into the #3 corporate-action contract."""
+    """Read `corporate_actions.csv` into the corporate-action contract."""
     return tuple(
         _guard(number, row, _corporate_action)
         for number, row in _rows(data, CORPORATE_ACTION_COLUMNS)
@@ -199,8 +199,8 @@ def parse_corporate_actions_file(data: bytes) -> tuple[CorporateActionRevision, 
 def parse_session_file(data: bytes) -> tuple[SessionWindow, ...]:
     """Read a hand-listed session list; a holiday row (no bounds) is not a session window.
 
-    Since #7 a run derives its sessions from the versioned calendar; the fixture's list stays
-    the reference that calendar reproduces and an input of the engine tests.
+    A run derives its sessions from the versioned calendar; the fixture's list is the reference
+    that calendar reproduces and an input of the engine tests.
     """
     windows: list[SessionWindow] = []
     for number, row in _rows(data, SESSION_COLUMNS):
@@ -410,7 +410,7 @@ def _optional_text(text: str) -> str | None:
     return None if text == "" else text
 
 
-# --- Writing: the same grammar in the other direction (#46) ---------------------------------------
+# --- Writing: the same grammar in the other direction ---------------------------------------------
 
 
 @final

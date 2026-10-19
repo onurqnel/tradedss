@@ -1,21 +1,13 @@
-"""Independent references for the run persistence of issue #5 (migration 0005, `results.py`).
+"""Independent references for the run persistence (migration 0005, `results.py`).
 
-The finality table is the owner's decision (ADR, issue #5; the #12 follow-up names the open
-states), written here by hand as eleven (state, status, reason) triples. The schema rules are
-the 0005 DDL read as a specification and exercised with hand-written rows. The end-to-end run
+The finality table is the owner's decision, written here by hand as eleven (state, status,
+reason) triples; the engine's `STAGE6_TRIPLES`, this list and the schema agree pairwise. The
+schema rules are the migration DDL read as a specification and exercised with hand-written rows;
+the vocabularies are also read from the migration text, without a database. The end-to-end run
 is the fixture at the documented cutoffs: its event key is the `sha256sum` literal of
-`test_reclaim.py`, the triggering revision is found by an independent SQL lookup of the
-`SYN-A1` 15:59Z raw minute, the stored document is re-hashed with the plain `json` module, and
-the canonical result hash equals the value measured on the unchanged tree `c8d0ed8` before any
-#5 code existed (worklog 2026-09-13), which pins that #5 changes no canonical byte.
-
-The vocabularies are also read from the migration files as text and compared with the code
-vocabularies they mirror; those tests need no database, so CI runs them (worklog 2026-09-27,
-after finding 9 of that day's assessment).
-
-The stage-6 triples `swing.calculation.reclaim` declares are compared with the same hand
-triples, also without a database, so the engine, this list and the finality table agree pairwise
-(issue #27).
+`test_reclaim.py`, the triggering revision is found by an independent SQL lookup of the `SYN-A1`
+15:59Z raw minute, the stored document is re-hashed with the plain `json` module, and the result
+hash is the golden master (worklog 2026-09-13).
 """
 
 import contextlib
@@ -112,7 +104,7 @@ FINAL = {
     ("invalid", "fail", "split_pending"),
     ("invalid", "fail", "split_unresolved"),
     ("expired", "fail", "session_ended"),
-    # issue #13: a gap exists only from the session's completeness instant on
+    # a gap exists only from the session's completeness instant on
     ("invalid", "fail", "interval_missing"),
 }
 OPEN = {
@@ -263,7 +255,7 @@ def test_the_schema_refuses_a_stage_6_row_the_engine_cannot_produce(
 def test_the_schema_refuses_a_stage_6_pass_that_names_a_missing_interval(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """A pass misses nothing, on stage 6 as on the funnel (review finding A1-2)."""
+    """A pass misses nothing, on stage 6 as on the funnel."""
     _migrated(db_connection)
     _hand_run(db_connection)
     row = ("reclaimed", "pass", None, ["2026-09-09T19:30:00.000000Z"], True)
@@ -358,19 +350,14 @@ def test_the_stored_reason_vocabularies_follow_the_engine_reason_codes(
 ATTEMPT_STATUSES = ["succeeded", "rejected"]
 EXTRACTOR_TYPES = ["fixture", "llm"]
 UNMIRRORED = "claim.review_status"
-# 0005 created the finality CHECK with `interval_missing` still open; 0006 replaced it (#13)
+# 0005 created the finality CHECK with `interval_missing` still open; 0006 replaced it
 SUPERSEDED_FINAL_INVALID = FINAL_INVALID - {"interval_missing"}
-# 0005 listed the funnel reasons of #3 and #4; 0007 replaced that CHECK with the stage-1 cut
-# reason of #19 added, so 0005's immutable list is the superseded one
+# 0007, 0008, 0009 and 0011 each replaced the funnel-reason CHECK with these codes added (the
+# stage-1 cut, the stage-2 EMA trend, the two stage-5 market legs, the two universe index
+# reasons), so each earlier immutable list is superseded
 ADDED_BY_0007 = {"sector_cut_unknown"}
-# 0008 replaced the CHECK again with the stage-2 EMA trend reason of #34 added (the count form
-# of the leader rule), so 0007's list is superseded too
 ADDED_BY_0008 = {"trend_close_not_above_ema"}
-# 0009 replaced it once more with the two stage-5 market reasons of #35 added (the index leg and
-# the volatility leg of the market gate), so 0008's list is superseded as well
 ADDED_BY_0009 = {"market_index_not_above_ema", "market_volatility_not_below_max"}
-# 0011 replaced it with the two universe reasons of #40 added (the dated index membership:
-# no binding to a named index, no membership source), so 0009's list is superseded too
 ADDED_BY_0011 = {"universe_not_index_member", "index_membership_unknown"}
 
 _TABLE_STATEMENT = re.compile(r"\s*(?:CREATE|ALTER) TABLE (\w+)")
@@ -386,8 +373,7 @@ type Vocabularies = list[tuple[str, list[str] | None]]
 
 def _statements(sql: str) -> list[str]:
     """The statements of a migration text without its `--` comments; no quoted literal of
-    0001-0011 holds `;`, `--`, a space or a comma (measured 2026-09-27, 2026-09-30, 2026-10-09,
-    2026-10-12 and 2026-10-14: 0010 has no literal, 0011 only reason codes)."""
+    0001-0011 holds `;`, `--`, a space or a comma (measured)."""
     return re.sub(r"--[^\n]*", "", sql).split(";")
 
 
@@ -420,11 +406,9 @@ def _sorted_values(vocabulary: type[StrEnum]) -> list[str]:
 
 
 def _code_vocabularies() -> dict[str, Vocabularies]:
-    """What each migration must list: the code vocabulary each column mirrors. The funnel list
-    is every `ReasonCode` that is not stage-6-only (0011; 0009 holds it without the two #40
-    codes, 0008 without the two #35 codes either, 0007 without the #34 code too and 0005
-    without the #19 one as well), the stage-6 list the eight codes of the hand-written finality
-    triples."""
+    """What each migration must list: the code vocabulary each column mirrors. The funnel list is
+    every `ReasonCode` that is not stage-6-only (0011; each earlier list lacks the `ADDED_BY_*`
+    codes of the later ones), the stage-6 list the eight codes of the hand-written triples."""
     statuses = _sorted_values(StageStatus)
     reasons = {code.value for code in ReasonCode}
     return {
@@ -434,7 +418,6 @@ def _code_vocabularies() -> dict[str, Vocabularies]:
             ("bar_revision.price_basis", _sorted_values(PriceBasis)),
             ("bar_revision.quality_status", _sorted_values(QualityStatus)),
             ("calculation_run.run_mode", sorted(str(int(mode)) for mode in RunMode)),
-            # design 02, `feature_value`: `PASS`/`FAIL`/`UNKNOWN`
             ("feature_value.status", statuses),
         ],
         "0002_ingestion_text.sql": [
@@ -514,7 +497,7 @@ def test_the_code_classifies_the_eleven_hand_triples_and_no_other() -> None:
 
 def test_the_engine_declares_the_eleven_hand_triples_and_no_other() -> None:
     """The stage-6 outcomes `reclaim.py` declares are the hand triples: with the test above, the
-    engine, this list and the finality table agree pairwise (issue #27). Each member is checked
+    engine, this list and the finality table agree pairwise. Each member is checked
     against its own enum first, so a member of the wrong type fails by name."""
     for state, status, reason in STAGE6_TRIPLES:
         assert isinstance(state, ReclaimState)
@@ -586,7 +569,7 @@ def test_the_hand_listed_0002_vocabularies_are_what_the_constructors_accept() ->
 def test_0006_refuses_a_stored_open_interval_missing_row(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """Issue #13: 0006 validates the rows already stored, so a row kept open under the 0005
+    """0006 validates the rows already stored, so a row kept open under the 0005
     rule stops it, naming the constraint and PostgreSQL's row validation (a 0006 failing on
     its DROP or its ADD would name the constraint too), and nothing of it is applied."""
     migrations = discover_migrations(MIGRATIONS_DIR)
@@ -609,12 +592,8 @@ def test_0006_refuses_a_stored_open_interval_missing_row(
 def test_0007_stores_the_stage_1_cut_unknown_row_the_0005_vocabulary_refuses(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """Issue #19: a member of a sector whose cut is undecided is stage 1 UNKNOWN
-    `sector_cut_unknown` naming `sector_selection`. The 0005 vocabulary CHECK, which PostgreSQL
-    named `funnel_evaluation_reason_code_check` (measured 2026-09-30), refuses the row; 0007
-    replaces that CHECK on a database at 0006, and the row is stored. The second apply stops at
-    0007, so the row is stored under 0007's CHECK and a later migration leaves the slice exact
-    (the #34 review, 2026-10-09)."""
+    """The 0005 vocabulary CHECK (PostgreSQL names it `funnel_evaluation_reason_code_check`)
+    refuses the row; the second apply stops at 0007, so a later migration leaves the slice exact."""
     migrations = discover_migrations(MIGRATIONS_DIR)
     apply_migrations(db_connection, [m for m in migrations if m.version <= 6])
     _hand_run(db_connection)
@@ -640,11 +619,8 @@ def test_0007_stores_the_stage_1_cut_unknown_row_the_0005_vocabulary_refuses(
 def test_0008_stores_the_stage_2_ema_row_the_0007_vocabulary_refuses(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """Issue #34: under the count form of the leader rule, a member whose close is not above
-    its EMA is stage 2 FAIL `trend_close_not_above_ema` with nothing missing. The 0007 vocabulary
-    CHECK (`funnel_evaluation_reason_code_check`) refuses the row; 0008 replaces that CHECK on a
-    database at 0007, and the row is stored. The second apply stops at 0008, as in the 0007 test,
-    so the later migrations of #35 and #36 leave this test as it is."""
+    """The 0007 vocabulary CHECK refuses a stage-2 FAIL `trend_close_not_above_ema`; 0008 replaces
+    it, and the second apply stops at 0008, as in the 0007 test."""
     migrations = discover_migrations(MIGRATIONS_DIR)
     apply_migrations(db_connection, [m for m in migrations if m.version <= 7])
     _hand_run(db_connection)
@@ -670,13 +646,8 @@ def test_0008_stores_the_stage_2_ema_row_the_0007_vocabulary_refuses(
 def test_0009_stores_the_stage_5_market_rows_the_0008_vocabulary_refuses(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """Issue #35 criterion V: under a definition with the market section, stage 5 fails on the
-    index leg `market_index_not_above_ema` or the volatility leg `market_volatility_not_below_max`,
-    with nothing missing when both market values are known. The 0008 vocabulary CHECK
-    (`funnel_evaluation_reason_code_check`) refuses each row; 0009 replaces that CHECK on a
-    database at 0008, and each row is stored. The two rows share the funnel key (run, instrument,
-    stage), so each is stored, read back and rolled back in its own transaction. The second apply
-    stops at 0009, as in the 0007 and 0008 tests."""
+    """The 0008 vocabulary CHECK refuses both stage-5 market reasons; 0009 replaces it. The two
+    rows share the funnel key, so each is stored, read back and rolled back on its own."""
     migrations = discover_migrations(MIGRATIONS_DIR)
     apply_migrations(db_connection, [m for m in migrations if m.version <= 8])
     _hand_run(db_connection)
@@ -706,13 +677,8 @@ def test_0009_stores_the_stage_5_market_rows_the_0008_vocabulary_refuses(
 def test_0011_stores_the_universe_index_rows_the_0009_vocabulary_refuses(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """Issue #40: under a definition naming indexes, a stock in no binding to them is universe
-    FAIL `universe_not_index_member` with nothing missing, and one in a run with no membership
-    source is universe UNKNOWN `index_membership_unknown` naming `index_membership`. The 0009
-    vocabulary CHECK (`funnel_evaluation_reason_code_check`, still in force at 0010) refuses each
-    row; 0011 replaces that CHECK on a database at 0010, and each row is stored. The two rows share
-    the funnel key, so each is stored, read back and rolled back in its own transaction, as in the
-    0009 test; the second apply stops at 0011."""
+    """The 0009 vocabulary CHECK, still in force at 0010, refuses both universe index reasons;
+    0011 replaces it; each row is stored, read back and rolled back alone, as in the 0009 test."""
     migrations = discover_migrations(MIGRATIONS_DIR)
     apply_migrations(db_connection, [m for m in migrations if m.version <= 10])
     _hand_run(db_connection)
@@ -748,17 +714,15 @@ def _gated_run(
     *,
     stage_6: bool = False,
 ) -> AttachedRun:
-    """X1 of issue #36 as a daily-only original run at the documented cutoff: the switch
-    definition (or `setup`, a definition with the gates key) evaluated on the fixture inputs with
-    the benchmark id NOPE and #35's passing market bars (both from test_daily_funnel), attached to
-    a record built here that names the inputs, the definition and `canonical-output-v2`. With
-    `stage_6` (#38) the record keeps the v1 record's stage-6 configuration at the stage-6 cutoff,
-    and stage 6 runs on the fixture's minutes there, beside the daily bars as an original run
-    passes them."""
+    """A daily-only original run at the documented cutoff: the switch definition (or `setup`, a
+    definition with the gates key) evaluated on the fixture inputs with the benchmark id NOPE and
+    the passing market bars (both from test_daily_funnel), attached to a record built here that
+    names the inputs, the definition and `canonical-output-v2`. With `stage_6` the record keeps
+    the v1 record's stage-6 configuration at the stage-6 cutoff, and stage 6 runs on the
+    fixture's minutes there."""
     setup = _switch_definition() if setup is None else setup
-    # the v1 record's configuration with the benchmark NOPE and, unless `stage_6`, no stage 6:
-    # the manifest below is hand-built, as written under #36, when `start_run_record` still named
-    # v1 for every run
+    # the v1 record's configuration with the benchmark NOPE and, unless `stage_6`, no stage 6;
+    # the manifest below is hand-built
     v1 = _record(run_id).configuration
     configuration = replace(
         v1, benchmark_instrument_id="NOPE", reclaim=v1.reclaim if stage_6 else None
@@ -816,17 +780,9 @@ def _gated_run(
 def test_0010_stores_a_gated_run_whose_rows_have_no_sector_relative_strength(
     db_connection: Connection[tuple[Any, ...]], tmp_path: Path
 ) -> None:
-    """DB of issue #36: X1's run (`_gated_run`; the version `swing demo` writes into a record
-    arrives with #39). On a database at 0009 with the fixture ingested, its rows' unknown sector
-    relative strength meets 0005's NOT NULL: a `NotNullViolation` naming the column, and the
-    run's one transaction stores nothing. 0010 makes `watchlist_row.sector_relative_strength` and
-    `base_width` nullable and nothing else, and the same run stores whole: its 60 funnel
-    evaluations (every instrument's universe and the nine members' stages 1-5, as the v1 run),
-    its two rows read back a NULL sector relative strength beside their base widths 0.03012048
-    and 0.03571429, the stored document re-hashes with the plain `json` module to the recorded
-    result hash, and the run names `canonical-output-v2`. The fixture's v1 run stores at 0010 as
-    before (test_the_fixture_run_is_stored_whole_and_its_document_re_hashes). The second apply
-    stops at 0010, as in the 0007 to 0009 tests, so 0011 (#40) leaves the slice exact."""
+    """At 0009 the rows' unknown sector relative strength meets 0005's NOT NULL and the run's one
+    transaction stores nothing; 0010 makes it and `base_width` nullable, and the run stores whole:
+    60 funnel evaluations (every instrument's universe and the nine members' stages 1-5)."""
     migrations = discover_migrations(MIGRATIONS_DIR)
     apply_migrations(db_connection, [m for m in migrations if m.version <= 9])
     loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
@@ -880,13 +836,8 @@ def test_0010_stores_a_gated_run_whose_rows_have_no_sector_relative_strength(
 def test_a_gated_run_whose_rows_carry_a_context_block_is_stored_whole(
     db_connection: Connection[tuple[Any, ...]], tmp_path: Path
 ) -> None:
-    """Issue #37 (C2 of its review, 2026-10-13): X1's run under the switch definition plus the
-    context section (test_setup_definition's GATED and CONTEXT; the record's definition hash
-    follows the definition) stores whole with no migration beyond 0010, as the block lives in the
-    stored canonical document: its 60 funnel evaluations, its two rows reading back as
-    test_0010's (a NULL sector relative strength beside the base widths 0.03012048 and
-    0.03571429), its stored document carrying the ten-entry context block on both rows and
-    re-hashing with the plain `json` module to the recorded result hash."""
+    """`_gated_run` under the switch definition plus the context section stores whole with no
+    migration beyond 0010, as the block lives in the stored canonical document."""
     apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
     loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
     ingest_dataset(db_connection, RawArchive(tmp_path / "raw"), loaded, schema_dir=SCHEMA_DIR)
@@ -934,8 +885,8 @@ def test_a_gated_run_whose_rows_carry_a_context_block_is_stored_whole(
 
 
 # sha256sum of SYN-A1's 329-byte canonical key document under the switch definition, EVENT_KEY's
-# document with the setup_definition_hash 3e96eebe...58b5 of `_switch_definition()` (#36's
-# worklog 2026-10-12-issue-36-test-helpers-folded)
+# document with the setup_definition_hash 3e96eebe...58b5 of `_switch_definition()` (worklog
+# 2026-10-12)
 GATED_EVENT_KEY = "d77569416d6c81d8449eccfe9c7b2dca0a16e4b0385663dca049c071de6f0df8"
 
 
@@ -943,16 +894,10 @@ GATED_EVENT_KEY = "d77569416d6c81d8449eccfe9c7b2dca0a16e4b0385663dca049c071de6f0
 def test_a_gated_run_whose_event_carries_the_reference_levels_is_stored_whole(
     db_connection: Connection[tuple[Any, ...]], tmp_path: Path
 ) -> None:
-    """Issue #38 (C2 of its review, 2026-10-13): X1's run with stage 6 on the fixture's minutes at
-    the documented cutoff (`_gated_run(..., stage_6=True)`) stores whole with no migration beyond
-    0010, as the values live in the stored canonical document. SYN-A1's stored event carries
-    `reference_levels` with the session low 99.50000000, `d`'s low 99.20000000 and the VWAP
-    100.03088889 (by hand from the fixture's CSVs, test_reclaim's C1 case) and SYN-A2 expires
-    without one; the document re-hashes with the plain `json` module to the recorded result hash;
-    and the rows read back as a v1 run's do, no level among them: the two outcomes, final, one
-    `signal_event` row under GATED_EVENT_KEY with its run, instance, triggering minute (an
-    independent lookup of the 15:59Z raw minute), kind and times, and the `setup_instance` rows'
-    pivot, boundary and epsilon as frozen."""
+    """`_gated_run` with stage 6 stores whole with no migration beyond 0010, as the levels live in
+    the stored document: SYN-A1's event carries the session low 99.50000000, `d`'s low 99.20000000
+    and the VWAP 100.03088889 (by hand from the fixture's CSVs in test_reclaim.py); the rows read
+    back as a v1 run's do, the triggering minute an independent lookup of the 15:59Z raw minute."""
     apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
     loaded = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
     ingest_dataset(db_connection, RawArchive(tmp_path / "raw"), loaded, schema_dir=SCHEMA_DIR)

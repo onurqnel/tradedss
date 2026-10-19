@@ -1,4 +1,4 @@
-"""The owner-run evening fetch (issue #44): Alpaca's historical data API and Cboe's VIX file.
+"""The owner-run evening fetch: Alpaca's historical data API and Cboe's VIX file.
 
 The only module of `swing.ingestion` that imports a network module. Requests go through a
 standard-library opener with no redirect handler and no proxy handler, so any 3xx is an error; the
@@ -47,10 +47,9 @@ ACTION_TYPES: Final = "forward_split,reverse_split,cash_dividend"
 VIX_URL: Final = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv"
 VIX_HEADER: Final = ("DATE", "OPEN", "HIGH", "LOW", "CLOSE")
 ACTION_SOURCE: Final = "alpaca"
-# Alpaca's corporate actions give no announcement date and an optional currency (owner decision of
-# 2026-10-16, #44): the announced date is the earlier of the ex-date and the fetch date, an upper
-# bound on the announcement, and a missing currency is USD, the `region=us` request's; no engine
-# rule reads either field
+# Alpaca's corporate actions give no announcement date and an optional currency: the announced
+# date is the earlier of the ex-date and the fetch date, an upper bound on the announcement, and a
+# missing currency is USD, the `region=us` request's; no engine rule reads either field
 DEFAULT_CURRENCY: Final = "USD"
 _ACTION_KINDS: Final = (
     ("forward_splits", CorporateActionType.SPLIT),
@@ -273,7 +272,7 @@ def corporate_action_rows(
     responses: Sequence[Response], *, instrument_ids: Mapping[str, str], zone: ZoneInfo
 ) -> list[tuple[str, ...]]:
     """The splits and cash dividends as `corporate_actions.csv` rows, known when their page was
-    received; none at all is refused, since a header-only file is (#46)."""
+    received; none at all is refused, since a header-only file is."""
     rows: list[tuple[str, ...]] = []
     for response in responses:
         actions = document(response).get("corporate_actions")
@@ -403,7 +402,7 @@ def _new_york_date(value: object, zone: ZoneInfo, what: str) -> date:
 
 def _number(value: object, what: str) -> Decimal:
     """A JSON number as read (`Decimal` or `int`) as a decimal-v1 `Decimal`; more than eight
-    decimals are quantized to eight, half-even (owner decision of 2026-10-16, #44 open point 4)."""
+    decimals are quantized to eight, half-even."""
     if isinstance(value, bool) or not isinstance(value, Decimal | int):
         raise FetchError(f"{what}: {value!r} is not a JSON number")
     number = to_policy_decimal(value)
@@ -418,9 +417,8 @@ def _count(value: object, what: str) -> int:
 
 def _ratio(item: object, what: str) -> str:
     """A split's `new_rate` and `old_rate`, doubles in Alpaca's schema, as their exact ratio in
-    lowest terms: 3.0 and 1.0 are `3:1`, 1.96875 and 2 are `63:64` (owner decision of 2026-10-16,
-    after a consolidation stopped the first real fetch). A rate is read as every number is, so
-    one beyond eight decimals is rounded first."""
+    lowest terms: 3.0 and 1.0 are `3:1`, 1.96875 and 2 are `63:64`. A rate is read as every
+    number is, so one beyond eight decimals is rounded first."""
     rates: list[Fraction] = []
     for name in ("new_rate", "old_rate"):
         value = _number(_field(item, name, what), what)

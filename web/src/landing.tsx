@@ -4,20 +4,12 @@ import { cn } from "@/lib/utils";
 
 import { Chat } from "./chat";
 
-// The landing hero at the app's address, after reuno-ui's "Hero Section" on 21st.dev
-// (https://21st.dev/@reuno-ui/components/hero-section, licence not stated), pasted by the owner
-// and rebuilt in Tailwind over the app's Aurora (2026-10-18): the paste's olive gradient, grid
-// pattern and palette gave way to the app's background and tokens, its StackPilot copy to the
-// owner's English text; its effects stay, at twice its speed (the owner, the same day: every
-// animation faster), but the glow that followed the pointer, which the owner removed the same
-// day. The words rise out of a blur one by one, guide lines draw in,
-// dots pulse and drift and a click leaves a dot that pulses once; under reduced motion nothing
-// moves, the words show at once and a click leaves no dot. The hero is English, so its capitals
-// are English ("DECISION", not the Turkish page's "DECİSİON"), and its text holds no digit
+// The landing hero, after reuno-ui's "Hero Section" on 21st.dev
+// (https://21st.dev/@reuno-ui/components/hero-section, licence not stated). It is English, so
+// its capitals are English ("DECISION", not "DECİSİON"), and its text holds no digit
 // (`tests/screen.ts`).
 
-// The guide lines (x1, y1, x2, y2), drawn in a quarter of a second apart from 0.25 s, and the dots
-// pulsing where they cross (cx, cy, r, delay in ms).
+// The guide lines (x1, y1, x2, y2) and the dots pulsing where they cross (cx, cy, r, delay in ms).
 const lines = [
   ["0", "20%", "100%", "20%"],
   ["0", "80%", "100%", "80%"],
@@ -39,7 +31,7 @@ const corners = [
   "bottom-8 left-8",
   "bottom-8 right-8",
 ];
-// the drifting dots (top, left), from 2.5 s, a quarter of a second apart
+// the drifting dots (top, left)
 const drifting = [
   ["25%", "15%"],
   ["60%", "85%"],
@@ -50,9 +42,7 @@ const drifting = [
 const tagline =
   "text-xs font-light tracking-[0.2em] text-balance text-muted-foreground uppercase md:text-sm";
 
-// The decoration's colour, a light bluish white in place of the app's green (the owner,
-// 2026-10-18): the guide lines and their dots, the corner marks, the drifting dots, the closing
-// line's rule and dots and a click's dot, each painting with `currentColor`.
+// The colour every decorative part paints with `currentColor`.
 const decoration = "text-blue-300 dark:text-blue-100";
 
 // A word's rise, `word-appear`'s length in `styles.css`.
@@ -96,10 +86,8 @@ function Words({
   ));
 }
 
-// "Let's get started" on the page below rises in like the hero's words, holds one and a half
-// seconds and sinks back (the owner, 2026-10-18); `startedGone` (the text's `data-gone`) is
-// when all of it is gone, in ms after the page comes into view, for what follows it to rise in
-// from.
+// "Let's get started" rises, holds and sinks back; `startedGone` (the text's `data-gone`) is
+// when it is all gone, in ms after its page comes into view, for the chat to rise in from.
 const started = {
   words: "Let's get started".split(" "),
   start: 500,
@@ -112,9 +100,7 @@ const startedGone =
   2 * rise +
   started.hold;
 
-// The guide lines, their dots, the corner marks and the drifting dots, behind a page's text and
-// out of the pointer's way; a page below the hero holds them, `paused`, until it comes into
-// view.
+// The page below the hero holds its decoration `paused` until it comes into view.
 function Decoration({ paused = false }: { paused?: boolean }) {
   return (
     <div
@@ -192,23 +178,15 @@ function useSeen<T extends Element>() {
   return [ref, seen] as const;
 }
 
-// Below the hero an empty page, after the Cinematic Footer the owner pasted from 21st.dev
-// (2026-10-18; no URL, author or licence given), rebuilt with none of its items, which the
-// owner removed, and after a white page the owner tried and dropped: it has nothing of its
-// own, so the page's fixed Aurora shows through it as behind the hero, and the hero's lines
-// and dots draw in once it is half in view (the owner, the same day), "Let's get started" with
-// them, standing a little above the middle guide line; under reduced
-// motion it never shows. Once it is gone the onboarding chat rises in (`chat.tsx`; the owner,
-// the same day), at once under reduced motion; the conversation scrolls inside it, so the page,
-// its lines and dots never move (the owner, the same day).
+// The empty page below the hero, after 21st.dev's "Cinematic Footer" (no URL, author or licence
+// given), with none of its items: no background of its own, so the fixed Aurora shows through
+// as behind the hero. Half in view, it draws in the hero's lines and dots, "Let's get started"
+// rises and sinks, and then the chat rises in.
 function PageBelow() {
   const [ref, seen] = useSeen<HTMLDivElement>();
   return (
     <div ref={ref} className="relative h-svh">
       <Decoration paused={!seen} />
-      {/* an empty glass footer across the page's foot, under the question box (the owner,
-          2026-10-18: first black from the box's foot down once asked, then lower and lighter,
-          in the page's look, then always there) */}
       <div
         aria-hidden="true"
         className="glass absolute inset-x-0 bottom-0 h-[10svh]"
@@ -230,8 +208,6 @@ function PageBelow() {
 }
 
 export function Landing() {
-  // A click leaves a dot on the page that pulses once and removes itself, none under reduced
-  // motion.
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -255,7 +231,7 @@ export function Landing() {
         <Decoration />
 
         <div className="relative flex min-h-svh flex-col items-center px-8 pt-24 pb-12 text-center md:px-16 md:pb-20">
-          {/* the title, in bold, ends right on the first guide line, a fifth of the way down */}
+          {/* the title ends on the first guide line, a fifth of the way down */}
           <p
             className={cn(
               tagline,
@@ -284,7 +260,6 @@ export function Landing() {
                 step={75}
                 words={"Gates gives verdicts and reasons.".split(" ")}
               />
-              {/* "Unknown stays unknown." on a line of its own (the owner, 2026-10-18) */}
               <br />
               <Words
                 start={1850}
@@ -294,7 +269,6 @@ export function Landing() {
             </span>
           </h1>
           <div>
-            {/* a short rule fading out at both ends */}
             <div
               aria-hidden="true"
               className={cn(

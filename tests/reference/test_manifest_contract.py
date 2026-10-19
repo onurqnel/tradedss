@@ -34,9 +34,7 @@ SCHEMA_DIR = ROOT / "schemas"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 BAR_HASH = "38cef1222de86bc3b30bd6ab04fdfbc2e6c0e586bd98ce26e37e5e73f5a8c3bb"
 BAR_REF = "AAPL-SYN|fixture|1d|2026-09-08T00:00:00.000000Z|split_adjusted"
-# sha256sum of the 413 hand-written canonical bytes asserted below (2026-09-13, issue #12:
-# the input kind became the vocabulary value `bar_file`; the #11 value b623408e… had the
-# made-up kind `bar_revision`, and the 2026-09-10 value a8c0be8a… had no feed key).
+# sha256sum of the 413 hand-written canonical bytes asserted below (2026-09-13).
 DATASET_HASH = "c48712a9d0397e5026fd14f0002ee9efbe0a73d0b4156012b6cee97797e81c10"
 # sha256sum of the hand-written canonical bytes RUN_DOCUMENT_BYTES below (2026-09-13).
 RUN_HASH = "054e1a8c86837dca7ff6efa049757733491d6ef4e5c83ef119325d66b2c81f64"
@@ -159,9 +157,8 @@ def test_dataset_manifest_hash_matches_hand_hashed_bytes() -> None:
 
 
 def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() -> None:
-    """Issue #12: one vocabulary; a loaded record cannot bypass it. Since #14 the vocabulary
-    is `types.InputKind`, pinned here against the schema enum and the ingestion table; #40
-    adds the dated index-membership file (design 07 "Universe")."""
+    """One vocabulary, `types.InputKind`, pinned against the schema enum and the ingestion table,
+    so a loaded record cannot bypass it; `index_membership_file` is design 07 "Universe"."""
     kinds = frozenset(
         {
             "instrument_file",
@@ -191,8 +188,8 @@ def test_the_input_kind_vocabulary_is_the_schema_enum_and_the_ingestion_table() 
 
 
 def test_a_manifest_input_carries_the_input_kind_member() -> None:
-    """Issue #14: text from a manifest file or a run record maps onto the `InputKind` member,
-    and the member itself is accepted, so one input has one identity whichever way it enters."""
+    """Text from a manifest file or a run record maps onto the `InputKind` member, and the
+    member itself is accepted, so one input has one identity whichever way it enters."""
     from_text = make_dataset_manifest_input(
         input_kind="bar_file", input_ref=BAR_REF, content_hash=BAR_HASH
     )
@@ -367,9 +364,9 @@ def test_the_feed_is_part_of_the_dataset_identity() -> None:
 
 
 def test_a_deeply_nested_manifest_file_is_an_ingestion_error(tmp_path: Path) -> None:
-    # Review of #5 (A2-2): 100 000 nested arrays overflow the JSON decoder with a
-    # RecursionError, which is not a ValueError; the loader names the file. On a fixed 1 MiB
-    # thread stack they overflow under every process stack limit (conftest.in_a_small_stack).
+    # 100 000 nested arrays overflow the JSON decoder with a RecursionError, which is not a
+    # ValueError; the loader names the file. On a fixed 1 MiB thread stack they overflow under
+    # every process stack limit (conftest.in_a_small_stack).
     deep = tmp_path / "deep.json"
     deep.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
     raised = in_a_small_stack(lambda: load_manifest(deep, schema_dir=SCHEMA_DIR))
@@ -380,9 +377,8 @@ def test_a_deeply_nested_manifest_file_is_an_ingestion_error(tmp_path: Path) -> 
 def test_a_manifest_schema_that_does_not_load_is_an_ingestion_error_naming_it(
     tmp_path: Path,
 ) -> None:
-    """Issue #33 C3, without a database. The loader's error becomes an IngestionError carrying
-    its message unchanged and caused by it; the schema's name occurring twice would mean a
-    second prefix."""
+    """The loader's error becomes an IngestionError carrying its message unchanged and caused by
+    it; the schema's name occurring twice would mean a second prefix."""
     schema = tmp_path / "dataset-manifest.schema.json"
     schema.write_text('{"type": 12}', encoding="utf-8")
     with pytest.raises(IngestionError, match="dataset-manifest.schema.json") as raised:

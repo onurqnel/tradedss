@@ -1,4 +1,4 @@
-"""Independent references for the shipped `fixtures/demo/` dataset and its manifest (issue #2).
+"""Independent references for the shipped `fixtures/demo/` dataset and its manifest.
 
 Every expectation is a hand-derived literal from the fixture parameters documented in
 `fixtures/demo/README.md`: session dates from the NYSE holiday list, UTC offsets from the US
@@ -116,14 +116,14 @@ def test_every_input_hash_is_the_sha256_of_the_file(manifest: dict[str, Any]) ->
 
 def test_the_fixture_block_records_what_the_hash_does_not(manifest: dict[str, Any]) -> None:
     fixture = manifest["fixture"]
-    assert "feed" not in fixture  # hashed since issue #11
+    assert "feed" not in fixture  # a hashed field
     assert fixture["bar_file_grammar"] == "fixture-csv-v1"
     assert fixture["receipt_rule"]["received_after_interval_end_seconds"] == 5
     assert fixture["receipt_rule"]["ready_after_interval_end_seconds"] == 60
     assert fixture["cutoff"]["session_date"] == "2026-08-27"
     assert fixture["cutoff"]["suggested_as_of"] == "2026-08-27T20:05:00.000000Z"
-    # issue #5: the stage-6 cutoff, five minutes after the 2026-08-28 close (20:00Z, EDT), and
-    # the corporate-action file typed like the session list
+    # the stage-6 cutoff, five minutes after the 2026-08-28 close (20:00Z, EDT), and the
+    # corporate-action file typed like the session list
     assert fixture["cutoff"]["suggested_reclaim_as_of"] == "2026-08-28T20:05:00.000000Z"
     assert fixture["sessions_file"] == "sessions.csv"
     assert fixture["corporate_actions_file"] == "corporate_actions.csv"

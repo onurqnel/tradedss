@@ -1,20 +1,13 @@
-"""The dataset writer (#46): one `DatasetContent` in, one dataset directory out, or nothing.
+"""The dataset writer: one `DatasetContent` in, one dataset directory out, or nothing.
 
-`write_dataset` is the inverse of `load_manifest`. It renders every file in memory, writes
-`manifest.json` into a hidden temporary sibling of the target and loads it there, so the manifest
-schema refuses a bad reference before any file is written under it; then it writes the other files
-and checks them with the reader's own functions: `check_dataset` (the file checks of `swing
-ingest`, short of the database) and the parsers of the sessions, corporate-action and
-later-revision files. Only then is the dataset placed: a missing target is renamed into place in
-one step; an existing directory gets the written files replaced and keeps every other file, and is
-refused before the first replace when its tree conflicts with the dataset's (a file where a
-directory is needed, or the reverse).
-
-The writer derives what the reader derives or checks: the content hashes, media types, input
-order, `manifest_hash`, the policy and grammar constants, the four references of the fixture block,
-a bar file's receipt (its latest row's `ready_at`) and the JSON form. The producer supplies the
-rest. No network or process module is imported directly; `swing.ingestion.dataset` loads psycopg,
-which brings them in, for every reader of a manifest alike.
+`write_dataset` is the inverse of `load_manifest`. It renders every file in memory and writes it
+into a hidden temporary sibling of the target, `manifest.json` first and loaded there, so the
+schema refuses a bad reference before any file is written under it; the other files are checked
+with the reader's own functions. Only then is the dataset placed: a missing target is renamed
+into place in one step; an existing directory gets the written files replaced and keeps every
+other file, and is refused before the first replace when its tree conflicts with the dataset's.
+The writer derives what the reader derives or checks; the producer supplies the rest. No network
+or process module is imported directly.
 """
 
 import json

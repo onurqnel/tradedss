@@ -1,17 +1,16 @@
-"""Supabase Storage through its REST API (#59): the evening-set store's second adapter, and the
+"""Supabase Storage through its REST API: the evening-set store's second adapter, and the
 publish of a run's evidence to the `raw` bucket.
 
-Standard library only (the owner's round of 2026-10-18): an opener of exactly three handlers, as
-the fetch's, so a redirect is an error and no proxy is used; the project URL is
-`https://<ref>.supabase.co` and nothing else; the publishable key (`apikey`) and the bearer token
-are added unredirected. The token is the job user's access token: a Supabase Auth user whose
-policies allow INSERT and SELECT on the buckets `evenings` and `raw` and nothing else, signed in
-by the runner (#51). Every object is gzip, level 9 with mtime 0, stored under its name plus `.gz`
-and gunzipped on read; every hash names the uncompressed bytes. No upload asks to overwrite: the
-server refuses a second POST to a name, race-free (HTTP 400, code KeyAlreadyExists; storage
-v1.83.5), and the adapter then compares the stored bytes, equal bytes being already there. No text
-a server sends is repeated but its short error code, the key and the token are cut from every text
-the adapter raises, and no error chains its cause.
+Standard library only; a redirect is an error and no proxy is used. The project URL is
+`https://<ref>.supabase.co` and nothing else; the publishable key (`apikey`) and the bearer
+token are added unredirected. The token is the job user's access token: a Supabase Auth user
+whose policies allow INSERT and SELECT on the buckets `evenings` and `raw` and nothing else,
+signed in by the runner. Every object is gzip, level 9 with mtime 0, stored under its name plus
+`.gz` and gunzipped on read; every hash names the uncompressed bytes. No upload asks to
+overwrite: the server refuses a second POST to a name, race-free (HTTP 400, code
+KeyAlreadyExists; storage v1.83.5), and the adapter then compares the stored bytes, equal bytes
+being already there. No text a server sends is repeated but its short error code, the key and
+the token are cut from every text the adapter raises, and no error chains its cause.
 """
 
 import gzip
@@ -218,12 +217,12 @@ class Published:
 def publish_run(
     storage: SupabaseStorage, *, dataset: Path, archive: RawArchive, stored: Iterable[str]
 ) -> Published:
-    """A run's evidence in the `raw` bucket, write-once (#59, candidate 1): each object the run
-    stored, read back through the archive's re-hash, as `raw/<hh>/<sha256>`, and no other object
-    of the archive; then every file of the dataset directory under `datasets/<dataset_version>/`
-    (the owner's round-2 layout), in name order with its manifest.json last, so a dataset whose
-    manifest is there is whole. An object already there with equal bytes is counted, never
-    stored again; one holding other bytes stops the publish."""
+    """A run's evidence in the `raw` bucket, write-once: each object the run stored, read back
+    through the archive's re-hash, as `raw/<hh>/<sha256>`, and no other object of the archive;
+    then every file of the dataset directory under `datasets/<dataset_version>/`, in name order
+    with its manifest.json last, so a dataset whose manifest is there is whole. An object already
+    there with equal bytes is counted, never stored again; one holding other bytes stops the
+    publish."""
     document = json.loads((dataset / "manifest.json").read_bytes())
     prefix = f"datasets/{_segment(document, 'dataset_version')}"
     objects = [

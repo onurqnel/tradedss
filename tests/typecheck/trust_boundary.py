@@ -81,7 +81,7 @@ if TYPE_CHECKING:
         evaluate_reclaim(raw, as_of=instant, run=run)  # type: ignore[arg-type]
 
     def _check_report_boundary(raw: LLMExtractedRawData) -> None:
-        # A report's computed cell is minted from a computed value only (issue #5): a claim's
-        # text is not computed text, and a claim is not a value the renderer can mint from.
+        # A report's computed cell is minted from a computed value only, never from a claim or
+        # its text.
         _cell: ComputedText = raw.raw_value_text  # type: ignore[assignment]
         computed_text(raw)  # type: ignore[arg-type]

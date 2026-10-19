@@ -1,4 +1,4 @@
-"""Independent references for `setups/base_reclaim_v1.json`, its schema and its loader (#3).
+"""Independent references for `setups/base_reclaim_v1.json`, its schema and its loader.
 
 The definition hash below is `sha256sum` over hand-written canonical bytes (sorted keys, no
 whitespace) recorded in the 2026-09-11 worklog; the threshold literals are the design's
@@ -42,8 +42,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SETUP_FILE = ROOT / "setups" / "base_reclaim_v1.json"
 SCHEMA_DIR = ROOT / "schemas"
 
-# sha256sum of the hand-written canonical definition bytes (887 bytes, worklog 2026-09-11,
-# issue #10: `instrument_types` and `min_relative_strength` added; 823 bytes / 39634afb… before).
+# sha256sum of the hand-written canonical definition bytes (887 bytes, worklog 2026-09-11).
 DEFINITION_HASH = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
 
 
@@ -85,7 +84,7 @@ def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition
     assert setup.sector.min_relative_strength == Decimal("0")
     assert setup.sector.min_breadth_share == Decimal("0.55")
     assert setup.sector.breadth_sma_window == 50
-    assert isinstance(setup.leader, LeaderRule)  # the share form; the count form is #34's
+    assert isinstance(setup.leader, LeaderRule)  # the share form, not the count form
     assert setup.leader.return_window == 60
     assert setup.leader.share == Decimal("0.20")
     assert str(setup.leader.share) == "0.20"  # decimal-v1 keeps the raw text; never padded
@@ -118,14 +117,12 @@ def test_thresholds_are_the_design_hypotheses_as_decimals(setup: SetupDefinition
 def test_each_rule_reports_its_thresholds_by_canonical_name_text_and_unit(
     setup: SetupDefinition,
 ) -> None:
-    """Issue #23: each stage rule reports its own thresholds in report order, under the name the
-    canonical document uses, with the value quantized to eight decimals (decimal-v1) and a unit.
+    """Each stage rule reports its thresholds in report order under the canonical name, quantized
+    to eight decimals, with a unit; the raw text of the file's `definition` is in each comment.
 
-    Read by hand from the file's `definition` object; the raw text is in each comment. The text is
-    `format(value, "f")` of the reported value itself, not `canonical_numeric_text`, which
-    quantizes again: `Decimal("0.20") == Decimal("0.20000000")` and both hash alike (measured), so
-    neither `==`, `hash` nor `canonical_numeric_text` shows that the rule quantized; the value's own
-    text does. The ranking rule reports no threshold.
+    The text is `format(value, "f")` of the reported value itself, not `canonical_numeric_text`,
+    which quantizes again: `Decimal("0.20") == Decimal("0.20000000")` and both hash alike, so
+    neither `==`, `hash` nor `canonical_numeric_text` shows that the rule quantized.
     """
     reported = {
         section: [(t.name, format(t.value, "f"), t.unit) for t in thresholds()]
@@ -177,8 +174,8 @@ def test_a_changed_threshold_needs_a_new_hash(document: dict[str, Any]) -> None:
 
 
 # The eleven decimal texts of the shipped definition, in file order, read by hand from
-# setups/base_reclaim_v1.json (issue #15): none has more than two decimals or more than eight
-# integer digits, well inside the bound the builder enforces (eight decimals, 20 integer digits).
+# setups/base_reclaim_v1.json: none has more than two decimals or more than eight integer
+# digits, well inside the bound the builder enforces (eight decimals, 20 integer digits).
 SHIPPED_DECIMAL_TEXTS = (
     "5",
     "20000000",
@@ -239,7 +236,7 @@ def _with_universe_threshold(
 def test_a_threshold_the_document_cannot_render_is_refused(
     document: dict[str, Any], key: str, value: str, message: str
 ) -> None:
-    """Issue #15: the #12 bar rule applied to every threshold, with the field named."""
+    """The bar values' render bound applies to every threshold, naming the field."""
     with pytest.raises(ContractError, match=message):
         setup_definition_from_document(_with_universe_threshold(document, key, value))
 
@@ -247,8 +244,8 @@ def test_a_threshold_the_document_cannot_render_is_refused(
 def test_the_loader_refuses_a_threshold_too_wide_to_render(
     document: dict[str, Any], tmp_path: Path
 ) -> None:
-    # The schema's decimal pattern admits any number of integer digits (measured 2026-09-22),
-    # so this file passed the loader before #15 and failed only inside the evaluation.
+    # The schema's decimal pattern admits any number of integer digits, so only the builder's
+    # bound refuses this file before an evaluation.
     wide = tmp_path / "base_reclaim_v1.json"
     changed = _with_universe_threshold(document, "min_median_dollar_volume", TWENTY_ONE_DIGITS)
     wide.write_text(json.dumps(changed), encoding="utf-8")
@@ -283,11 +280,10 @@ def test_rejections(
 
 
 def test_a_window_of_exactly_one_session_is_accepted(document: dict[str, Any]) -> None:
-    """Edge `value < 1` of a window. Words: the error message "must be at least 1" and
-    "windows are integers ≥ 1" (setups/README.md; ADR, "Setup file"). One is at least one, so a
-    one-session window loads as 1; zero, the nearest integer below, is refused by name.
-    `universe.dollar_volume_window` belongs to no fast-before-slow pair, so no cross rule
-    speaks for or against the value."""
+    """Edge `value < 1` of a window. Words: the error message "must be at least 1" and "windows
+    are integers ≥ 1" (setups/README.md). One is at least one, so a one-session window loads as
+    1; zero, the nearest integer below, is refused by name. `universe.dollar_volume_window`
+    belongs to no fast-before-slow pair, so no cross rule speaks for or against the value."""
     one = setup_definition_from_document(
         _with_universe_threshold(document, "dollar_volume_window", 1)
     )
@@ -332,7 +328,7 @@ def _schema_errors(document: dict[str, Any]) -> list[str]:
 
 
 # The shipped leader section, read by hand from setups/base_reclaim_v1.json (the share form),
-# and the count form of issue #34: a fixed count of 3 and the EMA50 leg of design 07.
+# and the count form: a fixed count of 3 and the EMA50 leg of design 07.
 SHARE_FORM: dict[str, Any] = {
     "return_window": 60,
     "share": "0.20",
@@ -352,9 +348,8 @@ COUNT_FORM: dict[str, Any] = {
 def test_the_count_form_of_the_leader_section_builds_and_reports_its_count(
     document: dict[str, Any],
 ) -> None:
-    """Issue #34 (owner decisions of 2026-10-09): a leader section may name a fixed `count` and
-    an `ema_window` instead of `share`, `count_rounding` and the SMA pair. It passes the schema,
-    builds to `LeaderCountRule` and reports its count as the threshold `max_leaders` (unit
+    """A leader section may name a fixed `count` and an `ema_window` instead of `share`,
+    `count_rounding` and the SMA pair; it reports its count as the threshold `max_leaders` (unit
     `count`), the integer as a Decimal, as `min_history_sessions` is reported."""
     assert document["definition"]["leader"] == SHARE_FORM
     changed = _with_leader_section(document, COUNT_FORM)
@@ -410,9 +405,9 @@ def test_the_count_form_of_the_leader_section_builds_and_reports_its_count(
 def test_a_leader_section_of_mixed_or_no_form_is_refused_by_name(
     document: dict[str, Any], section: dict[str, Any], message: str
 ) -> None:
-    """Issue #34 criterion B: exactly one form per leader section. The schema (`oneOf` of the
-    two shapes) refuses each document, and the builder refuses it again naming the field: the
-    matches pin the fields the message names, not its fixed tail (the review of 2026-10-09)."""
+    """Exactly one form per leader section: the schema (`oneOf` of the two shapes) refuses each
+    document, and the builder refuses it again naming the field; the matches pin the fields the
+    message names, not its fixed tail."""
     changed = _with_leader_section(document, section)
     assert _schema_errors(changed) != []
     with pytest.raises(ContractError, match=message):
@@ -421,9 +416,9 @@ def test_a_leader_section_of_mixed_or_no_form_is_refused_by_name(
 
 def test_the_count_form_skips_only_the_leader_sma_pair_check(document: dict[str, Any]) -> None:
     """The count form has no SMA pair, so the builder skips that one fast-before-slow check and
-    keeps the others (setups/README.md "a fast window is shorter than its slow window"; the #34
-    review, 2026-10-09): `consolidation.atr_fast` 20 beside `atr_slow` 20 is refused by name in a
-    count-form document as in the shipped one."""
+    keeps the others (setups/README.md "a fast window is shorter than its slow window"):
+    `consolidation.atr_fast` 20 beside `atr_slow` 20 is refused by name in a count-form document
+    as in the shipped one."""
     changed = _with_leader_section(document, COUNT_FORM)
     changed["definition"]["consolidation"]["atr_fast"] = 20
     changed["definition_hash"] = sha256_hex(canonical_json_bytes(changed["definition"]))
@@ -434,9 +429,8 @@ def test_the_count_form_skips_only_the_leader_sma_pair_check(document: dict[str,
         setup_definition_from_document(changed)
 
 
-# The optional market section of issue #35 (owner decisions of 2026-10-09: the issue's names), with
-# design 07's numbers read by hand from its Gates table: the index EMA50 and the volatility maximum
-# 17.
+# The optional market section, with design 07's numbers read by hand from its Gates table: the
+# index EMA50 and the volatility maximum 17.
 MARKET: dict[str, Any] = {"index_ema_window": 50, "max_volatility_close": "17"}
 
 
@@ -449,12 +443,10 @@ def _with_market_section(document: dict[str, Any], section: object) -> dict[str,
 def test_the_market_section_builds_reports_its_maximum_and_enters_the_hash(
     document: dict[str, Any],
 ) -> None:
-    """Issue #35 criterion B, the accepted side: a definition may carry a `market` section with an
-    integer `index_ema_window` and a decimal-text `max_volatility_close`. It passes the schema,
-    builds to `MarketRule` and reports its maximum as the threshold `max_volatility_close`, "17"
-    as 17.00000000 in unit `price` (the unit of the closes it bounds). The section is part of the
-    hashed definition: the same document under the shipped hash is refused. The shipped file has
-    no section, so it builds with `market` None under its pinned hash, as before #35."""
+    """A definition may carry a `market` section with an integer `index_ema_window` and a
+    decimal-text `max_volatility_close`, reported "17" as 17.00000000 in unit `price` (the unit of
+    the closes it bounds); the section is part of the hashed definition. The shipped file has no
+    section, so it builds with `market` None under its pinned hash."""
     changed = _with_market_section(document, MARKET)
     assert _schema_errors(changed) == []
     market = setup_definition_from_document(changed).market
@@ -502,19 +494,18 @@ def test_the_market_section_builds_reports_its_maximum_and_enters_the_hash(
 def test_a_malformed_market_section_is_refused_by_name(
     document: dict[str, Any], section: dict[str, Any], message: str
 ) -> None:
-    """Issue #35 criterion B, the refused side: a market section missing either key or carrying an
-    unknown key, an index EMA window of 0, or the maximum written as a JSON number. The schema
-    refuses each document and the builder refuses it again naming the field; a maximum of 17 must
-    not be read as an integer window, as the other sections' generic reading would."""
+    """The schema refuses each document and the builder refuses it again naming the field; a
+    maximum of 17 must not be read as an integer window, as the other sections' generic reading
+    would."""
     changed = _with_market_section(document, section)
     assert _schema_errors(changed) != []
     with pytest.raises(ContractError, match=message):
         setup_definition_from_document(changed)
 
 
-# The setup switch of issue #36 (owner decision 1 of 2026-10-12, the issue's proposal): one optional
-# `gates` key whose one value names what gates stage 5 under design 07 "Stage 5, ranking and stage
-# 6", the leader stage and the market, so a definition naming it carries the market section.
+# The setup switch: one optional `gates` key whose one value names what gates stage 5 under
+# design 07 "Stage 5, ranking and stage 6", the leader stage and the market, so a definition
+# naming it carries the market section.
 
 
 def _with_definition_keys(document: dict[str, Any], keys: dict[str, Any]) -> dict[str, Any]:
@@ -529,13 +520,10 @@ def _with_definition_keys(document: dict[str, Any], keys: dict[str, Any]) -> dic
 def test_the_gates_key_builds_beside_the_market_section_and_enters_the_hash(
     document: dict[str, Any],
 ) -> None:
-    """Issue #36 criterion B, the accepted side: a definition with the market section may name
-    `gates` "leader_and_market". It passes the schema, builds with `gates`
-    `Gates.LEADER_AND_MARKET`, and the key is part of the hashed definition: the same document under
-    the market-only hash is refused. Without the key the definition builds as before #36, `gates`
-    None: the market-only document under its own recomputed hash (the builder re-derives the hash
-    from its canonical bytes, so a key it added would refuse it) and the shipped file under its
-    pinned hash."""
+    """A definition with the market section may name `gates` "leader_and_market", which is part
+    of the hashed definition. Without the key `gates` is None: the market-only document under its
+    own recomputed hash (the builder re-derives the hash from its canonical bytes, so a key it
+    added would refuse it) and the shipped file under its pinned hash."""
     switched = _with_definition_keys(document, {"market": MARKET, "gates": "leader_and_market"})
     assert _schema_errors(switched) == []
     assert setup_definition_from_document(switched).gates is Gates.LEADER_AND_MARKET
@@ -576,21 +564,20 @@ def test_the_gates_key_builds_beside_the_market_section_and_enters_the_hash(
 def test_a_gates_key_without_the_market_section_or_of_another_value_is_refused_by_name(
     document: dict[str, Any], keys: dict[str, Any], schema_errors: list[str], message: str
 ) -> None:
-    """Issue #36 criterion B, the refused side: `gates` names the market as a gate, so a definition
-    naming it without a market section is refused, by the schema's `dependentRequired` and by the
-    builder naming the field; so is any other value. The schema messages are the ones measured
-    under the locked jsonschema 4.26.0 (worklog 2026-10-12)."""
+    """`gates` names the market as a gate, so a definition naming it without a market section is
+    refused, by the schema's `dependentRequired` and by the builder naming the field; so is any
+    other value. The schema messages are the ones measured under the locked jsonschema 4.26.0
+    (worklog 2026-10-12)."""
     changed = _with_definition_keys(document, keys)
     assert _schema_errors(changed) == schema_errors
     with pytest.raises(ContractError, match=message):
         setup_definition_from_document(changed)
 
 
-# The optional context section of issue #37 (owner decision of 2026-10-13 on open point 1): the
-# windows of design 07's zero-weight context values, read by hand from its "Context (zero weight)"
-# section (EMA9 and EMA21, RVOL50, ADR%20 and ATR%20, R60 against the index, the largest return in
-# 60 sessions, the proxy's up-volume share over 20). Only canonical-output-v2 rows carry the values,
-# so the section requires the `gates` key.
+# The optional context section: the windows of design 07's zero-weight context values, read by
+# hand from its "Context (zero weight)" section (EMA9 and EMA21, RVOL50, ADR%20 and ATR%20, R60
+# against the index, the largest return in 60 sessions, the proxy's up-volume share over 20). Only
+# canonical-output-v2 rows carry the values, so the section requires the `gates` key.
 CONTEXT: dict[str, Any] = {
     "ema_fast": 9,
     "ema_slow": 21,
@@ -607,11 +594,9 @@ GATED: dict[str, Any] = {"market": MARKET, "gates": "leader_and_market"}
 def test_the_context_section_builds_beside_the_gates_key_and_enters_the_hash(
     document: dict[str, Any],
 ) -> None:
-    """Issue #37, the accepted side: a definition with the gates key may carry a `context` section
-    of eight integer windows. It passes the schema, builds to `ContextRule`, and the section is part
-    of the hashed definition: the same document under the gates-only hash is refused. Without it
-    the definition builds as before #37, `context` None: the gates-only document under its own
-    recomputed hash and the shipped file under its pinned hash."""
+    """A definition with the gates key may carry a `context` section of eight integer windows,
+    which is part of the hashed definition. Without it `context` is None: the gates-only document
+    under its own recomputed hash and the shipped file under its pinned hash."""
     with_context = _with_definition_keys(document, {**GATED, "context": CONTEXT})
     assert _schema_errors(with_context) == []
     assert setup_definition_from_document(with_context).context == ContextRule(
@@ -635,9 +620,8 @@ def test_the_context_section_builds_beside_the_gates_key_and_enters_the_hash(
 
 
 def test_each_context_window_builds_into_its_own_field(document: dict[str, Any]) -> None:
-    """Issue #37: CONTEXT repeats 20 and 60, so a window read into another field would pass the
-    case above (the #37 review, 2026-10-13); eight distinct windows each land in the field of
-    their own name."""
+    """CONTEXT repeats 20 and 60, so a window read into another field would pass the case above;
+    eight distinct windows each land in the field of their own name."""
     distinct = {
         "ema_fast": 9,
         "ema_slow": 21,
@@ -709,22 +693,21 @@ def test_each_context_window_builds_into_its_own_field(document: dict[str, Any])
 def test_a_context_section_without_the_gates_key_or_malformed_is_refused_by_name(
     document: dict[str, Any], keys: dict[str, Any], schema_errors: list[str], message: str
 ) -> None:
-    """Issue #37, the refused side: the section without the gates key (the schema's
-    `dependentRequired`), a missing or unknown key, a window of 0 or written as text, each refused
-    by the schema and again by the builder naming the field. Equal EMA windows pass the schema,
-    which cannot compare two keys, and the builder refuses them as it refuses the other fast and
-    slow pairs (setups/README.md "a fast window is shorter than its slow window"): the two distance
-    names would be one. The schema messages are the ones measured under the locked jsonschema
-    4.26.0 (worklog 2026-10-13)."""
+    """The section without the gates key (the schema's `dependentRequired`), a missing or unknown
+    key, a window of 0 or written as text, each refused by the schema and again by the builder
+    naming the field. Equal EMA windows pass the schema, which cannot compare two keys, and the
+    builder refuses them as it refuses the other fast and slow pairs (setups/README.md "a fast
+    window is shorter than its slow window"): the two distance names would be one. The schema
+    messages are the ones measured under the locked jsonschema 4.26.0 (worklog 2026-10-13)."""
     changed = _with_definition_keys(document, keys)
     assert _schema_errors(changed) == schema_errors
     with pytest.raises(ContractError, match=message):
         setup_definition_from_document(changed)
 
 
-# The universe key of issue #40 (owner decision 2 of 2026-10-14, the issue's names): an optional
-# `universe.index_ids`, a non-empty list of distinct index ids a binding to any of which makes a
-# stock a universe member (design 07 "Universe"); without it the gate does not exist.
+# The universe key: an optional `universe.index_ids`, a non-empty list of distinct index ids a
+# binding to any of which makes a stock a universe member (design 07 "Universe"); without it the
+# gate does not exist.
 
 
 def _with_universe_key(document: dict[str, Any], key: str, value: object) -> dict[str, Any]:
@@ -735,10 +718,9 @@ def _with_universe_key(document: dict[str, Any], key: str, value: object) -> dic
 
 
 def test_the_universe_key_names_the_indexes_and_enters_the_hash(document: dict[str, Any]) -> None:
-    """Issue #40, the key: `universe.index_ids` ["IDX-NDX"] passes the schema, builds into
-    `UniverseRule.index_ids` and adds no threshold (owner decision 2, open point 4); it is part of
-    the hashed definition, so the document under the shipped hash is refused. The shipped file
-    has no key and builds with `index_ids` None under its pinned hash, as before #40."""
+    """`universe.index_ids` ["IDX-NDX"] builds into `UniverseRule.index_ids`, adds no threshold
+    and is part of the hashed definition; the shipped file has no key and builds with `index_ids`
+    None under its pinned hash."""
     changed = _with_universe_key(document, "index_ids", ["IDX-NDX"])
     assert _schema_errors(changed) == []
     built = setup_definition_from_document(changed)
@@ -768,9 +750,8 @@ def test_the_universe_key_names_the_indexes_and_enters_the_hash(document: dict[s
 def test_a_malformed_universe_key_is_refused_by_name(
     document: dict[str, Any], index_ids: object, message: str
 ) -> None:
-    """Issue #40, the key's refused side: an empty list, a text instead of a list, a repeated id
-    and an empty id. The schema refuses each document and the builder refuses it again naming the
-    key, as it does `instrument_types`; a misspelled key is an unknown key of the section."""
+    """The schema refuses each document and the builder refuses it again naming the key, as it
+    does `instrument_types`; a misspelled key is an unknown key of the section."""
     changed = _with_universe_key(document, "index_ids", index_ids)
     assert _schema_errors(changed) != []
     with pytest.raises(ContractError, match=message):
@@ -789,9 +770,9 @@ def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:
 
 
 def test_loader_names_a_deeply_nested_file_instead_of_a_recursion_error(tmp_path: Path) -> None:
-    # Review of #5 (A2-2): 100 000 nested arrays overflow the JSON decoder with a
-    # RecursionError, which is not a ValueError; the loader names the file. On a fixed 1 MiB
-    # thread stack they overflow under every process stack limit (conftest.in_a_small_stack).
+    # 100 000 nested arrays overflow the JSON decoder with a RecursionError, which is not a
+    # ValueError; the loader names the file. On a fixed 1 MiB thread stack they overflow under
+    # every process stack limit (conftest.in_a_small_stack).
     deep = tmp_path / "deep.json"
     deep.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
     raised = in_a_small_stack(lambda: load_setup_file(deep, schema_dir=SCHEMA_DIR))
@@ -802,8 +783,8 @@ def test_loader_names_a_deeply_nested_file_instead_of_a_recursion_error(tmp_path
 def test_a_setup_schema_that_does_not_load_is_a_setup_file_error_naming_it_once(
     tmp_path: Path,
 ) -> None:
-    """Issue #33 C1. The loader's error becomes a SetupFileError carrying its message unchanged
-    and caused by it; the schema's name occurring twice would mean a second prefix."""
+    """The loader's error becomes a SetupFileError carrying its message unchanged and caused by
+    it; the schema's name occurring twice would mean a second prefix."""
     with pytest.raises(SetupFileError, match="setup.schema.json"):
         load_setup_file(SETUP_FILE, schema_dir=tmp_path)
     schema = tmp_path / "setup.schema.json"
@@ -818,18 +799,17 @@ def test_a_setup_schema_that_does_not_load_is_a_setup_file_error_naming_it_once(
     )
 
 
-# --- setups/leader_reclaim_v1.json, the main setup's file (#42) ----------------------------------
+# --- setups/leader_reclaim_v1.json, the main setup's file ----------------------------------------
 
 LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
-# sha256sum of the hand-written canonical definition bytes (1111 bytes, worklog 2026-10-15): the
-# issue's values under the key names #34 to #40 landed
+# sha256sum of the hand-written canonical definition bytes (1111 bytes, worklog 2026-10-15)
 LEADER_RECLAIM_DEFINITION_HASH = "f49d231ffdac36dca26930c39675b9e6ffd308988447137bb1f76ac3b0b2e4cf"
-# sha256sum of setups/base_reclaim_v1.json itself (issue #42 case 6: the file stays byte-identical)
+# sha256sum of setups/base_reclaim_v1.json itself: the file stays byte-identical
 V1_FILE_SHA256 = "1c08062f2aeea8695d351538a27a202621a8974030b15c9840ed1d0ecde59e81"
-# Each value of the definition with its source as the approval note writes it, by hand from the
-# issue's In scope list and design 07's Gates, Context and "kept, changed, dropped" tables: F<n> is
-# Fuat's clause (docs/meetings/2026-10-07-fuat-answer.md), E an engine hypothesis; every context
-# window is E, as the issue and design 07 ("Its windows are E") label them.
+# Each value of the definition with its source as the approval note writes it, by hand from
+# design 07's Gates, Context and "kept, changed, dropped" tables: F<n> is Fuat's clause
+# (docs/meetings/2026-10-07-fuat-answer.md), E an engine hypothesis; every context window is E,
+# as design 07 ("Its windows are E") labels them.
 LEADER_RECLAIM_SOURCES = (
     ("universe.instrument_types", "common_stock", "E"),
     ("universe.min_raw_close", "5", "F2"),
@@ -882,16 +862,14 @@ def leader_reclaim_document() -> dict[str, Any]:
 
 
 def test_the_shipped_v1_file_stays_byte_identical() -> None:
-    """Issue #42 case 6: adding the second file leaves the first one's bytes as they are."""
     assert hashlib.sha256(SETUP_FILE.read_bytes()).hexdigest() == V1_FILE_SHA256
 
 
 def test_leader_reclaim_v1_loads_as_an_unapproved_hypothesis_under_its_hand_hash(
     leader_reclaim_document: dict[str, Any],
 ) -> None:
-    """Issue #42 case 1: the file passes the schema, loads through `load_setup_file` and carries
-    the `sha256sum` of the hand-written canonical definition, which the loader recomputes; it is
-    a `hypothesis` with no approval, valid from v1's start (open point 5)."""
+    """The file carries the `sha256sum` of the hand-written canonical definition, which the
+    loader recomputes; it is a `hypothesis` with no approval, valid from v1's start."""
     assert _schema_errors(leader_reclaim_document) == []
     setup = load_setup_file(LEADER_RECLAIM_SETUP, schema_dir=SCHEMA_DIR)
     assert (setup.setup_id, setup.setup_version) == ("leader_reclaim", "v1")
@@ -903,10 +881,10 @@ def test_leader_reclaim_v1_loads_as_an_unapproved_hypothesis_under_its_hand_hash
 
 
 def test_leader_reclaim_v1_holds_the_issue_values(leader_reclaim_document: dict[str, Any]) -> None:
-    """Issue #42 case 1, the values of its In scope list read into each rule: v1's universe with
-    the $20M floor at 0, 250 sessions and the `nasdaq-100` index (open point 3); the count form
-    (3 leaders, EMA50); the market section (EMA50, 17); the gates key; stages 1, 3 and 4 and the
-    pivot distance at v1's values as context references; 33 rows; design 07's context windows."""
+    """The values read into each rule: v1's universe with the $20M floor at 0, 250 sessions and
+    the `nasdaq-100` index; the count form (3 leaders, EMA50); the market section (EMA50, 17); the
+    gates key; stages 1, 3 and 4 and the pivot distance at v1's values as context references; 33
+    rows; design 07's context windows."""
     setup = setup_definition_from_document(leader_reclaim_document)
     assert setup.universe == UniverseRule(
         instrument_types=("common_stock",),
@@ -964,8 +942,8 @@ def test_leader_reclaim_v1_holds_the_issue_values(leader_reclaim_document: dict[
 def test_the_approval_note_names_a_source_for_every_number(
     leader_reclaim_document: dict[str, Any],
 ) -> None:
-    """Issue #42 case 1: every number of the definition (an integer window or a decimal text) is
-    in the hand list with the file's value, and the approval note writes each entry of it as
+    """Every number of the definition (an integer window or a decimal text) is in the hand list
+    with the file's value, and the approval note writes each entry of it as
     `<key> <value> (<source>)`."""
     definition = leader_reclaim_document["definition"]
     numbers = {

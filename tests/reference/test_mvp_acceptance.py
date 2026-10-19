@@ -1,19 +1,11 @@
-"""Acceptance of the assembled local MVP: the point-in-time half of issue #6.
+"""Point-in-time acceptance of the assembled local MVP, run in-process through `swing.cli.main`
+against one isolated database.
 
-The #2-#5 tests already cover the walkthrough, idempotency, canonical comparison and the trust
-boundaries; this module adds what they do not. A correction arrives after the run is recorded
-and the original record still replays equal; original evidence removed while the correction
-sits in the archive is an explicit `non_reproducible`, never a switch to the later revision; a
-later daily cutoff through the same command does see the next session's bar, so the equality is
-not vacuous; and every report row traces to the recorded run and to exactly the bar files of its
-own instrument, the event to its stored revision.
-
-Every command runs in-process through `swing.cli.main` against one isolated database, as in
-`test_cli_demo.py`. The expected values are independent of the code under test: the baseline
-hash measured before #5 existed (worklog 2026-09-13), the manifest's hashes read with the plain
-json module, file hashes from `hashlib`, SYN-B1's closes from the fixture README (4.99 at the
-cutoff, 5.01 on 2026-08-28, 5.02 in the correction), the README's bar files per instrument and
-the universe counts derived by hand in `test_daily_funnel.py`.
+The expected values are independent of the code under test: the baseline hash (worklog
+2026-09-13), the manifest's hashes read with the plain json module, file hashes from `hashlib`,
+SYN-B1's closes from the fixture README (4.99 at the cutoff, 5.01 on 2026-08-28, 5.02 in the
+correction), the README's bar files per instrument and the universe counts derived by hand in
+`test_daily_funnel.py`.
 """
 
 import functools

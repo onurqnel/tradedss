@@ -1,4 +1,4 @@
-"""Independent references for the code and dependency identity a run records (issue #5).
+"""Independent references for the code and dependency identity a run records.
 
 The expected revision is what git itself prints for a throwaway repository under `tmp_path`,
 built with an explicit environment so the developer's global configuration, hooks and commit

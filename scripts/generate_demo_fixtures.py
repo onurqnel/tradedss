@@ -1,11 +1,11 @@
-"""Generate the deterministic synthetic demo dataset under `fixtures/demo/` (issue #2).
+"""Generate the deterministic synthetic demo dataset under `fixtures/demo/`.
 
 Decimal and int arithmetic only: no float, no clock, no zoneinfo, no network. The
 parameters below are the fixture design documented in `fixtures/demo/README.md`; every
 expected value under `tests/reference/` is derived from them by hand, never by running this
 script. The checked-in tree must equal this script's output byte for byte
 (`tests/reference/test_demo_fixture_generator.py`). The script holds the fixture design only: the
-dataset writer (`swing.ingestion.dataset_writer`, #46) renders its rows, derives the hashes, the
+dataset writer (`swing.ingestion.dataset_writer`) renders its rows, derives the hashes, the
 file receipts and the manifest, and checks the result with the reader before placing it.
 
 Usage: uv run --frozen --offline python scripts/generate_demo_fixtures.py [--output DIR]
@@ -919,7 +919,7 @@ def generate(output: Path) -> None:
                 SESSIONS[CUTOFF_INDEX].day,
                 SESSIONS[CUTOFF_INDEX].close_at + timedelta(minutes=5),
                 SESSIONS[NEXT_INDEX].day,
-                # the stage-6 cutoff of the demo (#5): the same five minutes after the next close
+                # the stage-6 cutoff of the demo: the same five minutes after the next close
                 SESSIONS[NEXT_INDEX].close_at + timedelta(minutes=5),
             ),
             sector_proxies={"SYN-A": "SECT-A", "SYN-B": "SECT-B"},

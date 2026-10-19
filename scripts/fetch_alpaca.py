@@ -1,4 +1,4 @@
-"""The owner-run evening fetch from Alpaca and Cboe (issue #44); no agent ever runs it.
+"""The owner-run evening fetch from Alpaca and Cboe; no agent ever runs it.
 
 Reads the key pair from this process's environment only, in a shell that never starts Claude Code
 (docs/development.md "Fetching real data"); neither value is printed, logged or written. INPUT_DIR
@@ -9,7 +9,7 @@ request. The daily bars of every instrument but the volatility one come from Alp
 bases, that one's from Cboe's VIX file, the splits and cash dividends from Alpaca. The dataset is
 written to `.local/alpaca/<fetch instant>/`, a new `dataset_version` per fetch, and then each
 response is archived under SWING_RAW_DIR (default `.local/raw`); `fetch` also returns the hashes it
-archived, which a publish copies (#59). Any failure exits non-zero with no dataset written.
+archived, which a publish copies. Any failure exits non-zero with no dataset written.
 
 Usage: uv run --frozen --offline python scripts/fetch_alpaca.py INPUT_DIR
 """
@@ -76,8 +76,8 @@ REFERENCE_FILES: Final = {
     "sector_membership.csv": InputKind.SECTOR_MEMBERSHIP_FILE,
     "index_membership.csv": InputKind.INDEX_MEMBERSHIP_FILE,
 }
-# Alpaca's `adjustment` per price basis; `split,dividend` is total return by the owner's decision
-# of 2026-10-16 (#44, open point 2), matched by the owner's hand check of 332 dividend factors
+# Alpaca's `adjustment` per price basis; `split,dividend` is total return, matched by the owner's
+# hand check of 332 dividend factors
 ADJUSTMENTS: Final = {
     PriceBasis.RAW: "raw",
     PriceBasis.SPLIT_ADJUSTED: "split",
@@ -85,10 +85,10 @@ ADJUSTMENTS: Final = {
 }
 # the claim schema's `$id`, as the fixture generators record it on the extraction run
 CLAIM_SCHEMA_ID: Final = "urn:swing-trade:schema:extracted-raw-data:v1"
-# The rights of #42's owner-note source, the unchanged path the owner chose for open point 3 on
-# 2026-10-16, under an id of its own: a source row is compared when it is loaded again, and the
-# fixtures' `owner-notes` and `lr-owner-notes` carry other texts. For the same reason every
-# instant of the text slice comes from the owner's claim, never from the fetch's clock.
+# The rights of the leader_reclaim fixture's owner-note source, under an id of its own: a source
+# row is compared when it is loaded again, and the fixtures' `owner-notes` and `lr-owner-notes`
+# carry other texts. For the same reason every instant of the text slice comes from the owner's
+# claim, never from the fetch's clock.
 OWNER_NOTES: Final = make_source_record(
     source_id="owner-evening-notes",
     platform="owner_note",

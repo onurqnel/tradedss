@@ -37,9 +37,9 @@ def main() -> None:
         settings = json.loads((root / relative_path).read_text(encoding="utf-8"))
         if not isinstance(settings, dict):
             raise SystemExit(f"{relative_path}: expected a JSON object at the top level")
-        # Issue #18: Claude Code's built-in read-only set runs the read-only forms of
-        # git diff/log/show; a wildcard allow would also approve their --output=<file> writes,
-        # and the deny rules stop those writes whatever another settings scope allows.
+        # Claude Code's built-in read-only set runs the read-only forms of git diff/log/show; a
+        # wildcard allow would also approve their --output=<file> writes, and the deny rules stop
+        # those writes whatever another settings scope allows.
         permissions = settings.get("permissions", {})
         wildcard_git = [
             rule
@@ -70,8 +70,8 @@ def main() -> None:
         Draft202012Validator.check_schema(schema)
         schemas[schema_path.name] = Draft202012Validator(schema)
 
-    # Payload checks: the shipped manifest and claim must fit their schemas, not only exist.
-    # Hash agreement, evidence offsets and file bytes are the ingestion tests' job.
+    # The shipped payloads must fit their schemas, not only exist; hash agreement, evidence
+    # offsets and file bytes are the ingestion tests' job.
     for relative_path, schema_name in PAYLOAD_PATHS:
         payload = json.loads((root / relative_path).read_text(encoding="utf-8"))
         errors = sorted(schemas[schema_name].iter_errors(payload), key=lambda e: e.json_path)

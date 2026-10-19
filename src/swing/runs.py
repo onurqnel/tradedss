@@ -1,25 +1,9 @@
-"""The `swing demo`, `swing replay` and `swing verify` commands of issue #5: orchestration only.
+"""The `swing demo`, `swing replay` and `swing verify` commands: orchestration only.
 
 Every number comes from `swing.calculation` through the recorded-input path the replay also
-uses (`resolve_recorded_inputs` and `evaluate_recorded_inputs`, ADR issue #4): the original run
-is `record_original_run`, beside the replay in `swing.replay.original` (#47); ingestion is
-`ingest_dataset`, persistence `persist_run`, rendering `swing.reporting`, the comparison
-`compare_documents`. The clock, the run-id minter and the code identity are injected through a
-`RunContext`, so tests fix them and the CLI passes the real ones.
-
-`run_demo` checks the output before any database work, loads the versioned session calendar,
-verifies the corporate-action file against the hash the manifest declares and archives both
-(issue #7: the calendar's bytes replace the fixture's session list; the manifest records the
-calendar version and the packaged tzdata release), ingests the dataset, records the original
-run in one call (the record is frozen, its inputs evaluated and the record finished with the
-result, which `attach_result` checks against the record and the setup, #30), stores the run in
-one transaction and only then swaps the artifact set into place; a write failure after the
-commit names the stored run.
-`run_replay` reads no database: the run record, the setup file (by default the `setup.json` the
-run froze beside its `run.json`) and the raw archive are its evidence, and it writes its set in
-every status. `run_verify` compares the canonical results of two sets, path by path. An
-untrusted text the commands print (a run id, a directory name, a replay problem, a difference
-path) passes `printable_text` first, so it can neither move the terminal nor fail to encode.
+uses. The clock, the run-id minter and the code identity are injected through a `RunContext`,
+so tests fix them and the CLI passes the real ones. An untrusted text the commands print (a run
+id, a directory name, a replay problem, a difference path) passes `printable_text` first.
 """
 
 import hashlib
@@ -107,7 +91,7 @@ class DemoResult:
     candidates: int
     events_recorded_here: int
     events_recorded_before: int
-    # every raw object the run stored or found already stored: the publish copies these (#59)
+    # every raw object the run stored or found already stored: the publish copies these
     stored: frozenset[str]
 
 
@@ -321,10 +305,9 @@ def _raw_inputs(record: RunRecord, inputs: RecordedInputs) -> dict[str, tuple[Ra
 def note_input(loaded: LoadedManifest, archive: RawArchive, *, schema_dir: Path) -> NoteInput:
     """The retained note and claim with the facts the report's display gate reads.
 
-    `load_manifest` binds exactly one note and one claim input to `fixture.text`, so both are
-    looked up directly. Their bytes come back from the archive, which re-hashes them, and the
-    claim is validated again against the note rather than taken over from ingestion. Its
-    revision-id and run-id cross-checks are left to ingestion, which `swing demo` runs first.
+    The bytes come back re-hashed from the archive and the claim is validated again against the
+    note; its revision-id and run-id cross-checks are left to ingestion, which `swing demo` runs
+    first.
     """
     text = loaded.text
     refs = {item.input_ref: item for item in loaded.manifest.inputs}
@@ -378,7 +361,8 @@ def run_replay(
     setup_path: Path | None,
     context: RunContext,
 ) -> ReplayResult:
-    """Replay a recorded run from the raw archive and write its set in every status.
+    """Replay a recorded run from the raw archive, without a database; write its set in every
+    status.
 
     Without `setup_path` the replay reads the run's own `setup.json`, never the current file
     under `setups/`; the record's definition hash still decides whether the setup fits.
@@ -469,7 +453,7 @@ def run_verify(left: Path, right: Path) -> VerifyOutcome:
     assert left_document is not None and right_document is not None  # checked above
     differences = compare_documents(left_document, right_document)
     if not differences:
-        # the version the equal documents name (#39), a text of the sets like the paths below
+        # the version the equal documents name, a text of the sets like the paths below
         version = left_document.get("canonical_output_contract_version", MISSING)
         named = printable_text(version) if isinstance(version, str) else _shown(version)
         lines.append(f"equal: {named} {sides[0][1].result_hash}")
@@ -486,7 +470,7 @@ def run_verify(left: Path, right: Path) -> VerifyOutcome:
 
 
 def _shown(value: ComparedValue) -> str:
-    # ensure_ascii writes every control character, DEL included, as \uXXXX (measured 2026-09-14)
+    # ensure_ascii writes every control character, DEL included, as \uXXXX (measured)
     if value is MISSING:
         return "MISSING"
     text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)

@@ -1,1 +1,1 @@
-"""TODO: render stored results and provenance as escaped static HTML and JSON."""
+"""Reports of a run as escaped static HTML and JSON, its artifact set and the set's preview."""

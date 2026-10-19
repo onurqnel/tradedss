@@ -1,6 +1,4 @@
-// Aurora background, after Aceternity UI's "Aurora Background" (Manu Arora) as served
-// by 21st.dev; pasted by the owner, ported to Tailwind v4 theme variables. Decorative only:
-// a fixed layer behind the page that ignores the pointer and stops under reduced motion.
+// After Aceternity UI's "Aurora Background" (Manu Arora) on 21st.dev.
 export function AuroraBackground() {
   return (
     <div

@@ -1,18 +1,13 @@
 """Independent references for the artifact sets of `swing demo` and `swing replay` and for the
-comparison `swing verify` runs (issue #5); no database is involved.
+comparison `swing verify` runs; no database is involved.
 
-Every set the staging, reader and verify tests use is hand-built under `tmp_path`: a
-`run-record-v3` document built through the #1/#4/#7 contracts, a small hand-written canonical
-document, and its sha256 computed here with `hashlib` over bytes written here with the plain
-`json` module. The `replay-v1` layout is written out by hand as the specification. The expected
-outcomes are the rules the owner fixed for issue #5: one set of one kind per directory, a stale
-file never survives, a result is read only when its bytes are canonical and hash to the
-recorded value, and a difference is listed by its path with both values.
-
-The typed writers of issue #49 write their sets from hand-built parts instead: that record,
-`test_reporting.py`'s hand-built reports for it, and hand result and setup bytes. The member
-names and the hashes are hand values; the report files are compared with the renderer's bytes
-of the one report the writer was given, whose rendering `test_reporting.py` checks.
+Every set is hand-built under `tmp_path`: a `run-record-v3` document, a small hand-written
+canonical document and its sha256 computed with `hashlib` over bytes written with the plain `json`
+module; the `replay-v1` layout is written out by hand as the specification. The rules: one set of
+one kind per directory, a stale file never survives, a result is read only when its bytes are
+canonical and hash to the recorded value, and a difference is listed by its path with both
+values. The typed writers' report files are compared with the renderer's bytes of the one report
+they were given, whose rendering `test_reporting.py` checks.
 """
 
 import errno
@@ -219,8 +214,7 @@ def test_the_two_set_kinds_name_their_files() -> None:
 
 
 def test_a_complete_set_holds_every_member_of_its_kind_but_a_replay_s_result() -> None:
-    """Issue #49: the one statement of a complete set's members, which the preview reads and
-    the typed writers' sets are compared with below."""
+    """The one statement of a complete set's members, which the preview reads."""
     assert required_names(ArtifactKind.DEMO) == {
         "run.json",
         "result.json",
@@ -326,7 +320,7 @@ def test_a_set_that_cannot_be_moved_aside_stays_in_place_and_leaves_no_sibling(
     target = tmp_path / "demo"
     commit_output(prepare_output(target, ArtifactKind.DEMO), {"report.html": b"old"})
     # A directory without write permission cannot move to another parent: its '..' entry would
-    # change (rename(2) EACCES for uid 1000, measured 2026-09-14).
+    # change (rename(2) EACCES for uid 1000, measured).
     target.chmod(0o555)
     try:
         staged = prepare_output(target, ArtifactKind.DEMO)
@@ -487,7 +481,7 @@ def test_a_text_that_is_not_valid_unicode_is_refused_with_a_printable_error(
     tmp_path: Path, build: Any
 ) -> None:
     # A lone surrogate escape (\ud800) is valid JSON and is written back byte-identical in the
-    # canonical form, but encoding it as UTF-8 raises UnicodeEncodeError (measured 2026-09-14).
+    # canonical form, but encoding it as UTF-8 raises UnicodeEncodeError (measured).
     named = build(tmp_path / "side")
     assert b"\\ud800" in (tmp_path / "side" / named).read_bytes()
     with pytest.raises(ArtifactError, match="not valid Unicode") as caught:
@@ -507,7 +501,7 @@ def test_a_directory_with_no_record_is_no_side(tmp_path: Path) -> None:
 def test_a_run_record_this_checkout_does_not_read_is_refused_naming_its_file(
     tmp_path: Path,
 ) -> None:
-    # a demo set written before issue #7 holds a run-record-v1 run.json
+    # an older demo set holds a run-record-v1 run.json
     _demo_set(tmp_path / "demo", RESULT)
     path = tmp_path / "demo" / "run.json"
     document = json.loads(path.read_text(encoding="utf-8"))
@@ -615,9 +609,8 @@ def test_equal_sets_verify_in_either_order_and_between_two_demo_runs(tmp_path: P
 
 
 def test_verify_prints_the_output_version_the_compared_documents_name(tmp_path: Path) -> None:
-    """Issue #39 case 9: two sets holding the same v2 document print that version with its hash;
-    a v1 set against a v2 set is different at the version's path. A document naming no version,
-    which no engine writes, prints MISSING rather than a version it does not name."""
+    """Two sets holding the same v2 document print that version; v1 against v2 differs at the
+    version's path; a document naming no version, which no engine writes, prints MISSING."""
     v2 = {**RESULT, "canonical_output_contract_version": "canonical-output-v2"}
     _demo_set(tmp_path / "demo", v2, version="canonical-output-v2")  # run.json names v2 too
     _replay_set(tmp_path / "replay", v2)
@@ -685,7 +678,7 @@ def test_the_temporary_directories_live_beside_the_target(tmp_path: Path) -> Non
     assert sorted(path.name for path in tmp_path.iterdir()) == ["demo"]
 
 
-# --- the typed writers (#49) -------------------------------------------------------------------
+# --- the typed writers -------------------------------------------------------------------------
 
 BODY = _canonical(RESULT)
 OTHER_BODY = _canonical({**RESULT, "reclaim": {"evaluations": []}})
@@ -693,9 +686,8 @@ SETUP_BYTES = b'{"setup_id":"hand"}'
 
 
 def test_a_demo_set_written_from_its_parts_holds_exactly_its_five_members(tmp_path: Path) -> None:
-    """Issue #49 test 1: the finished record, the result bytes, one report and the setup bytes
-    give the five members; `run.json` and both report files are rendered inside the writer, and
-    verify's reader accepts the set."""
+    """The record, the result bytes, one report and the setup bytes give the five members;
+    `run.json` and both report files are rendered inside the writer."""
     record = _record(_sha256(BODY), "run-left")
     report = _original(record=record)
     target = tmp_path / "demo"
@@ -721,8 +713,7 @@ def test_a_demo_set_written_from_its_parts_holds_exactly_its_five_members(tmp_pa
 
 
 def test_a_record_without_a_result_hash_writes_no_demo_set(tmp_path: Path) -> None:
-    """Issue #49 test 3: a draft record names no result, so its set could hold none; nothing
-    is written and nothing remains."""
+    """A draft record names no result, so its set could hold none; nothing remains."""
     record = _record(None, "run-left")
     with pytest.raises(ArtifactError, match="run run-left records no result hash"):
         commit_demo_set(
@@ -736,8 +727,8 @@ def test_a_record_without_a_result_hash_writes_no_demo_set(tmp_path: Path) -> No
 
 
 def test_result_bytes_that_do_not_hash_to_the_record_write_no_demo_set(tmp_path: Path) -> None:
-    """Issue #49 test 2: the relation verify checks on read, checked on write; neither the
-    target nor the staging directory remains."""
+    """The relation verify checks on read, checked on write; neither the target nor the staging
+    directory remains."""
     record = _record(_sha256(BODY), "run-left")
     other = _canonical({**RESULT, "reclaim": {"evaluations": []}})
     with pytest.raises(
@@ -780,9 +771,8 @@ def _outcome(
 def test_a_replay_set_holds_result_json_exactly_when_its_outcome_names_a_result(
     tmp_path: Path,
 ) -> None:
-    """Issue #49 test 4: `replay.json` and both report files are rendered inside the writer;
-    `result.json` is written for an outcome naming a result and left out for one naming none,
-    and verify's reader accepts both sets."""
+    """`result.json` is written for an outcome naming a result and left out for one naming none;
+    `replay.json` and both report files are rendered inside the writer."""
     record = _record(_sha256(BODY), "run-left")
     report = _replay(ReplayStatus.REPRODUCED, with_result=True, record=record)
     with_result = tmp_path / "with"
@@ -838,8 +828,8 @@ def test_a_replay_set_holds_result_json_exactly_when_its_outcome_names_a_result(
 def test_a_replay_set_whose_result_disagrees_with_its_outcome_is_refused(
     tmp_path: Path, named: str | None, result: bytes | None, message: str
 ) -> None:
-    """Issue #49 test 4: result bytes come exactly when the outcome names a result hash, and
-    hash to it; nothing is written and nothing remains."""
+    """Result bytes come exactly when the outcome names a result hash, and hash to it; nothing
+    remains."""
     record = _record(_sha256(BODY), "run-left")
     with pytest.raises(ArtifactError, match=re.escape(message)):
         commit_replay_set(
@@ -874,10 +864,8 @@ def test_a_replay_set_whose_result_disagrees_with_its_outcome_is_refused(
 def test_a_replay_set_whose_outcome_breaks_the_replay_v1_rule_is_refused(
     tmp_path: Path, status: ReplayStatus, result: bytes, message: str
 ) -> None:
-    """Issue #49, review 2: the rule verify's reader enforces on `replay.json` (a status with
-    a result names a hash, one without names none, a reproduced hash is the recorded one) is
-    checked on write too, so a set verify would refuse is never written. The bytes hash to the
-    outcome's own hash, so only that rule refuses them; nothing remains."""
+    """A set verify's reader would refuse is never written: the bytes hash to the outcome's own
+    hash, so only the `replay-v1` status rule refuses them."""
     record = _record(_sha256(BODY), "run-left")
     with pytest.raises(ArtifactError, match=re.escape(message)):
         commit_replay_set(
@@ -892,9 +880,7 @@ def test_a_replay_set_whose_outcome_breaks_the_replay_v1_rule_is_refused(
 
 
 def test_a_typed_writer_refuses_an_output_prepared_for_the_other_kind(tmp_path: Path) -> None:
-    """Issue #49 test 5: a demo set never goes into an output prepared for a replay set, nor a
-    replay set into one prepared for a demo set: the staging writer refuses the other kind's
-    record file, and nothing remains."""
+    """The staging writer refuses the other kind's record file, and nothing remains."""
     record = _record(_sha256(BODY), "run-left")
     with pytest.raises(ArtifactError, match="run.json is not a file of a replay artifact set"):
         commit_demo_set(

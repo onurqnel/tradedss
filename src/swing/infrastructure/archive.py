@@ -2,8 +2,7 @@
 
 The hash is over the unmodified bytes; an object is written atomically (temporary file plus
 rename in the same directory) and never rewritten. No network, no subprocess, no clock. An
-archive names every hash it stored (#59), so a run's objects are published without walking the
-root.
+archive names every hash it stored, so a run's objects are published without walking the root.
 """
 
 import hashlib

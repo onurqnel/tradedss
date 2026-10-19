@@ -1,31 +1,13 @@
-"""Independent references for the fixture run defaults `swing demo` reads (issue #5).
+"""Independent references for the fixture run defaults and source-note facts `swing demo` reads.
 
 The expected values are the literals of the `fixture` block of `fixtures/demo/manifest.json` as
 `fixtures/demo/README.md` documents them: the two cutoffs five minutes after the 2026-08-27 and
 2026-08-28 closes (20:00Z, EDT), the sectors and the benchmark, and the corporate-action file
-hash recorded with `sha256sum` (worklog 2026-09-13). Since issue #7 the run's sessions come
-from the versioned calendar, so the fixture's `sessions.csv` is no run default. Every run-default
-refusal is a hand edit of a copy of the manifest document, refused by `load_manifest` before
-anything is written.
-
-Since issue #29 the source-note facts `swing demo` hands the report are pinned here too, without
-a database: `swing.runs.note_input` over the loaded demo manifest and a temporary archive holding
-the note and the claim. Each expected value is read by hand from the manifest's `fixture.text`
-block (the claim's readiness from its `fixture.inputs` entry) or from the claim file, whose two
-instants are its `-04:00` times written in UTC; the note's hash is its `sha256sum`. An archive
-holding only the claim is refused as a command error that names the note's hash. The
-`fixture.text` bindings it looks up are refused when the manifest is loaded if they name no input
-of their kind or a second note is listed. The demo's instants coincide, so a copy of its `fixture`
-block sets them apart and each fact is read from its own field; a note that is not UTF-8 is a
-command error too.
-
-Since issue #39 the fixture block's optional `market_instruments` is pinned here: a copy of the
-demo manifest carrying it loads with both ids and the demo's manifest hash, and an empty id, an
-empty block or a misspelled role is refused. Two `postgres` tests run `swing.runs.run_demo` and
-`run_replay` with `fixed_run_context` on a throwaway database: the copy's run records both ids and
-test_replay's hand configuration hash beside the baseline result hash (case 6), and the demo's own
-run names no market key, test_replay's 406-byte hash and the output version its setup produces, v1,
-or v2 under #36's switch definition, in run.json as in result.json (owner decision 3).
+hash recorded with `sha256sum` (worklog 2026-09-13). The note facts are read by hand from the
+manifest's `fixture.text` block (the claim's readiness from its `fixture.inputs` entry) or from
+the claim file, whose two instants are its `-04:00` times written in UTC; the note's hash is its
+`sha256sum`. Every refusal is a hand edit of a copy of the manifest document, refused by
+`load_manifest` before anything is written.
 """
 
 import hashlib
@@ -77,14 +59,13 @@ def test_the_loaded_manifest_carries_the_typed_run_defaults() -> None:
 
 
 def _with_market_block(document: dict[str, Any]) -> None:
-    # issue #39: neither id is among the demo's instrument_ids, which no check reads (open point 3)
+    # neither id is among the demo's instrument_ids, which no check reads
     document["fixture"]["market_instruments"] = MARKET_BLOCK
 
 
 def test_a_market_block_outside_the_hash_names_the_market_ids(tmp_path: Path) -> None:
-    """Issue #39 case 5: a copy of the demo manifest with the market block loads with both ids
-    in its run defaults and the demo's manifest hash, since the fixture block lies outside the
-    hash; the demo manifest itself names no market id."""
+    """The fixture block lies outside the hash, so a copy with the market block keeps the demo's
+    manifest hash; the demo manifest itself names no market id."""
     demo = load_manifest(MANIFEST, schema_dir=SCHEMA_DIR)
     defaults = demo.run_defaults
     assert (defaults.index_instrument_id, defaults.volatility_instrument_id) == (None, None)
@@ -105,11 +86,8 @@ def test_a_market_block_outside_the_hash_names_the_market_ids(tmp_path: Path) ->
 def test_the_demo_records_the_market_ids_of_its_fixture_block(
     isolated_database: DatabaseSettings, tmp_path: Path
 ) -> None:
-    """Issue #39 case 6: `swing demo` on a copy of the fixture whose manifest carries the market
-    block, under base_reclaim_v1, records both ids in run.json and test_replay's case-2 hash,
-    since the demo's run defaults are that configuration's values (BENCH, the two proxies, the
-    feed fixture, the calendar and corporate-action hashes, 2026-08-27T20:05Z). It still yields
-    the baseline result hash, because v1 reads no market role, and its replay is `reproduced`."""
+    """The demo's run defaults are the values of test_replay's `MARKET_CONFIGURATION_HASH`
+    document; v1 reads no market role, so the result is still the baseline."""
     with connect(isolated_database) as connection:
         apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
     fixture = tmp_path / "fixture"
@@ -154,14 +132,8 @@ def test_the_demo_records_the_market_ids_of_its_fixture_block(
 def test_the_demo_names_the_output_version_its_setup_produces(
     isolated_database: DatabaseSettings, tmp_path: Path, keys: dict[str, Any], version: str
 ) -> None:
-    """Issue #39's invariant and owner decision 3: `swing demo` on the demo manifest writes a
-    run.json with no market key and test_replay's 406-byte configuration hash, naming
-    `canonical-output-v1` under base_reclaim_v1's definition and `canonical-output-v2` under
-    #36's switch definition, each the version its result.json carries, and each run's replay
-    through its own setup.json is `reproduced`. The setup file is the shipped document with
-    `keys` added and its hash recomputed, as test_setup_definition does; one database each,
-    since both definitions keep the shipped setup id and version, which a database stores
-    under one definition hash."""
+    """run.json names the version its result.json carries. One database each: both definitions
+    keep the shipped setup id and version, which a database stores under one definition hash."""
     with connect(isolated_database) as connection:
         apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
     setup = tmp_path / "setup.json"
@@ -232,8 +204,8 @@ def _market_role_misspelled(document: dict[str, Any]) -> None:
         (_reclaim_missing, "suggested_reclaim_as_of"),
         (_reclaim_malformed, "suggested_reclaim_as_of"),
         (_corporate_actions_undeclared, "corporate_actions_file"),
-        # issue #39: the schema's text rule and minProperties, as for the benchmark and sectors,
-        # and additionalProperties false (#39 review 2)
+        # the schema's text rule, minProperties and additionalProperties false, as for the
+        # benchmark and sectors
         (_market_id_empty, "market_instruments.volatility: '' should be non-empty"),
         (_market_block_empty, r"market_instruments: \{\} should be non-empty"),
         (
@@ -296,7 +268,7 @@ def _a_second_note(document: dict[str, Any]) -> None:
 def test_a_text_binding_fault_is_refused_when_the_manifest_is_loaded(
     tmp_path: Path, edit: Callable[[dict[str, Any]], None], named: str
 ) -> None:
-    """`note_input` looks the note and the claim up by these bindings (issue #29)."""
+    """`note_input` looks the note and the claim up by these bindings."""
     document = json.loads(MANIFEST.read_text(encoding="utf-8"))
     edit(document)
     path = tmp_path / "manifest.json"

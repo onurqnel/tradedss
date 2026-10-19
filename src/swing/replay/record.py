@@ -1,18 +1,11 @@
-"""The run record: what a recorded run pins so an original replay can resolve it (issue #4).
+"""The run record: what a recorded run pins so an original replay can resolve it.
 
-A record is the #1 `CalculationRunManifest` (its `as_of` is the run's whole information
-boundary, so the stage-6 cutoff when stage 6 ran), the execution metadata kept apart (run id,
-clock times), the run configuration whose canonical sha256 is the manifest's
-`configuration_hash` (the daily cutoff `snapshot_as_of`, the feed, the benchmark, the sector
-proxies, the content hashes of the session calendar file and the corporate-action file, the
-stage-6 timeframe, price basis and completion wait, and, only when named, the market gate's
-index and volatility instruments, #39), the dataset manifest's hashed fields inline, and the
-original run's canonical result hash. The manifest names the calendar and tzdata versions the
-sessions were derived with (issue #7) and the output contract its result carries, the one the
-run's setup produces (#39). `run-record-v3` is the document form #5
-writes as `run.json` (#7 replaced the session-list hash with the calendar hash and #13 added the
-completion wait, so `run-record-v1` and `run-record-v2` documents are refused by name); every
-hash in a loaded document is recomputed and a mismatch is a `RecordError`, never trusted.
+A record is the `CalculationRunManifest` (its `as_of` is the run's whole information boundary,
+so the stage-6 cutoff when stage 6 ran), the execution metadata kept apart, the run
+configuration whose canonical sha256 is the manifest's `configuration_hash`, the dataset
+manifest's hashed fields inline and the original run's canonical result hash. `run-record-v3`,
+written as `run.json`, is the only document form read; every hash in a loaded document is
+recomputed and a mismatch is a `RecordError`, never trusted.
 """
 
 import json
@@ -75,8 +68,8 @@ class RecordError(ValueError):
 @dataclass(frozen=True, slots=True)
 class ReclaimConfiguration:
     """How stage 6 ran: the bar timeframe, the price basis of the minute bars and the completion
-    wait that fixes each session's completeness instant (issue #13). Each defaults to the one
-    value this engine implements, and `make_run_record` refuses any other (issue #31)."""
+    wait that fixes each session's completeness instant. Each defaults to the one value this
+    engine implements, and `make_run_record` refuses any other."""
 
     timeframe: Timeframe = RECLAIM_TIMEFRAME
     price_basis: PriceBasis = RECLAIM_PRICE_BASIS
@@ -90,8 +83,8 @@ class RunConfiguration:
 
     `snapshot_as_of` is the daily cutoff at which the setups were frozen; it never lies after
     the manifest's `as_of`. `reclaim=None` records a daily-only run. The market gate's index and
-    volatility instruments (#39) are recorded as given and enter the document only when set,
-    under `market_instruments`, so a configuration naming neither keeps its earlier bytes.
+    volatility instruments are recorded as given and enter the document only when set, under
+    `market_instruments`, so a configuration naming neither keeps its earlier bytes.
     """
 
     snapshot_as_of: datetime
@@ -162,7 +155,7 @@ def run_configuration_document(configuration: RunConfiguration) -> dict[str, Can
 
 
 def run_configuration_hash(configuration: RunConfiguration) -> str:
-    """The value the manifest carries as `configuration_hash` (ADR, issue #4)."""
+    """The value the manifest carries as `configuration_hash`."""
     return sha256_hex(canonical_json_bytes(run_configuration_document(configuration)))
 
 
@@ -278,17 +271,16 @@ def start_run_record(
     calculation_run_id: str,
     started_at: datetime,
 ) -> RunRecord:
-    """The draft record of an original run, started from its inputs (issue #31): not finished,
-    no result hash, until `swing.replay.original.attach_result` finishes it.
+    """The draft record of an original run, started from its inputs: not finished, no result
+    hash, until `swing.replay.original.attach_result` finishes it.
 
     The configuration hash, the run mode and the numeric and time contract versions are filled
     here, never taken from the caller. The output contract version is the one the run's setup
-    produces (`swing.calculation.funnel.output_contract_version`), named by the caller like the
-    setup triple, so this module reads no setup definition; `attach_result` refuses a result
-    that carries another (#39). No rule is added and no error wrapped: a refusal is the
-    configuration hash's (a naive `snapshot_as_of`) or one of the two makers'. `started_at` is
-    recorded as given: a naive start is `make_run_record`'s `RecordError`, and a start with
-    another offset keeps it on the record object while its document text is UTC.
+    produces, named by the caller like the setup triple, so this module reads no setup
+    definition. No error is wrapped: a refusal is the configuration hash's (a naive
+    `snapshot_as_of`) or one of the two makers'. `started_at` is recorded as given: a naive start
+    is `make_run_record`'s `RecordError`, and a start with another offset keeps it on the record
+    object while its document text is UTC.
     """
     manifest = make_calculation_run_manifest(
         run_mode=RunMode.ORIGINAL,
@@ -353,7 +345,7 @@ def run_record_from_document(document: Mapping[str, object]) -> RunRecord:
         KeyError,
         TypeError,
         ValueError,
-        OverflowError,  # an integer no timedelta holds (issue #13's completion_wait_seconds)
+        OverflowError,  # an integer no timedelta holds (completion_wait_seconds)
     ) as error:
         if isinstance(error, RecordError):
             raise
@@ -369,8 +361,7 @@ def load_run_record(path: Path) -> RunRecord:
 
 
 def run_record_from_bytes(data: bytes, where: str) -> RunRecord:
-    """The record a run.json's bytes hold; `where` names them in every refusal (#59: a set is
-    validated from its members' bytes)."""
+    """The record a run.json's bytes hold; `where` names them in every refusal."""
     try:
         document = json.loads(data.decode("utf-8"))
     except UnicodeDecodeError as error:
@@ -395,7 +386,7 @@ def run_record_from_bytes(data: bytes, where: str) -> RunRecord:
 
 def _encodes_as_utf_8(document: object) -> bool:
     # A lone surrogate escape such as \ud800 decodes as JSON, but a key or string holding one can
-    # never be printed or written as UTF-8 later (measured 2026-09-14). The walk keeps its own
+    # never be printed or written as UTF-8 later (measured). The walk keeps its own
     # stack, so no nesting the decoder accepted can overflow it.
     pending: list[object] = [document]
     while pending:

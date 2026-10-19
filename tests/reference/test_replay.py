@@ -1,26 +1,16 @@
-"""Independent references for the original-run replay and the canonical comparison (#4).
+"""Independent references for the original-run replay and the canonical comparison.
 
-The retained inputs are the fixture files stored content-addressed in a temporary raw
-archive, exactly as `swing ingest` stores them; the run record pins them by hash. The
-configuration hash and the event key are `sha256sum` results over hand-written canonical
-documents (worklog 2026-09-13); every other expectation is a relation the design fixes
-(equality across execution ids, an explicit failure when evidence is missing), never a value
-produced by the module under test. The one exception is the original evaluation's result
-hash: the golden master of `golden_master.py`, which this path produced on `c8d0ed8` before
-#5, a regression pin rather than an independent derivation.
+The retained inputs are the fixture files stored content-addressed in a temporary raw archive,
+exactly as `swing ingest` stores them; the run record pins them by hash. The configuration hashes
+and the event key are `sha256sum` results over hand-written canonical documents (worklog
+2026-09-13); every other expectation is a relation the design fixes (equality across execution
+ids, an explicit failure when evidence is missing), never a value produced by the module under
+test. The one exception is the original evaluation's result hash, the regression pin of
+`golden_master.py`.
 
-Since #32 the replay command `swing.runs.run_replay` runs here too, without git or a database
-(P1 to P5, pins of current behaviour): `fixed_run_context` of `conftest.py` supplies its clock,
-run ids, code identity and lock hash as hand inputs, so its `replay.json` is compared byte for
-byte with a `replay-v1` document written by hand from those inputs, its recorded manifest hash
-read from the record the test wrote (a relation).
-
-Since #39 the record carries the market ids and the replay accepts each output version against
-its setup. The 470-byte configuration document naming them is written by hand and hashed with
-`sha256sum`; the `leader_reclaim` run of case 7 reads two hand market files, MKT-IDX (the
-fixture's SECT-A split-adjusted file under another id) and a one-row MKT-VOL, whose stage-5
-values 75.90, 73.45 and 16.99 follow from the files and design 07's EMA (a linear series lags by
-(n - 1) / 2 steps), and its watchlist and statuses follow design 07's stage-5 rule.
+`swing.runs.run_replay` runs here without git or a database: `fixed_run_context` supplies its
+clock, run ids, code identity and lock hash as hand inputs, so its `replay.json` is compared byte
+for byte with a `replay-v1` document written by hand from those inputs.
 """
 
 import ast
@@ -110,22 +100,19 @@ FIXTURE_DIR = ROOT / "fixtures" / "demo"
 SCHEMA_DIR = ROOT / "schemas"
 DAILY_AS_OF = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 28, 20, 5, tzinfo=UTC)
-# the instant `_record`'s draft starts at, and the instant the #30 cases attach a result at,
-# one minute later
+# the instant `_record`'s draft starts at, and the instant `_attach` attaches a result at, one
+# minute later
 STARTED_AT = datetime(2026, 8, 28, 20, 6, tzinfo=UTC)
 FINISHED_AT = datetime(2026, 8, 28, 20, 7, tzinfo=UTC)
 # the definition hash of setups/base_reclaim_v1.json, pinned in test_setup_definition.py
 SETUP_DEFINITION_HASH = "ffaaf7a90ca06aeadef5a5419fd35a0473fd1f38bf5a129aec0123925908ca61"
 # sha256sum of the demo manifest's hashed fields as sorted-keys JSON, computed in the shell
-# with the plain json module (2026-09-13, issue #11: the feed entered the hashed document;
-# the 2026-09-10 value was b0a59cd6…8461).
+# with the plain json module.
 DATASET_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
-# sha256sum of calendars/nyse-v1.json (issue #7, 2026-09-15)
+# sha256sum of calendars/nyse-v1.json
 CALENDAR_HASH = "1e36af516db867cb52002ae65afded0e67b48d3798ea6befe4a974f149830a5e"
 CORPORATE_ACTIONS_HASH = "6a56ff806534818083cbb19a19fb125a3eefa5ee9f742f7deaf5aafa82410ff8"
-# sha256sum of the hand-written 406-byte canonical configuration document below (issue #13:
-# the reclaim block pins the 60 s completion wait; the issue #7 document was 377 bytes,
-# 942c178a…7e6c, and the 2026-09-13 one 381 bytes, 5e43f35e…10cb).
+# sha256sum of the hand-written 406-byte canonical configuration document below
 CONFIGURATION_HASH = "b8f4452e82b6f1e3fa7c678087b6e1cb35487bde8a1e821ff6637b1245eec156"
 CONFIGURATION_BYTES = (
     b'{"benchmark_instrument_id":"BENCH","calendar_hash":"'
@@ -137,8 +124,8 @@ CONFIGURATION_BYTES = (
     b'"sector_proxies":{"SYN-A":"SECT-A","SYN-B":"SECT-B"},'
     b'"snapshot_as_of":"2026-08-27T20:05:00.000000Z"}'
 )
-# sha256sum of the hand-written 470-byte document below (issue #39, 2026-10-14): the document above
-# with the market instruments MKT-IDX and MKT-VOL between the feed and the reclaim block
+# sha256sum of the hand-written 470-byte document below: the document above with the market
+# instruments MKT-IDX and MKT-VOL between the feed and the reclaim block
 MARKET_CONFIGURATION_HASH = "c4aae56073a783b8790180c28bcc74fc782f381906e4d5fa12bdda8a383d48b2"
 MARKET_CONFIGURATION_BYTES = (
     b'{"benchmark_instrument_id":"BENCH","calendar_hash":"'
@@ -152,7 +139,7 @@ MARKET_CONFIGURATION_BYTES = (
 )
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
 SETUP_FILE = ROOT / "setups" / "base_reclaim_v1.json"
-# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15)
+# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured)
 TZDATA_RELEASE = "2026c"
 EVENT_KEY = "1aa36508894c7ced2c9ff03f323cad58f9dbf0d0c30a8a01fed8a54d4ecd4a59"
 # sha256sum of fixtures/demo/bars/daily/SYN-B1.raw.csv (260 rows) and of the correction file
@@ -238,7 +225,7 @@ def _configuration(
 
 
 def _market_configuration() -> RunConfiguration:
-    """`_configuration()` naming the index MKT-IDX and the volatility MKT-VOL (issue #39)."""
+    """`_configuration()` naming the index MKT-IDX and the volatility MKT-VOL."""
     return replace(
         _configuration(), index_instrument_id="MKT-IDX", volatility_instrument_id="MKT-VOL"
     )
@@ -366,9 +353,8 @@ def test_the_configuration_hash_is_the_sha256_of_the_hand_written_document() -> 
 def test_a_configuration_naming_the_market_ids_hashes_the_hand_written_document(
     dataset: DatasetManifest,
 ) -> None:
-    """Issue #39 case 2: the market key sits between the feed and the reclaim block, 470 bytes,
-    and the draft the record seam starts carries its hash; case 1, a configuration naming no
-    market id, is the 406-byte document above, which has no market key."""
+    """The market key sits between the feed and the reclaim block, 470 bytes, and the draft the
+    record seam starts carries its hash; a configuration naming no market id has no market key."""
     configuration = _market_configuration()
     document = canonical_json_bytes(run_configuration_document(configuration))
     assert document == MARKET_CONFIGURATION_BYTES
@@ -381,11 +367,8 @@ def test_a_configuration_naming_the_market_ids_hashes_the_hand_written_document(
 def test_the_market_ids_round_trip_and_a_deleted_or_added_market_key_is_refused(
     dataset: DatasetManifest,
 ) -> None:
-    """Issue #39 cases 3 and 4: the fixture record, the market record and a record naming the
-    index alone each round-trip as `run-record-v3`, the last writing that id only (owner
-    decision 2); the market record's document with its market key deleted, and the fixture
-    record's (the demo `run.json`'s configuration) with one added, no longer hash to the
-    recorded configuration hash; an empty id is refused, naming it."""
+    """A record naming the index alone writes that id only; deleting or adding the market key
+    breaks the recorded configuration hash, and an empty id is refused, naming it."""
     fixture = _record(dataset, result_hash="a" * 64)
     market = _record(dataset, result_hash="a" * 64, configuration=_market_configuration())
     index_only = _record(
@@ -501,12 +484,11 @@ def test_a_run_that_finishes_at_its_start_instant_is_a_record(dataset: DatasetMa
         finishing_at(started_at - timedelta(microseconds=1))
 
 
-# --- the draft record started from its inputs (#31) -------------------------------------------
+# --- the draft record started from its inputs -------------------------------------------------
 
 
 def test_a_reclaim_configuration_defaults_to_the_pinned_timeframe_and_price_basis() -> None:
-    """Issue #31: the only stage-6 values `make_run_record` accepts, as `completion_wait`
-    already defaults to its 60 s."""
+    """The only stage-6 values `make_run_record` accepts, as `completion_wait` defaults to 60 s."""
     assert ReclaimConfiguration() == ReclaimConfiguration(
         timeframe=Timeframe.THIRTY_MINUTE, price_basis=PriceBasis.RAW
     )
@@ -543,9 +525,8 @@ def _start(
 def test_a_draft_started_from_its_inputs_is_the_hand_assembled_record(
     dataset: DatasetManifest,
 ) -> None:
-    """Issue #31 E1: the seam fills the configuration hash, the run mode and the numeric and
-    time versions itself, and names the output version its caller passes (#39); the draft equals
-    `_record`'s hand assembly field by field."""
+    """The seam fills the configuration hash, the run mode and the numeric and time versions
+    itself and names the output version its caller passes; the draft equals `_record`'s."""
     draft = _start(dataset)
     assert draft == _record(dataset)
     document = run_record_document(draft)
@@ -568,7 +549,7 @@ def test_a_draft_started_from_its_inputs_is_the_hand_assembled_record(
 
 
 def test_a_started_daily_only_draft_runs_at_its_snapshot_cutoff(dataset: DatasetManifest) -> None:
-    """Issue #31 E2: `make_run_record`'s daily-only rule, reached through the seam unchanged."""
+    """`make_run_record`'s daily-only rule, reached through the seam unchanged."""
     daily_only = _configuration(reclaim=None)
     with pytest.raises(RecordError, match="snapshot_as_of"):
         _start(dataset, configuration=daily_only)  # as_of is the stage-6 cutoff
@@ -579,7 +560,7 @@ def test_a_started_daily_only_draft_runs_at_its_snapshot_cutoff(dataset: Dataset
 def test_a_draft_with_a_short_code_revision_raises_the_manifest_error_unwrapped(
     dataset: DatasetManifest,
 ) -> None:
-    """Issue #31 E3: the manifest maker's `ContractError` itself, never a `RecordError`."""
+    """The manifest maker's `ContractError` itself, never a `RecordError`."""
     with pytest.raises(ContractError, match="code_revision must be a full 40-character"):
         _start(dataset, code_revision="0123456")
 
@@ -587,8 +568,8 @@ def test_a_draft_with_a_short_code_revision_raises_the_manifest_error_unwrapped(
 def test_a_run_record_v3_document_without_the_reclaim_timeframe_is_refused(
     dataset: DatasetManifest,
 ) -> None:
-    # #31 follow-up C1: missing data stays explicit; since the class defaults exist, the loader
-    # must still never fill `reclaim.timeframe` from `RECLAIM_TIMEFRAME`
+    # missing data stays explicit: the loader never fills `reclaim.timeframe` from the class
+    # default `RECLAIM_TIMEFRAME`
     document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
     del document["configuration"]["reclaim"]["timeframe"]
     with pytest.raises(RecordError, match="malformed.*'timeframe'"):
@@ -619,7 +600,7 @@ def test_the_original_evaluation_has_the_documented_watchlist_and_event(
 
 def test_the_original_evaluation_hashes_to_the_golden_master(original: EvaluationResult) -> None:
     # The only absolute check of the result bytes without a database: a replay compared with
-    # the in-process original moves with it when the canonical document changes (#17).
+    # the in-process original moves with it when the canonical document changes.
     assert canonical_result_hash(original) == BASELINE_RESULT_HASH
 
 
@@ -684,7 +665,7 @@ def test_damaged_evidence_is_non_reproducible(
 def test_the_recorded_market_ids_fill_the_market_roles_of_the_inputs(
     archive: RawArchive, dataset: DatasetManifest
 ) -> None:
-    """Issue #39 case 4: `resolve_recorded_inputs`, which the original run and the replay share,
+    """`resolve_recorded_inputs`, which the original run and the replay share,
     takes the market roles from the record's configuration: MKT-IDX and MKT-VOL for the market
     record, none for the fixture record."""
     market = resolve_recorded_inputs(
@@ -733,8 +714,8 @@ def test_a_record_whose_versions_are_unavailable_is_non_reproducible(
     tzdata_version: str,
     named: tuple[str, str],
 ) -> None:
-    # Design 06 criterion 6: unavailable original evidence is an explicit reproducibility
-    # failure; the installed tzdata release and the archived calendar are never substituted.
+    # Unavailable original evidence is an explicit reproducibility failure; the installed tzdata
+    # release and the archived calendar are never substituted.
     record = _record(
         dataset,
         result_hash="a" * 64,
@@ -904,12 +885,8 @@ def test_an_incompatible_setup_or_contract_version_is_reported(
 def test_a_record_replays_only_under_a_setup_producing_its_output_version(
     archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #39 case 8: a manifest naming `canonical-output-v2` replayed with base_reclaim_v1,
-    and a manifest naming `canonical-output-v1` replayed with the `leader_reclaim` definition
-    (#36's switch definition, whose identity the record names), are each `incompatible` with one
-    problem, which names both versions; design 07 "Output and data contracts": v2 under the gates
-    key, v1 otherwise. The fixture replay stays `reproduced`
-    (test_a_replay_under_another_run_id_reproduces_the_recorded_hash)."""
+    """Design 07 "Output and data contracts": v2 under the gates key, v1 otherwise; a manifest
+    naming the other version is `incompatible` with one problem naming both."""
     switch = _switch_definition()
     for record, definition in (
         (_record(dataset, contract_version="canonical-output-v2"), setup),
@@ -966,18 +943,18 @@ def test_a_contract_violation_during_evaluation_is_non_reproducible_not_a_crash(
     assert any("valid" in problem for problem in outcome.problems)
 
 
-# --- the result attached to its record (#30) -------------------------------------------------
+# --- the result attached to its record ------------------------------------------------------
 
 
 def _attach(record: RunRecord, result: EvaluationResult, setup: SetupDefinition) -> AttachedRun:
-    """The #30 cases attach at FINISHED_AT, one minute after the draft's start."""
+    """Attach at FINISHED_AT, one minute after the draft's start."""
     return attach_result(record, result, setup, finished_at=FINISHED_AT)
 
 
 def test_attaching_the_result_finishes_the_draft_record(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 1: the draft gains the result hash and the finish instant, nothing else."""
+    """The draft gains the result hash and the finish instant, nothing else."""
     draft = _record(dataset)
     attached = _attach(draft, original, setup)
     record = attached.record
@@ -999,8 +976,7 @@ def test_attaching_the_result_finishes_the_draft_record(
 def test_an_attach_may_finish_at_the_start_but_not_before_it(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 2: `make_run_record`'s rule, reached through the attach; the draft starts
-    at 2026-08-28T20:06Z."""
+    """`make_run_record`'s rule through the attach; the draft starts at 2026-08-28T20:06Z."""
     draft = _record(dataset)
     started_at = STARTED_AT
     with pytest.raises(RecordError, match="finished_at must not precede started_at"):
@@ -1017,7 +993,7 @@ def test_an_attach_may_finish_at_the_start_but_not_before_it(
 def test_attaching_a_result_of_another_run_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 3, relation 1: a pin of the text `persist_run` raised behind PostgreSQL."""
+    """The refusal names the other run's id."""
     other = _record(dataset, calculation_run_id="run-other")
     with pytest.raises(ContractError, match="run-other"):
         _attach(other, original, setup)
@@ -1026,8 +1002,7 @@ def test_attaching_a_result_of_another_run_is_refused(
 def test_attaching_under_another_setup_file_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 4, relation 2, never exercised before: the text names the setup as
-    id/version."""
+    """The refusal names the setup as id/version."""
     other = replace(setup, setup_version="v2")
     with pytest.raises(ContractError, match="base_reclaim/v2"):
         _attach(_record(dataset), original, other)
@@ -1036,7 +1011,6 @@ def test_attaching_under_another_setup_file_is_refused(
 def test_attaching_a_result_of_another_dataset_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 5, relation 3, never exercised before."""
     other = replace(original, snapshot=replace(original.snapshot, dataset_manifest_hash="0" * 64))
     with pytest.raises(ContractError, match="0" * 64):
         _attach(_record(dataset), other, setup)
@@ -1060,8 +1034,7 @@ def test_attaching_a_result_evaluated_under_another_setup_is_refused(
     definition_hash: str,
     named: str,
 ) -> None:
-    """Issue #30 case 6, relation 4, a pin: the record and the setup name
-    base_reclaim/v1/ffaaf7a9…, the result's snapshot names another."""
+    """The record and the setup name base_reclaim/v1/ffaaf7a9…, the result's snapshot another."""
     snapshot = replace(
         original.snapshot,
         setup_id=setup_id,
@@ -1075,8 +1048,7 @@ def test_attaching_a_result_evaluated_under_another_setup_is_refused(
 def test_attaching_a_result_frozen_at_another_daily_cutoff_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 7, relation 5, a pin: the record's snapshot_as_of is 2026-08-27T20:05Z, the
-    result claims the day before."""
+    """The record's snapshot_as_of is 2026-08-27T20:05Z, the result claims the day before."""
     snapshot = replace(original.snapshot, as_of=datetime(2026, 8, 26, 20, 5, tzinfo=UTC))
     with pytest.raises(ContractError, match="2026-08-26T20:05"):
         _attach(_record(dataset), replace(original, snapshot=snapshot), setup)
@@ -1085,8 +1057,7 @@ def test_attaching_a_result_frozen_at_another_daily_cutoff_is_refused(
 def test_attaching_a_result_reclaimed_at_another_cutoff_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 8, relation 6, a pin: the record's as_of is 2026-08-28T20:05Z, the result's
-    stage 6 claims an hour earlier."""
+    """The record's as_of is 2026-08-28T20:05Z, the result's stage 6 claims an hour earlier."""
     assert original.reclaim is not None
     reclaim = replace(original.reclaim, as_of=datetime(2026, 8, 28, 19, 5, tzinfo=UTC))
     with pytest.raises(ContractError, match="2026-08-28T19:05"):
@@ -1096,9 +1067,7 @@ def test_attaching_a_result_reclaimed_at_another_cutoff_is_refused(
 def test_attaching_needs_a_stage_6_part_exactly_when_the_record_names_one(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 9, N1, new: a stage-6 record with a daily-only result, and a daily-only
-    record with the stage-6 result, refused before the stage-6 cutoffs (the 28th and the 27th)
-    are compared."""
+    """Either mismatch is refused before the stage-6 cutoffs (the 28th, the 27th) are compared."""
     stripped = replace(original, reclaim=None)
     with pytest.raises(
         ContractError, match="the record's configuration names a stage-6 run, the result has none"
@@ -1114,8 +1083,7 @@ def test_attaching_needs_a_stage_6_part_exactly_when_the_record_names_one(
 def test_attaching_to_a_record_naming_another_result_hash_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #30 case 10, relation 7, never exercised before: a record that names a hash must name
-    this result's."""
+    """A record that names a hash must name this result's."""
     with pytest.raises(ContractError, match="a" * 64):
         _attach(_record(dataset, result_hash="a" * 64), original, setup)
     draft = _record(dataset, result_hash=BASELINE_RESULT_HASH)
@@ -1126,9 +1094,7 @@ def test_attaching_to_a_record_naming_another_result_hash_is_refused(
 def test_attaching_a_result_of_another_output_version_is_refused(
     original: EvaluationResult, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Owner decision 3 of issue #39, the check #36's review left to it: a record names the
-    output version its result carries, so a draft naming v2 is refused the fixture's v1 result,
-    and the fixture's v1 draft a result whose snapshot names v2."""
+    """A record names the output version its result carries, in both directions."""
     with pytest.raises(
         ContractError,
         match="names the output contract canonical-output-v2, the result carries "
@@ -1144,7 +1110,7 @@ def test_attaching_a_result_of_another_output_version_is_refused(
         _attach(_record(dataset), replace(original, snapshot=snapshot), setup)
 
 
-# --- the original run in one call (#47) --------------------------------------------------------
+# --- the original run in one call --------------------------------------------------------------
 
 
 def _original_run_document(
@@ -1167,9 +1133,8 @@ def _original_run_document(
 def test_the_original_run_in_one_call_records_the_context_and_the_golden_master(
     archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #47 test 1, without a database: the fixed context mints `run-fixed-1` and reads
-    09:00:00Z, then one second later (its docstring); the code revision and the lock hash are its
-    hand inputs, clean; the result hash is the golden master, this path's regression pin."""
+    """The fixed context mints `run-fixed-1` and reads 09:00:00Z, then one second later (its
+    docstring); its hand code identity is recorded and the result hash is the golden master."""
     document = _original_run_document(fixed_run_context(), archive, dataset, setup)
     assert document["execution"] == {
         "calculation_run_id": "run-fixed-1",
@@ -1189,20 +1154,19 @@ def test_the_original_run_in_one_call_records_the_context_and_the_golden_master(
 def test_the_original_run_in_one_call_records_a_dirty_checkout_dirty(
     archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #47 test 2: the same run under the fixed context made dirty records the flag it is
-    given, never the clean commit."""
+    """The same run under the fixed context made dirty records the flag it is given."""
     document = _original_run_document(fixed_run_context(dirty=True), archive, dataset, setup)
     manifest = document["manifest"]
     assert isinstance(manifest, dict)
     assert manifest["code_revision_dirty"] is True
 
 
-# --- a leader_reclaim run replayed (#39) ------------------------------------------------------
+# --- a leader_reclaim run replayed ------------------------------------------------------------
 
-# Issue #39 case 7's two market files, by hand in BAR_FILE_HEADER's grammar. MKT-IDX is the
+# The two market files, by hand in BAR_FILE_HEADER's grammar. MKT-IDX is the
 # fixture's SECT-A split-adjusted daily file under another id: 260 closes from 50.00 up by 0.10
 # to 75.90 on 2026-08-27, ready 20:01Z, so design 07's EMA50 over the last 250 lags the close by
-# (50 - 1) / 2 steps, 75.90 - 2.45 = 73.45 (exact fractions, 2026-10-14), and the index passes.
+# (50 - 1) / 2 steps, 75.90 - 2.45 = 73.45 (exact fractions), and the index passes.
 # MKT-VOL is one row closing at 16.99, below 17, on 2026-08-27, ready 20:01Z.
 MARKET_INDEX_REF = "bars/daily/MKT-IDX.split_adjusted.csv"
 MARKET_VOLATILITY_REF = "bars/daily/MKT-VOL.split_adjusted.csv"
@@ -1251,17 +1215,9 @@ def test_a_leader_reclaim_run_replays_reproduced_under_another_run_id(
     leader_stage_5: tuple[StageStatus, ReasonCode | None, tuple[str, ...]],
     leader_market: dict[str, str],
 ) -> None:
-    """Issue #39 case 7: an in-memory `leader_reclaim` run, #36's switch definition (#35's market
-    section and the gates key) over the demo dataset plus the two market files, started through
-    the record seam under the version the definition produces, evaluated as `swing demo` does
-    and attached. Its run manifest names `canonical-output-v2`, the version its result document
-    carries, and a replay under another run id is `reproduced` with the same hash. In both runs
-    the seven members beyond SYN-A's two leaders (ceil(0.20 x 9)) keep their known stage-2
-    failure. With both ids the market passes on 75.90, 73.45 and 16.99 and the watchlist is the
-    two leaders. A record naming a volatility id with no bars replays `reproduced` too, a result
-    rather than missing evidence: the volatility close is unknown, so the two leaders are stage-5
-    UNKNOWN bars_missing naming it (design 07: a known failure wins, an unknown market leaves
-    the rest unknown) beside the index's known values."""
+    """The switch definition over the demo dataset plus the two market files replays `reproduced`;
+    SYN-A's leaders are ceil(0.20 x 9) = 2. A volatility id with no bars is a result, not missing
+    evidence: the leaders are stage-5 UNKNOWN (design 07: an unknown market leaves them unknown)."""
     switch = _switch_definition()
     files = _market_files()
     market_dataset = _with_inputs(
@@ -1307,9 +1263,9 @@ def test_a_leader_reclaim_run_replays_reproduced_under_another_run_id(
                 assert status_pair == failed, instrument_id
 
 
-# --- a dated index-membership input replayed (#40) --------------------------------------------
+# --- a dated index-membership input replayed --------------------------------------------------
 
-# Issue #40 case 8's membership file, by hand in the kind's fixture-csv-v1 columns: the ten SYN-A
+# The membership file, by hand in the kind's fixture-csv-v1 columns: the ten SYN-A
 # stocks bound to IDX-NDX from 2025-01-01, open, known since then; SYN-B1 and SYN-B2 are listed
 # in no binding.
 INDEX_MEMBERSHIP_REF = "instruments/index_membership.csv"
@@ -1323,7 +1279,7 @@ def _index_membership_file(numbers: range = range(1, 11)) -> bytes:
 
 
 def _indexed_definition() -> SetupDefinition:
-    """The shipped document plus `universe.index_ids` ["IDX-NDX"] (#40), through
+    """The shipped document plus `universe.index_ids` ["IDX-NDX"], through
     `test_daily_funnel._shipped_with`."""
     universe = json.loads(SETUP_FILE.read_text(encoding="utf-8"))["definition"]["universe"]
     return _shipped_with({"universe": {**universe, "index_ids": ["IDX-NDX"]}})
@@ -1336,12 +1292,8 @@ def _universe(result: EvaluationResult) -> dict[str, FunnelEvaluation]:
 def test_an_index_membership_file_replays_and_a_dataset_without_one_has_no_source(
     archive: RawArchive, dataset: DatasetManifest
 ) -> None:
-    """Issue #40 case 8: the demo dataset plus the membership file, started through the record
-    seam under the shipped setup plus the universe key, resolves the file into its ten bindings,
-    evaluates (SYN-A2 a member, SYN-B2 in no binding FAILs the universe on the membership, checked
-    right after its type) and replays `reproduced` under another run id with the same hash. The
-    demo dataset itself, with no such input, resolves to no source (None, never an empty tuple),
-    so SYN-A2 is UNKNOWN naming only the membership, and no stock FAILs on it."""
+    """SYN-B2, in no binding, FAILs the universe on the membership; without the input there is no
+    source (None, never an empty tuple), so SYN-A2 is UNKNOWN and no stock FAILs on it."""
     indexed = _indexed_definition()
     data = _index_membership_file()
     archive.store(data)  # content-addressed: the shared archive gains one object
@@ -1393,9 +1345,8 @@ def test_an_index_membership_file_replays_and_a_dataset_without_one_has_no_sourc
 def test_two_index_membership_files_of_one_record_are_both_resolved(
     archive: RawArchive, dataset: DatasetManifest
 ) -> None:
-    """Owner decision 3 of 2026-10-14: bindings come "from one source or several", so a record
-    listing two membership files resolves the rows of both, SYN-A1 to SYN-A5 from one and SYN-A6
-    to SYN-A10 from the other, never only the last file's."""
+    """Bindings may come from several sources: SYN-A1 to SYN-A5 from one file and SYN-A6 to
+    SYN-A10 from the other, never only the last file's."""
     indexed = _indexed_definition()
     files = {
         "instruments/index_membership_a.csv": _index_membership_file(range(1, 6)),
@@ -1419,7 +1370,7 @@ def test_two_index_membership_files_of_one_record_are_both_resolved(
     )
 
 
-# --- the replay command through the fixed run context (#32) ----------------------------------
+# --- the replay command through the fixed run context ----------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -1451,12 +1402,8 @@ def test_the_replay_command_writes_the_fixed_context_beside_the_result(
     code_matches: bool,
     lock_matches: bool,
 ) -> None:
-    """Issue #32 P1–P5, pins of current behaviour (P5, another current revision, added in the
-    owner's review round): `swing.runs.run_replay` without git or a database, on a hand
-    `run.json` with the setup it froze beside it (the command's default) and the module archive,
-    read only. The execution values are the fixed context's first two clock readings and first
-    minted id; the flags follow `replay_original_run`'s rule; `result.json` hashes to the
-    baseline in every case: the identity sits beside the result, never inside it."""
+    """The execution values are the fixed context's first two clock readings and first minted id;
+    `result.json` hashes to the baseline in every case: the identity sits beside the result."""
     record = _record(dataset, result_hash=BASELINE_RESULT_HASH, code_revision_dirty=record_dirty)
     (tmp_path / "run.json").write_bytes(canonical_json_bytes(run_record_document(record)))
     shutil.copyfile(SETUP_FILE, tmp_path / "setup.json")
@@ -1515,7 +1462,7 @@ def test_the_replay_command_writes_the_fixed_context_beside_the_result(
     assert hashlib.sha256((output / "result.json").read_bytes()).hexdigest() == BASELINE_RESULT_HASH
 
 
-# --- the #12 review findings ---------------------------------------------------------------
+# --- resolution and record edge cases -------------------------------------------------------
 
 
 def test_two_objects_under_one_ref_are_both_parsed_under_their_own_hash(
@@ -1635,7 +1582,7 @@ def test_the_record_pins_the_raw_minute_basis(dataset: DatasetManifest) -> None:
 
 
 def test_the_record_pins_the_completion_wait(dataset: DatasetManifest) -> None:
-    # Issue #13: the 60 s wait of design 03 fixes each session's completeness instant; it is a
+    # The 60 s wait of design 03 fixes each session's completeness instant; it is a
     # contract constant, and the record carries it so a replay cannot run under another one
     slower = _configuration(
         reclaim=ReclaimConfiguration(
@@ -1654,8 +1601,8 @@ def test_the_record_pins_the_completion_wait(dataset: DatasetManifest) -> None:
 
 
 def test_an_out_of_range_completion_wait_is_refused_not_raised(dataset: DatasetManifest) -> None:
-    # Issue #13 review: a timedelta holds at most 999 999 999 days, so 86 400 000 000 000 s (10**9
-    # days) and 10**20 s overflow; the loader refuses the record instead of raising past it
+    # A timedelta holds at most 999 999 999 days, so 86 400 000 000 000 s (10**9 days) and
+    # 10**20 s overflow; the loader refuses the record instead of raising past it
     for value in (86_400_000_000_000, 10**20):
         document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
         document["configuration"]["reclaim"]["completion_wait_seconds"] = value
@@ -1674,7 +1621,7 @@ def test_a_run_record_v3_document_without_the_completion_wait_is_refused(
 
 
 def test_a_run_record_v2_document_is_refused_by_name(dataset: DatasetManifest) -> None:
-    # a #7 record names no completion wait and was evaluated under the #12 gap rule alone
+    # a run-record-v2 document names no completion wait
     document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
     document["record_version"] = "run-record-v2"
     del document["configuration"]["reclaim"]["completion_wait_seconds"]
@@ -1688,8 +1635,8 @@ def test_a_run_record_v2_document_is_refused_by_name(dataset: DatasetManifest) -
 def test_the_outcome_hands_back_the_resolved_inputs_for_the_report(
     archive: RawArchive, dataset: DatasetManifest, setup: SetupDefinition
 ) -> None:
-    """Issue #5, owner decision 9: the replay report maps each instrument to its raw inputs, so
-    the outcome carries the inputs whenever resolution succeeded (58 inputs, 2 data-only)."""
+    """The replay report maps each instrument to its raw inputs, so the outcome carries them
+    whenever resolution succeeded (58 inputs, 2 data-only)."""
     record = _record(dataset)
     resolved = _replay(record, archive, setup)
     assert resolved.inputs is not None
@@ -1705,7 +1652,7 @@ def test_the_outcome_hands_back_the_resolved_inputs_for_the_report(
 def test_a_record_refuses_a_run_id_with_the_setup_instance_separator(
     dataset: DatasetManifest,
 ) -> None:
-    """Issue #5: the recorded run id names the setup instances `<run id>:<instrument id>`."""
+    """The recorded run id names the setup instances `<run id>:<instrument id>`."""
     record = _record(dataset)
     with pytest.raises(RecordError, match="':'"):
         make_run_record(
@@ -1797,8 +1744,8 @@ def test_the_retained_calendar_and_corporate_actions_hash_as_recorded() -> None:
 
 
 def test_a_deeply_nested_record_file_is_a_record_error(tmp_path: Path) -> None:
-    # Issue #12: 100 000 nested arrays overflow the JSON decoder's recursion (measured
-    # 2026-09-13); the loader names the file instead of letting RecursionError escape
+    # 100 000 nested arrays overflow the JSON decoder's recursion (measured); the loader names
+    # the file instead of letting RecursionError escape
     path = tmp_path / "deep.json"
     path.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
     with pytest.raises(RecordError, match="nested"):
@@ -1816,7 +1763,7 @@ def test_a_record_file_with_a_text_that_is_not_valid_unicode_is_a_record_error(
     dataset: DatasetManifest, tmp_path: Path
 ) -> None:
     # A lone surrogate escape (\ud800) is valid JSON and is written back byte-identical in the
-    # canonical form, but encoding it as UTF-8 raises UnicodeEncodeError (measured 2026-09-14);
+    # canonical form, but encoding it as UTF-8 raises UnicodeEncodeError (measured);
     # the execution block lies outside every hash, so only the text check can refuse it.
     document: dict[str, Any] = copy.deepcopy(run_record_document(_record(dataset)))
     document["execution"]["calculation_run_id"] = "run-\ud800"

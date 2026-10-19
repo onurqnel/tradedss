@@ -5,18 +5,14 @@ import { buttonVariants } from "@/components/ui/button";
 import { EncryptedText } from "@/components/ui/encrypted-text";
 import { cn } from "@/lib/utils";
 
-// The onboarding chat on the page below the landing hero, rising in `start` ms after it
-// appears, once "Let's get started" is gone (the owner, 2026-10-18: `landing.tsx` mounts it with
-// that text's timing). It fills that page and scrolls its conversation inside it, so the page
-// and its background never move (the owner, the same day). It is scripted: the opening, the
-// suggestions and every answer are the fixed text below, and a typed question finds its answer
-// by keyword, or the honest unknown; no model is called, since "LLM calls" stays Deferred
-// (current decisions). English like the hero, and its text holds no digit (`tests/screen.ts`).
+// The onboarding chat on the page below the landing hero, rising in `start` ms after that page
+// comes into view. It scrolls its conversation inside itself, so the page never moves. Scripted:
+// every line is the fixed text below and a typed question is routed by keyword; no model is
+// called. Its text holds no digit (`tests/screen.ts`).
 
 type Id =
   "start" | "how" | "setup" | "unknown" | "limits" | "advice" | "unclear";
 
-// The questions a visitor can pick, each answered by the answer of its id.
 const suggested = {
   how: "How does it work?",
   limits: "What doesn't it do?",
@@ -24,8 +20,8 @@ const suggested = {
   unknown: "What does unknown mean?",
 } as const;
 
-// What the bot says, the suggestions it offers next ("evening" opens the newest evening) and
-// the words of a typed question that lead to it.
+// In `next`, "evening" is the link to the newest evening; `keys` are the words of a typed
+// question that lead to the answer.
 const answers: Record<
   Id,
   {
@@ -106,10 +102,7 @@ function route(question: string): Id {
   );
 }
 
-// The hero title's type, "Trade Decision Support System" in `landing.tsx`, for the visitor's
-// words, the bot's lines, the suggestions and the question box (the owner, 2026-10-18): small,
-// spaced capitals, semibold in the suggestions and the box only (the owner, the same day: the
-// two sides' words not bold).
+// The hero title's type (`landing.tsx`), semibold only in the suggestions and the question box.
 const type = "text-xs tracking-[0.2em] uppercase md:text-sm";
 
 const chip = cn(
@@ -119,20 +112,15 @@ const chip = cn(
   "font-semibold",
 );
 
-// The bot "types": each character of a line REVEAL ms after the last, the next line PAUSE ms
-// after it, and what it offers next once it is done (the owner, 2026-10-18: 15 ms was over at
-// once, the paste's 50 ms, then 35 and 25 ms too slow; then every animation of the page at
-// twice its speed; then the chat's typing a third quicker).
+// The bot "types": a line's characters REVEAL ms apart, the next line PAUSE ms after it, and
+// the suggestions once it is done.
 const REVEAL = 8;
 const PAUSE = 100;
 function typing(lines: string[]) {
   return lines.reduce((total, line) => total + line.length * REVEAL + PAUSE, 0);
 }
 
-// The bot's lines from `start` ms on, each decrypting from flickering letters into its words,
-// the letters faint and the words in the colour and type of the visitor's (the owner,
-// 2026-10-18: the encrypted-text effect; then as dim as the hero's closing line; then as the
-// visitor's); under reduced motion they show at once.
+// The bot's lines from `start` ms on, each decrypting from faint flickering letters.
 function Says({ lines, start }: { lines: string[]; start: number }) {
   return (
     <div className={cn("flex flex-col gap-3 leading-relaxed", type)}>
@@ -223,12 +211,9 @@ export function Chat({ start }: { start: number }) {
   );
 
   return (
-    // two rows between the page's outer guide lines from the md width up (the owner,
-    // 2026-10-18): above, the conversation, its opening ending just above the upper guide line
-    // and every line a little off the vertical one, then the suggestions; below, the question
-    // box, a third narrower and centred on the rows' boundary. That boundary is the middle
-    // guide line until the visitor's first question, then the lower one, the box sliding down
-    // to that crossing
+    // two rows between the outer guide lines from md up: the conversation and the suggestions,
+    // then the question box centred on the rows' boundary, which is the middle guide line until
+    // the first question and the lower one after it
     <section
       lang="en"
       aria-label="Chat"
@@ -240,7 +225,6 @@ export function Chat({ start }: { start: number }) {
       )}
     >
       <div className="flex min-h-0 flex-col">
-        {/* it scrolls by wheel, touch or keys but shows no bar (the owner, 2026-10-18) */}
         <div
           ref={log}
           role="log"

@@ -1,10 +1,9 @@
-"""Independent references for the #10 review follow-up: the daily funnel under data the fixture
-never exercises (missing benchmark, one missing historical bar, two splits, non-integer split
-ratios, a second feed, equal windows, malformed session rows, a sector without proxy) and
-the single-rounding rule for derived values.
+"""Independent references for the daily funnel under data the fixture never exercises (missing
+benchmark, one missing historical bar, two splits, non-integer split ratios, a second feed,
+equal windows, malformed session rows, a sector without proxy) and the single-rounding rule
+for derived values.
 
-Every expected value is hand arithmetic recorded in the 2026-09-11 worklog (#10). The fixture
-is read through the ingestion parsers; nothing is derived from the engine under test.
+Every expected value is hand arithmetic (worklog 2026-09-11).
 """
 
 import json
@@ -133,12 +132,10 @@ def test_one_missing_historical_bar_leaves_the_cut_band_unknown(
 def test_a_sector_an_unknown_sector_could_outrank_leaves_its_members_unknown_at_the_cut(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    """Case G of issue #19 (ADR "Pre-feed decision round", Sector cut). Three sectors whose
-    proxies have no bars are UNKNOWN `sector_proxy_missing` with an unknown RS20, so each could
-    outrank SYN-A at position 1: 1 + 3 = 4 > 3 leaves SYN-A's cut undecided, and with it stage
-    1 of every SYN-A member, which names the selection as missing while its sector values are
-    known; stage 5 inherits the unknown and no setup is frozen. With two such sectors
-    1 + 2 = 3 keeps SYN-A selected at rank 1."""
+    """Three proxy-less sectors are UNKNOWN `sector_proxy_missing` with an unknown RS20, so each
+    could outrank SYN-A at position 1: 1 + 3 = 4 > 3 leaves SYN-A's cut and its members' stage 1
+    undecided (selection missing, sector values known); with two such sectors 1 + 2 = 3 keeps
+    SYN-A selected at rank 1."""
     absent = {"SYN-C": "NONE-C", "SYN-D": "NONE-D", "SYN-E": "NONE-E"}
     snapshot = evaluate_daily(
         replace(inputs, sector_proxies={**inputs.sector_proxies, **absent}),
@@ -193,18 +190,17 @@ def test_a_sector_an_unknown_sector_could_outrank_leaves_its_members_unknown_at_
     assert [r.instrument_id for r in two.watchlist] == ["SYN-A1", "SYN-A2"]
 
 
-# --- check order in the universe (issue #22) ----------------------------------------------
+# --- check order in the universe ----------------------------------------------------------
 
 
 def test_an_excluded_instrument_type_is_reported_before_the_price(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    # A pin of ADR "Status precedence" ("the first failing check in the stage's fixed order";
-    # issue #22): current behaviour, green from the start, no red phase claimed. SYN-B1 typed
-    # as an ETF: its raw close 2.40 + 0.01 x 259 = 4.99 < 5 fails the price check on its own
-    # (pinned in test_universe_values_and_reasons), while its median dollar volume 48,950,000
-    # and its 260 sessions pass; the type is checked first. SYN-B1 already FAILs on the
-    # fixture, so the universe counts stay (9, 5, 1).
+    # "The first failing check in the stage's fixed order": SYN-B1 typed as an ETF. Its raw
+    # close 2.40 + 0.01 x 259 = 4.99 < 5 fails the price check on its own
+    # (test_universe_values_and_reasons), while its median dollar volume 48,950,000 and its
+    # 260 sessions pass; the type is checked first. SYN-B1 already FAILs on the fixture, so
+    # the universe counts stay (9, 5, 1).
     instruments = tuple(
         replace(i, instrument_type="etf") if i.instrument_id == "SYN-B1" else i
         for i in inputs.instruments
@@ -315,9 +311,8 @@ UNADJUSTED = ("10", "10", "11", "11", "12", "12")
 
 
 def test_a_split_known_exactly_at_the_cutoff_is_seen() -> None:
-    """Edge `known_at == as_of`. The `corporate_action_status` docstring checks "every split
-    known at `as_of`", ADR "Split status" starts "A split known at `as_of`", and the root
-    CLAUDE.md forbids only "data learned after the run's `as_of`"."""
+    """Edge `known_at == as_of`: `corporate_action_status` checks "every split known at
+    `as_of`", and only "data learned after the run's `as_of`" is forbidden."""
     # 2:1 effective on session index 2 over a series nobody adjusted: at index 1
     # |10 x 1 - 10 x 2| = 10 > 1 x 2, so the split is unresolved whenever it is seen.
     raw = _bars(UNADJUSTED, PriceBasis.RAW)
@@ -332,10 +327,10 @@ def test_a_split_known_exactly_at_the_cutoff_is_seen() -> None:
 
 
 def test_a_split_effective_on_the_cutoff_session_is_checked_and_not_pending() -> None:
-    """Edge `effective_date == cutoff session date`. ADR "Split status": a split "with an
-    effective date on or before the cutoff session is resolved when" the closes agree,
-    "otherwise stage 5 is FAIL `split_unresolved`"; only one "effective after the cutoff but on
-    or before the next session is FAIL `split_pending`"."""
+    """Edge `effective_date == cutoff session date`: a split "with an effective date on or before
+    the cutoff session is resolved when" the closes agree, "otherwise stage 5 is FAIL
+    `split_unresolved`"; only one "effective after the cutoff but on or before the next session
+    is FAIL `split_pending`"."""
     # 2:1 effective on 2026-03-21 (index 5): at index 4 raw 24 x 1 = adjusted 12 x 2, at index 5
     # no later split is left, 12 = 12.
     split = _split(date(2026, 3, 21), KNOWN)
@@ -355,9 +350,8 @@ def test_a_split_effective_on_the_cutoff_session_is_checked_and_not_pending() ->
 
 
 def test_a_split_effective_on_the_first_listed_session_needs_no_bar() -> None:
-    """Edge `effective_date == first listed session date`. Docstring and ADR #10 "Split
-    resolution": "A split effective on or before the first listed session needs no bar" ("the
-    whole list is already in its unit") and is counted in `before_window`."""
+    """Edge `effective_date == first listed session date`: "A split effective on or before the
+    first listed session needs no bar" (`corporate_action_status`); it counts in `before_window`."""
     # 2:1 effective on 2026-03-16 (index 0): every listed close is already in the new unit, so
     # raw equals adjusted on all six sessions and no session before the split is listed.
     adjusted = _bars(UNADJUSTED, PriceBasis.SPLIT_ADJUSTED)
@@ -391,7 +385,7 @@ def test_a_split_effective_on_the_first_listed_session_needs_no_bar() -> None:
 def test_a_difference_equal_to_the_tolerance_is_resolved(
     raw_close: str, expected: tuple[StageStatus, ReasonCode | None]
 ) -> None:
-    """Edge `difference == quantum(adjusted) x new`. Docstring and ADR #10 "Split resolution":
+    """Edge `difference == quantum(adjusted) x new` of `corporate_action_status`:
     `|raw × Π old − adjusted × Π new| ≤ quantum(adjusted) × Π new`."""
     # 2:1 effective on session index 2, adjusted close 37.46 before it: quantum 0.01, new 2,
     # old 1, so adjusted x new = 74.92 and the tolerance is 0.01 x 2 = 0.02. At the effective
@@ -574,9 +568,8 @@ def _range_bar(index: int, low: str, high: str) -> BarRevision:
         ready_at=start + timedelta(hours=7),
         raw_object_hash="0" * 64,
     )
-    # The ten-decimal ranges are injected past the constructor: since issue #12 the boundary
-    # refuses more than eight decimals, while the engine must still round once from an
-    # unquantized intermediate. The hand values below depend on exactly these inputs.
+    # The ten-decimal ranges are injected past the constructor, which refuses more than eight
+    # decimals, while the engine must still round once from an unquantized intermediate.
     return replace(
         bar,
         high=Decimal(high),

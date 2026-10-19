@@ -1,13 +1,11 @@
-"""Independent references for the loopback report preview (issue #5).
+"""Independent references for the loopback report preview.
 
-A real server on 127.0.0.1 and an ephemeral port answers raw HTTP requests made here with
+A real server on 127.0.0.1 and an ephemeral port answers raw HTTP requests made with
 `http.client`, which sends a path exactly as written, so `/../Makefile` and `/%2e%2e/...`
-reach the server unnormalised. The expected outcomes are the rules the owner fixed: only the
-files of one complete generated set are served, a symlinked member is never followed, anything
-else is 404, and a directory that is not a complete set gets the placeholder. A set is complete
-only when `swing verify` would read it and its served result is the one its record names; a
-FIFO member or an unreadable directory is refused without blocking, and a port in use is one
-line on stderr and exit 1.
+reach the server unnormalised. Only the files of one complete generated set are served, a
+symlinked member is never followed, anything else is 404, and a directory that is not a
+complete set gets the placeholder. A set is complete only when `swing verify` would read it
+and its served result is the one its record names.
 """
 
 import hashlib
@@ -49,7 +47,7 @@ def _canonical(document: object) -> bytes:
 
 
 def _run_record(result_hash: str) -> bytes:
-    """A `run-record-v3` document built through the #1/#4/#7 contracts, naming `result_hash`."""
+    """A `run-record-v3` document built through the contract constructors, naming `result_hash`."""
     dataset = make_dataset_manifest(
         dataset_id="hand",
         dataset_version="1",
@@ -219,7 +217,7 @@ def test_a_symlinked_member_is_never_followed(tmp_path: Path) -> None:
 
 
 def test_the_placeholder_names_why_a_set_is_refused(tmp_path: Path) -> None:
-    # a demo set written before issue #7 holds a run-record-v1 run.json
+    # an older demo set holds a run-record-v1 run.json
     assert DEMO["run.json"].count(b'"record_version":"run-record-v3"') == 1
     old_record = DEMO["run.json"].replace(b'"run-record-v3"', b'"run-record-v1"')
     directory = _set(tmp_path / "old", DEMO | {"run.json": old_record})
@@ -291,9 +289,9 @@ def test_a_replay_record_naming_a_missing_result_gets_the_placeholder(tmp_path: 
 
 
 def test_the_served_result_is_the_one_the_checked_record_names(tmp_path: Path) -> None:
-    # #59: the record and the served result.json are checked from one read of the set's bytes,
-    # so no rewrite comes between them; the records name the served result, another one, one
-    # the set lacks, and none beside a result.json
+    # the record and the served result.json are checked from one read of the set's bytes, so no
+    # rewrite comes between them; the records name the served result, another one, one the set
+    # lacks, and none beside a result.json
     other = DEMO | {"run.json": _run_record("ab" * 32)}
     absent = {k: v for k, v in REPLAY.items() if k != "result.json"}
     unnamed = REPLAY_WITHOUT_RESULT | {"result.json": RESULT_BODY}
@@ -313,7 +311,7 @@ def test_a_port_in_use_is_one_line_on_stderr_and_exit_1(
         assert main(["--directory", str(tmp_path), "--port", str(port)]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    # errno 98 reads "Address already in use" on Linux (measured 2026-09-14)
+    # errno 98 reads "Address already in use" on Linux (measured)
     assert captured.err == (
         f"report-preview: cannot listen on 127.0.0.1:{port}: Address already in use\n"
     )

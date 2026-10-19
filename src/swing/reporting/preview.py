@@ -1,19 +1,15 @@
-"""Loopback preview of one generated artifact set (issue #5): `make report-preview`.
+"""Loopback preview of one generated artifact set: `make report-preview`.
 
 The only module of `swing.reporting` that listens on a socket. It binds 127.0.0.1 only and
 serves the files of one complete artifact set of one kind (a demo set, or a replay set with or
-without `result.json`): every member is read once, at start, through one descriptor of the
-directory, and only after `lstat` shows a regular file, then opened with `O_NOFOLLOW`, so a
+without `result.json`): every member is read once, at start, and only as a regular file, so a
 symlinked member is never followed and a FIFO never blocks the command. A set is complete only
-when `check_complete_set` accepts those bytes (#59): the checks of `read_side`, the reader of
-`swing verify`, on the very bytes served, so the served `result.json` is the one its record
-names, and every member a complete set holds. Any other path is 404 and there is no directory
-listing, so `.env`,
-the repository root or a parent directory is never served. A directory that is not a complete
-set gets the static placeholder instead, and the command says that the placeholder proves
-nothing about the demo and names why the directory is refused, if it can say (a set written
-before #13 holds a `run-record-v2` run.json, one written before #7 a `run-record-v1`).
-A port it cannot listen on is one line on stderr and exit 1.
+when `check_complete_set` accepts those very bytes, so the served `result.json` is the one its
+record names. Any other path is 404 and there is no directory listing, so `.env`, the
+repository root or a parent directory is never served. A directory that is not a complete set
+gets the static placeholder instead, and the command says that the placeholder proves nothing
+about the demo and names why the directory is refused, if it can say. A port it cannot listen
+on is one line on stderr and exit 1.
 """
 
 import argparse
@@ -81,8 +77,7 @@ def refusal(directory: Path) -> str | None:
 
 def read_members(directory: Path) -> dict[str, bytes] | None:
     """Every entry of the directory as bytes, each read once and only as a regular file; None
-    when the directory or any entry cannot be read so, or an entry is no member of a set (#59:
-    the bytes a set is checked from)."""
+    when the directory or any entry cannot be read so, or an entry is no member of a set."""
     try:
         # a symlinked directory is ENOTDIR under O_NOFOLLOW, an unreadable one EACCES
         directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)

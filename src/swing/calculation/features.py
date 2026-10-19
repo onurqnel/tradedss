@@ -3,14 +3,9 @@
 Inputs are already-selected bars or Decimals for exactly the window the caller means; a
 window with a gap never reaches these functions (see `series.py`). Results stay unquantized
 (28 significant digits); the funnel quantizes at the contract boundary. Missing or
-undefined values are `None`, never zero, and no library default replaces a definition:
-ATR is the simple mean of true ranges, the median of an even count is the mean of the two
-middle values, flat sessions leave the accumulation proxy, the EMA is design 07's seeded
-recursion over `5n` closes (#34), ADR% is the mean of `H/L - 1`, and the largest one-session
-return is chosen on its eight-decimal value with a tie to the later session (#37). Each function
-enters the policy context once per window, not per element, except `largest_return`: it quantizes
-each return to compare it, as decimal-v1 compares contract values, which enters the context once
-more per return, and it still returns its own value unquantized.
+undefined values are `None`, never zero, and no library default replaces a definition. Each
+function enters the policy context once per window, not per element, except `largest_return`,
+which quantizes each return to compare it.
 """
 
 from collections.abc import Sequence
@@ -58,15 +53,15 @@ def simple_moving_average(values: Sequence[Decimal]) -> Decimal | None:
 
 EMA_WINDOW_FACTOR: Final = 5
 """`EMAn` reads `5n` closes: the first `n` seed it with their SMA, the other `4n` step the
-recursion (design 07 "Notation"; ADR 2026-10-07 "EMA"). Another factor is a new definition, so
-the factor is a code constant, never a setup key."""
+recursion (design 07 "Notation"). Another factor is a new definition, so the factor is a code
+constant, never a setup key."""
 
 
 def exponential_moving_average(closes: Sequence[Decimal], length: int) -> Decimal | None:
     """`EMAn` of design 07 over exactly `5n` closes, oldest first: the SMA of the first `n` seeds
     it and each later close applies `E = (2·C + (n−1)·E) / (n+1)` under one context, unquantized.
     Fewer closes give None (a short window); more are the caller's error, as a mismatched window
-    is for `accumulation_ratio`. No library default replaces this definition."""
+    is for `accumulation_ratio`."""
     if length < 1:
         raise ValueError("an exponential moving average needs a positive window")
     needed = EMA_WINDOW_FACTOR * length
@@ -97,7 +92,7 @@ def median(values: Sequence[Decimal]) -> Decimal | None:
 
 
 def dollar_volume(bar: BarRevision) -> Decimal:
-    """Close times volume of one bar; the caller passes a raw-basis bar (design 02)."""
+    """Close times volume of one bar; the caller passes a raw-basis bar."""
     with numeric_localcontext():
         return bar.close * bar.volume
 
@@ -167,7 +162,7 @@ def average_daily_range(bars: Sequence[BarRevision]) -> Decimal | None:
 def largest_return(closes: Sequence[Decimal]) -> tuple[int, Decimal] | None:
     """The largest one-session return `C_t / C_(t-1) - 1` over the closes, oldest first, with the
     index in `closes` of the session it fell on. Returns are compared at their eight-decimal
-    contract values (decimal-v1) and a tie goes to the later session (#37); the return itself stays
+    contract values (decimal-v1) and a tie goes to the later session; the return itself stays
     unquantized. Fewer than two closes have no return, and a zero previous close leaves the window
     unknown."""
     if len(closes) < 2 or any(close == 0 for close in closes[:-1]):

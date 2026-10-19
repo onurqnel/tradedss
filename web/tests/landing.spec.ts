@@ -2,14 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { expectSafeScreen, watch, type Watched } from "./screen";
 
-// The landing hero at the app's address (`src/landing.tsx`): reuno-ui's hero section from
-// 21st.dev, pasted by the owner and rebuilt over the Aurora with the owner's English copy, the
-// newest evening moved to `#/evening` (2026-10-18). Its timing is the paste's at twice the
-// speed (the owner, the same day: every animation faster): the headline's words rise in reading
-// order from 0.8 s, so a reworded line keeps the check. Below it a page
-// draws in the same lines and dots, "Let's get started" rises and sinks on its middle line, and
-// once that is gone the onboarding chat rises in (`src/chat.tsx`), scripted, with no model
-// call; the menu (`src/menu.tsx`) stands over it as over every view (the owner, the same day).
+// The landing hero (`src/landing.tsx`), the page below it and its onboarding chat
+// (`src/chat.tsx`). The headline's words are checked to rise in reading order from 0.8 s, so a
+// reworded line keeps the check.
 
 let watched: Watched;
 test.beforeEach(({ page }) => {
@@ -36,8 +31,7 @@ function question(page: Page) {
   return page.getByRole("textbox", { name: "Your question" });
 }
 
-// How many of the hero's elements are fixed to the window: none, since the paste's glow under
-// the pointer, the one there was, went on the owner's ask (2026-10-18).
+// How many of the hero's elements are fixed to the window, as a glow under the pointer would be.
 function fixedCount(page: Page) {
   return hero(page).evaluate(
     (main) =>
@@ -56,7 +50,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu, whose l
     "Every evening, every stock through the setup's gates.",
   );
   // the second line's first sentence ends a row, and "Unknown stays unknown." stands alone below
-  // it (the owner, 2026-10-18): its words grouped by their row, in reading order
+  // it: its words grouped by their row, in reading order
   const rows = await heading
     .locator(":scope > span")
     .nth(1)
@@ -72,8 +66,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu, whose l
     });
   expect(rows.at(-1)).toBe("Unknown stays unknown.");
   expect(rows.at(-2)).toMatch(/\.$/);
-  // the title alone, in bold, ends right on the guide line a fifth of the way down (the owner,
-  // 2026-10-18: "Welcome to TradeDSS — " dropped and the title moved onto the line)
+  // the title alone, in bold, ends right on the guide line a fifth of the way down
   const title = await hero(page).evaluate((main) => {
     const element = [...main.querySelectorAll("p")].find(
       (candidate) => candidate.textContent === "Trade Decision Support System",
@@ -103,8 +96,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu, whose l
     await expect(page.getByRole("region", { name, exact: true })).toHaveCount(
       0,
     );
-  // and the menu over it, as over every view (the owner, 2026-10-18), its links leading into
-  // the evening
+  // and the menu over it, its links leading into the evening
   const menu = page.getByRole("button", { name: "Toggle navigation" });
   await expect(menu).toHaveAttribute("aria-expanded", "false");
   await expectSafeScreen(page, watched);
@@ -132,7 +124,6 @@ test("the hero's words rise one by one, nothing follows the pointer, and a click
   page,
 }) => {
   await page.goto("/");
-  // the headline's words rise in reading order, the first at 0.8 s, each later than the last
   const delays = await page
     .getByRole("heading", { level: 1 })
     .locator("span span")
@@ -148,7 +139,6 @@ test("the hero's words rise one by one, nothing follows the pointer, and a click
   await page.mouse.move(200, 300);
   expect(await fixedCount(page)).toBe(0);
 
-  // a click leaves one dot where it lands, which pulses once and goes
   await page.mouse.click(300, 500);
   const dot = page.locator("body > span");
   await expect(dot).toHaveCount(1);
@@ -192,8 +182,7 @@ test("below the hero a page draws in the hero's lines, says \"Let's get started\
 }) => {
   await page.goto("/");
   // one page below the hero, holding the hero's guide lines and dots and nothing else until it
-  // comes into view, so they draw in as the hero's do when the app opens (the owner,
-  // 2026-10-18: every item of the paste removed, a white page tried and dropped)
+  // comes into view, so they draw in as the hero's do when the app opens
   const below = page.locator("main ~ div");
   await expect(below).toHaveCount(1);
   const running = () =>
@@ -221,10 +210,9 @@ test("below the hero a page draws in the hero's lines, says \"Let's get started\
   await expect(started).toHaveText("Let's get started");
   await expect(started).toHaveAttribute("aria-hidden", "true");
 
-  // in sync (the owner, 2026-10-18: "everything should be in sync"): the text's last word has
-  // sunk at its `data-gone`; the chat's first line, hidden until then, starts decrypting at
-  // that moment, each next line later, and its suggestions and question box rise once it is
-  // done
+  // in sync: the text's last word has sunk at its `data-gone`; the chat's first line, hidden
+  // until then, starts decrypting at that moment, each next line later, and its suggestions and
+  // question box rise once it is done
   const gone = Number(await started.getAttribute("data-gone")) / 1000;
   const sunk = await started.locator("span").evaluateAll((words) =>
     Math.max(
@@ -345,9 +333,6 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
   // under reduced motion nothing is in mid-rise, so every box stands where it stays
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openChat(page);
-  // the owner, 2026-10-18: a wider chat; its opening right above the upper line, a little off
-  // the vertical one; the question box a third narrower and centred on the middle lines'
-  // crossing, the suggestions just above it
   const measure = () =>
     page.evaluate(() => {
       const lines = document.querySelectorAll("main + div line");
@@ -399,8 +384,7 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
   await expectSafeScreen(page, watched);
 
   // after the visitor's first question the box moves down to centre on the crossing of the
-  // lower guide line and the middle vertical one, the suggestions just above it (the owner,
-  // 2026-10-18)
+  // lower guide line and the middle vertical one, the suggestions just above it
   await suggestions(page)
     .getByRole("button", { name: "How does it work?" })
     .click();
@@ -422,8 +406,7 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
 }) => {
   await openChat(page);
   // the page's height, the window's scroll and the page below's middle guide line, which a
-  // growing conversation must leave as they are (the owner, 2026-10-18: the background stays
-  // as it is, only the messages appear)
+  // growing conversation must leave as they are
   const background = () =>
     page.evaluate(() => [
       document.documentElement.scrollHeight,
@@ -473,9 +456,8 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
     )
     .toBeLessThanOrEqual(1);
   expect(await background()).toEqual(before);
-  // it scrolls without a scrollbar (the owner, 2026-10-18: "it's looking bad"): taller than
-  // its box, its bar switched off; the headless browser's bars take no width, so the style
-  // is what shows it
+  // it scrolls without a scrollbar: taller than its box, its bar switched off; the headless
+  // browser's bars take no width, so the style is what shows it
   expect(
     await log(page).evaluate((box) => box.scrollHeight > box.clientHeight),
   ).toBe(true);
@@ -483,7 +465,6 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
   await expectSafeScreen(page, watched);
 
   // the answer's letters flicker and settle into the text a screen reader reads at once
-  // (the owner, 2026-10-18: the encrypted-text effect for the bot's answers)
   const answer = log(page).locator("p[data-at]").last();
   await expect
     .poll(
@@ -508,9 +489,6 @@ test("the chat writes in the hero title's type: the suggestions and the question
   await question(page).fill("Does it place orders?");
   await question(page).press("Enter");
   await expect(log(page)).toContainText("It places no orders");
-  // the owner, 2026-10-18: the chat in the same font as "Trade Decision Support System"; the
-  // bot's lines first in the closing line's light weight, then bold like the rest, then the two
-  // sides' words not bold, only the suggestions and the question box
   const type = (element: Element) => {
     const style = getComputedStyle(element);
     return [

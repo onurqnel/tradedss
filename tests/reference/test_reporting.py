@@ -1,11 +1,11 @@
-"""Independent references for the static HTML and JSON reports of issue #5.
+"""Independent references for the static HTML and JSON reports.
 
 Every input is hand-built: a two-stock snapshot (`HAND-A` passes and is the one watchlist row,
 `HAND-B` is UNKNOWN or FAILs in the universe), one sector, a stage-6 row with one reclaim bar
 and its event, a hand-written note and claim. The expected texts are the decimal-v1 renderings
-of those hand values (eight decimals), the owner's banner and label wording (ADR, issue #5),
-and relations the design fixes: the same inputs give the same bytes, untrusted text stays text,
-a claim never reaches a computed cell, a data shortage is never reported as an empty result.
+of those hand values (eight decimals), the owner's banner and label wording, and relations the
+design fixes: the same inputs give the same bytes, untrusted text stays text, a claim never
+reaches a computed cell, a data shortage is never reported as an empty result.
 """
 
 import ast
@@ -763,7 +763,6 @@ def test_every_row_links_to_the_run_setup_dataset_code_and_raw_inputs() -> None:
     ]
     [sector] = document["sectors"]
     assert sector["provenance"]["raw_inputs"][0]["content_hash"] == HASH_P
-    # issue #7 renamed the run block's session_list_hash to calendar_hash: a new report version
     assert document["report_version"] == "report-v2"
     run = document["run"]
     assert run["calendar_hash"] == "11" * 32
@@ -934,7 +933,7 @@ def test_every_reason_code_has_a_template_that_claims_no_money_flow_or_instituti
 
 
 def test_the_interval_missing_sentence_names_the_completeness_instant() -> None:
-    # Issue #13: a gap exists only from the session's close plus the completion wait; the row's
+    # A gap exists only from the session's close plus the completion wait; the row's
     # finality arrives as data, so the sentence claims none
     assert REASON_TEXT[ReasonCode.INTERVAL_MISSING] == (
         "A 30-minute interval is still missing after the session's close and its completion "
@@ -1024,11 +1023,8 @@ def test_reporting_imports_no_network_process_storage_or_evaluation_module(modul
 def test_a_guarded_module_loads_no_network_or_process_module_in_a_fresh_interpreter(
     module: Any,
 ) -> None:
-    """Issue #47 (owner decision of 2026-10-15): this guard and `test_replay`'s read direct
-    imports only, so a module reaching `subprocess` through another (a `RunContext` holding the
-    provenance module's `CodeIdentity`) would pass both. A fresh interpreter (`-I`: no `PYTHON*`
-    variable, user site or working directory) imports each module the two guards list and prints
-    every name either forbids that it then holds (measured on 1aad22c and 8ca1271: none)."""
+    """This guard and `test_replay`'s read direct imports only, so a module reaching `subprocess`
+    through another would pass both; a fresh `-I` interpreter lists every forbidden module held."""
     forbidden = sorted(FORBIDDEN_IMPORTS | REPLAY_FORBIDDEN_IMPORTS)
     probe = (
         f"import importlib, sys; importlib.import_module({module.__name__!r}); "
@@ -1046,13 +1042,9 @@ def test_a_guarded_module_loads_no_network_or_process_module_in_a_fresh_interpre
 
 @pytest.mark.parametrize("field", ["sector_relative_strength", "base_width"])
 def test_a_v2_row_with_a_null_value_is_refused_naming_the_version(field: str) -> None:
-    """Issue #36, owner decision 3 of 2026-10-12: until #41 gives `canonical-output-v2` results
-    their report, a watchlist row whose sector relative strength or base width is null (context
-    under the `gates` key, which only a v2 result carries) is refused with a `ContractError`
-    naming the version, the row and the value, so report-v2 keeps its shape. The same v2 row with
-    both values known renders as before. The hand snapshot leaves the version at its default,
-    the v1 constant's text (`types.py` cannot import `contracts`), pinned here because the
-    review's mutant swapping that literal survived every other test."""
+    """A v2 row with a null sector relative strength or base width is refused naming the version,
+    the row and the value; the snapshot's default version, the v1 constant's text, is pinned here
+    because `types.py` cannot import `contracts`."""
     snapshot = _snapshot()
     assert snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_CONTRACT_VERSION
     [row] = snapshot.watchlist
@@ -1077,10 +1069,8 @@ def test_a_v2_row_with_a_null_value_is_refused_naming_the_version(field: str) ->
 
 @pytest.mark.parametrize("field", ["sector_relative_strength", "base_width"])
 def test_a_replay_report_refuses_a_v2_row_with_a_null_value_too(field: str) -> None:
-    """The #36 review's C2: `build_replay_report` reaches the same check as
-    `build_original_report` through `_result_parts`, so a reproduced replay whose result carries a
-    `canonical-output-v2` row with a null value is refused with the same `ContractError`, and the
-    same row with both values known renders, the replay label kept."""
+    """`build_replay_report` reaches the same check as `build_original_report` through
+    `_result_parts`; the row with both values known renders, the replay label kept."""
     snapshot = _snapshot()
     [row] = snapshot.watchlist
     null_row = (
@@ -1103,11 +1093,8 @@ def test_a_replay_report_refuses_a_v2_row_with_a_null_value_too(field: str) -> N
 
 
 def test_a_v2_row_context_block_changes_no_byte_of_either_report() -> None:
-    """Issue #37 (C3 of its review, 2026-10-13): until #41 renders it, report-v2 reads no context
-    value. A v2 hand snapshot whose row carries a context block (a value, a null and the jump's
-    date) renders the same `report.json` and `report.html` bytes as the same snapshot without one,
-    through the original and the replay builder; #36's refusal of a null row value still fires
-    beside a block."""
+    """Report-v2 reads no context value: a context block (a value, a null and the jump's date)
+    changes no byte of either builder's report, and a null row value is still refused beside it."""
     snapshot = replace(_snapshot(), canonical_output_contract_version="canonical-output-v2")
     [row] = snapshot.watchlist
     block = (
@@ -1139,11 +1126,8 @@ def test_a_v2_row_context_block_changes_no_byte_of_either_report() -> None:
 def test_the_reference_levels_beside_a_v2_event_change_no_byte_of_either_report(
     vwap: Decimal | None,
 ) -> None:
-    """Issue #38 (C3 of its review, 2026-10-13): until #41 renders them, report-v2 reads no
-    reference level. A v2 hand result whose event carries `reference_levels` (the session low
-    99.10, `d`'s low 99.35 and a known or a null VWAP) renders the same `report.json` and
-    `report.html` bytes as the same result without them, through the original and the replay
-    builder."""
+    """Report-v2 reads no reference level: `reference_levels` (the session low 99.10, `d`'s low
+    99.35 and a known or a null VWAP) change no byte of either builder's report."""
     snapshot = replace(_snapshot(), canonical_output_contract_version="canonical-output-v2")
     reclaim = _reclaim()
     levels = ReferenceLevels(
@@ -1175,7 +1159,7 @@ def test_the_reference_levels_beside_a_v2_event_change_no_byte_of_either_report(
     assert rendered(leveled) == rendered(reclaim)
 
 
-# --- the v1 report keeps its bytes (issue #41 case 9) -------------------------------------------
+# --- the v1 report keeps its bytes --------------------------------------------------------------
 
 # The demo's two stage-6 rows are final (fixtures/demo/README.md: SYN-A1 reclaims at 16:00:00Z,
 # SYN-A2 never closes below the band and expires) and SYN-A1's event key is the fixture's; the
@@ -1196,8 +1180,8 @@ DEMO_PROVENANCE = Provenance(
     },
 )
 # sha256 of `_demo_report`'s report.json (77,446 bytes) and report.html (79,233 bytes), measured on
-# 8777def before #41 changed reporting (worklog 2026-10-15): a regression pin of report-v2's bytes,
-# as the golden master pins the result, not a value derived by hand
+# 8777def (worklog 2026-10-15): a regression pin of report-v2's bytes, as the golden master pins
+# the result, not a value derived by hand
 DEMO_REPORT_JSON_SHA256 = "6fd7ec83eac5dff2a3f56f7cf28a58574d55c98ecb92321bf715e849064064c0"
 DEMO_REPORT_HTML_SHA256 = "61608168ac512380a75a40326f4131bef3d6aa0c7aa857ce566f935e80b7a336"
 
@@ -1222,10 +1206,8 @@ def _demo_report(archive_dir: Path) -> Report:
 
 
 def test_the_demo_fixtures_v1_report_keeps_report_v2_and_its_bytes(tmp_path: Path) -> None:
-    """Issue #41 case 9: a run recorded as `canonical-output-v1` keeps `report-v2` and every byte
-    of both renderings. The report is built from the golden-master result (its hash is
-    `BASELINE_RESULT_HASH`, so the fixture, the setup, the configuration and the event key are the
-    pinned ones) and pinned by sha256; the watchlist SYN-A1, SYN-A2 is the fixture README's."""
+    """A run recorded as `canonical-output-v1` keeps `report-v2` and every byte of both renderings;
+    the watchlist SYN-A1, SYN-A2 is the fixture README's."""
     report = _demo_report(tmp_path)
     document = _document(report)
     assert document["report_version"] == "report-v2"
@@ -1234,7 +1216,7 @@ def test_the_demo_fixtures_v1_report_keeps_report_v2_and_its_bytes(tmp_path: Pat
     assert hashlib.sha256(report_html_bytes(report)).hexdigest() == DEMO_REPORT_HTML_SHA256
 
 
-# --- canonical-output-v2 results: report-v3 (issue #41) -----------------------------------------
+# --- canonical-output-v2 results ----------------------------------------------------------------
 
 V2 = "canonical-output-v2"
 # A v2 stage-5 evaluation's thresholds: the market section's ceiling, then the setup rule's (the
@@ -1245,7 +1227,7 @@ SETUP_THRESHOLDS = (
     ThresholdValue("max_pivot_distance", Decimal("0.03000000"), "ratio"),
     ThresholdValue("epsilon_atr_multiple", Decimal("0.10000000"), "ratio"),
 )
-# Case 1's market, design 07's definitions: the index closes 249 sessions at 100.00, then 101.00,
+# A passing market, design 07's definitions: the index closes 249 sessions at 100.00, then 101.00,
 # so its EMA50 (seeded with the SMA of the first 50 of the last 250 closes, all 100) takes one step
 # off 100: (2 x 101 + 49 x 100) / 51 = 5102 / 51 = 100.0392156862... -> 100.03921569; the
 # volatility index closes at 16.99, below 17.
@@ -1255,8 +1237,8 @@ PASSING_MARKET = (
     ("volatility_close", "16.99000000"),
 )
 MARKET_HEADING = "<h2>Market gate (stage 5, once per run)</h2>"
-# the section a gate carrying `PASSING_MARKET` gives (cases 1 and 8), typed from the values above:
-# both legs hold, so the gate records no reason and the section no statement (#57, owner)
+# the section a gate carrying `PASSING_MARKET` gives, typed from the values above: both legs
+# hold, so the gate records no reason and the section no statement
 PASSING_MARKET_SECTION: dict[str, Any] = {
     "statement": None,
     "index": {
@@ -1286,7 +1268,7 @@ def _setup_stage(
     market: tuple[tuple[str, str], ...] = PASSING_MARKET,
     missing: tuple[str, ...] = (),
 ) -> FunnelEvaluation:
-    """A v2 stage-5 evaluation: the market values first, as the engine records them (#35), then
+    """A v2 stage-5 evaluation: the market values first, as the engine records them, then
     the pivot distance (0.01, inside the 0.03 reference); a market value the caller leaves out
     of `market` it names in `missing`."""
     return FunnelEvaluation(
@@ -1310,7 +1292,7 @@ def _gate(
     market: tuple[tuple[str, str], ...] = PASSING_MARKET,
     missing: tuple[str, ...] = (),
 ) -> MarketGate:
-    """A run's market gate as the engine carries it (#57): these leg verdicts and this pair, these
+    """A run's market gate as the engine carries it: these leg verdicts and this pair, these
     values in stage 5's order, the volatility close stamped VOL's and the index's IDX's, and the
     17.00000000 maximum; a value the caller leaves out of `market` it names in `missing`."""
     return MarketGate(
@@ -1350,11 +1332,8 @@ def _market_html(report: Report) -> str:
 
 
 def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> None:
-    """Issue #41 case 1: a run recorded as `canonical-output-v2` reports `report-v3`, whose market
-    section shows the gate's four market values as the snapshot carries them (#57), each edge a
-    fixed word, right after the banner. Both legs hold, so the gate records no reason and the
-    section gives no statement (#57, owner). The same result under a run recorded as v1 keeps
-    `report-v2` with no market section: the layout follows the recorded contract version."""
+    """The market section shows the gate's values, each edge a fixed word, right after the banner;
+    the same result under a run recorded as v1 keeps `report-v2`: the layout follows the record."""
     snapshot = _v2_snapshot(_setup_stage(), market=_gate())
     report = _v2_original(snapshot)
     document = _document(report)
@@ -1379,7 +1358,7 @@ def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> 
     assert "Market gate" not in report_html_bytes(recorded_v1).decode()
 
 
-# Issue #54: a hand funnel with a different count in each field of a step, so a swapped key shows
+# a hand funnel with a different count in each field of a step, so a swapped key shows
 HAND_FUNNEL = GateFunnel(
     steps=(
         FunnelCount(FunnelStep.UNIVERSE, 9, 5, 3, 1),
@@ -1392,10 +1371,8 @@ HAND_FUNNEL = GateFunnel(
 
 
 def test_report_v4_writes_the_snapshot_s_funnel_in_its_json_alone() -> None:
-    """Issue #54: a run recorded as `canonical-output-v2` writes the funnel its snapshot carries,
-    as the engine counted it, under `funnel`, and the HTML page shows none of it: the page is the
-    one the same report renders without a funnel. A snapshot carrying none writes null (the
-    owner's round of 2026-10-17); a run recorded as v1 keeps report-v2 with no funnel key."""
+    """The funnel is written as the engine counted it and the page shows none of it; a snapshot
+    carrying none writes null, and a run recorded as v1 has no funnel key."""
     report = _v2_original(_v2_snapshot(_setup_stage(), funnel=HAND_FUNNEL))
     assert _document(report)["funnel"] == {
         "steps": [
@@ -1413,11 +1390,8 @@ def test_report_v4_writes_the_snapshot_s_funnel_in_its_json_alone() -> None:
 
 
 def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
-    """Issue #55 (owner D1, open point 3): a run recorded as `canonical-output-v2` writes each
-    market leg's verdict as its snapshot carries it, the leg's `status`, in the JSON and in a
-    status column of the page's legs table, and compares nothing: the hand values pass both legs
-    (101.00 over 100.03921569, 16.99 under 17), the snapshot's verdicts read fail and unknown, and
-    the report writes those."""
+    """The report compares nothing: the hand values pass both legs (101.00 over 100.03921569, 16.99
+    under 17), yet the snapshot's verdicts fail and unknown are what it writes."""
     legs = (StageStatus.FAIL, StageStatus.UNKNOWN)
     report = _v2_original(_v2_snapshot(_setup_stage(), market=_gate(legs)))
     market = _document(report)["market"]
@@ -1429,7 +1403,7 @@ def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
         assert row.endswith(f"<td>{status}</td>"), leg
 
 
-# Issue #41 case 2's market: the index closes at 100.00 on an EMA50 of 100.00 (250 closes of
+# A market whose index fails: the index closes at 100.00 on an EMA50 of 100.00 (250 closes of
 # 100.00: equal, so not above) and the volatility index at 16.99, below 17
 INDEX_FAILS_MARKET = (
     ("market_index_close", "100.00000000"),
@@ -1464,9 +1438,8 @@ INDEX_FAILS_SECTION: dict[str, Any] = {
 
 
 def test_a_failed_market_leg_shows_the_gate_s_reason() -> None:
-    """Issue #41 case 2: on case 2's market the gate fails on #35's index reason, and stage 5
-    records it too. The section shows the gate's code and its sentence beside the values, and no
-    text the engine did not record: no statement."""
+    """The gate fails on the index reason; the section shows the gate's code and its sentence
+    beside the values, and no text the engine did not record: no statement."""
     failed = _setup_stage(
         StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA, market=INDEX_FAILS_MARKET
     )
@@ -1480,11 +1453,8 @@ def test_a_failed_market_leg_shows_the_gate_s_reason() -> None:
 
 
 def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_value() -> None:
-    """Issue #41 case 3: the volatility index's bar for `d` is not ready at `as_of`, so the gate
-    records no volatility close, names it missing, leaves that leg UNKNOWN and gives #35's UNKNOWN
-    reason `bars_missing`, as stage 5 does. The section shows the missing name and the reason's
-    sentence in that leg's place, never 0 and never an earlier session's close, beside the
-    index's known values."""
+    """With no volatility close at `as_of` the leg is UNKNOWN `bars_missing`; the section shows the
+    missing name and the sentence in its place, never 0 nor an earlier session's close."""
     unknown = _setup_stage(
         StageStatus.UNKNOWN,
         ReasonCode.BARS_MISSING,
@@ -1521,12 +1491,8 @@ def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_valu
 
 
 def test_a_v2_run_without_a_stage_5_evaluation_shows_the_run_s_market_gate() -> None:
-    """Issue #57 (owner, open point 1 (c)), #41's case 4 read anew: every instrument of a v2 run
-    fails the universe, so no stage-5 evaluation exists, and the section shows the gate the
-    snapshot carries, case 2's market: each leg's values and verdict and the gate's own reason,
-    with no statement, in the JSON and on the page, whose reason row names the gate. A v2
-    snapshot carrying no gate, which only a hand can build, says the run recorded no market
-    values and shows no value, no edge and no reason."""
+    """With no stage-5 evaluation the section shows the gate the snapshot carries; a v2 snapshot
+    carrying no gate, which only a hand can build, says the run recorded no market values."""
     failed = replace(
         _snapshot(with_row=False, hand_b=StageStatus.FAIL), canonical_output_contract_version=V2
     )
@@ -1555,7 +1521,7 @@ REFERENCE_LABEL = "v1 reference values: compared for context, never a gate."
 
 
 def _context_snapshot() -> CandidateSnapshot:
-    """A v2 result whose watchlisted HAND-A fails stage 3 `base_too_wide` (the issue's base width
+    """A v2 result whose watchlisted HAND-A fails stage 3 `base_too_wide` (the base width
     0.24615385, as 16/65 = 0.246153846... quantised, against the v1 reference 0.12) beside its
     passing gates: stage 2 and stage 5. Under the gates key stages 1, 3 and 4 are context, so the
     failure is no contradiction (design 07, "Context (zero weight)")."""
@@ -1627,12 +1593,8 @@ def _context_snapshot() -> CandidateSnapshot:
 
 
 def test_a_v2_rows_context_stages_carry_the_label_and_their_thresholds_the_reference() -> None:
-    """Issue #41 case 6: in a run recorded as v2, stages 1, 3 and 4 (the candidate's and every
-    instrument's cells, the sector rows, the stage counts) carry the context label, and their
-    thresholds the v1 reference label, shown in the page as their column's header. The stage-2
-    gate carries neither; in stage 5 only the pivot distance and its `max_pivot_distance`
-    reference are labelled, never the market values or ceiling. The same result recorded as v1
-    shows neither label anywhere."""
+    """Stages 1, 3 and 4 carry the context label and their thresholds the v1 reference label; in
+    stage 5 only the pivot distance and its reference are labelled; a v1 record shows neither."""
     snapshot = _context_snapshot()
     report = _v2_original(snapshot)
     document = _document(report)
@@ -1712,13 +1674,11 @@ PROXY_LABEL = (
 
 
 def test_a_v2_rows_context_block_and_null_row_value_show_their_missing_names() -> None:
-    """Issue #41 case 5: a v2 row's #37 block is shown under the context label, name, value or
-    missing name, unit, in the block's own order. The distances come from closes 100 + i over 250
-    sessions (design 07's EMA of a linear series lags by (n - 1) / 2): EMA9 = 345, so 349 / 345 - 1
-    = 4/345 = 0.0115942028... -> 0.01159420; EMA21 = 339, so 10/339 = 0.0294985250... ->
-    0.02949853. RVOL50 is unknown: its missing name, never 0. The jump's session is ISO text, and
-    the sector proxy's value carries the up-volume label. The same row with a null sector relative
-    strength, or a null base width, shows that value's missing name, never 0."""
+    """A v2 row's context block is shown under the context label in its own order. The distances
+    come from closes 100 + i over 250 sessions (design 07's EMA of a linear series lags by
+    (n - 1) / 2): EMA9 = 345, so 349 / 345 - 1 = 4/345 = 0.0115942028... -> 0.01159420; EMA21 =
+    339, so 10/339 = 0.0294985250... -> 0.02949853. RVOL50, a null sector relative strength and a
+    null base width show their missing names, never 0."""
     snapshot = _v2_snapshot(_setup_stage())
     [row] = snapshot.watchlist
     block = (
@@ -1802,12 +1762,12 @@ def _leveled(reclaim: ReclaimSnapshot, levels: ReferenceLevels) -> ReclaimSnapsh
 
 @pytest.mark.parametrize("vwap", [Decimal("101.00000000"), None], ids=["vwap", "no-volume"])
 def test_a_v2_event_shows_its_stop_reference_levels_and_session_vwap(vwap: Decimal | None) -> None:
-    """Issue #41 case 7: beside a v2 reclaim event, the two stop reference levels of #38 carry
-    their label and the session VWAP its own. From the minutes (H, L, C, V) = (101, 99, 100, 100),
-    (102, 100, 101, 200), (103, 101, 102, 100): the session low is 99.00; the typical prices are
-    100, 101 and 102, so the VWAP is (100 x 100 + 101 x 200 + 102 x 100) / 400 = 40400 / 400 =
-    101.00000000; `d`'s low is 99.35. With no share traded the VWAP is null: its missing name is
-    shown, and both levels still are."""
+    """Beside a v2 reclaim event the two stop reference levels carry their label and the session
+    VWAP its own. From the minutes (H, L, C, V) = (101, 99, 100, 100), (102, 100, 101, 200),
+    (103, 101, 102, 100): the session low is 99.00; the typical prices are 100, 101 and 102, so the
+    VWAP is (100 x 100 + 101 x 200 + 102 x 100) / 400 = 40400 / 400 = 101.00000000; `d`'s low is
+    99.35. With no share traded the VWAP is null: its missing name is shown, and both levels still
+    are."""
     levels = ReferenceLevels(
         session_low_to_signal=Decimal("99.00000000"),
         previous_session_low=Decimal("99.35000000"),
@@ -1838,11 +1798,8 @@ def test_a_v2_event_shows_its_stop_reference_levels_and_session_vwap(vwap: Decim
 
 
 def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observation() -> None:
-    """Issue #41 case 8: the replay report of a v2 run shows the market section, the context
-    labels, the row's block and null value and the values beside the event exactly as the
-    original report does (cases 1 and 5 to 7 pin those by hand), under the replay label "not a
-    live entry signal". A v2 replay that produced no result is still report-v3, its market
-    null: no stage-5 evaluation exists to read, and nothing is substituted."""
+    """The replay report shows what the original report does, under the replay label; a v2 replay
+    that produced no result has a null market: nothing is substituted."""
     context = _context_snapshot()
     [row] = context.watchlist
     block = (
@@ -1897,10 +1854,8 @@ def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observ
 
 
 def test_every_new_label_is_a_sentence_that_claims_no_money_flow_and_escapes_a_name() -> None:
-    """Issue #41 case 10: the wording test's two-word check and its final "." rule, applied to
-    every fixed text report-v3 added to `templates.py` (the edge words are words, not sentences,
-    so they take the two-word check only); a new text in that module fails here until it is
-    listed. A context value named `<script>` renders as escaped text, never as a tag."""
+    """A new fixed text in `templates.py` fails here until it is listed; a context value named
+    `<script>` renders as escaped text, never as a tag."""
     sentences = {
         swing.reporting.templates.CONTEXT_LABEL,
         swing.reporting.templates.REFERENCE_LABEL,
@@ -1934,9 +1889,8 @@ def test_every_new_label_is_a_sentence_that_claims_no_money_flow_and_escapes_a_n
 
 
 def test_an_instant_in_a_context_block_is_refused_never_written_as_a_date() -> None:
-    """Issue #41 review (utc-v1): `computed_text` writes a session the engine chose as its ISO
-    date, and to Python a `datetime` is a `date`; an instant there would be written in
-    `isoformat()`'s offset form, never utc-v1's canonical text, so the report refuses it."""
+    """To Python a `datetime` is a `date`, so `computed_text` would write an instant in
+    `isoformat()`'s offset form, never utc-v1's canonical text; the report refuses it."""
     snapshot = _v2_snapshot(_setup_stage())
     [row] = snapshot.watchlist
     instant = datetime(2026, 7, 16, 20, 0, tzinfo=UTC)
@@ -1947,13 +1901,12 @@ def test_an_instant_in_a_context_block_is_refused_never_written_as_a_date() -> N
         _v2_original(replace(snapshot, watchlist=(replace(row, context=block),)))
 
 
-# --- the review's market-section cases (issue #41 review, 2026-10-15) ---------------------------
+# --- more market-section cases ------------------------------------------------------------------
 
 
 def test_a_failed_volatility_leg_shows_the_gate_s_reason() -> None:
-    """Issue #41 review: the volatility index closes at 17.00 on a ceiling of 17.00 (equal, so not
-    below), and the gate fails on #35's volatility reason. The section shows that code and its
-    sentence beside the values, with no statement."""
+    """The volatility index closes at 17.00 on a ceiling of 17.00 (equal, so not below): the gate
+    fails on the volatility reason, shown with its sentence beside the values, no statement."""
     gate = _gate(
         (StageStatus.PASS, StageStatus.FAIL),
         (StageStatus.FAIL, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX),
@@ -1977,10 +1930,8 @@ def test_a_failed_volatility_leg_shows_the_gate_s_reason() -> None:
 
 
 def test_the_section_reads_the_gate_never_a_stage_5_row() -> None:
-    """Issue #57 (owner, open point 2): on an evening with no leader every stage-5 row reads
-    `prior_stage_failed`, which precedes the market's reason in stage 5's order, so no row records
-    the gate's reason, and here the rows record case 1's passing values. The section reports the
-    gate the snapshot carries, case 2's values and its index reason: no stage-5 row is read."""
+    """With no leader every stage-5 row reads `prior_stage_failed` and passing market values; the
+    section reports the snapshot's failing gate, so no stage-5 row is read."""
     hidden = _setup_stage(StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED)
     also_hidden = _setup_stage(
         StageStatus.FAIL, ReasonCode.PRIOR_STAGE_FAILED, instrument_id="HAND-B"
@@ -1990,9 +1941,8 @@ def test_the_section_reads_the_gate_never_a_stage_5_row() -> None:
 
 
 def test_a_missing_index_leg_shows_both_missing_names_and_no_value() -> None:
-    """Issue #41 review: the index's bar for `d` is not ready, so the gate records neither the
-    close nor the EMA, names both missing, leaves the index leg UNKNOWN and gives `bars_missing`.
-    The index leg shows both names, no value and no reference; the volatility leg is complete."""
+    """With the index's bar for `d` not ready the gate names both index values missing and the leg
+    is UNKNOWN `bars_missing`, showing no value and no reference."""
     gate = _gate(
         (StageStatus.UNKNOWN, StageStatus.PASS),
         (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING),
@@ -2012,9 +1962,8 @@ def test_a_missing_index_leg_shows_both_missing_names_and_no_value() -> None:
 
 
 def test_the_ema_reference_follows_the_setups_window_by_name() -> None:
-    """Issue #41 review: a definition with `index_ema_window` 21 records `market_index_ema_21`;
-    the section's reference is that value, found by the engine's name prefix, so another window
-    needs no reporting change."""
+    """A definition with `index_ema_window` 21 records `market_index_ema_21`; the section finds it
+    by the engine's name prefix, so another window needs no reporting change."""
     gate = _gate(
         market=(
             ("market_index_close", "101.00000000"),

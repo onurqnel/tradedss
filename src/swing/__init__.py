@@ -1,1 +1,1 @@
-"""Swing-trade package scaffold; application behavior is not implemented yet."""
+"""Swing-trade decision support: ingestion, calculation, replay, reporting and storage."""

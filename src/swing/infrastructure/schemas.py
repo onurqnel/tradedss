@@ -3,7 +3,7 @@
 Reads the file, checks that it is a valid Draft 2020-12 schema and returns the validator; the
 manifest, claim, setup and calendar loaders share it, so schema loading and its errors have one
 behaviour. A read or decoding failure, invalid JSON, an invalid schema and a file nested too
-deeply all leave it as one `SchemaFileError` naming the file (#33). No network: `$schema` URLs
+deeply all leave it as one `SchemaFileError` naming the file. No network: `$schema` URLs
 are never fetched.
 """
 

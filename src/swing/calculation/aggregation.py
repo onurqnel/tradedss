@@ -1,13 +1,12 @@
-"""Deterministic minute-to-30-minute aggregation (stage 6, issue #4).
+"""Deterministic minute-to-30-minute aggregation for stage 6.
 
 A derived bar exists only when every minute of its interval has a closed, `ok` revision that
-was ready at the cutoff (the #3 selection rule per logical key, applied to minute bars) and the
-interval itself has ended at the cutoff (issue #12: `interval_bars_from_minutes` holds this rule
-itself, whatever a revision's `ready_at` claims); one missing minute leaves the interval
-unavailable, never a partial bar. OHLCV are the first open,
-the highest high, the lowest low, the last close and the summed volume as exact Decimals,
-unquantized. The bar is usable when its last-ready minute is, and its identity is the lineage
-of the minute revisions it was built from. Pure: no clock, file, database or network.
+was ready at the cutoff (`series.select_bars` applied to minute bars) and the interval itself has
+ended at the cutoff, whatever a revision's `ready_at` claims; one missing minute leaves the
+interval unavailable, never a partial bar. OHLCV are the first open, the highest high, the lowest
+low, the last close and the summed volume as exact Decimals, unquantized. The bar is usable when
+its last-ready minute is, and its identity is the lineage of the minute revisions it was built
+from. Pure: no clock, file, database or network.
 """
 
 from collections.abc import Mapping, Sequence

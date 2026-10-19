@@ -3,57 +3,21 @@
 `setups/<setup_id>_<setup_version>.json` is read and schema-checked at the I/O boundary
 (`swing.infrastructure.setups`); this module validates the document a second time in code,
 reads every threshold through decimal-v1 (`to_policy_decimal` on decimal text, never a
-float) and refuses one with more than eight decimals or too wide to render (the schema
-`decimal` pattern's eight-decimal bound applied to a document built in code, and a width
-the schema does not bound; #15), fixes the rounding and tie rules as enums, checks the
-cross-field rules the schema cannot express (a fast window is shorter than its slow window,
-approval fields are paired, validity is ordered) and recomputes `definition_hash` as the
-sha256 of the canonical JSON of the `definition` object. Rules live in the file; this module
-holds no threshold of its own.
+float) and refuses one with more than eight decimals or too wide to render, fixes the rounding
+and tie rules as enums, checks the cross-field rules the schema cannot express (a fast window is
+shorter than its slow window, approval fields are paired, validity is ordered) and recomputes
+`definition_hash` as the sha256 of the canonical JSON of the `definition` object. Rules live in
+the file; this module holds no threshold of its own. The optional `market`, `gates` and
+`context` sections and `universe.index_ids` enter the canonical JSON only when present, so a
+definition without them builds the same canonical bytes.
 
-It does name how each stage rule reports its thresholds (#23): `thresholds()` returns each
-one's name in the canonical document, its value quantized at the contract boundary (decimal-v1)
-and its unit, in report order. A reported name is output vocabulary, not a rule; it equals the
-file key except for `sector.min_relative_strength` (reported as `min_sector_relative_strength`),
-`leader.share` (`leader_share`) and `accumulation.min_ratio` (`min_accumulation_ratio`). Two
-reported thresholds, `universe.min_history_sessions` and the count form's `leader.count`
-(reported as `max_leaders`), are integers in the file, which the rule reports as Decimals.
-
-Beside each rule it also names what the report reads back by name (#48): the market's values and
-threshold (`MARKET_INDEX_CLOSE`, `MARKET_INDEX_EMA_PREFIX` plus the window, `VOLATILITY_CLOSE`,
-`MAX_VOLATILITY_CLOSE`) and its two FAIL reasons (`MARKET_REASONS`), the setup's `PIVOT_DISTANCE`
-and `MAX_PIVOT_DISTANCE`, and the context block's `PROXY_SHARE_PREFIX` plus the window. The funnel
-and the rules' `thresholds()` write with the names; `swing.reporting.model` reads with them and
-the reason set.
-
-The leader section has two forms, exactly one per file (#34, design 07 "Leaders and trend"):
-`share`, `count_rounding` and the SMA pair (`LeaderRule`, `base_reclaim_v1`), or a fixed `count`
-and an `ema_window` (`LeaderCountRule`, the count cut by the same three-way rule and the one trend
-leg `C > EMA_n`). The schema's `oneOf` and `_leader_keys` refuse a section naming keys of both.
-
-The `market` section is optional (#35, design 07 "Market gate"): an integer `index_ema_window` and
-a decimal-text `max_volatility_close` (`MarketRule`, reported as the threshold
-`max_volatility_close`, unit `price`), read by name; a definition without it evaluates no market
-and builds the same canonical bytes as before.
-
-The `gates` key is optional too (#36, design 07 "Stage 5, ranking and stage 6"): its one value
-`leader_and_market` (`Gates`) makes the leader stage and the market the gates of stage 5, so it is
-refused in a definition without the market section; stages 1, 3 and 4 and the pivot distance are
-then zero-weight context, and the watchlist is ranked by relative return. A definition without
-it builds the same canonical bytes as before.
-
-The `context` section is optional as well (#37, design 07 "Context (zero weight)"): the eight
-integer windows of the zero-weight values each watchlist row shows (`ContextRule`), with
-`ema_fast` shorter than `ema_slow` like the other fast and slow pairs. It reports no threshold,
-since nothing is compared against it, and it is refused without the gates key, since only
-canonical-output-v2 rows carry the values. `check_context` holds these rules, and
-`evaluate_daily` applies them again to a definition built in code. A definition without it builds
-the same canonical bytes as before.
-
-The universe section's `index_ids` is optional too (#40, design 07 "Universe"): a non-empty list of
-distinct index ids, kept in file order as `instrument_types` is, under which a universe member must
-hold a binding to one of them. It reports no threshold, and a definition without it builds the same
-canonical bytes as before.
+Each rule's `thresholds()` returns each threshold's name in the canonical document, its value
+quantized at the contract boundary and its unit, in report order. A reported name is output
+vocabulary, not a rule; it equals the file key except for `sector.min_relative_strength`
+(`min_sector_relative_strength`), `leader.share` (`leader_share`), `accumulation.min_ratio`
+(`min_accumulation_ratio`) and the count form's `leader.count` (`max_leaders`). The module's
+value names (`PIVOT_DISTANCE`, `MARKET_INDEX_CLOSE`, `PROXY_SHARE_PREFIX` and the like) are what
+the funnel writes and `swing.reporting.model` reads back.
 """
 
 from collections.abc import Mapping
@@ -92,16 +56,16 @@ from swing.calculation.types import (
 
 
 class CountRounding(StrEnum):
-    """How `share × member count` becomes a leader count (owner decision 2026-09-11: ceil)."""
+    """How `share × member count` becomes a leader count."""
 
     CEIL = "ceil"
     FLOOR = "floor"
 
 
 class Gates(StrEnum):
-    """What gates stage 5 under the optional `gates` key (#36, design 07 "Stage 5, ranking and
-    stage 6"): the leader stage and the market section. Without the key stage 5 requires stages
-    1-4 and the pivot distance, as `base_reclaim_v1` does."""
+    """What gates stage 5 under the optional `gates` key (design 07 "Stage 5, ranking and stage
+    6"): the leader stage and the market section, so the key needs the market section. Without the
+    key stage 5 requires stages 1-4 and the pivot distance, as `base_reclaim_v1` does."""
 
     LEADER_AND_MARKET = "leader_and_market"
 
@@ -109,7 +73,7 @@ class Gates(StrEnum):
 @final
 @dataclass(frozen=True, slots=True)
 class UniverseRule:
-    """`index_ids` (#40, design 07 "Universe") names the indexes a binding to any of which makes
+    """`index_ids` (design 07 "Universe") names the indexes a binding to any of which makes
     a stock a universe member; None, the key absent, means no such gate. It is no threshold."""
 
     instrument_types: tuple[str, ...]
@@ -163,8 +127,9 @@ class LeaderRule:
 @final
 @dataclass(frozen=True, slots=True)
 class LeaderCountRule:
-    """The count form (#34): a fixed leader count, cut by the same three-way rule as a share,
-    and the one trend leg `C > EMA_n` over design 07's `5n`-close EMA."""
+    """The count form (design 07 "Leaders and trend"): a fixed leader count, cut by the same
+    three-way rule as a share, and the one trend leg `C > EMA_n` over design 07's `5n`-close EMA.
+    A leader section names exactly one form."""
 
     return_window: int
     count: int
@@ -230,7 +195,7 @@ class RankingRule:
     max_rows: int
 
 
-# the names stage 5 records the market under (funnel `_evaluate_setup`, #35), the EMA's carrying
+# the names stage 5 records the market under (funnel `_evaluate_setup`), the EMA's carrying
 # the setup's window; the name the maximum is reported under; the two FAIL reasons only the market
 # gate records
 MARKET_INDEX_CLOSE: Final = "market_index_close"
@@ -245,7 +210,7 @@ MARKET_REASONS: Final = frozenset(
 @final
 @dataclass(frozen=True, slots=True)
 class MarketRule:
-    """The optional market gate of stage 5 (#35, design 07 "Market gate"): the index closes above
+    """The optional market gate of stage 5 (design 07 "Market gate"): the index closes above
     its `EMA_n` over design 07's `5n` closes and the volatility index closes below the maximum, both
     strict, once per run on the cutoff session."""
 
@@ -256,15 +221,15 @@ class MarketRule:
         return (_threshold_value(MAX_VOLATILITY_CLOSE, self.max_volatility_close, UNIT_PRICE),)
 
 
-# the context block's name for the sector proxy's up-volume share (funnel `_row_context`, #37),
-# its window appended
+# the context block's name for the sector proxy's up-volume share (funnel `_row_context`), its
+# window appended
 PROXY_SHARE_PREFIX: Final = "sector_proxy_up_volume_share_"
 
 
 @final
 @dataclass(frozen=True, slots=True)
 class ContextRule:
-    """The optional context section (#37, design 07 "Context (zero weight)"): the windows of the
+    """The optional context section (design 07 "Context (zero weight)"): the windows of the
     zero-weight values shown on each watchlist row. Nothing is compared against them, so the rule
     reports no threshold."""
 
@@ -362,7 +327,7 @@ _CONTEXT_KEYS: Final = (
     "up_volume_window",
 )
 _LEADER_COUNT_KEYS: Final = ("return_window", "count", "ema_window", "tie_breaker")
-# the keys each leader form has and the other has not (#34)
+# the keys each leader form has and the other has not
 _LEADER_FORMS: Final = {
     "share": tuple(key for key in _SECTIONS["leader"] if key not in _LEADER_COUNT_KEYS),
     "count": tuple(key for key in _LEADER_COUNT_KEYS if key not in _SECTIONS["leader"]),
@@ -410,8 +375,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     definition = document["definition"]
     if not isinstance(definition, Mapping):
         raise ContractError("definition must be an object")
-    # the market section (#35), the gates key (#36) and the context section (#37) are optional: a
-    # definition without them builds the same canonical bytes as before
+    # the market section, the gates key and the context section are optional
     _require_keys(
         "definition",
         definition,
@@ -429,7 +393,6 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             keys = _leader_keys(definition[name])
             leader_count_form = keys == _LEADER_COUNT_KEYS
         elif name == "universe" and isinstance(definition[name], Mapping):
-            # the optional index key (#40): a definition without it keeps its canonical bytes
             if "index_ids" in definition[name]:
                 keys = (*keys, "index_ids")
         raw_section = _section(definition, name, keys)
@@ -602,7 +565,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
 
 
 def check_context(context: ContextRule | None, gates: Gates | None) -> None:
-    """The context section's rules (#37), which the builder applies and `evaluate_daily` applies
+    """The context section's rules, which the builder applies and `evaluate_daily` applies
     again to a definition built in code: the section requires the gates key, each window is an
     integer of at least 1, and `ema_fast` is shorter than `ema_slow`, so no two values share a
     name."""
@@ -623,7 +586,7 @@ def check_context(context: ContextRule | None, gates: Gates | None) -> None:
 
 
 def _leader_keys(section: Mapping[str, object]) -> tuple[str, ...]:
-    """The key set of the one leader form the section names (#34): the share form unless a
+    """The key set of the one leader form the section names: the share form unless a
     count-form key is present; a section naming keys of both forms is refused by name."""
     named = {form: sorted(set(keys) & set(section)) for form, keys in _LEADER_FORMS.items()}
     if named["share"] and named["count"]:
@@ -689,7 +652,7 @@ def _optional_instant(mapping: Mapping[str, object], key: str) -> datetime | Non
 
 
 def _decimal(name: str, value: str) -> Decimal:
-    """A threshold under decimal-v1: at most eight decimals and renderable at 28 digits (#15),
+    """A threshold under decimal-v1: at most eight decimals and renderable at 28 digits,
     so the raw value the engine compares is the value the document shows."""
     try:
         parsed = require_contract_decimals(name, to_policy_decimal(MarketDecimalText(value)))

@@ -1,4 +1,4 @@
-"""The versioned session calendar: a local date's session kind and UTC bounds (issue #7).
+"""The versioned session calendar: a local date's session kind and UTC bounds.
 
 `calendars/<exchange>-<version>.json` is schema-checked at the I/O boundary
 (`swing.infrastructure.calendars`); both that boundary and a replay read the bytes with

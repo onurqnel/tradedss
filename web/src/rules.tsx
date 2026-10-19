@@ -4,13 +4,11 @@ import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-// The evening pipeline of `leader_reclaim` v1 and a rules panel per step, at the top of the
-// evening views (the owner's text of 2026-10-17, worded after `setups/leader_reclaim_v1.json`
-// and designs 03 and 07 where it differed; the next session's row, the legend and the setup
-// line removed on the owner's ask the same day). Static text, not a result: `data-rules` holds
-// the setup and its definition hash, which `tests/rules.spec.ts` pins to the setup file, so a
-// changed definition or a new version rewrites this file, and the screen check excuses its
-// digits (current decisions, Web app). Step 6 gets a panel once the owner supplies its text.
+// The evening pipeline of `leader_reclaim` v1 and a rules panel per step, worded after
+// `setups/leader_reclaim_v1.json` and designs 03 and 07. Static text, not a result: `data-rules`
+// holds the setup and its definition hash, which `tests/rules.spec.ts` pins to the setup file,
+// so a changed definition or a new version rewrites this file; the screen check excuses its
+// digits. Step 6 gets a panel once the owner supplies its text.
 
 const SETUP = "leader_reclaim v1";
 const DEFINITION_HASH =

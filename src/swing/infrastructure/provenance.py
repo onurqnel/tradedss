@@ -1,14 +1,10 @@
-"""Code and dependency identity of the running checkout, for the run manifest (issue #5).
+"""Code and dependency identity of the running checkout, for the run manifest.
 
-The #1 manifest records `code_revision` (a full commit), `code_revision_dirty` and
-`dependency_lock_hash`, and #1 left their producers to #5. The revision is read with git from
-the checkout that holds the installed package, never from the working directory, and every
-inherited `GIT_*` variable is removed from the child's environment, so an exported `GIT_DIR`
-or `GIT_WORK_TREE` cannot name another repository. Nothing is made up: no git, no repository,
-a repository without a commit, or an output that is not a full 40-hex commit is a
-`ProvenanceError`. git's output is read as bytes, so a file name it prints raw (the
-`core.quotePath=false` of a repository or of the user's configuration) cannot break the
-dirty check. Run ids are minted here too, as `run-` plus a uuid4 hex, so a run id never
+The revision is read with git from the checkout that holds the installed package, never from
+the working directory, and every inherited `GIT_*` variable is removed from the child's
+environment, so an exported `GIT_DIR` or `GIT_WORK_TREE` cannot name another repository.
+Nothing is made up: no git, no repository, a repository without a commit, or an output that is
+not a full 40-hex commit is a `ProvenanceError`. Run ids are minted here too; a run id never
 holds the ':' of the setup-instance join. This is the only module that spawns a process.
 """
 
@@ -64,7 +60,8 @@ def current_code_identity(repo_dir: Path) -> CodeIdentity:
             f"git names HEAD of {repo_dir} as {revision!r}; a run records a full 40-hex commit "
             "revision and none is made up"
         )
-    # the status is compared as bytes: a file name git prints raw need not be UTF-8
+    # the status is compared as bytes: a file name git prints raw (`core.quotePath=false`) need
+    # not be UTF-8
     status = _git(
         repo_dir, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"
     )

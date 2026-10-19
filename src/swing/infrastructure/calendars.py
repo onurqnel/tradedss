@@ -1,9 +1,8 @@
-"""File boundary for versioned session calendars under `calendars/` (issue #7).
+"""File boundary for versioned session calendars under `calendars/`.
 
-Reads one JSON file with `parse_calendar_json` (strict UTF-8, no repeated key, as a replay reads
-the archived bytes), checks it against `schemas/calendar.schema.json` and hands the document to
-the pure builder in `swing.calculation.session_calendar`, which checks the calendar rules and
-recomputes the definition hash. No network and no database.
+Parses as a replay reads the archived bytes (strict UTF-8, no repeated key), validates against
+`schemas/calendar.schema.json` and builds through `swing.calculation.session_calendar`, which
+checks the calendar rules and recomputes the definition hash. No network and no database.
 """
 
 from pathlib import Path

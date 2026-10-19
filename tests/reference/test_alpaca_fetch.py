@@ -1,11 +1,11 @@
-"""Independent references for the owner-run Alpaca fetch (issue #44, M4-01).
+"""Independent references for the owner-run Alpaca fetch.
 
-Every response is hand-written in the shape Alpaca's and Cboe's documentation gives (the issue's
-Context, 2026-10-15; the bars and corporate-actions references, read 2026-10-16), for synthetic
-symbols. A fake urllib transport serves them under the production opener, so the redirect-free
-handler chain itself is under test and no socket opens. Every expected CSV text, instant and count
-below was computed by hand from these responses and the nyse-v1 calendar (the 2026-10-16 probes:
-New York midnight to the session's UTC bounds), never by running the fetch.
+Every response is hand-written in the shape Alpaca's and Cboe's documentation gives (the bars and
+corporate-actions references), for synthetic symbols. A fake urllib transport serves them under
+the production opener, so the redirect-free handler chain itself is under test and no socket
+opens. Every expected CSV text, instant and count below was computed by hand from these responses
+and the nyse-v1 calendar (New York midnight to the session's UTC bounds), never by running the
+fetch.
 """
 
 import decimal
@@ -40,7 +40,7 @@ SCRIPT = ROOT / "scripts" / "fetch_alpaca.py"
 SCHEMA_DIR = ROOT / "schemas"
 LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
 CALENDAR = ROOT / "calendars" / "nyse-v1.json"
-# distinctive values in no real key's shape (root CLAUDE.md; the issue's criterion 5 grep)
+# distinctive values in no real key's shape
 KEY_ID = "fake-key-id-0001"
 SECRET = "fake-secret-0002"
 KEYS = {"APCA-API-KEY-ID": KEY_ID, "APCA-API-SECRET-KEY": SECRET}
@@ -211,9 +211,9 @@ def _written(*roots: Path) -> list[Path]:
 def test_a_host_outside_the_data_hosts_is_refused_before_a_socket_opens(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Root CLAUDE.md (A2): only the data hosts are called. The trading hosts, a plain-http URL, a
-    user-info prefix that hides another host and an explicit port are refused by the allowlist,
-    with the production opener and every socket patched to raise."""
+    """Only the data hosts are called: the trading hosts, a plain-http URL, a user-info prefix
+    that hides another host and an explicit port are refused by the allowlist, with the
+    production opener and every socket patched to raise."""
 
     def refuse(*args: object, **kwargs: object) -> None:
         raise AssertionError("a socket was opened")
@@ -250,8 +250,8 @@ def test_a_missing_key_variable_exits_non_zero_naming_it_before_anything_else(
     missing: str,
     present: str,
 ) -> None:
-    """Criterion 1: a missing (or empty) variable exits 2 and names it; the other key's value is
-    never printed, no request is made and nothing is written."""
+    """A missing (or empty) variable exits 2 and names it; the other key's value is never
+    printed, no request is made and nothing is written."""
     transport = _Transport()
     raw = tmp_path / "raw"
     code = _script().main(
@@ -272,9 +272,9 @@ def test_a_missing_key_variable_exits_non_zero_naming_it_before_anything_else(
 def test_a_redirect_to_another_host_sends_no_key_there_and_writes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Criterion 1: the first request is answered with a 302 to another host. The opener has no
-    redirect handler, so the fetch stops on it: one request, to the data host that holds the keys,
-    exit 1 naming the status, and no dataset or archive object written."""
+    """The first request is answered with a 302 to another host. The opener has no redirect
+    handler, so the fetch stops on it: one request, to the data host that holds the keys, exit 1
+    naming the status, and no dataset or archive object written."""
     transport = _Transport(
         default=_Reply(
             302,
@@ -397,9 +397,9 @@ def _replies(base: datetime = FETCH_START) -> dict[str, _Reply]:
 def test_a_refused_subscription_exits_non_zero_and_leaves_no_dataset_directory(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Criterion 1: the bars arrive, then the corporate-actions request is refused with Alpaca's
-    403. The fetch exits 1 printing the provider's message, and nothing is written: no dataset
-    directory and no archived response."""
+    """The bars arrive, then the corporate-actions request is refused with Alpaca's 403. The
+    fetch exits 1 printing the provider's message, and nothing is written: no dataset directory
+    and no archived response."""
     replies = _replies()
     replies["actions:"] = _Reply(
         403,
@@ -438,12 +438,12 @@ def _query(url: str) -> dict[str, str]:
 def test_a_fetch_writes_a_dataset_the_run_loads_with_one_symbol_joined_across_two_pages(
     tmp_path: Path,
 ) -> None:
-    """Criteria 1 and 2 (offline): AFA's raw bars come on two pages; the second request carries
-    the first page's token, and AF-1's raw file holds all three bars on their nyse-v1 sessions
-    (EDT, early close, EST), each with the receipt of its own page. The written directory passes
-    `load_manifest`. Alpaca's requests name the five symbols, SIP, 1Day, the calendar's first
-    New York midnight and `d`'s extended close, 20:00 ET (01:00Z): on the free plan `end` must be
-    at least 15 minutes old, which it is from 20:15 ET on. Only Alpaca's requests carry the keys."""
+    """AFA's raw bars come on two pages; the second request carries the first page's token, and
+    AF-1's raw file holds all three bars on their nyse-v1 sessions (EDT, early close, EST), each
+    with the receipt of its own page. Alpaca's requests name the five symbols, SIP, 1Day, the
+    calendar's first New York midnight and `d`'s extended close, 20:00 ET (01:00Z): on the free
+    plan `end` must be at least 15 minutes old, which it is from 20:15 ET on. Only Alpaca's
+    requests carry the keys."""
     transport = _Transport(_replies())
     assert _run(tmp_path, transport) == 0
     dataset = tmp_path / "out" / VERSION
@@ -471,9 +471,9 @@ def test_a_fetch_writes_a_dataset_the_run_loads_with_one_symbol_joined_across_tw
 
 
 def test_the_fetch_names_every_response_it_archived(tmp_path: Path) -> None:
-    """Issue #59 (candidate 1): beside its summary lines the fetch returns the hashes it archived:
-    the six hand-written responses (two raw pages, the split and the split-and-dividend pages, the
-    corporate actions and the VIX file), which are exactly the objects of its archive."""
+    """Beside its summary lines the fetch returns the hashes it archived: the six hand-written
+    responses (two raw pages, the split and the split-and-dividend pages, the corporate actions
+    and the VIX file), which are exactly the objects of its archive."""
     transport = _Transport(_replies())
     fetched = _script().fetch(
         _input(tmp_path),
@@ -498,10 +498,10 @@ def _text(tmp_path: Path, ref: str, version: str = VERSION) -> str:
 
 
 def test_a_fetch_at_19_00_et_on_d_writes_no_bar_for_d(tmp_path: Path) -> None:
-    """Criterion 1: at 19:00 ET on 2025-12-16 that session's bar is not final (20:15 ET), so the
-    fetch ends at 2025-12-15: its requests end at that session's extended close, 2025-12-16T01:00Z,
-    and AFQ's 2025-12-16 bar, sent anyway, is left out on every basis (three bars), as is Cboe's
-    2025-12-16 row. The cutoff names 2025-12-15 and the next session 2025-12-16."""
+    """At 19:00 ET on 2025-12-16 that session's bar is not final (20:15 ET), so the fetch ends at
+    2025-12-15: its requests end at that session's extended close, 2025-12-16T01:00Z, and AFQ's
+    2025-12-16 bar, sent anyway, is left out on every basis (three bars), as is Cboe's 2025-12-16
+    row. The cutoff names 2025-12-15 and the next session 2025-12-16."""
     start = datetime(2025, 12, 17, 0, 0, tzinfo=UTC)  # 19:00 ET on 2025-12-16 (EST)
     transport = _Transport(_replies(start), start=start)
     version = "20251217T000000.000000Z"
@@ -542,10 +542,10 @@ AF_1_TOTAL = BAR_HEADER + (
 def test_more_than_eight_decimals_are_quantized_half_even_and_no_float_takes_part(
     tmp_path: Path,
 ) -> None:
-    """Criterion 1 and open point 4: Alpaca's doubles with up to 15 decimals are written at eight,
-    half-even; the `split` basis goes to `split_adjusted` and `split,dividend` to `total_return`
-    (open point 2). AFP's close sent as `5.05E1` is written `50.5`: no exponent text appears. The
-    whole fetch runs under a context that traps FloatOperation and leaves its flag clear."""
+    """Alpaca's doubles with up to 15 decimals are written at eight, half-even; the `split` basis
+    goes to `split_adjusted` and `split,dividend` to `total_return`. AFP's close sent as `5.05E1`
+    is written `50.5`: no exponent text appears. The whole fetch runs under a context that traps
+    FloatOperation and leaves its flag clear."""
     with decimal.localcontext(decimal.Context(traps=[decimal.FloatOperation])) as context:
         assert _run(tmp_path, _Transport(_replies())) == 0
     assert not context.flags[decimal.FloatOperation]
@@ -580,8 +580,8 @@ def test_a_bar_not_stamped_at_new_york_midnight_is_refused(
 def test_a_nan_in_a_response_is_refused_and_nothing_is_written(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`json` reads NaN as a float even with `parse_float=Decimal` (the 2026-10-16 probe); the
-    fetch refuses it as no number and writes nothing."""
+    """`json` reads NaN as a float even with `parse_float=Decimal`; the fetch refuses it as no
+    number and writes nothing."""
     replies = _replies()
     replies["bars:split:"] = _Reply(
         200,
@@ -596,9 +596,9 @@ def test_a_nan_in_a_response_is_refused_and_nothing_is_written(
 def test_an_absent_symbol_stays_absent_and_is_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Criterion 1: AFB is in no response. AF-2 keeps its place among the instruments, has no bar
-    file and no bar, and the output names it; nothing is filled in for it. The last line names
-    the evening's command on the written manifest (#56)."""
+    """AFB is in no response. AF-2 keeps its place among the instruments, has no bar file and no
+    bar, and the output names it; nothing is filled in for it. The last line names the evening's
+    command on the written manifest."""
     assert _run(tmp_path, _Transport(_replies())) == 0
     out = capsys.readouterr().out
     assert "absent: AF-2 (AFB) has no bar on any basis" in out.splitlines()
@@ -614,9 +614,9 @@ def test_an_absent_symbol_stays_absent_and_is_named(
 def test_cboes_vix_file_becomes_session_bars_on_three_equal_bases_with_volume_0(
     tmp_path: Path,
 ) -> None:
-    """Criterion 1: the rows of the listed sessions (2025-08-14 lies before the calendar's
-    coverage) are stamped with their nyse-v1 bounds, the early close 2025-11-28 included, on the
-    three bases alike with volume 0, received when the file was; the request carries no key."""
+    """The rows of the listed sessions (2025-08-14 lies before the calendar's coverage) are
+    stamped with their nyse-v1 bounds, the early close 2025-11-28 included, on the three bases
+    alike with volume 0, received when the file was; the request carries no key."""
     transport = _Transport(_replies())
     assert _run(tmp_path, transport) == 0
     rows = (
@@ -650,9 +650,8 @@ CORPORATE_ACTIONS = (
 
 
 def test_splits_and_dividends_become_the_corporate_actions_file(tmp_path: Path) -> None:
-    """Owner decision of 2026-10-16 (Q3): the announced date is the earlier of the ex-date and the
-    fetch's New York date, a missing currency is USD, and every row is known when the page
-    was received; the run's parser reads the file."""
+    """The announced date is the earlier of the ex-date and the fetch's New York date, a missing
+    currency is USD, and every row is known when the page was received."""
     assert _run(tmp_path, _Transport(_replies())) == 0
     assert _text(tmp_path, "corporate_actions.csv") == CORPORATE_ACTIONS
 
@@ -682,9 +681,8 @@ def test_splits_and_dividends_become_the_corporate_actions_file(tmp_path: Path) 
 def test_an_empty_window_a_zero_split_rate_or_an_empty_currency_stops_the_fetch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], actions: bytes, message: str
 ) -> None:
-    """Owner decision of 2026-10-16 (Q3, amended the same day: a fractional rate is no longer
-    refused): a header-only corporate-actions file is refused (#46), a split rate must be
-    positive, and only a missing currency is USD; each stops the fetch with nothing written."""
+    """A header-only corporate-actions file is refused, a split rate must be positive, and only a
+    missing currency is USD; each stops the fetch with nothing written."""
     replies = _replies()
     replies["actions:"] = _Reply(200, actions, replies["actions:"].served_at)
     assert _run(tmp_path, _Transport(replies)) == 1
@@ -723,11 +721,10 @@ AFP_CONSOLIDATION = b""""reverse_splits": [
 def test_a_fractional_split_rate_becomes_its_exact_ratio(
     tmp_path: Path, actions: bytes, expected: str
 ) -> None:
-    """Owner decision of 2026-10-16, after the first real fetch stopped on a consolidation whose
-    new_rate was not a whole number: a split's two rates, doubles in Alpaca's schema, become their
-    exact ratio in lowest terms. By hand: 1.96875 / 2 = 196,875 / 200,000 = 63 / 64 (both divided
-    by 3,125; 63 = 3² × 7 and 64 = 2⁶ share no factor), and 2.5 / 1.5 = 25 / 15 = 5 / 3. The rows
-    keep their order: effective date, then instrument."""
+    """A split's two rates, doubles in Alpaca's schema, become their exact ratio in lowest terms.
+    By hand: 1.96875 / 2 = 196,875 / 200,000 = 63 / 64 (both divided by 3,125; 63 = 3² × 7 and
+    64 = 2⁶ share no factor), and 2.5 / 1.5 = 25 / 15 = 5 / 3. The rows keep their order:
+    effective date, then instrument."""
     replies = _replies()
     replies["actions:"] = _Reply(200, actions, replies["actions:"].served_at)
     assert _run(tmp_path, _Transport(replies)) == 0
@@ -803,8 +800,7 @@ def test_the_fixture_block_carries_the_real_receipts_and_every_response(tmp_path
 def test_no_key_value_appears_in_any_output_or_written_byte(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Criterion 1 and root CLAUDE.md: after a whole fetch neither key value is in stdout, stderr,
-    the dataset or the archive."""
+    """After a whole fetch neither key value is in stdout, stderr, the dataset or the archive."""
     assert _run(tmp_path, _Transport(_replies())) == 0
     captured = capsys.readouterr()
     for value in (KEY_ID, SECRET):
@@ -842,11 +838,11 @@ def test_two_fetches_load_in_sequence_and_the_leader_reclaim_run_exits_0(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Criterion 2 (database): two fetches an hour apart are two dataset versions; `swing ingest`
-    loads both in sequence into a database that already holds the demo dataset (the second's bars
-    are the first's values, so no new revision; its note and claim keep the first's receipts; its
-    note source is not the demo's), then `swing demo --setup setups/leader_reclaim_v1.json
-    --manifest <second>/manifest.json` exits 0."""
+    """Two fetches an hour apart are two dataset versions; `swing ingest` loads both in sequence
+    into a database that already holds the demo dataset (the second's bars are the first's values,
+    so no new revision; its note and claim keep the first's receipts; its note source is not the
+    demo's), then `swing demo --setup setups/leader_reclaim_v1.json --manifest
+    <second>/manifest.json` exits 0."""
     for start in (FETCH_START, FETCH_START + timedelta(hours=1)):
         assert _run(tmp_path, _Transport(_replies(start), start=start)) == 0
     versions = [VERSION, "20251217T030000.000000Z"]  # the two fetch instants
@@ -955,8 +951,8 @@ def test_the_owners_files_are_checked_before_any_request(
 
 
 def test_an_integral_dividend_rate_is_written_as_its_digits(tmp_path: Path) -> None:
-    """Review of #44: a JSON integer is an `int`, and `format(int, "f")` is float formatting
-    (`1.000000`); the amount is written from its Decimal, as `market_data` writes a price."""
+    """A JSON integer is an `int`, and `format(int, "f")` is float formatting (`1.000000`); the
+    amount is written from its Decimal, as `market_data` writes a price."""
     replies = _replies()
     replies["actions:"] = _Reply(
         200, ACTIONS.replace(b'"rate": 0.3425', b'"rate": 1'), replies["actions:"].served_at
@@ -986,10 +982,10 @@ def test_a_value_the_writer_refuses_leaves_no_dataset_and_no_archived_response(
 
 
 def test_the_total_return_series_reproduces_the_dividend_factor_by_hand(tmp_path: Path) -> None:
-    """Open point 2: the owner's hand check, on the hand-written response. The written dividend
-    (0.3425, ex 2025-12-15) and the raw close of the session before it in this response
-    (34.25 on 2025-11-28) give the factor 1 - 0.3425 / 34.25 = 0.99; the total-return close of
-    that session over its split-adjusted close is that factor (33.9075 / 34.25)."""
+    """The owner's hand check, on the hand-written response: the written dividend (0.3425, ex
+    2025-12-15) and the raw close of the session before it in this response (34.25 on 2025-11-28)
+    give the factor 1 - 0.3425 / 34.25 = 0.99; the total-return close of that session over its
+    split-adjusted close is that factor (33.9075 / 34.25)."""
     assert _run(tmp_path, _Transport(_replies())) == 0
 
     def close(basis: str, session_start: str) -> Decimal:

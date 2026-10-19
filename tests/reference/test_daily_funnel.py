@@ -1,10 +1,9 @@
-"""Independent references for the daily funnel (stages 1-5), ranking and frozen setup (#3).
+"""Independent references for the daily funnel (stages 1-5), ranking and frozen setup.
 
 Every expected value is hand arithmetic on the fixture parameters of `fixtures/demo/README.md`
 (closed forms `close_0 + n * step`, the documented bases of SYN-A1/A2/A4) quantized by hand
-under decimal-v1; the derivations are in the 2026-09-11 worklog and, for the values shared
-with #2, in `test_fixture_reference_examples.py`. The fixture files are read through the
-ingestion parsers only; nothing here derives an expectation from the engine under test.
+under decimal-v1; the derivations are in the worklog 2026-09-11 or, for shared values, in
+`test_fixture_reference_examples.py`.
 """
 
 import functools
@@ -191,7 +190,7 @@ def test_the_cutoff_session_and_the_next_session_follow_the_session_list(
 
 def test_universe_counts_and_statuses(snapshot: CandidateSnapshot) -> None:
     statuses = _statuses(snapshot, Stage.UNIVERSE)
-    # every instrument is evaluated; the ETFs fail the versioned instrument-type rule (#10)
+    # every instrument is evaluated; the ETFs fail the versioned instrument-type rule
     assert set(statuses) == set(STOCKS) | {"BENCH", "SECT-A", "SECT-B"}
     for etf in ("BENCH", "SECT-A", "SECT-B"):
         assert statuses[etf] is StageStatus.FAIL
@@ -334,7 +333,7 @@ def test_leader_statuses_and_trend(snapshot: CandidateSnapshot) -> None:
     # declining: below the cut and 64.10 < SMA50 66.55 < SMA200 74.05; the cut is reported first
     assert a5.reason_code is ReasonCode.LEADER_BELOW_CUT
     assert _value(a5, "sma_50") == "66.55000000" and _value(a5, "sma_200") == "74.05000000"
-    # the share form records no EMA value (issue #34's invariant; the count form's is ema_<n>)
+    # the share form records no EMA value (the count form's is ema_<n>)
     assert [v.feature_name for v in a1.values if v.feature_name.startswith("ema_")] == []
 
 
@@ -505,21 +504,16 @@ def test_ranking_keys_of_the_watchlist(snapshot: CandidateSnapshot) -> None:
     assert canonical_numeric_text(a2.median_dollar_volume) == "107000000.00000000"
 
 
-# --- evaluation invariants and the value insertion order (issue #22) ----------------------
+# --- evaluation invariants and the value insertion order ----------------------------------
 
 
 def test_a_pass_names_nothing_missing_and_an_unknown_names_something(
     snapshot: CandidateSnapshot,
 ) -> None:
-    # The code-side control (issue #22) of the two CHECKs of migrations/0005_run_results.sql,
+    # The code-side control of the two CHECKs of migrations/0005_run_results.sql,
     # funnel_evaluation_pass (migrations/README.md: "a pass misses nothing") and
-    # funnel_evaluation_unknown: a PASS evaluation names nothing missing, an UNKNOWN one names
-    # something. The UNKNOWN half repeats
-    # test_every_value_carries_run_dataset_setup_and_cutoff_provenance on purpose. The fixture holds
-    # all three statuses (SYN-A8's universe evaluation is the one UNKNOWN), so neither half is
-    # vacuous. A pin of ADR "Status precedence" ("else UNKNOWN when a component is missing, else
-    # PASS"; "An UNKNOWN evaluation always names at least one missing feature"): current behaviour,
-    # green from the start.
+    # funnel_evaluation_unknown. The fixture holds all three statuses (SYN-A8's universe
+    # evaluation is the one UNKNOWN), so neither half is vacuous.
     assert {e.status for e in snapshot.evaluations} == set(StageStatus)
     for evaluation in snapshot.evaluations:
         if evaluation.status is StageStatus.PASS:
@@ -583,29 +577,22 @@ def test_a_pass_names_nothing_missing_and_an_unknown_names_something(
 def test_syn_a1_records_its_values_in_insertion_order(
     snapshot: CandidateSnapshot, stage: Stage, names: list[str]
 ) -> None:
-    # A pin of the value and missing insertion order (issue #22), current behaviour, green from the
-    # start. report.json and report.html (reporting `_stage_cell`) and the funnel_evaluation.missing
-    # rows take the tuple order as it is, while the canonical document sorts the names, so the
-    # golden master cannot see a reordering. The expected names are the lists of issue #22's
-    # acceptance criteria (stages 2-5) and of issue #24's "must not change" insertion order
-    # (universe and stage 1), each the record order of the stage function with the setup file's
-    # windows: the universe dollar-volume window 20, the sector windows 20 and 50, the leader return
-    # window 60 and averages 50 and 200, consolidation 20 with ATR and volume 5 over 20,
-    # accumulation 20, and stage 5's base and ATR windows 20. Stage 5 records the two split counts
-    # because the fixture supplies a corporate-action file. SYN-A1 passes every stage, so nothing is
-    # missing. The universe and stage-1 cases extend the issue's stages 2-5 on the owner's decision
-    # of 2026-10-01.
+    # report.json, report.html (reporting `_stage_cell`) and the funnel_evaluation.missing rows
+    # take the tuple order as it is, while the canonical document sorts the names, so the golden
+    # master cannot see a reordering. Each list is the stage function's record order with the
+    # setup file's windows: the universe dollar-volume window 20, the sector windows 20 and 50,
+    # the leader return window 60 and averages 50 and 200, consolidation 20 with ATR and volume 5
+    # over 20, accumulation 20, and stage 5's base and ATR windows 20. Stage 5 records the two
+    # split counts because the fixture supplies a corporate-action file.
     evaluation = _evaluation(snapshot, stage, "SYN-A1")
     assert evaluation.status is StageStatus.PASS
     assert [v.feature_name for v in evaluation.values] == names
     assert evaluation.missing == ()
 
 
-# --- reported thresholds per stage (issue #23) --------------------------------------------
+# --- reported thresholds per stage --------------------------------------------------------
 
-# The (name, unit) list each stage reports, in report order: the lists of issue #23's acceptance
-# criteria, which give the names, units and order the funnel reported at HEAD (the setup file
-# carries no unit).
+# The (name, unit) list each stage reports, in report order (the setup file carries no unit).
 STAGE_THRESHOLDS = {
     Stage.UNIVERSE: [
         ("min_raw_close", "price"),
@@ -625,9 +612,9 @@ STAGE_THRESHOLDS = {
 
 
 def _assert_stage_thresholds(snapshot: CandidateSnapshot) -> None:
-    """Each evaluation carries its stage's (name, unit) list from STAGE_THRESHOLDS, or none exactly
-    where the issue's edge says: stage 1 or 2 with sector_membership_unknown. Every stage carries
-    its list somewhere, and every sector carries stage 1's."""
+    """Each evaluation carries its stage's STAGE_THRESHOLDS list, or none exactly at stage 1 or 2
+    with sector_membership_unknown; every stage carries its list somewhere, every sector stage
+    1's."""
     for evaluation in snapshot.evaluations:
         without_sector = (
             evaluation.stage in (Stage.SECTOR, Stage.LEADER)
@@ -643,22 +630,19 @@ def _assert_stage_thresholds(snapshot: CandidateSnapshot) -> None:
 def test_every_stage_reports_its_rule_thresholds_by_name_and_unit(
     snapshot: CandidateSnapshot,
 ) -> None:
-    # A characterisation (issue #23): current behaviour, green from the start. The owner tied the
-    # empty list to sector_membership_unknown on 2026-10-01; every fixture stock has a sector, so
-    # here no list is empty. The canonical document sorts thresholds by name, so the golden master
-    # cannot see their order; the report renders the tuple as it is.
+    # Every fixture stock has a sector, so no list is empty. The canonical document sorts
+    # thresholds by name, so the golden master cannot see their order; the report renders the
+    # tuple as it is.
     _assert_stage_thresholds(snapshot)
 
 
 def test_a_stock_without_a_sector_reports_no_stage_1_or_2_thresholds(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    # A characterisation of the issue's edge (issue #23), green from the start; the owner asked for
-    # it on 2026-10-01 after both reviewers found the edge's empty list asserted by no test. SYN-A1
-    # without its one membership has no sector at the cutoff, so stage 1 (`_evaluate_membership`)
-    # and stage 2 (the sector-less branch of `_evaluate_leaders`) are UNKNOWN
-    # sector_membership_unknown and emit no thresholds, while stage 5 inherits UNKNOWN
-    # prior_stage_unknown; the helper checks every other list, SYN-A1's included.
+    # SYN-A1 without its one membership has no sector at the cutoff, so stage 1
+    # (`_evaluate_membership`) and stage 2 (the sector-less branch of `_evaluate_leaders`) are
+    # UNKNOWN sector_membership_unknown and emit no thresholds, while stage 5 inherits UNKNOWN
+    # prior_stage_unknown.
     memberships = tuple(m for m in inputs.sector_memberships if m.instrument_id != "SYN-A1")
     sectorless = evaluate_daily(
         replace(inputs, sector_memberships=memberships), setup, as_of=AS_OF, run=RUN
@@ -670,7 +654,7 @@ def test_a_stock_without_a_sector_reports_no_stage_1_or_2_thresholds(
             StageStatus.UNKNOWN,
             ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN,
         )
-        assert evaluation.thresholds == ()  # the acceptance criterion, stated literally
+        assert evaluation.thresholds == ()
     setup_stage = _evaluation(sectorless, Stage.SETUP, "SYN-A1")
     assert (setup_stage.status, setup_stage.reason_code) == (
         StageStatus.UNKNOWN,
@@ -738,7 +722,7 @@ def test_a_later_cutoff_sees_the_correction_and_changes_the_hash(
 def test_the_next_session_bar_flips_syn_b1_at_a_later_cutoff(
     snapshot: CandidateSnapshot, setup: SetupDefinition
 ) -> None:
-    # Issue #6: without the correction only a cutoff after the 2026-08-28 close (its bars are
+    # Without the correction only a cutoff after the 2026-08-28 close (its bars are
     # ready at 20:01:00Z) sees SYN-B1's 5.01. The window of sessions 241-260 then holds the
     # closes 4.81 ... 4.99 and 5.01 at 10,000,000 shares; the sorted 10th and 11th dollar
     # volumes are 49,000,000 and 49,100,000, and the history counts 260 + 1 sessions. The
@@ -817,18 +801,11 @@ def test_no_corporate_action_input_makes_stage_5_unknown(
 def test_a_split_pending_for_the_next_session_keeps_the_stock_off_the_watchlist(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    # Stage 5's split FAIL gate through evaluate_daily (R1 of issue #24's review, placed in #26 by
-    # the owner on 2026-10-02). SYN-A1 passes every stage at the documented cutoff
-    # (test_setup_stage_and_frozen_setups) and here gets a 2-for-1 split known on 2026-08-21,
-    # before the cutoff, and effective on 2026-08-28: after the cutoff session 2026-08-27 and on
-    # the next session (test_the_cutoff_session_and_the_next_session_follow_the_session_list).
-    # ADR "Split status": such a split is FAIL split_pending, and a FAIL is reported (ADR "Status
-    # precedence"). split_resolved is a flag (ADR "Daily funnel", unit flag) whose 1 for a
-    # resolved split test_setup_stage_and_frozen_setups pins on SYN-A6 (its inline hand check of
-    # the two closes); a pending split is not resolved, so it records 0, the value owner decision
-    # 4 of issue #26 names for this pin and that #24's review (R1) found unpinned. Nothing is
-    # missing, and the pinned watchlist [SYN-A1, SYN-A2] loses SYN-A1. A pin of current behaviour,
-    # green from the start.
+    # SYN-A1 passes every stage at the documented cutoff (test_setup_stage_and_frozen_setups)
+    # and here gets a 2-for-1 split known on 2026-08-21, before the cutoff, and effective on
+    # 2026-08-28: after the cutoff session 2026-08-27 and on the next session, so FAIL
+    # split_pending. split_resolved is a flag, 1 for SYN-A6's resolved split in
+    # test_setup_stage_and_frozen_setups; a pending split is not resolved, so it records 0.
     assert inputs.corporate_actions is not None
     pending = replace(
         _split(date(2026, 8, 28), datetime(2026, 8, 21, 21, 0, tzinfo=UTC)), instrument_id="SYN-A1"
@@ -849,21 +826,15 @@ def test_a_split_pending_for_the_next_session_keeps_the_stock_off_the_watchlist(
 def test_a_missing_stage_5_feature_alone_makes_stage_5_unknown_bars_missing(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    # The stage-5 fallback through evaluate_daily, with a missing stage-5 feature as the only
-    # unknown (owner decision 5 of issue #26, 2026-10-02). Under the shipped windows a missing
-    # stage-5 feature leaves stage 3 unknown or failed first (issue #24's worklog), so the case
-    # widens the setup's ATR window to 249, as the leader-count case varies the leader rule, and
-    # drops SYN-A1's split-adjusted bar of session index 39, 220 sessions before the cutoff at
-    # index 259 (2025-10-10 in fixtures/demo/sessions.csv). By hand: ATR249 takes the last 249
-    # true ranges, the bars of index 10..259, so the gap makes atr_249 and the epsilon derived
-    # from it UNKNOWN (ADR "Gap rule"); pivot, boundary, close and pivot distance use the
-    # 20-session base. Stages 1-4 use windows of at most 200 sessions (SMA200: index 60..259) and
-    # 259 history sessions are at least 200, so SYN-A1 passes them as at the documented cutoff; it
-    # has no split, and the next session is listed. The missing features are stage 5's only
-    # unknown: UNKNOWN bars_missing (ADR "Status precedence"; the last unknown, #26 decision 1),
-    # naming atr_249 and epsilon, asserted as a set under issue #20's rule, which issue #22 makes
-    # binding (#26 decision 6), and the watchlist keeps SYN-A2 alone. A pin of current behaviour,
-    # green from the start.
+    # A missing stage-5 feature as the only unknown. Under the shipped windows such a gap leaves
+    # stage 3 unknown or failed first, so the case widens the ATR window to 249 and drops SYN-A1's
+    # split-adjusted bar of session index 39, 220 sessions before the cutoff at index 259
+    # (2025-10-10 in fixtures/demo/sessions.csv). By hand: ATR249 takes the last 249 true ranges,
+    # the bars of index 10..259, so the gap makes atr_249 and the epsilon derived from it UNKNOWN;
+    # pivot, boundary, close and pivot distance use the 20-session base. Stages 1-4 use windows of
+    # at most 200 sessions (SMA200: index 60..259) and 259 history sessions are at least 200, so
+    # SYN-A1 passes them; it has no split, and the next session is listed. Stage 5 is UNKNOWN
+    # bars_missing naming atr_249 and epsilon (a set: no text fixes the order of `missing`).
     dropped = inputs.sessions[259 - 220]
     assert dropped.session_date == date(2025, 10, 10)
     bars = tuple(
@@ -894,16 +865,10 @@ def test_a_missing_stage_5_feature_alone_makes_stage_5_unknown_bars_missing(
 def test_a_close_too_far_below_the_pivot_fails_stage_5_and_leaves_the_watchlist(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    # Stage 5's distance failure through evaluate_daily (F-1 of issue #26's Review 2, placed here
-    # by the owner on 2026-10-03): until now no test made the engine report
-    # close_too_far_below_pivot, so the distance and the setup that the stage-5 body hands the
-    # rule were pinned on the passing side only. The case lowers the setup's maximum pivot
-    # distance to 0.0045, as the fallback case above widens the ATR window. By hand, from the
-    # distances test_setup_stage_and_frozen_setups pins at the documented cutoff: SYN-A1's
-    # 0.00400000 is at most 0.0045 and still qualifies; SYN-A2's 0.00455789 is above it and fails
-    # stage 5 close_too_far_below_pivot (design 03 stage 5, "close at most ... below the top of
-    # the base"). Both pass stages 1-4 as before, nothing is missing, and the pinned watchlist
-    # [SYN-A1, SYN-A2] loses SYN-A2. A pin of current behaviour, green from the start.
+    # The maximum pivot distance lowered to 0.0045. By hand, from the distances
+    # test_setup_stage_and_frozen_setups pins: SYN-A1's 0.00400000 is at most 0.0045 and still
+    # qualifies; SYN-A2's 0.00455789 is above it and fails stage 5 close_too_far_below_pivot
+    # (design 03 stage 5, "close at most ... below the top of the base").
     tight = replace(setup, setup=replace(setup.setup, max_pivot_distance=Decimal("0.0045")))
     snapshot = evaluate_daily(inputs, tight, as_of=AS_OF, run=RUN)
     a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
@@ -919,17 +884,11 @@ def test_a_close_too_far_below_the_pivot_fails_stage_5_and_leaves_the_watchlist(
 def test_a_failed_stage_4_alone_fails_stage_5_and_leaves_the_watchlist(
     inputs: DailyInputs, setup: SetupDefinition
 ) -> None:
-    # Stage 4 as a gate of stage 5 through evaluate_daily (F-2 of issue #26's Review 2, placed here
-    # by the owner on 2026-10-03): no fixture stock fails stage 4 alone, so until now stage 4 could
-    # drop out of the statuses stage 5 reads with every test green. The case raises the
-    # accumulation minimum to 0.60. By hand, from the ratios test_accumulation_values pins:
-    # SYN-A1's 0.57007503 is below 0.60 and fails stage 4 accumulation_below_min, while SYN-A2's
-    # 0.61379808 still passes (design 03 stage 4, U/(U+D) at least the minimum). SYN-A1 passes the
-    # universe and stages 1-3 as at the documented cutoff, and its pivot distance 0.00400000 is
-    # within 3%, so the failed prior stage is stage 5's only failing check: FAIL prior_stage_failed
-    # with nothing missing (ADR "Status precedence": stage 5 requires stages 1-4 PASS), and the
-    # pinned watchlist [SYN-A1, SYN-A2] loses SYN-A1. A pin of current behaviour, green from the
-    # start.
+    # No fixture stock fails stage 4 alone, so the accumulation minimum is raised to 0.60. By
+    # hand, from the ratios test_accumulation_values pins: SYN-A1's 0.57007503 is below 0.60 and
+    # fails stage 4 accumulation_below_min, while SYN-A2's 0.61379808 still passes (design 03
+    # stage 4, U/(U+D) at least the minimum). SYN-A1's pivot distance 0.00400000 is within 3%, so
+    # the failed prior stage is stage 5's only failing check: FAIL prior_stage_failed.
     strict = replace(setup, accumulation=replace(setup.accumulation, min_ratio=Decimal("0.60")))
     snapshot = evaluate_daily(inputs, strict, as_of=AS_OF, run=RUN)
     for stage in (Stage.UNIVERSE, Stage.SECTOR, Stage.LEADER, Stage.CONSOLIDATION):
@@ -976,8 +935,8 @@ def test_sector_selection_caps_at_three_and_breaks_ties_by_sector_id(
     ]
     evaluations = evaluate_sectors(values, setup)
     by = {e.sector: e for e in evaluations}
-    # Issue #19 (ADR "Pre-feed decision round", Sector cut): the passing order is S-A, S-B, S-D,
-    # S-E. S-I (RS20 unknown) could outrank every one of them and S-H (0.04) all but S-A, so
+    # The passing order is S-A, S-B, S-D, S-E. S-I (RS20 unknown) could outrank every one of
+    # them and S-H (0.04) all but S-A, so
     # S-A is 1 + 1 = 2 <= 3 and selected, S-B 2 + 2 and S-D 3 + 2 exceed the cap of 3 from a
     # position inside it (UNKNOWN), and S-E at position 4 is beyond it whatever the unknowns.
     assert [e.sector for e in evaluations if e.selected] == ["S-A"]
@@ -1065,10 +1024,9 @@ def test_an_unknown_sector_that_could_outrank_the_third_passing_sector_leaves_it
     third: Cut,
     own: Cut,
 ) -> None:
-    """Issue #19, ADR "Pre-feed decision round" (Sector cut): an UNKNOWN sector can outrank a
-    passing one when its RS20 is unknown, greater, or equal with a smaller sector id; with `u`
-    such sectors the passing sector at position `p` is selected when `p + u <= 3` and UNKNOWN
-    `sector_cut_unknown` when `p <= 3 < p + u`. The UNKNOWN sector keeps its own reason."""
+    """An UNKNOWN sector can outrank a passing one when its RS20 is unknown, greater, or equal
+    with a smaller sector id; with `u` such sectors the passing sector at position `p` is
+    selected when `p + u <= 3` and UNKNOWN `sector_cut_unknown` when `p <= 3 < p + u`."""
     by = {e.sector: e for e in evaluate_sectors([*THREE_PASSING, unknown], setup)}
     assert _cut(by["S-A"]) == _selected(1)
     assert _cut(by["S-B"]) == _selected(2)
@@ -1079,10 +1037,9 @@ def test_an_unknown_sector_that_could_outrank_the_third_passing_sector_leaves_it
 def test_unknown_sectors_take_the_slots_after_a_passing_sector_not_its_rank(
     setup: SetupDefinition,
 ) -> None:
-    """Case F of issue #19: two UNKNOWN sectors of unknown RS20 could outrank any passing
-    sector. S-A alone is 1 + 2 = 3 <= 3 and selected at rank 1, its position among the passing
-    sectors (owner decision of 2026-09-30: `selection_rank` stays `p`); S-B behind it is
-    2 + 2 = 4 > 3 from position 2, UNKNOWN `sector_cut_unknown`."""
+    """Two UNKNOWN sectors of unknown RS20 could outrank any passing sector. S-A alone is
+    1 + 2 = 3 <= 3 and selected at rank 1, its position `p` among the passing sectors; S-B
+    behind it is 2 + 2 = 4 > 3 from position 2, UNKNOWN `sector_cut_unknown`."""
     unknown = [_sector("S-U1", None, "0.70"), _sector("S-U2", None, None, members=0)]
     alone = {e.sector: e for e in evaluate_sectors([THREE_PASSING[0], *unknown], setup)}
     assert _cut(alone["S-A"]) == _selected(1)
@@ -1092,14 +1049,14 @@ def test_unknown_sectors_take_the_slots_after_a_passing_sector_not_its_rank(
     assert {_cut(with_b[s]) for s in ("S-U1", "S-U2")} == {PROXY_MISSING}
 
 
-# Stage 2 on values alone (issue #25): `evaluate_leaders` decides the leader cut and the trend
-# chain from one sector's computed member values, with no bars or sessions. Every expected value
-# is hand arithmetic from ADR "Leader cut" (count = ceil(0.20 x n) over the sector's members,
-# ranked by relative return descending, then instrument_id; with u unknown members, positions
-# at most count - u lead, positions beyond count do not, and those between are UNKNOWN
-# leader_cut_unknown), the shipped share 0.20, ceil and SMA windows 50 and 200, ADR "Status
-# precedence" (FAIL over UNKNOWN; check order cut, close vs SMA50, SMA50 vs SMA200), design 03
-# stage 2 (C > SMA50 > SMA200, both strict) and ADR decimal-v1 (the eight-decimal quantize, L9).
+# Stage 2 on values alone: `evaluate_leaders` decides the leader cut and the trend chain from
+# one sector's computed member values, with no bars or sessions. Every expected value is hand
+# arithmetic from the leader cut (count = ceil(0.20 x n) over the sector's members, ranked by
+# relative return descending, then instrument_id; with u unknown members, positions at most
+# count - u lead, positions beyond count do not, and those between are UNKNOWN
+# leader_cut_unknown), the shipped share 0.20, ceil and SMA windows 50 and 200, the status
+# precedence (FAIL over UNKNOWN; check order cut, close vs SMA50, SMA50 vs SMA200), design 03
+# stage 2 (C > SMA50 > SMA200, both strict) and decimal-v1's eight-decimal quantize.
 
 
 def _leader(
@@ -1110,7 +1067,7 @@ def _leader(
     sma_fast: str = "10",
     sma_slow: str | None = "9",
 ) -> LeaderValues:
-    """One member's stage-2 values; unstated ones pass the trend chain, 11 > 10 > 9 (issue #25)."""
+    """One member's stage-2 values; unstated ones pass the trend chain, 11 > 10 > 9."""
     return LeaderValues(
         instrument_id=instrument_id,
         relative_return=None if relative is None else Decimal(relative),
@@ -1160,7 +1117,7 @@ def _unranked(reason: ReasonCode, count: int) -> LeaderVerdict:
 
 
 def test_the_leader_count_is_strict_and_position_count_leads(setup: SetupDefinition) -> None:
-    """L1: nine members, 0.20 x 9 = 1.80, ceil 2. M-1 and M-2 at positions 1 and 2 lead, M-3 ..
+    """Nine members, 0.20 x 9 = 1.80, ceil 2. M-1 and M-2 at positions 1 and 2 lead, M-3 ..
     M-9 at 3 .. 9 are below the cut, and none lies in the band: position 2 = count leads, so the
     cut is `position > count`, not `>=`."""
     assert evaluate_leaders(_nine_members(), setup) == (
@@ -1173,7 +1130,7 @@ def test_the_leader_count_is_strict_and_position_count_leads(setup: SetupDefinit
 def test_one_unknown_relative_return_leaves_the_last_slot_undecided(
     setup: SetupDefinition,
 ) -> None:
-    """L2: M-2 unknown. Known 8, u 1, and the count stays ceil(0.20 x 9) = 2, since every member
+    """M-2 unknown. Known 8, u 1, and the count stays ceil(0.20 x 9) = 2, since every member
     counts. M-1 at 1: 1 + 1 <= 2 leads. M-3 at 2: 2 <= 2 < 2 + 1 is UNKNOWN leader_cut_unknown in
     the band. M-4 .. M-9 at 3 .. 8 are below the cut. M-2 is UNKNOWN bars_missing, with no
     position and outside the band."""
@@ -1186,7 +1143,7 @@ def test_one_unknown_relative_return_leaves_the_last_slot_undecided(
 
 
 def test_two_unknown_relative_returns_leave_no_decided_leader(setup: SetupDefinition) -> None:
-    """L3: M-2 and M-3 unknown, u 2, so count - u is 0. M-1 at 1 and M-4 at 2 are UNKNOWN
+    """M-2 and M-3 unknown, u 2, so count - u is 0. M-1 at 1 and M-4 at 2 are UNKNOWN
     leader_cut_unknown; M-5 .. M-9 at 3 .. 7 are below the cut."""
     assert evaluate_leaders(_nine_members("M-2", "M-3"), setup) == (
         _band(1, 2),
@@ -1200,7 +1157,7 @@ def test_two_unknown_relative_returns_leave_no_decided_leader(setup: SetupDefini
 def test_a_tie_goes_to_the_smaller_instrument_id_and_verdicts_keep_the_input_order(
     setup: SetupDefinition,
 ) -> None:
-    """L4: B-2 and A-9 both 0.05; 0.20 x 2 = 0.40, ceil 1. A-9 sorts first by instrument_id and
+    """B-2 and A-9 both 0.05; 0.20 x 2 = 0.40, ceil 1. A-9 sorts first by instrument_id and
     leads at position 1, B-2 at position 2 is below the cut; the verdicts come back in input
     order, B-2's first."""
     assert evaluate_leaders([_leader("B-2", "0.05"), _leader("A-9", "0.05")], setup) == (
@@ -1221,11 +1178,11 @@ def test_a_tie_goes_to_the_smaller_instrument_id_and_verdicts_keep_the_input_ord
 def test_the_leader_count_rounds_share_times_members_as_the_rule_names(
     setup: SetupDefinition, members: int, rounding: CountRounding, count: int
 ) -> None:
-    """L5: n members with relative returns from n hundredths down to 0.01. 0.20 x 5 = 1.00 is 1;
+    """n members with relative returns from n hundredths down to 0.01. 0.20 x 5 = 1.00 is 1;
     0.20 x 6 = 1.20 is 2 under the shipped ceil and 1 under a leader rule naming floor;
     0.20 x 11 = 2.20 is 3. The member at position count leads, the one at count + 1 is below the
     cut."""
-    assert isinstance(setup.leader, LeaderRule)  # the share form names a rounding (#34)
+    assert isinstance(setup.leader, LeaderRule)  # the share form names a rounding
     variant = replace(setup, leader=replace(setup.leader, count_rounding=rounding))
     values = [_leader(f"M-{n}", f"0.{members + 1 - n:02d}") for n in range(1, members + 1)]
     verdicts = evaluate_leaders(values, variant)
@@ -1237,7 +1194,7 @@ def test_the_leader_count_rounds_share_times_members_as_the_rule_names(
 def test_an_unknown_relative_return_names_the_missing_proxy_or_the_missing_bars(
     setup: SetupDefinition,
 ) -> None:
-    """L6: three members without a relative return; 0.20 x 3 = 0.60, ceil 1. With the sector's
+    """Three members without a relative return; 0.20 x 3 = 0.60, ceil 1. With the sector's
     proxy return unknown each is UNKNOWN sector_proxy_missing, otherwise bars_missing; none has a
     position or lies in the band."""
     values = [_leader(f"P-{n}", None) for n in range(1, 4)]
@@ -1249,9 +1206,9 @@ def test_an_unknown_relative_return_names_the_missing_proxy_or_the_missing_bars(
 def test_the_cut_is_checked_before_the_trend_chain_and_a_known_failure_wins(
     setup: SetupDefinition,
 ) -> None:
-    """L7: the check order is the cut, close vs SMA50, SMA50 vs SMA200; FAIL wins over UNKNOWN."""
-    # L2's M-3 in the band with close 10 = SMA fast 10: the trend fails and the band stays (the
-    # producer still names leader_status)
+    """The check order is the cut, close vs SMA50, SMA50 vs SMA200; FAIL wins over UNKNOWN."""
+    # M-3 in the band (M-2 unknown) with close 10 = SMA fast 10: the trend fails and the band
+    # stays (the producer still names leader_status)
     banded = _nine_members("M-2")
     banded[2] = _leader("M-3", "0.07", close="10")
     assert evaluate_leaders(banded, setup)[2] == LeaderVerdict(
@@ -1261,8 +1218,8 @@ def test_the_cut_is_checked_before_the_trend_chain_and_a_known_failure_wins(
         count=2,
         in_band=True,
     )
-    # L1's M-3 below the cut with close 9 < SMA fast 10: the cut is the first check, as fixture
-    # SYN-A5 pins through evaluate_daily
+    # M-3 below the cut (none unknown) with close 9 < SMA fast 10: the cut is the first check,
+    # as fixture SYN-A5 pins through evaluate_daily
     falling = _nine_members()
     falling[2] = _leader("M-3", "0.07", close="9")
     assert evaluate_leaders(falling, setup)[2] == _below(3, 2)
@@ -1276,7 +1233,7 @@ def test_the_cut_is_checked_before_the_trend_chain_and_a_known_failure_wins(
             in_band=False,
         ),
     )
-    # L1's M-3 below the cut with SMA slow unknown: the known failure outranks the unknown
+    # M-3 below the cut with SMA slow unknown: the known failure outranks the unknown
     partial = _nine_members()
     partial[2] = _leader("M-3", "0.07", sma_slow=None)
     assert evaluate_leaders(partial, setup)[2] == _below(3, 2)
@@ -1314,10 +1271,9 @@ def test_the_trend_chain_is_strict_on_values_alone(
     status: StageStatus,
     reason: ReasonCode | None,
 ) -> None:
-    """L8: design 03 stage 2 "with C > SMA50 > SMA200", both strict. One member: count
-    ceil(0.20 x 1) = 1, position 1, relative 0.05, so the cut passes and the chain decides. These
-    are the T-CLOSE and T-SMA cases of the boundaries file on values alone; eight decimals
-    survive the quantize."""
+    """Design 03 stage 2 "with C > SMA50 > SMA200", both strict. One member: count
+    ceil(0.20 x 1) = 1, position 1, so the chain decides: T-CLOSE and T-SMA of
+    test_daily_funnel_boundaries.py on values alone; eight decimals survive the quantize."""
     member = _leader("T-1", "0.05", close=close, sma_fast=sma_fast, sma_slow=sma_slow)
     assert evaluate_leaders([member], setup) == (
         LeaderVerdict(status=status, reason_code=reason, position=1, count=1, in_band=False),
@@ -1325,11 +1281,10 @@ def test_the_trend_chain_is_strict_on_values_alone(
 
 
 def test_the_rule_compares_eight_decimal_contract_values(setup: SetupDefinition) -> None:
-    """L9 (owner decision of 2026-10-02): the rule quantizes the values it is given (issue #25 In
-    scope; ADR decimal-v1: filtering and ranking use the eight-decimal values). A close of
-    10.000000004 is 10.00000000 = SMA fast 10, so the trend fails. Relative returns 0.050000004
-    (B-1) and 0.050000001 (A-1) are both 0.05000000 and tie, so A-1 leads by instrument_id
-    (0.20 x 2 = 0.40, ceil 1). Compared unquantized, both outcomes would flip."""
+    """The rule quantizes the values it is given (decimal-v1: filtering and ranking use the
+    eight-decimal values). A close of 10.000000004 is 10.00000000 = SMA fast 10, so the trend
+    fails. Relative returns 0.050000004 (B-1) and 0.050000001 (A-1) are both 0.05000000 and tie,
+    so A-1 leads by instrument_id (0.20 x 2 = 0.40, ceil 1). Unquantized, both would flip."""
     assert evaluate_leaders([_leader("Q-1", "0.05", close="10.000000004")], setup) == (
         LeaderVerdict(
             status=StageStatus.FAIL,
@@ -1346,7 +1301,7 @@ def test_the_rule_compares_eight_decimal_contract_values(setup: SetupDefinition)
 def test_the_leader_count_is_taken_over_every_member_known_or_not(
     setup: SetupDefinition,
 ) -> None:
-    """L10 (review 2 of 2026-10-02): six members, M-2 and M-3 unknown. The count is
+    """Six members, M-2 and M-3 unknown. The count is
     ceil(0.20 x 6) = ceil(1.20) = 2 over all six members, not ceil(0.20 x 4) = 1 over the four
     known. M-1 at 1 and M-4 at 2: 1 + 2 and 2 + 2 exceed 2, so both lie in the band; M-5 at 3 and
     M-6 at 4 are below the cut. Over the known members alone M-4 would be below a cut of 1."""
@@ -1364,11 +1319,12 @@ def test_the_leader_count_is_taken_over_every_member_known_or_not(
 def test_a_known_relative_return_under_a_missing_proxy_return_is_never_pass(
     setup: SetupDefinition,
 ) -> None:
-    """L11 (owner decision 5 of 2026-10-02): the public rule can receive known relative returns
-    with the sector's proxy return unknown, which evaluate_daily never produces. The members are
-    ranked and cut as in L2, but sector_proxy_missing is set first: M-1 at position 1 and M-3 in
-    the band are UNKNOWN sector_proxy_missing, never PASS, and M-3 keeps in_band; M-4 .. M-9 at
-    3 .. 8 are below the cut, a known failure winning over the unknown."""
+    """The public rule can receive known relative returns with the sector's proxy return
+    unknown, which evaluate_daily never produces. Ranked and cut as in
+    test_one_unknown_relative_return_leaves_the_last_slot_undecided, but sector_proxy_missing is
+    set first: M-1 at position 1 and M-3 in the band are UNKNOWN sector_proxy_missing, never
+    PASS, and M-3 keeps in_band; M-4 .. M-9 at 3 .. 8 are below the cut, a known failure winning
+    over the unknown."""
     flagged = evaluate_leaders(_nine_members("M-2"), setup, sector_return_missing=True)
     assert flagged == (
         LeaderVerdict(
@@ -1390,12 +1346,10 @@ def test_a_known_relative_return_under_a_missing_proxy_return_is_never_pass(
     )
 
 
-# --- stage 2 under the count form (issue #34) -------------------------------------------------
-# Owner decisions of 2026-10-09 on the issue's open points: keys `count` and `ema_window`, the
-# recorded value `ema_<n>`, the code `trend_close_not_above_ema`, the threshold `max_leaders`.
+# --- stage 2 under the count form -------------------------------------------------------------
 # Rules: design 07 "Leaders and trend" (a fixed 3 per sector through the three-way cut; the one
-# strict leg `C_d > EMA50_d`; members ranked before the trend check), design 07 "Notation" and
-# ADR 2026-10-07 "EMA" (`5n` closes, the SMA seed, one quantize), ADR "Status precedence".
+# strict leg `C_d > EMA50_d`; members ranked before the trend check) and design 07 "Notation"
+# (the EMA over `5n` closes, the SMA seed, one quantize).
 
 
 @pytest.fixture(scope="module")
@@ -1405,9 +1359,8 @@ def count_setup() -> SetupDefinition:
 
 
 def _shipped_with(keys: dict[str, Any], **document_keys: str) -> SetupDefinition:
-    """The shipped document with these definition keys (and top-level keys) set. The hash is
-    recomputed because it is structural, not an expected value (`_with_definition_keys`, as the
-    robustness tests do)."""
+    """The shipped document with these definition keys (and top-level keys) set; the hash is
+    recomputed because it is structural, not an expected value."""
     document = json.loads((ROOT / "setups" / "base_reclaim_v1.json").read_text(encoding="utf-8"))
     return setup_definition_from_document(
         _with_definition_keys({**document, **document_keys}, keys)
@@ -1444,7 +1397,7 @@ def _seven_members(*unknown: str) -> list[LeaderValues]:
 def test_a_fixed_count_leads_the_first_three_and_cuts_the_rest(
     count_setup: SetupDefinition, setup: SetupDefinition
 ) -> None:
-    """L1 of issue #34: seven members above their EMA and count 3. Positions 1 to 3 lead, 4 to
+    """Seven members above their EMA and count 3. Positions 1 to 3 lead, 4 to
     7 are below the cut, and `count` is 3 on every verdict; v1's share 0.20 `ceil` would give
     ceil(1.4) = 2 on the same sector."""
     assert evaluate_leaders(_seven_members(), count_setup) == (
@@ -1459,7 +1412,7 @@ def test_a_fixed_count_leads_the_first_three_and_cuts_the_rest(
 def test_an_unknown_member_leaves_the_third_slot_of_the_fixed_count_undecided(
     count_setup: SetupDefinition,
 ) -> None:
-    """L2: C-2 (0.20) unknown, u = 1. C-1 at 1: 1 + 1 <= 3 leads; C-3 at 2: 2 + 1 <= 3 leads;
+    """C-2 (0.20) unknown, u = 1. C-1 at 1: 1 + 1 <= 3 leads; C-3 at 2: 2 + 1 <= 3 leads;
     C-4 at 3: 3 <= 3 < 4 is UNKNOWN leader_cut_unknown in the band (the producer names
     `leader_status`); C-5 .. C-7 at 4 .. 6 are below the cut; C-2 is UNKNOWN bars_missing with no
     position."""
@@ -1475,7 +1428,7 @@ def test_an_unknown_member_leaves_the_third_slot_of_the_fixed_count_undecided(
 
 
 def test_a_sector_smaller_than_the_count_leads_every_member(count_setup: SetupDefinition) -> None:
-    """L3: two members above their EMA and count 3: both lead (positions 1 and 2 are at most 3)."""
+    """Two members above their EMA and count 3: both lead (positions 1 and 2 are at most 3)."""
     two = [_count_leader("C-1", "0.30"), _count_leader("C-2", "0.20")]
     assert evaluate_leaders(two, count_setup) == (_leads(1, 3), _leads(2, 3))
 
@@ -1483,9 +1436,10 @@ def test_a_sector_smaller_than_the_count_leads_every_member(count_setup: SetupDe
 def test_a_leader_failing_the_ema_leg_is_not_replaced_by_the_fourth(
     count_setup: SetupDefinition,
 ) -> None:
-    """L4: L1's position-2 member on T1's 98.00 series (EMA50 5096/51 = 99.92156863): FAIL on
-    the new code at position 2, and position 4 stays below the cut. The position-4 member on the
-    same values reports leader_below_cut: the cut is checked first."""
+    """The position-2 member on the 98.00 series of test_the_ema_leg_is_strict_on_values_alone
+    (EMA50 5096/51 = 99.92156863): FAIL trend_close_not_above_ema at position 2, and position 4
+    stays below the cut. The position-4 member on the same values reports leader_below_cut: the
+    cut is checked first."""
     members = _seven_members()
     members[1] = _count_leader("C-2", "0.20", close="98.00", ema="99.92156863")
     verdicts = evaluate_leaders(members, count_setup)
@@ -1536,13 +1490,12 @@ def test_the_ema_leg_is_strict_on_values_alone(
     status: StageStatus,
     reason: ReasonCode | None,
 ) -> None:
-    """T1: one member, position 1 of count 3, so the leg decides. 249 closes of 100.00 then
+    """One member, position 1 of count 3, so the leg decides. 249 closes of 100.00 then
     102.00 give EMA50 = (2 x 102 + 49 x 100) / 51 = 5104/51 = 100.07843137 and the leg passes;
-    98.00 gives 5096/51 = 99.92156863, FAIL on the new code; 250 closes of 100.00 give
-    100.00000000, equal to the close, FAIL (strict, design 07 "üzerinde"). The leg compares the
-    eight-decimal contract values (issue In scope; L9 for the share form): an EMA of 99.999999996
-    quantizes half-even to 100.00000000, equal to the close, FAIL, where the unquantized value
-    would pass (the #34 review, 2026-10-09)."""
+    98.00 gives 5096/51 = 99.92156863, FAIL; 250 closes of 100.00 give 100.00000000, equal to
+    the close, FAIL (strict, design 07 "üzerinde"). On the eight-decimal values an EMA of
+    99.999999996 quantizes half-even to 100.00000000, equal to the close, FAIL, where the
+    unquantized value would pass."""
     member = _count_leader("T-1", "0.05", close=close, ema=ema)
     assert evaluate_leaders([member], count_setup) == (
         LeaderVerdict(status=status, reason_code=reason, position=1, count=3, in_band=False),
@@ -1550,8 +1503,8 @@ def test_the_ema_leg_is_strict_on_values_alone(
 
 
 def test_an_unknown_ema_is_bars_missing_after_the_cut(count_setup: SetupDefinition) -> None:
-    """T2 on values alone: a member whose cut passes but whose EMA is unknown is UNKNOWN
-    bars_missing; one below the cut keeps its known failure (ADR "Status precedence")."""
+    """A member whose cut passes but whose EMA is unknown is UNKNOWN bars_missing; one below
+    the cut keeps its known failure."""
     assert evaluate_leaders([_count_leader("S-1", "0.05", ema=None)], count_setup) == (
         LeaderVerdict(
             status=StageStatus.UNKNOWN,
@@ -1564,8 +1517,7 @@ def test_an_unknown_ema_is_bars_missing_after_the_cut(count_setup: SetupDefiniti
     partial = _seven_members()
     partial[3] = _count_leader("C-4", "0.05", ema=None)
     assert evaluate_leaders(partial, count_setup)[3] == _below(4, 3)
-    # an unknown close beside a known EMA is a missing component too: UNKNOWN, never PASS (the
-    # #34 review, 2026-10-09)
+    # an unknown close beside a known EMA is a missing component too: UNKNOWN, never PASS
     assert evaluate_leaders([_count_leader("S-2", "0.05", close=None)], count_setup) == (
         LeaderVerdict(
             status=StageStatus.UNKNOWN,
@@ -1580,11 +1532,9 @@ def test_an_unknown_ema_is_bars_missing_after_the_cut(count_setup: SetupDefiniti
 def test_the_band_and_the_ema_leg_keep_the_status_precedence(
     count_setup: SetupDefinition,
 ) -> None:
-    """L2's sector (C-2 unknown, u = 1), C-4 at position 3 in the band (3 <= 3 < 4). ADR "Status
-    precedence" and the issue's reason order (cut, then the EMA leg, then the unknowns): on
-    98.00 under 99.92156863 C-4 fails the leg, and a known failure wins over the band's unknown
-    (FAIL trend_close_not_above_ema, as L7 for the share form); with an unknown EMA it stays
-    leader_cut_unknown, the earlier unknown (the #34 review, 2026-10-09)."""
+    """C-2 unknown (u = 1), C-4 at position 3 in the band (3 <= 3 < 4); reason order cut, EMA
+    leg, unknowns: on 98.00 under 99.92156863 C-4 fails the leg, a known failure winning over the
+    band's unknown; with an unknown EMA it stays leader_cut_unknown, the earlier unknown."""
     failing = _seven_members("C-2")
     failing[3] = _count_leader("C-4", "0.05", close="98.00", ema="99.92156863")
     assert evaluate_leaders(failing, count_setup)[3] == LeaderVerdict(
@@ -1599,11 +1549,12 @@ def test_the_band_and_the_ema_leg_keep_the_status_precedence(
     assert evaluate_leaders(unknown, count_setup)[3] == _band(3, 3)
 
 
-# E4 and T2 through evaluate_daily: 300 sessions of consecutive days. E-1 closes at 200.00 for 50
-# sessions, then at 100.00 for 250: EMA50 reads only the last 5 x 50 = 250 closes, so it is exactly
-# 100.00 and the strict leg fails. E-2 has bars on the last 249 sessions only and E-3 lacks the bar
-# of session index 100 (outside the 61-session R60 window and the 20-session stage-3/4 windows):
-# each EMA window is short or has a gap, so the EMA is UNKNOWN, named in `missing`, not recorded.
+# The count form through evaluate_daily: 300 sessions of consecutive days. E-1 closes at 200.00
+# for 50 sessions, then at 100.00 for 250: EMA50 reads only the last 5 x 50 = 250 closes, so it is
+# exactly 100.00 and the strict leg fails. E-2 has bars on the last 249 sessions only and E-3
+# lacks the bar of session index 100 (outside the 61-session R60 window and the 20-session
+# stage-3/4 windows): each EMA window is short or has a gap, so the EMA is UNKNOWN, named in
+# `missing`, not recorded.
 # Every stock closes flat at 100.00 over the last 61 sessions, as does the proxy PX, so each
 # relative return is 0 and the instrument-id tie ranks E-1, E-2, E-3 at 1, 2, 3, all within the
 # count. The universe admits E-2 with 249 history sessions (at least 200) and a dollar volume of
@@ -1719,10 +1670,9 @@ def _ema_inputs(*, e1_flat: Mapping[PriceBasis, str] | None = None) -> DailyInpu
 def test_the_count_form_reads_the_last_five_windows_and_names_a_missing_ema(
     count_setup: SetupDefinition,
 ) -> None:
-    """E4 and T2 of issue #34 through evaluate_daily (the block comment above): E-1's EMA50 is
-    100.00000000 from the last 250 closes alone and the strict leg fails on the new code, with
-    `close`, `ema_50`, `leader_count` and the rank recorded and no SMA value; E-2 (249 sessions)
-    and E-3 (one session missing in the window) are UNKNOWN bars_missing naming `ema_50` only."""
+    """By the block comment above EMA_FIRST_OPEN: E-1's EMA50 is 100.00000000 from the last 250
+    closes alone and the strict leg fails, with no SMA value recorded; E-2 (249 sessions) and E-3
+    (one session missing in the window) are UNKNOWN bars_missing naming `ema_50` only."""
     snapshot = evaluate_daily(_ema_inputs(), count_setup, as_of=EMA_AS_OF, run=EMA_RUN)
     e1 = _evaluation(snapshot, Stage.LEADER, "E-1")
     assert (e1.status, e1.reason_code) == (StageStatus.FAIL, ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA)
@@ -1747,9 +1697,8 @@ def test_the_count_form_reads_the_last_five_windows_and_names_a_missing_ema(
 
 
 def test_the_count_form_reads_split_adjusted_levels(count_setup: SetupDefinition) -> None:
-    """Design 07 "Notation" (the last 5n split-adjusted closes) and ADR 2026-10-07 "Price bases"
-    (split-adjusted for close, SMA, EMA): E-1 as in E4, with its raw bars flat at 150.00 and its
-    total-return bars flat at 50.00 (the #34 review, 2026-10-09). The raw close still admits it
+    """Design 07 "Notation": close and EMA read the last 5n split-adjusted closes. E-1 with its
+    raw bars flat at 150.00 and its total-return bars flat at 50.00: the raw close still admits it
     (150.00 at least 5; dollar volume 150,000,000 at least 20,000,000) and the flat total-return
     series keeps its relative return 0, so it ranks first by id. Close and EMA50 read from the
     split-adjusted levels are both 100.00000000 and the strict leg fails; a close read from the
@@ -1764,9 +1713,9 @@ def test_the_count_form_reads_split_adjusted_levels(count_setup: SetupDefinition
 
 
 def test_the_recorded_ema_name_follows_the_window() -> None:
-    """The recorded value is `ema_<n>` for the file's `ema_window` (owner decision of 2026-10-09;
-    the #34 review): under a count form with EMA20, E-1 reads its last 5 x 20 = 100 closes, all
-    100.00, and records `ema_20` = 100.00000000 and no other EMA value."""
+    """The recorded value is `ema_<n>` for the file's `ema_window`: under a count form with EMA20,
+    E-1 reads its last 5 x 20 = 100 closes, all 100.00, and records `ema_20` = 100.00000000 and
+    no other EMA value."""
     setup = _count_form(ema_window=20)
     snapshot = evaluate_daily(_ema_inputs(), setup, as_of=EMA_AS_OF, run=EMA_RUN)
     e1 = _evaluation(snapshot, Stage.LEADER, "E-1")
@@ -1928,16 +1877,14 @@ def test_split_resolution_pending_and_unknown_cases() -> None:
     assert (status, reason) == (StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN)
 
 
-# Stage 5 on values alone (issue #26): `setup_verdict` decides the stage from the statuses of
-# stages 1-4, the pivot distance, whether a stage-5 feature was recorded missing, the split check
-# and whether a next session is listed, with no bars or sessions. Every expected value is hand
-# arithmetic from ADR "Status precedence" (a known failure wins over an unknown; within each, the
-# first check in the stage's fixed order) on the order issue #26 states (In scope: the prior
-# stages, the pivot distance, the split check, the next session, and a missing feature last, owner
-# decision 1 of 2026-10-02), design 03 stage 5 ("close at most 3% below the top of the base", the
-# shipped max_pivot_distance 0.03), ADR "Split status" and "Cutoff and expiry", and ADR decimal-v1
-# (the eight-decimal quantize, S1). Each case starts from one passing base and changes only what
-# it names.
+# Stage 5 on values alone: `setup_verdict` decides the stage from the statuses of stages 1-4, the
+# pivot distance, whether a stage-5 feature was recorded missing, the split check and whether a
+# next session is listed, with no bars or sessions. Every expected value is hand arithmetic from
+# the status precedence (a known failure wins over an unknown; within each, the first check in
+# the order prior stages, pivot distance, split check, next session, missing feature), design 03
+# stage 5 ("close at most 3% below the top of the base", the shipped max_pivot_distance 0.03) and
+# decimal-v1's eight-decimal quantize. Each case starts from `_verdict`'s passing base and changes
+# only what it names.
 
 PRIOR_PASS = (StageStatus.PASS,) * 4
 STAGE_1_FAILS = (StageStatus.FAIL, StageStatus.PASS, StageStatus.PASS, StageStatus.PASS)
@@ -1967,8 +1914,8 @@ def _verdict(
     split: SplitCheck = SPLIT_RESOLVED,
     next_session_known: bool = True,
 ) -> tuple[StageStatus, ReasonCode | None]:
-    """Stage 5 from the passing base of issue #26: stages 1-4 PASS, distance 0.01, no feature
-    recorded missing, a resolved split check and a listed next session."""
+    """Stage 5 from the passing base: stages 1-4 PASS, distance 0.01, no feature recorded
+    missing, a resolved split check and a listed next session."""
     return setup_verdict(
         prior,
         None if distance is None else Decimal(distance),
@@ -1982,14 +1929,14 @@ def _verdict(
 def test_a_pivot_distance_of_exactly_three_percent_qualifies_on_values_alone(
     setup: SetupDefinition,
 ) -> None:
-    """S1: "close at most 3% below the top of the base" with the maximum 0.03. A distance of 0.03
+    """Design 03 "close at most 3% below the top of the base", maximum 0.03. A distance of 0.03
     is not above it and passes; 0.03000001, one eight-decimal unit above, fails
     close_too_far_below_pivot; 0.030000004 is 0.03000000 at eight decimals (its ninth digit 4 is
     below half under ROUND_HALF_EVEN) and passes. An unknown distance with a missing feature is
-    UNKNOWN bars_missing. Added by the review of 2026-10-03: the tie 0.030000005 rounds to the
-    even 0.03000000 and passes, and 0.030000006 is 0.03000001 and fails (decimal-v1,
-    ROUND_HALF_EVEN); a close at the pivot, distance 0, passes; and the maximum is the setup's own,
-    so under a maximum of 0.05 a distance of 0.04 passes and 0.05000001 fails."""
+    UNKNOWN bars_missing. The tie 0.030000005 rounds to the even 0.03000000 and passes, and
+    0.030000006 is 0.03000001 and fails (decimal-v1, ROUND_HALF_EVEN); a close at the pivot,
+    distance 0, passes; and the maximum is the setup's own, so under a maximum of 0.05 a distance
+    of 0.04 passes and 0.05000001 fails."""
     assert _verdict(setup, distance="0.03") == PASSED
     assert _verdict(setup, distance="0.03000001") == TOO_FAR
     assert _verdict(setup, distance="0.030000004") == PASSED
@@ -2005,13 +1952,11 @@ def test_a_pivot_distance_of_exactly_three_percent_qualifies_on_values_alone(
 def test_a_failed_prior_stage_comes_first_and_a_known_failure_outranks_an_unknown_one(
     setup: SetupDefinition,
 ) -> None:
-    """S2: stage 5 requires stages 1-4 PASS, its first check. Stage 2 FAIL with distance 0.05 >
+    """Stage 5 requires stages 1-4 PASS, its first check. Stage 2 FAIL with distance 0.05 >
     0.03 is FAIL prior_stage_failed, reported before the distance. Stage 2 UNKNOWN with distance
     0.05 is FAIL close_too_far_below_pivot: a known failure outranks the unknown prior stage. Stage
-    2 UNKNOWN with the base's 0.01 is UNKNOWN prior_stage_unknown. Added by the review of
-    2026-10-03: the later stages count the same way, stage 4 FAIL with distance 0.05 being
-    prior_stage_failed and stage 3 or stage 4 UNKNOWN prior_stage_unknown; and stage 1 FAIL beside
-    stage 2 UNKNOWN is FAIL prior_stage_failed, the known failure outranking the unknown stage."""
+    2 UNKNOWN with the base's 0.01 is UNKNOWN prior_stage_unknown. The later stages count the same
+    way, and stage 1 FAIL beside stage 2 UNKNOWN is FAIL prior_stage_failed."""
     assert _verdict(setup, prior=STAGE_2_FAILS, distance="0.05") == (
         StageStatus.FAIL,
         ReasonCode.PRIOR_STAGE_FAILED,
@@ -2039,11 +1984,10 @@ def test_a_failed_prior_stage_comes_first_and_a_known_failure_outranks_an_unknow
 def test_a_failed_split_check_fails_stage_5_after_the_pivot_distance(
     setup: SetupDefinition,
 ) -> None:
-    """S3: ADR "Split status": an unresolved split fails stage 5 split_unresolved and a split
-    pending for the next session split_pending. The split check follows the pivot distance, so
-    with distance 0.05 as well the distance's failure is the one reported. Added by the review of
-    2026-10-03: the split's failure is a known failure too, so it outranks an unknown prior stage,
-    a missing next session and a missing feature (ADR "Status precedence")."""
+    """An unresolved split fails stage 5 split_unresolved and a split pending for the next
+    session split_pending. The split check follows the pivot distance, so with distance 0.05 as
+    well the distance's failure is the one reported. The split's failure is a known failure too,
+    so it outranks an unknown prior stage, a missing next session and a missing feature."""
     unresolved = SplitCheck(StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED, 1, 0)
     assert _verdict(setup, split=unresolved) == (StageStatus.FAIL, ReasonCode.SPLIT_UNRESOLVED)
     assert _verdict(setup, split=unresolved, distance="0.05") == TOO_FAR
@@ -2058,11 +2002,10 @@ def test_a_failed_split_check_fails_stage_5_after_the_pivot_distance(
 def test_an_unknown_split_check_follows_the_prior_stages_and_yields_to_a_failure(
     setup: SetupDefinition,
 ) -> None:
-    """S4: without a corporate-action source the split check is UNKNOWN corporate_actions_unknown
-    (ADR "Split status"). With stage 2 UNKNOWN as well, the prior stages come first and
-    prior_stage_unknown is reported; with distance 0.05 as well, the known failure outranks the
-    unknown split. Added by the review of 2026-10-03: with stage 1 FAIL as well, the failed prior
-    stage outranks the unknown split too."""
+    """Without a corporate-action source the split check is UNKNOWN corporate_actions_unknown.
+    With stage 2 UNKNOWN as well, the prior stages come first and prior_stage_unknown is
+    reported; with distance 0.05 or stage 1 FAIL as well, the known failure outranks the unknown
+    split."""
     blind = SplitCheck(StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN, 0, 0)
     assert _verdict(setup, split=blind) == (
         StageStatus.UNKNOWN,
@@ -2080,12 +2023,10 @@ def test_an_unknown_split_check_follows_the_prior_stages_and_yields_to_a_failure
 
 
 def test_the_split_check_comes_before_the_next_session(setup: SetupDefinition) -> None:
-    """S5: without a next listed session stage 5 has no expiry and is UNKNOWN
-    next_session_unknown (ADR "Cutoff and expiry"). A split check that could not run for lack of
-    bars, UNKNOWN bars_missing, precedes the next-session check and is the one reported. Added by
-    the review of 2026-10-03: a known failure outranks the missing next session, distance 0.05
-    giving FAIL close_too_far_below_pivot and stage 1 FAIL prior_stage_failed (ADR "Status
-    precedence")."""
+    """Without a next listed session stage 5 has no expiry and is UNKNOWN next_session_unknown.
+    A split check that could not run for lack of bars, UNKNOWN bars_missing, precedes the
+    next-session check and is the one reported; a known failure (distance 0.05, stage 1 FAIL)
+    outranks the missing next session."""
     assert _verdict(setup, next_session_known=False) == (
         StageStatus.UNKNOWN,
         ReasonCode.NEXT_SESSION_UNKNOWN,
@@ -2102,12 +2043,10 @@ def test_the_split_check_comes_before_the_next_session(setup: SetupDefinition) -
 def test_a_missing_feature_is_the_last_unknown_and_never_outranks_a_failure(
     setup: SetupDefinition,
 ) -> None:
-    """S6: a stage-5 feature recorded missing makes the stage UNKNOWN bars_missing, whether the
-    distance is unknown or known (a missing epsilon, say). It is the last check (owner decision
-    1), so a missing next session is reported first, with the distance known or, as for a missing
-    pivot behind a missing expiry (the issue's open point 1), unknown; and a known failure, stage
-    1 FAIL or the distance 0.05, outranks it. Added by the review of 2026-10-03: stage 1 FAIL
-    outranks it with the distance unknown as well."""
+    """A stage-5 feature recorded missing makes the stage UNKNOWN bars_missing, whether the
+    distance is unknown or known (a missing epsilon, say). It is the last check, so a missing
+    next session is reported first, the distance known or unknown (a missing pivot behind a
+    missing expiry); a known failure, stage 1 FAIL or the distance 0.05, outranks it."""
     assert _verdict(setup, feature_missing=True, distance=None) == UNKNOWN_BARS
     assert _verdict(setup, feature_missing=True) == UNKNOWN_BARS
     assert _verdict(setup, feature_missing=True, next_session_known=False) == (
@@ -2142,30 +2081,26 @@ def test_a_missing_feature_is_the_last_unknown_and_never_outranks_a_failure(
 def test_a_split_check_whose_status_and_reason_disagree_is_refused(
     setup: SetupDefinition, split: SplitCheck
 ) -> None:
-    """S7 (owner decision 3 of issue #26, 2026-10-02): the public rule can receive a split check
-    that evaluate_daily never produces. A FAIL or UNKNOWN check without a reason would leave stage
-    5 PASS on a failed or undetermined split, and a PASS check with a reason contradicts itself;
-    each is refused."""
+    """A split check evaluate_daily never produces: FAIL or UNKNOWN without a reason would leave
+    stage 5 PASS on a failed or undetermined split, and PASS with a reason contradicts itself."""
     with pytest.raises(ContractError, match="split check"):
         _verdict(setup, split=split)
 
 
 def test_an_unknown_pivot_distance_is_never_pass(setup: SetupDefinition) -> None:
-    """S8 (owner decision 3 of issue #26, 2026-10-02): an unknown distance with no feature recorded
-    missing, which evaluate_daily never produces (a None distance always names pivot_distance), is
-    still a missing component: UNKNOWN bars_missing, never PASS (ADR "Status precedence"; design
-    03, "Neither missing data nor an unvalidated LLM claim can produce a passing result")."""
+    """An unknown distance with no feature recorded missing, which evaluate_daily never produces
+    (a None distance always names pivot_distance), is still a missing component: UNKNOWN
+    bars_missing, never PASS (design 03, "Neither missing data nor an unvalidated LLM claim can
+    produce a passing result")."""
     assert _verdict(setup, distance=None) == UNKNOWN_BARS
 
 
-# --- the market gate at stage 5 (issue #35) -------------------------------------------------------
-# Owner decisions of 2026-10-09 on the issue's open points: the names of the issue's proposal, one
-# FAIL code per leg, `bars_missing` when a market value cannot be determined (no id supplied
+# --- the market gate at stage 5 -------------------------------------------------------------------
+# One FAIL code per leg, `bars_missing` when a market value cannot be determined (no id supplied
 # included). Rules: design 07 "Gates" (the index `C_d > EMA50_d` and the volatility index
 # `C_d < 17`, both strict, in the table's order, index first), design 07 "Market gate" (once per run
 # on `d`, right after the prior-stage check, only `d`'s bar ready at `as_of`, a known failure
-# winning over an unknown), ADR "Status precedence" and decimal-v1 (the eight-decimal values
-# compared).
+# winning over an unknown) and decimal-v1 (the eight-decimal values compared).
 # Hand values (design 07 "Notation": the SMA of the first 50 closes seeds the EMA, each of the other
 # 200 applies E = (2 x C + 49 x E) / 51): 249 index closes of 100.00 then 101.00 keep the seed and
 # every flat step at 100, and the last step gives (202 + 4900) / 51 = 5102/51 =
@@ -2200,19 +2135,19 @@ def _market(
 
 
 def test_both_market_legs_pass_on_values_alone() -> None:
-    """G1 of issue #35: the index closes at 101.00 above its EMA50 5102/51 (100.03921569 at eight
+    """The index closes at 101.00 above its EMA50 5102/51 (100.03921569 at eight
     decimals) and the volatility index at 16.99, below 17: the market passes."""
     assert _market("101.00", EMA_5102_51, "16.99") == PASSED
 
 
 def test_the_index_leg_is_strict_on_the_eight_decimal_ema() -> None:
-    """G2: 250 closes of 100.00 give an EMA50 of 100.00000000, equal to the close, so the strict leg
+    """250 closes of 100.00 give an EMA50 of 100.00000000, equal to the close, so the strict leg
     fails on the index code ("üzerinde", design 07 "Notation"); a close of 99.00 under 5098/51
-    (99.96078431) fails too. On the eight-decimal contract values (the issue's In scope): an EMA of
-    99.999999996 is 100.00000000 at eight decimals (its ninth digit 6 rounds up), equal to the close
-    100.00, so the leg fails where the unquantized value would pass; so does a close of
-    100.000000004, 100.00000000 at eight decimals (its ninth digit 4 rounds down), beside an EMA of
-    100.00000000 (the review of 2026-10-09: no case quantized the close)."""
+    (99.96078431) fails too. On the eight-decimal contract values: an EMA of 99.999999996 is
+    100.00000000 at eight decimals (its ninth digit 6 rounds up), equal to the close 100.00, so
+    the leg fails where the unquantized value would pass; so does a close of 100.000000004,
+    100.00000000 at eight decimals (its ninth digit 4 rounds down), beside an EMA of
+    100.00000000."""
     assert _market("100.00", "100.00000000", "16.99") == INDEX_FAILS
     assert _market("99.00", EMA_5098_51, "16.99") == INDEX_FAILS
     assert _market("100.00", "99.999999996", "16.99") == INDEX_FAILS
@@ -2220,11 +2155,10 @@ def test_the_index_leg_is_strict_on_the_eight_decimal_ema() -> None:
 
 
 def test_the_volatility_leg_is_strict_below_the_maximum() -> None:
-    """G3: a volatility close of 17.00 is not below 17 and fails on the volatility code (strict,
+    """A volatility close of 17.00 is not below 17 and fails on the volatility code (strict,
     "altında"); 16.99 passes. On the eight-decimal value: 16.999999996 is 17.00000000 at eight
     decimals and fails, where the unquantized value would pass. The leg reads the rule's maximum,
-    not design 07's number (the review of 2026-10-09): under a maximum of 18, 17.50 passes and
-    18.00 fails."""
+    not design 07's number: under a maximum of 18, 17.50 passes and 18.00 fails."""
     assert _market("101.00", EMA_5102_51, "17.00") == VOLATILITY_FAILS
     assert _market("101.00", EMA_5102_51, "16.99") == PASSED
     assert _market("101.00", EMA_5102_51, "16.999999996") == VOLATILITY_FAILS
@@ -2234,12 +2168,11 @@ def test_the_volatility_leg_is_strict_below_the_maximum() -> None:
 
 
 def test_a_known_market_failure_wins_over_an_unknown_value() -> None:
-    """G4: the index failing (250 closes of 100.00) beside an unknown volatility close is FAIL on
+    """The index failing (250 closes of 100.00) beside an unknown volatility close is FAIL on
     the index code; an unknown index (no bar at `d`, so neither its close nor its EMA) beside a
     volatility close of 17.50 is FAIL on the volatility code; beside 16.99 it is UNKNOWN
-    bars_missing (owner decision 3); both legs failing report the index code, the first in design
-    07's table. With no value at all, as when no id is supplied, the market is UNKNOWN
-    bars_missing."""
+    bars_missing; both legs failing report the index code, the first in design 07's table. With
+    no value at all, as when no id is supplied, the market is UNKNOWN bars_missing."""
     assert _market("100.00", "100.00000000", None) == INDEX_FAILS
     assert _market(None, None, "17.50") == VOLATILITY_FAILS
     assert _market(None, None, "16.99") == UNKNOWN_BARS
@@ -2248,10 +2181,10 @@ def test_a_known_market_failure_wins_over_an_unknown_value() -> None:
 
 
 def test_an_unknown_index_value_leaves_the_market_unknown() -> None:
-    """G5: a gap inside the index's 250-session window leaves its EMA50 unknown while its close of
+    """A gap inside the index's 250-session window leaves its EMA50 unknown while its close of
     101.00 is known; with the volatility close at 16.99 the market is UNKNOWN bars_missing. The
     public rule reads an unknown close beside a known EMA the same way, a pair the engine never
-    builds, since the EMA's window ends at `d` (the review of 2026-10-09)."""
+    builds, since the EMA's window ends at `d`."""
     assert _market("101.00", None, "16.99") == UNKNOWN_BARS
     assert _market(None, EMA_5102_51, "16.99") == UNKNOWN_BARS
 
@@ -2273,16 +2206,11 @@ def _legs(
 
 
 def test_each_market_leg_has_its_own_verdict_beside_the_gate_s() -> None:
-    """Issue #55 (owner D1): each leg is PASS, FAIL or UNKNOWN by the gate's own strict comparisons
-    on the eight-decimal values, and the gate's (status, reason) pair stays as #35 fixed it. On the
-    browser tests' market-closed set MKT-IDX closes at 600 under its EMA50
+    """Each leg is PASS, FAIL or UNKNOWN by the gate's own strict comparisons on the eight-decimal
+    values, beside the gate's own (status, reason) pair. On the browser tests' market-closed
+    set MKT-IDX closes at 600 under its EMA50
     (2 x 600 + 49 x 623.50) / 51 = 31751.5 / 51 = 622.57843137 and MKT-VOL at 15.50 under 17: the
-    index leg fails, the volatility leg holds, and the gate reports the index code. The index
-    holding at 101.00 over 5102/51 beside a volatility close of 17.50 fails the volatility leg
-    alone; a close of exactly 17.00 fails it too (strict, never `<=`), 16.99 holds. A missing
-    volatility close leaves that leg UNKNOWN beside a holding index, a gap in the index's window
-    (no EMA) leaves the index leg UNKNOWN beside a holding volatility leg, the gate UNKNOWN
-    bars_missing in both; both legs failing are each FAIL, the gate on the index code."""
+    index leg fails, the volatility leg holds, and the gate reports the index code."""
     fail, holds, unknown = StageStatus.FAIL, StageStatus.PASS, StageStatus.UNKNOWN
     assert _legs("600.00", "622.57843137", "15.50") == (fail, holds)
     assert _market("600.00", "622.57843137", "15.50") == INDEX_FAILS
@@ -2306,8 +2234,8 @@ def _stage_5(
     distance: str = "0.01",
     split: SplitCheck = SPLIT_RESOLVED,
 ) -> tuple[StageStatus, ReasonCode | None]:
-    """Stage 5 on #26's passing base (stages 1-4 PASS, distance 0.01, no feature missing, a
-    resolved split check, a listed next session) with the market's (status, reason) pair."""
+    """Stage 5 on `_verdict`'s passing base (stages 1-4 PASS, distance 0.01, no feature missing,
+    a resolved split check, a listed next session) with the market's (status, reason) pair."""
     return setup_verdict(
         prior,
         Decimal(distance),
@@ -2322,15 +2250,9 @@ def _stage_5(
 def test_the_market_check_follows_the_prior_stages_and_precedes_the_rest_of_stage_5(
     market_setup: SetupDefinition,
 ) -> None:
-    """P of issue #35: design 07 "Market gate" places the check right after the prior-stage check,
-    before the pivot distance, the split, the next-session and the feature checks; a known failure
-    wins over every unknown (ADR "Status precedence"). Stage 2 FAIL beside a failing market is FAIL
-    prior_stage_failed; stage 2 UNKNOWN beside a market failing on the index is FAIL on the index
-    code; a market UNKNOWN beside distance 0.05 (above 0.03) is FAIL close_too_far_below_pivot;
-    stage 2 UNKNOWN beside a market UNKNOWN is UNKNOWN prior_stage_unknown; a market UNKNOWN
-    beside a split check UNKNOWN corporate_actions_unknown is UNKNOWN with the market's reason.
-    Pinning the same place on the failing side: a market failing on the volatility leg beside
-    distance 0.05 reports the market's code. A passing market changes nothing on the base."""
+    """Design 07 "Market gate" places the check right after the prior-stage check, before the
+    pivot distance, the split, the next-session and the feature checks; a known failure wins over
+    every unknown."""
     blind = SplitCheck(StageStatus.UNKNOWN, ReasonCode.CORPORATE_ACTIONS_UNKNOWN, 0, 0)
     assert _stage_5(market_setup, INDEX_FAILS, prior=STAGE_2_FAILS) == (
         StageStatus.FAIL,
@@ -2360,10 +2282,9 @@ def test_the_market_check_follows_the_prior_stages_and_precedes_the_rest_of_stag
 def test_a_market_pair_whose_status_and_reason_disagree_is_refused(
     market_setup: SetupDefinition, market: tuple[StageStatus, ReasonCode | None]
 ) -> None:
-    """Owner decision 4 of issue #35 (2026-10-09), as #26 decision 3 for the split check: a FAIL or
-    UNKNOWN market pair without a reason would leave stage 5 PASS on a failed or undetermined
-    market, and a PASS pair with a reason contradicts itself; `market_verdict` never returns
-    either, and the public rule refuses each."""
+    """As for the split check: a FAIL or UNKNOWN market pair without a reason would leave stage 5
+    PASS on a failed or undetermined market, and a PASS pair with a reason contradicts itself;
+    `market_verdict` never returns either."""
     with pytest.raises(ContractError, match="market verdict"):
         _stage_5(market_setup, market)
 
@@ -2381,11 +2302,9 @@ def test_a_market_pair_that_disagrees_with_the_definition_is_refused(
     gated: bool,
     market: tuple[StageStatus, ReasonCode | None] | None,
 ) -> None:
-    """The owner's choice in the review of 2026-10-09, the class of decision 4 and of #26
-    decision 3 (inputs `evaluate_daily` never produces): the market pair goes with the
-    definition's market section. Left out (None) under a definition with the section, stage 5
-    would pass on #26's passing base with the market never checked; passed under a definition
-    without it, the rule would apply a gate the definition does not have. Both are refused."""
+    """The market pair goes with the definition's market section: left out under a definition
+    with the section, stage 5 would pass with the market never checked; passed under one without
+    it, the rule would apply a gate the definition does not have."""
     with pytest.raises(ContractError, match="market section"):
         setup_verdict(
             PRIOR_PASS,
@@ -2398,14 +2317,14 @@ def test_a_market_pair_that_disagrees_with_the_definition_is_refused(
         )
 
 
-# The fixture cases of issue #35 run evaluate_daily on the demo fixture at AS_OF under a test
+# The market fixture cases run evaluate_daily on the demo fixture at AS_OF under a test
 # definition made of base_reclaim_v1's rules plus a market section (50, "17"), with in-memory
 # split-adjusted bars of an index IDX and a volatility index VOL on the run's feed `fixture`, each
 # ready one minute after its session's close unless a case says otherwise (the fixture's own bars
 # are ready at 20:01Z). The index closes at 100.00 on the 249 sessions ending 2026-08-26 and at
 # 101.00 on 2026-08-27, the cutoff session `d` (session index 259 of fixtures/demo/sessions.csv;
-# the 250 sessions of the EMA50 window are 10 to 259): EMA50 5102/51 = 100.03921569 (the block
-# comment above). Neither IDX nor VOL is an instrument of the fixture, so no stage evaluates them.
+# the 250 sessions of the EMA50 window are 10 to 259): EMA50 5102/51 = 100.03921569 (the hand
+# values above MARKET_RULE). Neither IDX nor VOL is a fixture instrument, so no stage reads them.
 D_INDEX = 259
 SETUP_VALUE_NAMES = [
     "pivot",
@@ -2422,7 +2341,7 @@ SETUP_VALUE_NAMES = [
 
 def _market_definition(*, gates: bool) -> SetupDefinition:
     """The shipped document plus design 07's market section (50, "17") and, when asked, the
-    `gates` key `leader_and_market` (#36)."""
+    `gates` key `leader_and_market`."""
     return _shipped_with(GATED if gates else {"market": MARKET})
 
 
@@ -2499,13 +2418,10 @@ def _market_values(evaluation: FunnelEvaluation) -> dict[str, str]:
 def test_the_fixture_passes_the_market_and_every_stage_5_evaluation_records_it(
     inputs: DailyInputs, market_setup: SetupDefinition
 ) -> None:
-    """X1 of issue #35 (G1 through the engine): VOL closes at 16.99 on `d`, ready 20:01Z. The market
-    passes, so the watchlist is the fixture's (SYN-A1 rank 1 and SYN-A2 rank 2 with pivots
-    100.00000000 and 109.70000000, as test_setup_stage_and_frozen_setups pins) and stage 5 counts
-    (2, 7, 0) as there. Every stage-5 evaluation, the seven prior_stage_failed ones too, records
-    the index close 101.00000000, its EMA50 100.03921569 and the volatility close 16.99000000, and
-    reports the maximum 17.00000000; values and threshold come first, the market being checked
-    first (owner decision 1), before the stage's own values in their pinned order."""
+    """VOL closes at 16.99 on `d`, ready 20:01Z: the market passes, so the watchlist, pivots and
+    stage 5 counts are test_setup_stage_and_frozen_setups'. Every stage-5 evaluation, the
+    prior_stage_failed ones too, records the market's values and maximum first, as the market is
+    checked first, before the stage's own values in their pinned order."""
     vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
     snapshot = evaluate_daily(
         _with_market(inputs, [*_index_bars(inputs.sessions), vol]),
@@ -2548,12 +2464,10 @@ def test_the_fixture_passes_the_market_and_every_stage_5_evaluation_records_it(
 def test_only_the_volatility_bar_of_d_ready_at_the_cutoff_counts(
     inputs: DailyInputs, market_setup: SetupDefinition
 ) -> None:
-    """X2: VOL closes at 15.00 on 2026-08-26, ready 2026-08-26T20:16Z, and at 16.99 on `d`, ready
+    """VOL closes at 15.00 on 2026-08-26, ready 2026-08-26T20:16Z, and at 16.99 on `d`, ready
     2026-08-27T20:16Z. At 20:05Z `d`'s bar is not ready, and the ready 15.00 of `d - 1` never stands
-    in for it (design 07 "Which bar"): SYN-A1 and SYN-A2 are stage 5 UNKNOWN bars_missing naming
-    only `volatility_close`, the index values recorded; stage 5 counts (0, 7, 2) and the watchlist
-    is empty. At 2026-08-27T20:20Z the 16.99 is ready and both pass; no fixture bar becomes ready
-    between the two cutoffs (the SYN-B1 correction is not among these inputs)."""
+    in for it (design 07 "Which bar"); at 2026-08-27T20:20Z the 16.99 is ready and both pass. No
+    fixture bar becomes ready between the two cutoffs (the SYN-B1 correction is not an input)."""
     ready_late = timedelta(minutes=16)
     market = _with_market(
         inputs,
@@ -2600,9 +2514,8 @@ def test_only_the_volatility_bar_of_d_ready_at_the_cutoff_counts(
 def test_a_failing_market_fails_the_two_qualified_stocks_and_empties_the_watchlist(
     inputs: DailyInputs, market_setup: SetupDefinition
 ) -> None:
-    """X3: VOL closes at 17.00 on `d`, not below 17: SYN-A1 and SYN-A2, which pass stages 1-4, are
-    stage 5 FAIL on the volatility code with nothing missing; the seven others keep
-    prior_stage_failed, the first check (P); stage 5 counts (0, 9, 0) and the watchlist is empty."""
+    """VOL closes at 17.00 on `d`, not below 17: SYN-A1 and SYN-A2, which pass stages 1-4, fail
+    on the volatility code; the seven others keep prior_stage_failed, the earlier check."""
     vol = _market_bar("VOL", inputs.sessions[D_INDEX], "17.00")
     snapshot = evaluate_daily(
         _with_market(inputs, [*_index_bars(inputs.sessions), vol]),
@@ -2632,10 +2545,9 @@ def test_a_failing_market_fails_the_two_qualified_stocks_and_empties_the_watchli
 def test_a_market_section_without_market_ids_leaves_stage_5_unknown(
     inputs: DailyInputs, market_setup: SetupDefinition
 ) -> None:
-    """X4 (owner decision 3: no id supplied is UNKNOWN, as `corporate_actions=None` is, never a
-    `ContractError`): the market section with neither id in DailyInputs, X1's bars present but
-    unnamed. SYN-A1 and SYN-A2 are stage 5 UNKNOWN bars_missing naming the three market values (a
-    set, issue #22's rule for a multi-name `missing`), and the watchlist is empty."""
+    """No id supplied is UNKNOWN, as `corporate_actions=None` is, never a `ContractError`: with
+    the passing market's bars present but unnamed, stage 5 names the three market values missing
+    (a set: no text fixes the order of `missing`)."""
     vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
     snapshot = evaluate_daily(
         _with_market(inputs, [*_index_bars(inputs.sessions), vol], ids=False),
@@ -2662,7 +2574,7 @@ def test_the_index_ema_window_and_its_name_follow_the_market_section(
     inputs: DailyInputs, market_setup: SetupDefinition
 ) -> None:
     """The section's `index_ema_window` sets both the EMA's window of 5n closes and the recorded
-    name (the review of 2026-10-09: every other case reads 50). X1's bars under a window of 3: the
+    name (every other case reads 50). The passing market's bars under a window of 3: the
     last 15 index closes are 14 of 100.00 and 101.00 on `d`; the SMA of the first 3 seeds the EMA at
     100, each flat step (2 x 100 + 2 x 100) / 4 keeps it, and the last gives (2 x 101 + 2 x 100) /
     4 = 100.5. SYN-A1 records it as market_index_ema_3, 100.50000000; 101.00 is above it and VOL's
@@ -2739,13 +2651,11 @@ def test_the_market_names_what_it_could_not_determine(
     missing: set[str],
     recorded: dict[str, str],
 ) -> None:
-    """G4 and G5 through the engine, on SYN-A1, which passes stages 1-4: 250 index closes of 100.00
-    and no VOL bar is FAIL on the index code, the known failure winning, with `volatility_close`
-    named missing; no index bar on `d` (its close unknown, so is its EMA50, whose window ends at
-    `d`) beside 16.99 is UNKNOWN bars_missing naming the index close and EMA; session index 100
-    missing inside the window 10 to 259, with 101.00 on `d`, is UNKNOWN naming only the EMA, the
-    close recorded. A short history (the issue's In scope) reads the same: without session 10, IDX
-    has 249 closes, fewer than the 250 of the EMA50 window (the review of 2026-10-09)."""
+    """test_a_known_market_failure_wins_over_an_unknown_value and
+    test_an_unknown_index_value_leaves_the_market_unknown through the engine on SYN-A1, which
+    passes stages 1-4. No index bar on `d` leaves its close and its EMA50 (whose window ends at
+    `d`) unknown; session index 100 missing inside the window 10 to 259 leaves only the EMA
+    unknown; without session 10, IDX has 249 closes, fewer than the 250 of the EMA50 window."""
     bars = _index_bars(inputs.sessions, last, skip=skip)
     if vol is not None:
         bars.append(_market_bar("VOL", inputs.sessions[D_INDEX], vol))
@@ -2759,10 +2669,8 @@ def test_the_market_names_what_it_could_not_determine(
 def test_a_definition_without_the_market_section_ignores_the_market_inputs(
     inputs: DailyInputs, setup: SetupDefinition, snapshot: CandidateSnapshot
 ) -> None:
-    """The invariant of issue #35: under base_reclaim_v1, which has no market section, X3's failing
-    market supplied with both ids changes nothing. The canonical document, and so its hash, equals
-    the fixture's at the documented cutoff: no market value, threshold or code appears, and the
-    stage counts keep their keys."""
+    """Under base_reclaim_v1, which has no market section, a failing market supplied with both ids
+    changes nothing: the canonical document, and so its hash, equals the fixture's."""
     vol = _market_bar("VOL", inputs.sessions[D_INDEX], "17.00")
     with_ids = evaluate_daily(
         _with_market(inputs, [*_index_bars(inputs.sessions), vol]), setup, as_of=AS_OF, run=RUN
@@ -2773,15 +2681,10 @@ def test_a_definition_without_the_market_section_ignores_the_market_inputs(
 def test_an_evening_with_no_universe_member_still_carries_the_run_s_market_gate(
     inputs: DailyInputs, switch_setup: SetupDefinition
 ) -> None:
-    """Issue #57 (owner, open point 1 (c)): X1's index bars and VOL at 17.00 on `d` under the gated
-    definition with a raw close floor of 1000, above every fixture close, so every universe row
-    fails and no stage-5 row records the market. The snapshot still carries the gate the run
-    decided once on `d`: the index leg holds (101.00 above the EMA50 5102/51, 100.03921569), the
-    volatility leg fails (17.00 is not below 17), the pair is FAIL on the volatility code, and the
-    three values, each quantized once and stamped with its index's id, sit beside the 17.00000000
-    maximum, none missing. With neither market id the same evening carries no value, all three
-    names missing in stage 5's order, both legs UNKNOWN and the pair UNKNOWN bars_missing. The
-    canonical document holds none of it."""
+    """A raw close floor of 1000, above every fixture close, fails every universe row, so no
+    stage-5 row records the market; the snapshot still carries the gate decided once on `d`: the
+    index leg holds (101.00 above the EMA50 5102/51, 100.03921569) and the volatility leg fails
+    (17.00 is not below 17). The canonical document holds none of it."""
     floor = replace(
         switch_setup, universe=replace(switch_setup.universe, min_raw_close=Decimal("1000"))
     )
@@ -2821,16 +2724,14 @@ def test_an_evening_with_no_universe_member_still_carries_the_run_s_market_gate(
     assert gate.missing == ("market_index_close", "market_index_ema_50", "volatility_close")
 
 
-# --- the leader_and_market gates of stage 5 (issue #36) ------------------------------------------
-# Owner decisions of 2026-10-12 (the issue's proposals): one optional definition key `gates`, whose
-# one value "leader_and_market" makes stage 5 read only stage 2 among the four prior statuses
-# `setup_verdict` receives, beside the market, split, next-session and feature checks; the pivot
-# distance is still recorded with `max_pivot_distance` reported and is never compared (design 07
-# "Stage 5, ranking and stage 6" and "Context (zero weight)"). The switch definition is
-# base_reclaim_v1's rules plus #35's market section (50, "17") plus the key; each v1 side runs under
-# `market_setup`, the same rules without the key. Expected values are hand applications of design
-# 07's stage-5 rule and ADR "Status precedence" (a known failure wins; within each kind, the first
-# check in the stage's order) to the values the funnel tests above pin.
+# --- the leader_and_market gates of stage 5 ------------------------------------------------------
+# The optional definition key `gates` "leader_and_market" makes stage 5 read only stage 2 among the
+# four prior statuses `setup_verdict` receives, beside the market, split, next-session and feature
+# checks; the pivot distance is still recorded with `max_pivot_distance` reported and is never
+# compared (design 07 "Stage 5, ranking and stage 6" and "Context (zero weight)"). The switch
+# definition is `market_setup`'s rules plus the key; each v1 side runs under `market_setup`.
+# Expected values are hand applications of design 07's stage-5 rule (a known failure wins; within
+# each kind, the first check in the stage's order) to the values the funnel tests above pin.
 
 
 def _switch_definition() -> SetupDefinition:
@@ -2873,15 +2774,10 @@ def test_under_the_gates_key_stage_5_reads_stage_2_and_the_market_alone(
     switched: tuple[StageStatus, ReasonCode | None],
     v1: tuple[StageStatus, ReasonCode | None],
 ) -> None:
-    """S1 and S2 of issue #36 on values (#26's passing base otherwise: distance 0.01, split PASS,
-    next session known, nothing missing). Under the key stages 1, 3 and 4 are read by no check:
-    (FAIL, PASS, FAIL, UNKNOWN) with distance 0.25 and (UNKNOWN, PASS, UNKNOWN, UNKNOWN) pass,
-    where v1 reports the failed, then the unknown prior stage; stage 2 FAIL fails both; stage 2
-    UNKNOWN beside failed context stages is UNKNOWN prior_stage_unknown, where v1's known failure
-    wins; a market failing on the index fails on its code, where v1 reports the prior stages
-    first. S2: a close of 75.00 under a pivot of 100.00 is the distance (100 - 75) / 100 = 0.25
-    (0.25000000 at eight decimals, the probe), above `max_pivot_distance` 0.03: PASS under the key,
-    close_too_far_below_pivot under v1."""
+    """On `_stage_5`'s passing base: under the key stages 1, 3 and 4 are read by no check and the
+    distance is context, where v1 reports the prior stages first. A close of 75.00 under a pivot
+    of 100.00 is the distance (100 - 75) / 100 = 0.25 (0.25000000 at eight decimals), above
+    `max_pivot_distance` 0.03: PASS under the key, close_too_far_below_pivot under v1."""
     assert _stage_5(switch_setup, market, prior=prior, distance=distance) == switched
     assert _stage_5(market_setup, market, prior=prior, distance=distance) == v1
 
@@ -2890,10 +2786,9 @@ def test_under_the_gates_key_stage_5_reads_stage_2_and_the_market_alone(
 def test_a_prior_that_is_not_the_four_statuses_of_stages_1_to_4_is_refused(
     setup: SetupDefinition, switch_setup: SetupDefinition, count: int
 ) -> None:
-    """Owner decision 1 of issue #36, the class of #26 decision 3 and #35 decision 4 (inputs
-    `evaluate_daily` never produces): under the key the rule reads stage 2 by its place among the
-    four prior statuses, so a shorter or longer sequence would leave stage 2 unread or misread; it
-    is refused under either definition."""
+    """Under the key the rule reads stage 2 by its place among the four prior statuses, so a
+    shorter or longer sequence (never from `evaluate_daily`) would leave stage 2 unread or
+    misread; it is refused under either definition."""
     prior = (StageStatus.PASS,) * count
     with pytest.raises(ContractError, match="four statuses of stages 1-4"):
         _verdict(setup, prior=prior)
@@ -2902,14 +2797,14 @@ def test_a_prior_that_is_not_the_four_statuses_of_stages_1_to_4_is_refused(
 
 
 def _passing_market(inputs: DailyInputs) -> DailyInputs:
-    """The fixture inputs with #35's X1 market bars: IDX at 101.00 above its EMA50 100.03921569 and
-    VOL at 16.99 on `d`, ready at the cutoff: the market passes."""
+    """The fixture inputs with a passing market: IDX at 101.00 above its EMA50 100.03921569 and
+    VOL at 16.99 on `d`, ready at the cutoff."""
     vol = _market_bar("VOL", inputs.sessions[D_INDEX], "16.99")
     return _with_market(inputs, [*_index_bars(inputs.sessions), vol])
 
 
 def _missing_benchmark(inputs: DailyInputs) -> DailyInputs:
-    """X1's inputs: the benchmark id NOPE, which names no instrument, and the passing market."""
+    """The benchmark id NOPE, which names no instrument, and the passing market."""
     return _passing_market(replace(inputs, benchmark_instrument_id="NOPE"))
 
 
@@ -2920,11 +2815,9 @@ def _thresholds_of(evaluation: FunnelEvaluation) -> list[tuple[str, str, str]]:
 def test_a_failed_stage_4_is_context_under_the_gates_key(
     inputs: DailyInputs, switch_setup: SetupDefinition
 ) -> None:
-    """X2 of issue #36: the accumulation minimum raised to 0.60, as in
-    test_a_failed_stage_4_alone_fails_stage_5_and_leaves_the_watchlist. SYN-A1 is still stage 4
-    FAIL accumulation_below_min at 0.57007503, evaluated and recorded as in design 03, but stage 5
-    no longer reads it: SYN-A1 passes with nothing missing and the watchlist is [SYN-A1, SYN-A2],
-    where v1's is [SYN-A2]."""
+    """The accumulation minimum raised to 0.60, as in
+    test_a_failed_stage_4_alone_fails_stage_5_and_leaves_the_watchlist: SYN-A1's stage 4 FAIL at
+    0.57007503 is recorded, but stage 5 does not read it, where v1's watchlist drops SYN-A1."""
     strict = replace(
         switch_setup, accumulation=replace(switch_setup.accumulation, min_ratio=Decimal("0.60"))
     )
@@ -2943,7 +2836,7 @@ def test_a_failed_stage_4_is_context_under_the_gates_key(
 def test_the_pivot_distance_is_recorded_and_never_gates_under_the_gates_key(
     inputs: DailyInputs, market_setup: SetupDefinition, switch_setup: SetupDefinition
 ) -> None:
-    """X3 of issue #36: `max_pivot_distance` lowered to 0.001, below SYN-A1's 0.00400000 and
+    """`max_pivot_distance` lowered to 0.001, below SYN-A1's 0.00400000 and
     SYN-A2's 0.00455789. Under the key both pass stage 5 with their distances recorded and the
     threshold 0.00100000 reported (as context, never compared); under v1 both fail
     close_too_far_below_pivot and the watchlist is empty."""
@@ -2970,7 +2863,7 @@ def test_the_pivot_distance_is_recorded_and_never_gates_under_the_gates_key(
 def test_stage_2_still_gates_under_the_gates_key(
     inputs: DailyInputs, switch_setup: SetupDefinition
 ) -> None:
-    """X4 of issue #36: SYN-A4, stage 2 FAIL leader_below_cut (position 3 of a count of 2, as
+    """SYN-A4, stage 2 FAIL leader_below_cut (position 3 of a count of 2, as
     test_leader_statuses_and_trend pins), stays stage 5 FAIL prior_stage_failed under the key."""
     snapshot = evaluate_daily(_passing_market(inputs), switch_setup, as_of=AS_OF, run=RUN)
     leader = _evaluation(snapshot, Stage.LEADER, "SYN-A4")
@@ -2979,8 +2872,8 @@ def test_stage_2_still_gates_under_the_gates_key(
     assert (stage_five.status, stage_five.reason_code) == PRIOR_FAILED
 
 
-# S2 through the engine (owner decision 4 of 2026-10-12): one stock L-1 in sector S with the flat
-# proxy PX and benchmark BM of the #34 cases, and IDX and VOL as in #35, all on EMA_SESSIONS through
+# A distance of 0.25 through the engine: one stock L-1 in sector S with the flat proxy PX and
+# benchmark BM of `_ema_inputs`, and IDX and VOL as in the market cases, all on EMA_SESSIONS through
 # `_ema_bars` (open = high = low = close, volume 1,000,000), with the cutoff after session 298, so
 # session 299 is the next session (its bars are ready after the cutoff and never read). L-1 closes
 # at 60.00 except 100.00 at session 289 and 75.00 at the cutoff session. By hand (the probes in the
@@ -2991,8 +2884,8 @@ def test_stage_2_still_gates_under_the_gates_key(
 # 0.25. As context: stage 1 FAIL sector_not_selected (RS20 = 0 - 0, not above 0) and stage 3 FAIL
 # base_too_wide (width (100 - 60) / 75 = 0.53333333 > 0.12). IDX closes 100.00 then 101.00 on `d`
 # (EMA50 100.03921569) and VOL 16.99: the market passes. Through the engine v1 reports
-# prior_stage_failed for this stock (its stage 3 bounds any distance: width >= distance), which is
-# why S2's v1 side is on values above.
+# prior_stage_failed for this stock (its stage 3 bounds any distance: width >= distance), so
+# test_under_the_gates_key_stage_5_reads_stage_2_and_the_market_alone pins v1's side on values.
 GATES_AS_OF = EMA_SESSIONS[298].close_at + timedelta(hours=1)
 GATES_RUN = RunIdentity(
     calculation_run_id="run-test-0036",
@@ -3052,11 +2945,8 @@ def _gates_inputs() -> DailyInputs:
 def test_a_close_a_quarter_below_the_pivot_reaches_the_watchlist_under_the_gates_key(
     market_setup: SetupDefinition, switch_setup: SetupDefinition
 ) -> None:
-    """S2 of issue #36 through the engine (the block comment above): L-1's stage 5 records the
-    distance 0.25000000 with `max_pivot_distance` 0.03000000 reported and passes with nothing
-    missing; stages 1 and 3 are evaluated and recorded as context (FAIL sector_not_selected, FAIL
-    base_too_wide at 0.53333333); L-1 is the one watchlist row, its setup frozen at pivot
-    100.00000000, boundary 60.00000000 and epsilon 0.47500000. Under v1 its stage 5 is FAIL
+    """By the block comment above GATES_AS_OF: L-1 passes stage 5 at distance 0.25 with stages 1
+    and 3 failed as context and is the one watchlist row; under v1 its stage 5 is FAIL
     prior_stage_failed."""
     snapshot = evaluate_daily(_gates_inputs(), switch_setup, as_of=GATES_AS_OF, run=GATES_RUN)
     stage_five = _evaluation(snapshot, Stage.SETUP, "L-1")
@@ -3094,13 +2984,13 @@ def test_a_close_a_quarter_below_the_pivot_reaches_the_watchlist_under_the_gates
 
 
 def test_under_the_gates_key_the_watchlist_is_ranked_by_relative_return_then_id() -> None:
-    """R of issue #36 (design 07 "Stage 5, ranking and stage 6": `R60(stock) - R60(sector proxy)`
-    descending, then `instrument_id`; context never ranks). K1 (sector RS 0.09, relative 0.05,
+    """Design 07 "Stage 5, ranking and stage 6": `R60(stock) - R60(sector proxy)` descending,
+    then `instrument_id`; context never ranks. K1 (sector RS 0.09, relative 0.05,
     width 0.04), K2 (0.01, 0.10, 0.11) and K3 (unknown, 0.10, 0.02), equal median dollar volume:
     K2 and K3 tie on 0.10 and K2 leads by id, then K1; the unknown sector RS of K3 is read by no
     key. With `max_rows` 2 the rows are K2 and K3 and K1 is beyond the limit. v1's four keys on
     the same records with K3's RS at 0.01 give K1 (the highest RS), then K3 before K2 (equal RS and
-    relative return, the tighter base first), and refuse an unknown key, as before #36."""
+    relative return, the tighter base first), and refuse an unknown key."""
     k1 = _record("K1", "0.09", "0.05", "0.04", "50000000")
     k2 = _record("K2", "0.01", "0.10", "0.11", "50000000")
     k3 = _record("K3", None, "0.10", "0.02", "50000000")
@@ -3116,13 +3006,10 @@ def test_under_the_gates_key_the_watchlist_is_ranked_by_relative_return_then_id(
 def test_a_missing_benchmark_leaves_rows_ranked_by_relative_return_with_a_null_sector_strength(
     inputs: DailyInputs, switch_setup: SetupDefinition
 ) -> None:
-    """X1 of issue #36: the benchmark id NOPE, as in
-    test_a_missing_benchmark_makes_stage_1_and_5_unknown_for_every_member under v1. Every sector
-    is UNKNOWN benchmark_missing and so is SYN-A1's stage 1, but under the key stage 5 no longer
-    reads stage 1: SYN-A1 and SYN-A2 pass with nothing missing (no `prior_stages` named: the one
-    prior stage read, stage 2, passed). The watchlist is SYN-A1 (relative return 0.02391239) then
-    SYN-A2 (0.00835147), both rows with the sector relative strength unknown (None) and SYN-A1's
-    base width 0.03012048, the values test_ranking_keys_of_the_watchlist pins."""
+    """The benchmark id NOPE, as in
+    test_a_missing_benchmark_makes_stage_1_and_5_unknown_for_every_member under v1: stage 1 is
+    UNKNOWN, but under the key stage 5 does not read it, so SYN-A1 and SYN-A2 pass, ranked by the
+    values test_ranking_keys_of_the_watchlist pins with the sector strength None."""
     snapshot = evaluate_daily(_missing_benchmark(inputs), switch_setup, as_of=AS_OF, run=RUN)
     assert {(s.status, s.reason_code) for s in snapshot.sectors} == {
         (StageStatus.UNKNOWN, ReasonCode.BENCHMARK_MISSING)
@@ -3154,11 +3041,9 @@ def test_a_missing_benchmark_leaves_rows_ranked_by_relative_return_with_a_null_s
 def test_the_cut_under_the_gates_key_leaves_the_rest_beyond_the_limit_in_relative_return_order(
     inputs: DailyInputs, switch_setup: SetupDefinition
 ) -> None:
-    """R of issue #36 pinned the cut at `rank_candidates` on values; this is the cut through the
-    engine (the review's C1). X1's inputs under the key with `max_rows` 1 leave the watchlist
-    [SYN-A1] and SYN-A2 beyond the limit, and with `max_rows` 0 both beyond, in the relative-return
-    order SYN-A1 (0.02391239) then SYN-A2 (0.00835147) that the test above pins; the snapshot
-    document's `beyond_limit` lists the same ids in the same order."""
+    """The display cut through the engine on `_missing_benchmark`'s inputs: the rows beyond the
+    limit keep the relative-return order SYN-A1 (0.02391239) then SYN-A2 (0.00835147) that the
+    test above pins, in the snapshot and its document."""
     gapped = _missing_benchmark(inputs)
     for max_rows, rows, beyond in ((1, ["SYN-A1"], ["SYN-A2"]), (0, [], ["SYN-A1", "SYN-A2"])):
         cut = replace(switch_setup, ranking=replace(switch_setup.ranking, max_rows=max_rows))
@@ -3173,13 +3058,10 @@ def test_the_cut_under_the_gates_key_leaves_the_rest_beyond_the_limit_in_relativ
 def test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values(
     inputs: DailyInputs, switch_setup: SetupDefinition, snapshot: CandidateSnapshot
 ) -> None:
-    """D of issue #36 (owner decision 2 of 2026-10-12): X1's result, daily only, names
-    `canonical-output-v2`; the snapshot carries the version and `canonical_result_document`
-    writes it, never the snapshot's own document. Both rows write the unknown sector relative
-    strength as `"sector_relative_strength":null`, beside their base widths 0.03012048 and
-    0.03571429 (test_consolidation_values). The fixture's base_reclaim_v1 result still names
-    `canonical-output-v1`; its bytes are the golden master that test_replay pins as
-    `BASELINE_RESULT_HASH`."""
+    """The gated result names `canonical-output-v2`, written by `canonical_result_document`,
+    never by the snapshot's own document; both rows write the unknown sector strength as null
+    beside the base widths of test_consolidation_values. base_reclaim_v1's result names
+    `canonical-output-v1`: the golden master test_replay pins as `BASELINE_RESULT_HASH`."""
     gated = evaluate_daily(_missing_benchmark(inputs), switch_setup, as_of=AS_OF, run=RUN)
     body = canonical_json_bytes(
         canonical_result_document(EvaluationResult(snapshot=gated, reclaim=None))
@@ -3199,10 +3081,9 @@ def test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values(
 def test_an_unknown_pivot_distance_is_never_pass_under_the_gates_key(
     switch_setup: SetupDefinition,
 ) -> None:
-    """Owner decision 1 of issue #36 (the review of 2026-10-12): under the key the distance is never
-    compared, but an unknown one is still a missing stage-5 feature, so on #26's passing base with a
-    passing market stage 5 is UNKNOWN bars_missing, as test_an_unknown_pivot_distance_is_never_pass
-    pins without the key (a PASS names nothing missing, #22)."""
+    """Under the key the distance is never compared, but an unknown one is still a missing
+    stage-5 feature: UNKNOWN bars_missing, as test_an_unknown_pivot_distance_is_never_pass pins
+    without the key."""
     verdict = setup_verdict(
         PRIOR_PASS,
         None,
@@ -3218,14 +3099,13 @@ def test_an_unknown_pivot_distance_is_never_pass_under_the_gates_key(
 def test_an_unknown_stage_2_names_the_prior_stages_beside_a_failed_context_stage(
     inputs: DailyInputs, market_setup: SetupDefinition, switch_setup: SetupDefinition
 ) -> None:
-    """The `prior_stages` missing name follows the statuses read (issue #36 In scope; the review of
-    2026-10-12). SYN-A2's total-return bar 30 sessions before the cutoff dropped, as in
+    """The `prior_stages` missing name follows the statuses read. SYN-A2's total-return bar 30
+    sessions before the cutoff dropped, as in
     test_one_missing_historical_bar_leaves_the_cut_band_unknown, leaves its relative return and so
     its stage 2 UNKNOWN bars_missing; an accumulation minimum of 0.62 fails its stage 4 at the
     0.61379808 test_accumulation_values pins (stage 4 reads the split-adjusted and raw bases, not
-    the dropped bar). Under the key stage 5 reads stage 2 alone: UNKNOWN prior_stage_unknown naming
-    `prior_stages`, the failed stage 4 being context; under v1 the failed stage 4 wins: FAIL
-    prior_stage_failed with nothing missing."""
+    the dropped bar). Under the key stage 5 reads stage 2 alone; under v1 the failed stage 4
+    wins."""
     target = inputs.sessions[259 - 30].open_at
     bars = tuple(
         b
@@ -3266,18 +3146,13 @@ def test_an_unknown_stage_2_names_the_prior_stages_beside_a_failed_context_stage
 def test_an_unknown_base_width_is_context_and_written_as_null_under_the_gates_key(
     inputs: DailyInputs, market_setup: SetupDefinition, switch_setup: SetupDefinition
 ) -> None:
-    """A row's base width is null exactly when stage 3's ranking key is unknown (issue #36 In
-    scope, the nullable watchlist values; the review of 2026-10-12, where a mutant writing the
-    width through `canonical_numeric_text` survived every test). Stage 3 reads the split-adjusted
-    series that stage 2's SMA legs and stage 5's base read too, so its width is unknown alone
-    only when its window reaches further back than theirs: with a consolidation window of 201
-    sessions and SYN-A1's split-adjusted bar 200 sessions before the cutoff dropped, the
-    200-session SMA, the 20-session base and the 21-bar ATR20 are intact while `base_width_201`
-    is missing. Under the key stage 3 is context: SYN-A1 passes stage 5 with nothing missing and
-    leads the watchlist with its base width None, written as `"base_width":null`, beside SYN-A2's
-    known width (its stage 3 FAIL base_too_wide over 201 sessions is context too). Under v1 the
-    unknown stage 3 makes SYN-A1's stage 5 UNKNOWN prior_stage_unknown and SYN-A2's FAIL
-    prior_stage_failed: an empty watchlist."""
+    """A row's base width is null exactly when stage 3's ranking key is unknown. Stage 3 reads
+    the split-adjusted series that stage 2's SMA legs and stage 5's base read too, so its width is
+    unknown alone only when its window reaches further back than theirs: with a consolidation
+    window of 201 sessions and SYN-A1's split-adjusted bar 200 sessions before the cutoff
+    dropped, the 200-session SMA, the 20-session base and the 21-bar ATR20 are intact while
+    `base_width_201` is missing. Under the key stage 3 is context; under v1 it empties the
+    watchlist."""
     target = inputs.sessions[D_INDEX - 200].open_at
     bars = tuple(
         b
@@ -3323,23 +3198,23 @@ def test_an_unknown_base_width_is_context_and_written_as_null_under_the_gates_ke
     assert v1.watchlist == ()
 
 
-# --- the zero-weight context of each watchlist row (issue #37) ---------------------------------
-# Owner decisions of 2026-10-13 (the issue's proposals): the windows live in an optional `context`
-# section of the definition, which requires the `gates` key; a tie for the largest jump goes to the
-# later session, compared at eight decimals; the block is flat, one entry per value with its text
-# or null, its unit and, when null, its own name as missing (design 07 "Context (zero weight)").
-# `_leader_reclaim_definition` is design 07's setup built in code. The universes are #36's one
-# sector (stocks in S, proxy PX, benchmark BM, IDX and VOL as the market) on EMA_SESSIONS with the
-# cutoff GATES_AS_OF: `d` is session 298 (2026-07-26) and session 299, the next one, has no bar.
+# --- the zero-weight context of each watchlist row -------------------------------------------
+# The windows live in an optional `context` section of the definition, which requires the `gates`
+# key; a tie for the largest jump goes to the later session, compared at eight decimals; the block
+# is flat, one entry per value with its text or null, its unit and, when null, its own name as
+# missing (design 07 "Context (zero weight)"). `_leader_reclaim_definition` is design 07's setup
+# built in code. The universes are `_one_sector_inputs` (stocks in S, proxy PX, benchmark BM, IDX
+# and VOL as the market) on EMA_SESSIONS with the cutoff GATES_AS_OF: `d` is session 298
+# (2026-07-26) and session 299, the next one, has no bar.
 # By default IDX closes 100.00 on 249 sessions and 101.00 on `d` on every basis (EMA50 5102/51 =
 # 100.03921569 below 101.00, and R60 0.01) and VOL 16.99, so the market passes; PX is flat at
-# 100.00. U1: L-1 closes 100.00 + i on the 250 sessions ending at `d` (349.00) on every basis; L-2
-# closes 50.00 on 249 sessions, then 51.00 on `d` (split-adjusted and raw) and 50.75 (total
-# return), so a value read from the wrong basis shows; high = low = close, 1,000,000 shares. R60 is
-# 349/289 - 1 = 0.20761246 and 50.75/50 - 1 = 0.015 against the flat proxy, both within the count
-# of 3, and both close above their EMA50 (324.5 and 2552/51 = 50.03921569), so L-1 ranks 1 and L-2
-# 2. RANGE is C4's L-3. Every expected value is hand arithmetic under decimal-v1 (the worklog's
-# probes).
+# 100.00. U1 (`_u1`): L-1 closes 100.00 + i on the 250 sessions ending at `d` (349.00) on every
+# basis; L-2 closes 50.00 on 249 sessions, then 51.00 on `d` (split-adjusted and raw) and 50.75
+# (total return), so a value read from the wrong basis shows; high = low = close, 1,000,000
+# shares. R60 is 349/289 - 1 = 0.20761246 and 50.75/50 - 1 = 0.015 against the flat proxy, both
+# within the count of 3, and both close above their EMA50 (324.5 and 2552/51 = 50.03921569), so
+# L-1 ranks 1 and L-2 2. RANGE is L-3 of test_adr_and_atr_pct_20_read_the_split_adjusted_range.
+# Every expected value is hand arithmetic under decimal-v1 (the worklog's probes).
 CONTEXT_D = 298
 LINE = [(f"{100 + i}.00",) * 3 + ("1000000",) for i in range(250)]
 STEP = [("50.00",) * 3 + ("1000000",)] * 249 + [("51.00",) * 3 + ("1000000",)]
@@ -3436,15 +3311,14 @@ def _u1() -> DailyInputs:
 def test_the_distances_to_ema_9_and_21_on_a_line_and_after_one_step(
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """C1 and C2 of issue #37 (design 07: `C_d / EMAn - 1` on split-adjusted closes, the EMA over
-    `5n` closes). L-1's line: EMA9 of 305 .. 349 and EMA21 of 245 .. 349 keep the lag `(n - 1)/2`,
-    345 and 339, so the distances are 4/345 = 0.01159420 and 10/339 = 0.02949853. L-2's step: EMA9
+    """Design 07: `C_d / EMAn - 1` on split-adjusted closes, the EMA over `5n` closes. L-1's
+    line: EMA9 of 305 .. 349 and EMA21 of 245 .. 349 keep the lag `(n - 1)/2`, 345 and 339, so
+    the distances are 4/345 = 0.01159420 and 10/339 = 0.02949853. L-2's step: EMA9
     = (2 x 51 + 8 x 50)/10 = 50.2 and EMA21 = 1102/22, so 0.8/50.2 = 0.01593625 and 20/1102 =
     0.01814882, each quantized once from the unquantized EMA. L-2's total-return close of 50.75
     would give 51/50.15 - 1 for EMA9 read from it, and 50.75/50.2 - 1 for the close read from it.
     With L-1's raw closes at twice its line, 200.00 + 2i, the distances stay as they are, where an
-    EMA read from the raw closes gives 349/690 - 1 and a close read from them 698/345 - 1 (the #37
-    review, 2026-10-13)."""
+    EMA read from the raw closes gives 349/690 - 1 and a close read from them 698/345 - 1."""
     snapshot = evaluate_daily(_u1(), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN)
     assert [(row.rank, row.instrument_id) for row in snapshot.watchlist] == [(1, "L-1"), (2, "L-2")]
     line, step = _block(snapshot, "L-1"), _block(snapshot, "L-2")
@@ -3498,14 +3372,13 @@ def _line_with_volumes(volumes: Sequence[str]) -> list[tuple[str, ...]]:
 def test_relative_volume_50_and_a_zero_mean_named_missing(
     leader_reclaim: SetupDefinition, volumes: list[str], expected: dict[str, object]
 ) -> None:
-    """C3 of issue #37 (design 07 "Notation": RVOLn is `V_d` over the mean `V` of the n sessions
-    before `d`, in split-adjusted shares). U1 with L-1's split-adjusted volumes before `d` at 25
+    """Design 07 "Notation": RVOLn is `V_d` over the mean `V` of the n sessions before `d`, in
+    split-adjusted shares. U1 with L-1's split-adjusted volumes before `d` at 25
     sessions of 1,000,000 and 25 of 1,400,000, a mean of 1,200,000: `V_d` 1,800,000 gives 1.5 and
     1,000,000 gives 0.83333333. Fifty sessions of 0 before `d` leave a zero denominator: null, named
     missing, and L-1 keeps rank 1 (its relative return reads the total-return bars, whose volumes
     stay 1,000,000, as the raw ones do). One session of 10,000,000 among 49 of 1,000,000 makes the
-    mean 1,180,000 and the value 1.8/1.18 = 1.52542373, where their median would give 1.8 (the
-    #37 review, 2026-10-13)."""
+    mean 1,180,000 and the value 1.8/1.18 = 1.52542373, where their median would give 1.8."""
     stocks: dict[str, Mapping[PriceBasis, Sequence[tuple[str, ...]]]] = {
         "L-1": {**_every_basis(LINE), PriceBasis.SPLIT_ADJUSTED: _line_with_volumes(volumes)},
         "L-2": L2,
@@ -3518,14 +3391,14 @@ def test_relative_volume_50_and_a_zero_mean_named_missing(
 
 
 def test_adr_and_atr_pct_20_read_the_split_adjusted_range(leader_reclaim: SetupDefinition) -> None:
-    """C4 of issue #37 (design 07 "Notation": `ADR%n` is the mean of `H/L - 1` over n sessions and
-    `ATR%n = ATRn / C_d`, ATR design 03's simple mean of true range, both split-adjusted). L-3
+    """Design 07 "Notation": `ADR%n` is the mean of `H/L - 1` over n sessions and
+    `ATR%n = ATRn / C_d`, ATR design 03's simple mean of true range, both split-adjusted. L-3
     closes 90.00 on 229 sessions, then 21 bars of H 98.50, L 95.50 and C 97.00 end at `d` (EMA50
     93.97836486 below 97 and R60 97/90 - 1 against the flat proxy: the one row). Each of the last
     20 true ranges is max(3.00, 1.50, 1.50) = 3.00, so ATR%20 = 3/97 = 0.03092784, and ADR%20 =
     98.5/95.5 - 1 = 0.03141361. Its raw and total-return bars carry the same closes with high = low
     = close, so a range read from them would be 0. With H 99.00 at `d - 20` and 98.20 at `d - 19`
-    the window's edges show (the #37 review, 2026-10-13): ADR%20 = (98.2/95.5 - 1 + 19 x (98.5/95.5
+    the window's edges show: ADR%20 = (98.2/95.5 - 1 + 19 x (98.5/95.5
     - 1))/20 = 0.03125654, where 21 sessions give 0.03151334 and 19 give 0.03141361."""
     closes = [(close,) * 3 + (volume,) for _, _, close, volume in RANGE]
 
@@ -3563,15 +3436,15 @@ def _without_context(snapshot: CandidateSnapshot) -> dict[str, Any]:
 def test_the_return_against_the_index_and_an_index_without_total_return_bars(
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """C5 of issue #37 (design 07: `R60(stock) - R60(index)` on total-return closes, the index the
-    run's market index of #35). L-5's total-return closes are 90.00 on 249 sessions and 100.00 on
+    """Design 07: `R60(stock) - R60(index)` on total-return closes, the index the run's market
+    index. L-5's total-return closes are 90.00 on 249 sessions and 100.00 on
     `d` (R60 1/9 against the flat proxy: the one row), its split-adjusted and raw closes 95.00 and
     100.00 (EMA50 4855/51 = 95.19607843 below 100; their R60 would be 100/95 - 1). IDX's
     total-return closes are 100.00 at `d - 60` and 105.00 at `d`, beside the split-adjusted 100.00
     and 101.00 the market gate reads: 1/9 - 0.05 = 0.06111111. Without IDX's total-return bars the
     market still passes, the value is null and named missing, and nothing outside the block moves:
-    stage 2, the market values of stage 5 and the rank are the first run's. Two more indexes (the
-    #37 review, 2026-10-13): total-return closes of 97.00 then 100.00 give 1/9 - 3/97 = 70/873 =
+    stage 2, the market values of stage 5 and the rank are the first run's. Two more indexes:
+    total-return closes of 97.00 then 100.00 give 1/9 - 3/97 = 70/873 =
     0.08018328, quantized once, where the two returns rounded first give 0.11111111 - 0.03092784 =
     0.08018327; closes rising 100.00 + i give 1/9 - (349/289 - 1) = -0.09650135, where 61 or 59
     sessions of the index would give -0.10069444 or -0.09233716."""
@@ -3613,8 +3486,8 @@ def test_the_return_against_the_index_and_an_index_without_total_return_bars(
 def test_the_largest_jump_its_date_and_its_relative_volume(
     leader_reclaim: SetupDefinition, jumps: tuple[int, ...]
 ) -> None:
-    """C6 of issue #37 (design 07: the largest one-session return in 60 sessions with its date and
-    that day's RVOL; owner decision of 2026-10-13: a tie takes the later session). L-6's
+    """Design 07: the largest one-session return in 60 sessions with its date and that day's
+    RVOL; a tie takes the later session. L-6's
     total-return closes are 100.00 on the 250 sessions ending at `d`, except 112.00 at `d - 10` (row
     239, session 288, 2026-07-16): the largest R1 is 0.12, the next session's 100/112 - 1 =
     -0.10714286 counts for nothing, and the session's 4,000,000 split-adjusted shares after 50
@@ -3624,7 +3497,7 @@ def test_the_largest_jump_its_date_and_its_relative_volume(
     the one row); its raw and total-return volumes stay 1,000,000 throughout. With 2,000,000
     shares on the ten sessions before the fifty and 1,500,000 on the last twenty of them, the jump
     day's mean is (30 x 1,000,000 + 20 x 1,500,000)/50 and its RVOL50 4/1.2 = 3.33333333, where 60
-    sessions would give 3.00000000 and 20 give 2.66666667 (the #37 review, 2026-10-13)."""
+    sessions would give 3.00000000 and 20 give 2.66666667."""
     returns = [
         (("112.00",) if row in jumps else ("100.00",)) * 3 + ("1000000",) for row in range(250)
     ]
@@ -3657,17 +3530,17 @@ def test_the_largest_jump_its_date_and_its_relative_volume(
 def test_the_proxy_up_volume_share_and_a_flat_proxy_named_missing(
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """C7 of issue #37 (design 07: the sector proxy's up-volume share over 20 sessions, by design
-    03's stage-4 formula `U/(U+D)` of raw dollar volume, direction from split-adjusted closes, flat
-    days left out). PX's last 21 split-adjusted closes are 100.00, 101.00 .. 113.00, then 112.00 ..
+    """Design 07: the sector proxy's up-volume share over 20 sessions, by design 03's stage-4
+    formula `U/(U+D)` of raw dollar volume, direction from split-adjusted closes, flat days left
+    out. PX's last 21 split-adjusted closes are 100.00, 101.00 .. 113.00, then 112.00 ..
     106.00: 13 up and 7 down days; its raw closes stay 100.00 on 100,000 shares on the up days and
     60,000 on the down days, so U = 13 x 10,000,000 and D = 7 x 6,000,000, and
     130,000,000/172,000,000 = 0.75581395 on L-1's row (U1's line). With those 21 split-adjusted
     closes all 100.00 nothing moved: null, named missing, and nothing outside the block moves, the
     proxy's stage-2 return (`sector_return_60`, read from its flat total-return bars) included.
     With the close at `d - 21` lowered to 99.00 the session before the window is an up day of
-    100,000,000 and the share stays 0.75581395, where 21 sessions would give 230/272 = 0.84558824
-    (the #37 review, 2026-10-13)."""
+    100,000,000 and the share stays 0.75581395, where 21 sessions would give 230/272 =
+    0.84558824."""
     flat = [("100.00",) * 3 + ("1000000",)] * 250
     directions = [f"{100 + k}.00" for k in range(14)] + [f"{113 - k}.00" for k in range(1, 8)]
     levels = flat[:229] + [(close,) * 3 + ("1000000",) for close in directions]
@@ -3700,19 +3573,16 @@ def test_the_proxy_up_volume_share_and_a_flat_proxy_named_missing(
 
 
 def test_the_context_block_of_each_v2_row_by_hand(leader_reclaim: SetupDefinition) -> None:
-    """The block of issue #37 (owner decision of 2026-10-13 on open point 3) in U1's
-    canonical-output-v2 result: ten entries per row, each value's eight-decimal text with unit
-    `ratio`, the jump's session date as ISO text with unit `date`, nothing missing beside a known
-    value and its own name beside a null; the flat proxy leaves the up-volume share null. By hand:
+    """The context blocks of U1's canonical-output-v2 result; the flat proxy leaves the up-volume
+    share null. By hand:
     L-1's line has H = L (ADR%20 0), true ranges of 1.00 (ATR%20 1/349 = 0.00286533), 1,000,000
     shares throughout (RVOL50 1), R60 60/289 against IDX's 0.01 (0.19761246) and its largest R1,
     1/(C - 1) at its largest, 1/289 = 0.00346021 at `d - 59` (2026-05-28); L-2's step has one true
     range of 1.00 in 20 (ATR%20 0.05/51 = 0.00098039), a total-return R60 of 0.015 against 0.01
-    (0.005) and its one jump, 0.015, on `d` itself (2026-07-26). Every value the engine holds is
-    already at eight decimals, as decimal-v1 quantizes it once. No name, unit or missing name says
-    money flow or institution. A row built by hand with one name twice cannot write two values
-    under one name: the document refuses the row (equal EMA windows, the one way a definition
-    could name two values alike, are refused by evaluate_daily before any row exists)."""
+    (0.005) and its one jump, 0.015, on `d` itself (2026-07-26). No name says money flow or
+    institution. A hand-built row with one name twice is refused by the document (equal EMA
+    windows, the one way a definition could name two values alike, are refused by
+    evaluate_daily before any row exists)."""
     snapshot = evaluate_daily(_u1(), leader_reclaim, as_of=GATES_AS_OF, run=GATES_RUN)
     body = canonical_json_bytes(
         canonical_result_document(EvaluationResult(snapshot=snapshot, reclaim=None))
@@ -3766,12 +3636,10 @@ def test_the_context_block_of_each_v2_row_by_hand(leader_reclaim: SetupDefinitio
 def test_context_values_never_move_a_status_a_rank_or_a_frozen_value(
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """Zero weight (issue #37; design 07 "Context (zero weight)": never filtering, never ranking,
-    never frozen). U1 with C4's L-3 (R60 97/90 - 1 = 0.07777778, between L-1's and L-2's) under a
-    display limit of 2, so L-2 is beyond it, evaluated under the definition with the context section
-    and without it: the two documents differ only in the rows' context blocks and the definition
-    hash. Every status, reason, stage value, threshold, missing name and stage count, the ranks,
-    `beyond_limit` and the frozen setups are the same, and no stage gains a context name."""
+    """Design 07 "Context (zero weight)": never filtering, never ranking, never frozen. LINE,
+    STEP and RANGE's L-3 (R60 97/90 - 1 = 0.07777778, between L-1's and L-2's) under a display
+    limit of 2, so L-2 is beyond it, with and without the context section: the two documents
+    differ only in the rows' context blocks and the definition hash."""
 
     def limited(definition: SetupDefinition) -> SetupDefinition:
         return replace(definition, ranking=replace(definition.ranking, max_rows=2))
@@ -3801,14 +3669,11 @@ def test_no_context_block_under_base_reclaim_v1_or_the_gates_key_alone(
     switch_setup: SetupDefinition,
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """The invariants of issue #37: only a definition with the context section writes a block, and
-    only into canonical-output-v2 rows. The fixture's base_reclaim_v1 rows (canonical-output-v1, the
-    golden master's bytes) and the rows of #36's X1 result under the gates key alone
-    (canonical-output-v2, test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values)
-    carry no `context` key and no context values. A definition built in code with the context
-    section but no gates key, which the builder refuses in a file, would put the block into
-    canonical-output-v1 rows: evaluate_daily refuses it with the builder's words (the spec review of
-    2026-10-13)."""
+    """Only a definition with the context section writes a block, and only into
+    canonical-output-v2 rows: base_reclaim_v1's rows and the gates-key-alone rows of
+    test_a_gated_result_names_canonical_output_v2_and_writes_null_row_values carry none. A
+    definition built in code with the section but no gates key would put the block into v1 rows,
+    so evaluate_daily refuses it with the builder's words."""
     gated = evaluate_daily(_missing_benchmark(inputs), switch_setup, as_of=AS_OF, run=RUN)
     for result in (snapshot, gated):
         assert [row.instrument_id for row in result.watchlist] == ["SYN-A1", "SYN-A2"]
@@ -3824,8 +3689,8 @@ def test_no_context_block_under_base_reclaim_v1_or_the_gates_key_alone(
 
 
 def test_the_ema_distance_and_atr_pct_are_quantized_once(leader_reclaim: SetupDefinition) -> None:
-    """Issue #37 (decimal-v1: each value quantized once, from its unquantized parts; the #37
-    review, 2026-10-13). L-8 closes 5.00 on 249 sessions and 5.73 on `d`: EMA21 = (2 x 5.73 + 20 x
+    """Decimal-v1: each value quantized once, from its unquantized parts. L-8 closes 5.00 on 249
+    sessions and 5.73 on `d`: EMA21 = (2 x 5.73 + 20 x
     5)/22 = 111.46/22, so 5.73 x 22/111.46 - 1 = 14.6/111.46 = 0.13098870, where the EMA rounded
     first to 5.06636364 gives 0.13098869. L-10 closes 5.99, then 6.00 on `d`, on bars 1.00 wide
     (high 6.49, low 5.49; 6.50 and 5.50 on `d`), one of them 1.00000091 wide at `d - 9`: ATR20 =
@@ -3850,9 +3715,9 @@ def test_the_ema_distance_and_atr_pct_are_quantized_once(leader_reclaim: SetupDe
 def test_each_value_reads_its_own_window_when_the_windows_differ(
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """Issue #37 with eight distinct windows (9, 21, 50, ADR 10, ATR 14, 60, jump 30, up-volume 15):
-    design 07's repeat 20 and 60, so a value read over another value's window passed every case
-    above (the #37 review, 2026-10-13). L-9 closes 100.00 + i; its last ten split-adjusted bars
+    """Eight distinct windows (9, 21, 50, ADR 10, ATR 14, 60, jump 30, up-volume 15): design
+    07's repeat 20 and 60, so a value read over another value's window would pass every case
+    above. L-9 closes 100.00 + i; its last ten split-adjusted bars
     are 1.00 above and below the close, so ADR%10 = (2/339 + ... + 2/348)/10 = 0.00582282 and
     ATR14 = (4 x 1 + 10 x 2)/14, ATR%14 = 24/14/349 = 0.00491199; its split-adjusted volumes are
     1,000,000, then 2,000,000 on the ten sessions before `d` and 3,000,000 on `d`, so RVOL50 =
@@ -3920,8 +3785,8 @@ def test_each_value_reads_its_own_window_when_the_windows_differ(
 def test_evaluate_daily_holds_a_context_section_built_in_code_to_the_builder_rules(
     leader_reclaim: SetupDefinition, changes: dict[str, int], message: str
 ) -> None:
-    """The #37 review (2026-10-13): a definition built in code past the builder meets the context
-    section's rules again in evaluate_daily, with the builder's own words: a window of 0 would
+    """A definition built in code past the builder meets the context section's rules again in
+    evaluate_daily, with the builder's own words: a window of 0 would
     publish `relative_return_vs_market_0` as 0.00000000, a return no session gave (measured on U1),
     and equal EMA windows would name two values alike."""
     assert leader_reclaim.context is not None
@@ -3933,9 +3798,8 @@ def test_evaluate_daily_holds_a_context_section_built_in_code_to_the_builder_rul
 def test_the_jump_its_date_and_its_relative_volume_are_null_together_on_a_gap(
     leader_reclaim: SetupDefinition,
 ) -> None:
-    """Issue #37 under a jump window of 100 (C1 of the #37 review, 2026-10-13): L-1's total-return
-    bar at `d - 80` missing leaves the jump's 101 closes gapped, so the largest jump, its date and
-    its RVOL are null together, each naming itself and the date keeping its unit `date`, never 0,
+    """Under a jump window of 100, L-1's total-return bar at `d - 80` missing leaves the jump's
+    101 closes gapped, so the largest jump, its date and its RVOL are null together, never 0,
     while the other seven entries and both ranks are U1's. L-1's line starts one session earlier,
     at 99.00 on every basis, so that 250 sessions still carry all three bases (the universe gate;
     without that session the gap drops L-1 as `universe_history_short`); its R60 and every other

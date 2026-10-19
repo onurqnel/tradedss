@@ -1,11 +1,9 @@
-"""Point-in-time bar selection and session-aligned daily series (issues #3 and #4).
+"""Point-in-time bar selection and session-aligned daily series.
 
 The engine receives every bar revision it may consider and the ordered session list, and
 selects here what was closed and ready at the cutoff: per logical key the revision with the
-latest `ready_at` not after `as_of` (ties by `received_at`, then `content_hash`); two competing
-revisions that tie on all three and differ in `interval_end` are refused as a contract violation
-(ADR "Revision tie refused and the membership `valid_to` pin", 2026-09-30, issue #20). Bars are
-then aligned to the sessions by their `interval_start`; a session without a bar is `None`, and a
+latest `ready_at` not after `as_of` (ties by `received_at`, then `content_hash`). Bars are then
+aligned to the sessions by their `interval_start`; a session without a bar is `None`, and a
 window that contains such a gap is unknown as a whole.
 """
 
@@ -51,13 +49,10 @@ def select_bars(
     """Closed, `ok`, ready-at-or-before-`as_of` revisions of one feed and timeframe, one per key.
 
     A bar of another feed is a different logical bar (the key includes the feed) and never
-    competes as a revision; the run names its feed and sees only that (#10). #4 applies the
-    same rule to minute revisions before aggregating them.
-
-    Two competing revisions of one key that are equal on `ready_at`, `received_at` and
-    `content_hash` and differ in `interval_end` raise a `ContractError` naming the key, in any
-    list order and whatever a third revision does (the ADR section of #20); the database refuses
-    the same pair on a re-delivery. `raw_object_hash` and `provider_available_at` make no
+    competes as a revision. Two competing revisions of one key that are equal on `ready_at`,
+    `received_at` and `content_hash` and differ in `interval_end` raise a `ContractError` naming
+    the key, in any list order and whatever a third revision does; the database refuses the same
+    pair on a re-delivery. `raw_object_hash` and `provider_available_at` make no
     conflict, and such a copy never replaces the revision already selected.
     """
     cutoff = to_utc_instant(as_of)
@@ -86,7 +81,6 @@ def select_bars(
 
 
 def select_daily_bars(bars: Iterable[BarRevision], *, as_of: datetime, feed: str) -> SelectedBars:
-    """The daily-bar selection of #3: `select_bars` with `Timeframe.DAY`."""
     return select_bars(bars, as_of=as_of, feed=feed, timeframe=Timeframe.DAY)
 
 

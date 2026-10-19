@@ -1,14 +1,13 @@
-"""Independent references for the evening routes and their reader (issue #52), the listing's
-cache and the make targets that write the sets (issue #56).
+"""Independent references for the evening routes and their reader, the listing's cache and the
+make targets that write the sets.
 
 The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
 with no database, plus a hidden staging directory such as `commit_output` leaves beside a set.
-The expected values are hand values: the set names and their order (names descending, the
-owner's round of 2026-10-16), the README's cutoffs, watchlist and stage-6 session, the report
-sentences as `test_reporting.py` pins their templates, and a refusal's hashes computed here with
-`hashlib` over the bytes on disk; the recorded hash is the golden master
-`LEADER_RECLAIM_RESULT_HASH`. The make targets' commands are the issue's, written out by hand and
-read through `make -n`.
+The expected values are hand values: the set names and their order (names descending), the
+README's cutoffs, watchlist and stage-6 session, the report sentences as `test_reporting.py` pins
+their templates, and a refusal's hashes computed here with `hashlib` over the bytes on disk; the
+recorded hash is the golden master `LEADER_RECLAIM_RESULT_HASH`. The make targets' commands are
+written out by hand and read through `make -n`.
 """
 
 import ast
@@ -93,10 +92,8 @@ def _sha256(path: Path) -> str:
 def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_reason(
     root: Path,
 ) -> None:
-    """Real subdirectories only, names descending: the staging directory, the file and the
-    symlink left out (the owner's round: every non-hidden subdirectory is a set); an accepted
-    set carries its report.json bytes, a refused one `read_side`'s reason with the root's path
-    cut to the set's name (a local path never reaches a viewer)."""
+    """Real non-hidden subdirectories only, names descending; a refused set carries `read_side`'s
+    reason with the root's path cut to the set's name (a local path never reaches a viewer)."""
     refused = root / "1-refused" / "result.json"
     assert list_evenings(LocalEvenings(root)) == [
         *(
@@ -356,9 +353,8 @@ def test_an_empty_variable_means_the_demo_s_default_root(
 def test_a_second_listing_reads_no_unchanged_set_again(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The listing keeps each set's entry while the set is unchanged (#56, owner decision H3): on
-    a copy of the root the first listing reads its four sets, the second none, and both answer
-    alike."""
+    """The listing keeps each set's entry while the set is unchanged: on a copy of the root the
+    first listing reads its four sets, the second none, and both answer alike."""
     shutil.copytree(root, tmp_path / "owner-evening", symlinks=True)
     monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
     read: list[Path] = []
@@ -378,7 +374,7 @@ def test_a_set_changed_after_a_listing_is_listed_as_it_is_now(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A report.json rewritten in place with another headline, so another size, is read again
-    and listed with that headline (#56)."""
+    and listed with that headline."""
     shutil.copytree(root / "4-candidates", tmp_path / "owner-evening" / "4-candidates")
     monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
     _get("/api/evenings")
@@ -401,7 +397,7 @@ def test_a_set_moved_aside_and_back_during_a_listing_s_read_is_listed_as_it_is_n
     """`commit_output` moves the previous set aside and, when its swap fails, back by rename,
     which keeps every inode and mtime. A listing whose signature came before the move and whose
     read fell into the gap keeps the refusal it saw; the next listing must not serve it, since
-    the two moves changed the directory's ctime (the review of 2026-10-18)."""
+    the two moves changed the directory's ctime."""
     evenings = tmp_path / "owner-evening"
     directory = evenings / "4-candidates"
     shutil.copytree(root / "4-candidates", directory)
@@ -431,7 +427,7 @@ def test_a_set_moved_aside_and_back_during_a_listing_s_read_is_listed_as_it_is_n
     assert [(entry["id"], entry["status"]) for entry in listing] == [("4-candidates", "accepted")]
 
 
-# --- the targets that write the evenings (#56) --------------------------------------------------
+# --- the targets that write the evenings --------------------------------------------------------
 
 OLDER, NEWER = "20261015T201500.000001Z", "20261016T201500.000002Z"  # fetch instants, the names
 LOAD_ENV = "if [ -f .env ]; then set -ae; . ./.env; set +ae; fi"  # as `make demo` loads .env
@@ -466,8 +462,8 @@ def _fetches(tmp_path: Path) -> Path:
 
 
 def _evening_command(manifest: Path, name: str, *, load_env: str = LOAD_ENV, uv: str = "uv") -> str:
-    """The issue's command: the demo of leader_reclaim on the fetch, its set under owner-evening
-    named by the fetch, the raw archive as `make demo` names it."""
+    """The demo of leader_reclaim on the fetch, its set under owner-evening named by the fetch,
+    the raw archive as `make demo` names it."""
     return (
         f"{load_env}; {uv} run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json "
         f'--manifest {manifest} --output "${{SWING_ARTIFACT_DIR:-artifacts}}/owner-evening/{name}" '
@@ -494,8 +490,8 @@ def test_make_evening_names_the_set_after_the_fetch_evening_names(tmp_path: Path
 
 
 def test_make_evenings_runs_every_fetch_oldest_first(tmp_path: Path) -> None:
-    """After a format change every evening is made again (owner decision H5): `make evening` once
-    per fetch, oldest first; under -n the recursive make lines still run and print."""
+    """After a format change every evening is made again: `make evening` once per fetch, oldest
+    first; under -n the recursive make lines still run and print."""
     fetches = _fetches(tmp_path)
     completed = _make("evenings", f"FETCH_ROOT={fetches}")
     assert completed.returncode == 0
@@ -507,8 +503,7 @@ def test_make_evenings_runs_every_fetch_oldest_first(tmp_path: Path) -> None:
 
 def test_make_evenings_goes_on_past_a_failed_evening_and_then_fails(tmp_path: Path) -> None:
     """Every demo failing (UV=false, .env not loaded): both evenings are tried, oldest first, each
-    failure reported, and make exits 2, its status for the loop's Error 1 (owner's round of
-    2026-10-18)."""
+    failure reported, and make exits 2, its status for the loop's Error 1."""
     fetches = _fetches(tmp_path)
     completed = _make("evenings", f"FETCH_ROOT={fetches}", "UV=false", "LOAD_ENV=:", dry_run=False)
     assert completed.returncode == 2
@@ -522,8 +517,8 @@ def test_make_evenings_goes_on_past_a_failed_evening_and_then_fails(tmp_path: Pa
 
 @pytest.mark.parametrize("target", ["evening", "evenings"])
 def test_make_stops_when_no_fetch_is_under_the_root(tmp_path: Path, target: str) -> None:
-    """make's own status for an error, 2, with the message and no command run (owner's round of
-    2026-10-18: `evenings` stops as `evening` does)."""
+    """make's own status for an error, 2, with the message and no command run; `evenings` stops
+    as `evening` does."""
     empty = tmp_path / "empty"
     empty.mkdir()
     completed = _make(target, f"FETCH_ROOT={empty}")
@@ -551,8 +546,7 @@ def _route_methods(routes: Iterable[object]) -> dict[str, set[str]]:
 
 def test_no_route_writes() -> None:
     """Every route answers GET (the documentation pages HEAD too): no write route. The walk must
-    reach the API's own routes, or the check would pass on the documentation pages alone (a POST
-    route survived the first version of this test)."""
+    reach the API's own routes, or the check would pass on the documentation pages alone."""
     routes = _route_methods(create_app().routes)
     assert {"/health", "/evenings", "/evenings/{evening_id}"} <= set(routes)
     assert set().union(*routes.values()) == {"GET", "HEAD"}
@@ -585,9 +579,9 @@ def test_the_api_and_its_reader_import_no_database_calculation_or_ingestion_modu
     module: str, allowed: set[str]
 ) -> None:
     """Direct imports, as the reporting and replay guards read them: the routes reach the sets
-    only through the reader, the reader only through the preview's acceptance (owner's round of
-    2026-10-16); `read_side` loads calculation modules and `ingestion.market_data` in turn, never
-    a database module (the next test)."""
+    only through the reader, the reader only through the preview's acceptance; `read_side` loads
+    calculation modules and `ingestion.market_data` in turn, never a database module (the next
+    test)."""
     imported = _imports(SRC / module)
     assert {name for name in imported if name.startswith("swing")} <= allowed
     assert "psycopg" not in {name.split(".")[0] for name in imported}
@@ -631,9 +625,9 @@ def test_every_code_a_report_holds_has_a_turkish_label_without_a_digit() -> None
     expected = {
         "outcomeLabels": {kind.value for kind in OutcomeKind},
         "stageLabels": {stage.value for stage in Stage},
-        "stepLabels": {step.value for step in FunnelStep},  # report-v4's funnel steps (#54)
+        "stepLabels": {step.value for step in FunnelStep},
         "statusLabels": {status.value for status in StageStatus},
-        "indexLegLabels": {status.value for status in StageStatus},  # report-v5's legs (#55)
+        "indexLegLabels": {status.value for status in StageStatus},
         "volatilityLegLabels": {status.value for status in StageStatus},
         "contextStatusLabels": {status.value for status in StageStatus},
         "reasonLabels": {code.value for code in ReasonCode},

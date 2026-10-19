@@ -1,22 +1,15 @@
-"""The evening-set store (#59) and its local-directory adapter; the API serves its sets (#52).
+"""The evening-set store and its local-directory adapter; the API serves its sets.
 
-A store lists its sets newest first by name, each with a change token, reads a set's members as
-bytes, and publishes a set under a new name, never over a set (the owner's round of 2026-10-18):
-`bound_members` checks the set and adds its `set.json`, so a published set is bound member by
-member. Every reader validates a set from its bytes alone (`check_complete_set`), so a set is
-served only when it is complete exactly as the preview serves one; otherwise it is listed with the
+Every reader validates a set from its bytes alone (`check_complete_set`), so a set is served
+only when it is complete exactly as the preview serves one; otherwise it is listed with the
 reason, never dropped, the set's name standing for any path so no local path reaches a viewer.
-The Supabase adapter is `swing.infrastructure.supabase`.
+A published set is bound by its `set.json` and never replaced. The Supabase adapter is
+`swing.infrastructure.supabase`.
 
-`LocalEvenings` is the layout `make evening` writes (#56): under `$SWING_ARTIFACT_DIR/owner-evening`
-(else `artifacts/owner-evening`), one set per fetch named by the fetch's dataset version, the fetch
-instant. Every real subdirectory whose name does not start with a dot is a set, newest first by
-name (the owner's round of 2026-10-16); a dot names the staging and set-aside directories
-`commit_output` and the publish keep beside a set, and a file or a symlink is no set. A set's token
-is its `signature`, its lstat, the key under which the API keeps the set's listing entry (#56).
-`swing demo --output` keeps writing a set straight into the root, replacing its own; a published
-set holds `set.json`, one `swing demo` writes does not. The CLI's variable and default are repeated
-here, since importing `swing.cli` loads the database adapter. No database is read.
+`LocalEvenings` is the layout `make evening` writes: under `$SWING_ARTIFACT_DIR/owner-evening`
+(else `artifacts/owner-evening`), one set per fetch named by the fetch's dataset version. Every
+real subdirectory whose name does not start with a dot is a set; a dot names the staging and
+set-aside directories `commit_output` and the publish keep beside a set. No database is read.
 """
 
 import os
@@ -31,7 +24,7 @@ from swing.reporting.artifacts import REPORT_JSON, ArtifactError, bound_members,
 from swing.reporting.preview import read_members
 
 EVENINGS: Final = "owner-evening"
-# the demo's own artifact root variable and default (`swing.cli`)
+# repeated from `swing.cli`, whose import loads the database adapter
 ARTIFACT_DIR_VARIABLE: Final = "SWING_ARTIFACT_DIR"
 DEFAULT_ARTIFACT_DIR: Final = Path("artifacts")
 INCOMPLETE: Final = "the set is incomplete: a member is missing, foreign or not a regular file"
@@ -60,7 +53,7 @@ type Signature = tuple[tuple[str, int, int, int, int, int], ...]
 
 
 class EveningStore(Hashable, Protocol):
-    """Where the evening sets live (#59); hashable, since the API keys its listing on the store. A
+    """Where the evening sets live; hashable, since the API keys its listing on the store. A
     store's own failure, such as Storage not answering, is raised as the store's error."""
 
     def listing(self) -> list[tuple[str, Hashable | None]]:
@@ -180,8 +173,8 @@ def signature(directory: Path) -> Signature | None:
     """The set's directory, then each member by name, as lstat sees them: (name, mode, inode,
     size, mtime and ctime in ns). A `commit_output` swap changes every inode, a write in place the
     size or the mtime, and a set moved aside and back by a failed swap's restore keeps those but
-    not the directory's ctime, which every rename changes and no user-space call sets (the review
-    of 2026-10-18). None when the set cannot be read, gone or unreadable since the scan."""
+    not the directory's ctime, which every rename changes and no user-space call sets. None when
+    the set cannot be read, gone or unreadable since the scan."""
     try:
         with os.scandir(directory) as entries:
             stats = sorted((entry.name, entry.stat(follow_symlinks=False)) for entry in entries)

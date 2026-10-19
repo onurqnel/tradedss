@@ -165,12 +165,8 @@ def test_check_constraints_pin_the_vocabularies(migrated: Connection[tuple[Any, 
 def test_the_schema_mirrors_the_constructor_range_rules(
     migrated: Connection[tuple[Any, ...]],
 ) -> None:
-    """0003 (issue #11 item 9): a regular session needs a close and OHLC stays in [low, high].
-
-    Both rows are the review's reproductions, which 0001's CHECKs accepted: `close_at > open_at`
-    is NULL for a NULL close and `FALSE OR NULL` passes; `bar_revision_range` checked only the
-    volume and `low <= high`.
-    """
+    """Migration 0003: a regular session needs a close and OHLC stays in [low, high]; a CHECK
+    passes NULL, so `close_at > open_at` alone would accept a NULL close."""
     session_insert = (
         "INSERT INTO market_session (exchange, session_date, session_kind, open_at, close_at, "
         "calendar_version, tzdata_version) VALUES ('XNYS', '2026-09-08', 'regular', "
@@ -248,16 +244,15 @@ def test_a_wrong_password_error_omits_the_password(database_settings: DatabaseSe
     assert leaked is False
 
 
-# The idempotency policy per table (ADR 2026-09-13, issue #11 items 10 and 13), written here as
-# the specification: identity columns select the stored row, compared columns must be equal,
-# everything else is first-observation metadata.
+# The idempotency policy per table, written here as the specification: identity columns select
+# the stored row, compared columns must be equal, everything else is first-observation metadata.
 COMPARED_COLUMNS = {
     "raw_object": ("byte_length", "media_type"),
     "instrument": ("instrument_type", "currency", "issuer_name"),
     "identifier_history": ("valid_to", "known_at", "source"),
     "sector_membership": ("valid_to", "known_at", "source"),
-    # issue #40, owner decision 3: a binding's row learned later is another row, so `known_at`
-    # joins the identity and only the end is compared
+    # a binding's row learned later is another row, so `known_at` joins the identity and only
+    # the end is compared
     "index_membership": ("valid_to",),
     "source": (
         "platform",
@@ -292,8 +287,8 @@ COMPARED_COLUMNS = {
         "started_at",
         "finished_at",
     ),
-    # issue #5, owner decision 7: the approval and the validity lie outside the hashed
-    # definition and the owner approves a version in place, so only the hash is compared
+    # the approval and the validity lie outside the hashed definition and the owner approves a
+    # version in place, so only the hash is compared
     "setup_version": ("definition_hash",),
 }
 KEY_COLUMNS = {

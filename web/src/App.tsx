@@ -16,10 +16,9 @@ import {
   WithListing,
 } from "./views";
 
-// Hash routes, so the browser's back button works without a router package: `#/` the landing
-// hero, `#/evening` the newest evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`,
-// `#/history`, any other address the landing; an evening's instrument table keeps its page in
-// a query (`#/evening?sayfa=2&satir=50`).
+// Hash routes, so the back button works without a router package: `#/evening` the newest
+// evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, any other address
+// the landing; the instrument table keeps its page in a query (`#/evening?sayfa=2&satir=50`).
 type Route =
   | { view: "landing" }
   | { view: "evening"; id: string | null; paging: URLSearchParams }
@@ -109,11 +108,10 @@ export function App() {
   return (
     <div className="min-h-svh">
       <AuroraBackground />
-      {/* the menu over every view, the landing hero's too (the owner, 2026-10-18) */}
       <MenuLayout path={path}>
         {route.view === "landing" ? (
-          // the hero fills the window from its top, as it was drawn to, so it rises under the
-          // floating header by the sheet's room for it (`menu.tsx`: pt-14 and pt-9)
+          // cancels the sheet's pt-14 and pt-9 (`menu.tsx`), so the hero fills the window from
+          // its top, under the floating header
           <div className="-mt-23">
             <Landing />
           </div>
@@ -122,7 +120,6 @@ export function App() {
             <main
               className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
             >
-              {/* an evening view opens with the evening pipeline, right below the menu */}
               {route.view === "evening" && <EveningRules />}
               <View
                 route={route}
@@ -130,8 +127,6 @@ export function App() {
                 retryListing={retryListing}
               />
             </main>
-            {/* the landing's empty glass footer at the evening's foot, at the window's foot
-                on a short page (the owner, 2026-10-18) */}
             {route.view === "evening" && (
               <footer aria-hidden="true" className="glass mt-auto h-[10svh]" />
             )}

@@ -1,9 +1,9 @@
-"""Deterministic JSON and HTML renderings of a `Report` (issue #5).
+"""Deterministic JSON and HTML renderings of a `Report`.
 
 The JSON form is the `report-v2` document, or for a run recorded as `canonical-output-v2` the
-`report-v5` one (#55: report-v3's keys, #41, the gate funnel the HTML page leaves out, #54, and
-each market leg's verdict), in the #1 canonical JSON (sorted keys, no whitespace, ASCII escapes):
-computed values are decimal-v1 text and a missing value is null beside its names. The HTML page
+`report-v5` one (whose gate funnel the HTML page leaves out), in the canonical JSON (sorted keys,
+no whitespace, ASCII escapes): computed values are decimal-v1 text and a missing value is null
+beside its names. The HTML page
 is built by one escaping element builder: every text that enters it passes `html.escape` with
 quotes, tag names and class names are constants of this module, the style is inline, and the
 page carries no script, link, image, source or hyperlink, so nothing it shows can run or fetch
@@ -60,10 +60,9 @@ _STYLE: Final = (
 
 
 def report_document(report: Report) -> dict[str, CanonicalValue]:
-    """The `report-v2` document (#7: the run block names `calendar_hash`, where `report-v1`
-    named `session_list_hash`), or for a run recorded as `canonical-output-v2` the `report-v5`
-    one, the same document plus report-v3's keys (#41), `funnel` (#54) and each market leg's
-    `status` (#55); the renderer adds no value the report does not hold."""
+    """The `report-v2` document, or for a run recorded as `canonical-output-v2` the `report-v5`
+    one, the same document plus report-v3's keys, `funnel` and each market leg's `status`; the
+    renderer adds no value the report does not hold."""
     document: dict[str, CanonicalValue] = {
         "report_version": report.version,
         "kind": report.kind.value,
@@ -137,7 +136,7 @@ def _raw_inputs(inputs: Iterable[RawInput]) -> list[CanonicalValue]:
 
 
 def _optional_key(key: str, value: CanonicalValue) -> dict[str, CanonicalValue]:
-    """A report-v3 key (#41), written only when it holds a value, so a report-v2 keeps its bytes."""
+    """A report-v3 key, written only when it holds a value, so a report-v2 keeps its bytes."""
     return {} if value is None else {key: value}
 
 
@@ -242,7 +241,7 @@ def _candidate_document(row: CandidateRow) -> dict[str, CanonicalValue]:
         "base_width": row.base_width,
         "median_dollar_volume": row.median_dollar_volume,
     }
-    if row.ranking_missing is not None:  # report-v3 (#41)
+    if row.ranking_missing is not None:  # report-v3
         ranking["missing"] = list(row.ranking_missing)
     block = None if row.context is None else _context_block_document(row.context)
     return {
@@ -512,7 +511,7 @@ def _code(value: str | None) -> Markup:
 
 def _cells_markup(cells: Iterable[ValueCell]) -> Markup:
     """One line per cell; a label every cell carries heads the column, any other label follows
-    its cell on the same line (#41)."""
+    its cell on the same line."""
     listed = tuple(cells)
     labels = {cell.label for cell in listed}
     heading = labels.pop() if len(labels) == 1 else None
@@ -530,7 +529,7 @@ def _cells_markup(cells: Iterable[ValueCell]) -> Markup:
 
 
 def _labelled(name: str, label: str | None) -> Markup:
-    """A name with its report-v3 label on the line below (#41), or the name alone."""
+    """A name with its report-v3 label on the line below, or the name alone."""
     return _join((_text(name), *(() if label is None else (_el("div", _text(label)),))))
 
 
@@ -616,7 +615,7 @@ def _provenance_markup(provenance: RowProvenance) -> Markup:
 
 
 def _value_or_missing(value: str | None, name: str) -> Markup:
-    """A row value, or in a report-v3 the missing name of a null one, never 0 (#41)."""
+    """A row value, or in a report-v3 the missing name of a null one, never 0."""
     return _missing_markup((name,)) if value is None else _text(value)
 
 

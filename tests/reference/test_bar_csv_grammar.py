@@ -1,8 +1,8 @@
-"""Independent references for the `fixture-csv-v1` bar file grammar (issue #2).
+"""Independent references for the `fixture-csv-v1` bar file grammar.
 
 The content hash of the reference bar is `sha256sum` over the hand-written canonical JSON
 `{"close":"101.50","high":"102.00","is_closed":true,"low":"99.25","open":"100.00","volume":"12345"}`
-recorded in the 2026-09-10 worklog for issue #1; expected instants are offset arithmetic.
+recorded in the 2026-09-10 worklog; expected instants are offset arithmetic.
 """
 
 from datetime import UTC, datetime
@@ -269,7 +269,7 @@ def test_instrument_files_use_the_same_header_rules() -> None:
         )
 
 
-# --- the dated index-membership file (issue #40) ------------------------------------------
+# --- the dated index-membership file ------------------------------------------------------
 
 INDEX_HEADER = "instrument_id,index_id,valid_from,valid_to,known_at,source"
 INDEX_ROW = "SYN-A1,IDX-NDX,2026-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,hand"
@@ -300,7 +300,7 @@ def test_an_index_membership_row_is_one_dated_binding_read_by_header() -> None:
 @pytest.mark.parametrize(
     ("data", "message"),
     [
-        # issue #40 case 6: a binding must end after it starts (`_validity_window`)
+        # a binding must end after it starts (`_validity_window`)
         pytest.param(
             _file(
                 "SYN-A1,IDX-NDX,2026-01-01T00:00:00Z,2026-01-01T00:00:00Z,2025-01-01T00:00:00Z,hand",

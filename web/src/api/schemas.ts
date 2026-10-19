@@ -28,9 +28,8 @@ export const eveningsSchema = z.strictObject({
 
 export const refusalSchema = z.strictObject({ detail: z.string() });
 
-// The parts of a set's report.json (report-v2 to report-v5,
-// `swing.reporting.render`) the views show; other keys are left out. Every value stays the
-// report's text.
+// The parts of a set's report.json (report-v2 to report-v5, `swing.reporting.render`) the views
+// show; other keys are left out. Every value stays the report's text.
 const valueCell = z.object({
   name: z.string(),
   value: z.string(),
@@ -125,7 +124,7 @@ const marketLeg = z.object({
   edge: z.string(),
   reference: valueCell.nullable(),
   missing: z.array(z.string()),
-  // the engine's verdict of the leg (report-v5, #55); absent in a report-v3 or report-v4
+  // the engine's verdict of the leg; absent before report-v5
   status: z.string().nullable().optional(),
 });
 
@@ -190,7 +189,7 @@ const reclaimRow = z.object({
   events: z.array(event),
 });
 
-// report-v4's gate funnel (#54): the steps in order and the context stages no step reads.
+// The gate funnel, report-v4 on: the steps in order and the context stages no step reads.
 const gateFunnel = z.object({
   steps: z.array(
     z.object({

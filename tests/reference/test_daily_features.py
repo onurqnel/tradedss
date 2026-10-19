@@ -1,4 +1,4 @@
-"""Hand-computed OHLCV examples for the daily feature functions of issue #3.
+"""Hand-computed OHLCV examples for the daily feature functions.
 
 Six split-adjusted bars, written by hand; every expected value is worked out on paper from
 the design definitions (docs/design/03-funnel-and-reclaim.md) and quantized by hand under
@@ -126,29 +126,30 @@ def test_simple_moving_average() -> None:
 
 
 def test_exponential_moving_average_seed_recursion_and_lag() -> None:
-    """E1 to E3 of issue #34 (design 07 "Notation"; ADR 2026-10-07 "EMA"): `EMAn` reads exactly
-    `5n` closes, oldest first, seeded with the SMA of the first n; each later close applies
-    `E = (2C + (n - 1)E) / (n + 1)`, unquantized, and the result is quantized once."""
-    # E1: EMA3 over 10, 11, 12, then twelve closes of 12. Seed (10 + 11 + 12) / 3 = 11; each step
+    """Design 07 "Notation": `EMAn` reads exactly `5n` closes, oldest first, seeded with the SMA of
+    the first n; each later close applies `E = (2C + (n - 1)E) / (n + 1)`, unquantized, and the
+    result is quantized once."""
+    # EMA3 over 10, 11, 12, then twelve closes of 12. Seed (10 + 11 + 12) / 3 = 11; each step
     # halves the distance to 12, E_k = 12 - 2^-k, so E_12 = 12 - 1/4096 = 11.999755859375.
     twelve = [Decimal(10), Decimal(11), Decimal(12)] + [Decimal(12)] * 12
     assert exponential_moving_average(twelve, 3) == Decimal("11.999755859375")
     assert canonical_numeric_text(ema_or_fail(twelve, 3)) == "11.99975586"
-    # E2: EMA3 over five closes of 100.00, then ten of 100.01. The seed 100.00 holds through the
+    # EMA3 over five closes of 100.00, then ten of 100.01. The seed 100.00 holds through the
     # two flat steps, then E_k = 100.01 - 0.01 / 2^k: E_10 = 100.01 - 0.01 / 1024 =
     # 100.009990234375, quantized once to 100.00999023 (half-even on ...4375). Quantizing after
-    # every step would end at 100.00999024 (measured 2026-10-09); the contract quantizes once.
+    # every step would end at 100.00999024 (measured); the contract quantizes once.
     flat_then_tick = [Decimal("100.00")] * 5 + [Decimal("100.01")] * 10
     assert exponential_moving_average(flat_then_tick, 3) == Decimal("100.009990234375")
     assert canonical_numeric_text(ema_or_fail(flat_then_tick, 3)) == "100.00999023"
-    # E3: EMA50 over 100 + i, i = 0..249. The seed is the SMA of 100..149 = 124.5 = 149 - 24.5,
+    # EMA50 over 100 + i, i = 0..249. The seed is the SMA of 100..149 = 124.5 = 149 - 24.5,
     # and a linear series keeps the lag (n - 1) / 2 = 24.5 at every step: 349 - 24.5 = 324.5.
     line = [Decimal(100 + i) for i in range(250)]
     assert exponential_moving_average(line, 50) == Decimal("324.5")
     assert canonical_numeric_text(ema_or_fail(line, 50)) == "324.50000000"
-    # T1's series: 249 closes of 100.00 then 102.00 give (2 x 102 + 49 x 100) / 51 = 5104/51,
+    # The series of test_daily_funnel.py's `test_the_ema_leg_is_strict_on_values_alone`: 249
+    # closes of 100.00 then 102.00 give (2 x 102 + 49 x 100) / 51 = 5104/51,
     # 100.0784313725490196078431373 at 28 digits, 100.07843137 once quantized; 98.00 gives
-    # 5096/51 = 99.92156863 (the funnel compares the quantized values; measured 2026-10-09)
+    # 5096/51 = 99.92156863 (the funnel compares the quantized values; measured)
     flat = [Decimal("100.00")] * 249
     assert canonical_numeric_text(ema_or_fail([*flat, Decimal("102.00")], 50)) == "100.07843137"
     assert canonical_numeric_text(ema_or_fail([*flat, Decimal("98.00")], 50)) == "99.92156863"
@@ -161,11 +162,8 @@ def ema_or_fail(closes: list[Decimal], length: int) -> Decimal:
 
 
 def test_exponential_moving_average_reads_exactly_five_windows_of_closes() -> None:
-    """Edge `len(closes) != 5n`. Words: design 07 "fewer than `5n` sessions gives UNKNOWN", so
-    a short list is None (the engine's `window` says so first); `features.py` "exactly the
-    window the caller means", so more closes than `5n` are a caller error, as a mismatched
-    window is for `accumulation_ratio`; a window of 0 is refused. The factor 5 is the
-    engine's number (design 07), a code constant and never a setup key."""
+    """Design 07 "fewer than `5n` sessions gives UNKNOWN"; more closes than `5n` are a caller
+    error and a window of 0 is refused. The factor 5 is a code constant, never a setup key."""
     assert EMA_WINDOW_FACTOR == 5
     assert exponential_moving_average([Decimal(12)] * 14, 3) is None
     with pytest.raises(ValueError, match=r"15 closes .*got 16"):
@@ -175,10 +173,9 @@ def test_exponential_moving_average_reads_exactly_five_windows_of_closes() -> No
 
 
 def test_exponential_moving_average_ignores_the_caller_context() -> None:
-    """ADR 2026-10-07 "EMA": the recursion runs "under one decimal-v1 context", not the caller's
-    (the #34 review, 2026-10-09). A hostile context of three digits rounding up could not hold
-    E3's seed sum 6225 nor the first step's 49 x 124.5 = 6100.5; the feature still returns E3's
-    exact 324.5."""
+    """The recursion runs under one decimal-v1 context, not the caller's: three digits rounding up
+    could not hold the EMA50 line's seed sum 6225 nor the first step's 49 x 124.5 = 6100.5, yet
+    the feature still returns the exact 324.5."""
     line = [Decimal(100 + i) for i in range(250)]
     with localcontext(Context(prec=3, rounding=ROUND_UP)):
         assert exponential_moving_average(line, 50) == Decimal("324.5")
@@ -239,11 +236,10 @@ def test_accumulation_ratio_rejects_misaligned_inputs() -> None:
 
 
 def test_average_daily_range_is_the_mean_of_high_over_low_minus_one() -> None:
-    """C4 of issue #37 at value level (design 07 "Notation": `ADR%n` is the mean over n sessions of
-    `H/L - 1`, a fraction, quantized once): twenty bars of H 98.50 and L 95.50 give 3/95.5 =
-    0.0314136125… -> 0.03141361; twenty of H 101 and L 99 give 2/99 -> 0.02020202; ten at H/L 1.04
-    and ten at 1.06 average to exactly 0.05. A zero low has no ratio and an empty window no mean:
-    unknown, never zero."""
+    """Design 07 "Notation": `ADR%n` is the mean over n sessions of `H/L - 1`, a fraction,
+    quantized once: twenty bars of H 98.50 and L 95.50 give 3/95.5 = 0.0314136125… -> 0.03141361;
+    twenty of H 101 and L 99 give 2/99 -> 0.02020202; ten at H/L 1.04 and ten at 1.06 average to
+    exactly 0.05. A zero low has no ratio and an empty window no mean: unknown, never zero."""
     wide = [_bar(i, ("97.00", "98.50", "95.50", "97.00", "1000")) for i in range(20)]
     narrow = [_bar(i, ("100", "101", "99", "100", "1000")) for i in range(20)]
     mixed = [_bar(i, ("100", "104", "100", "100", "1000")) for i in range(10)] + [
@@ -260,10 +256,9 @@ def test_average_daily_range_is_the_mean_of_high_over_low_minus_one() -> None:
 
 def test_average_daily_range_is_neither_a_ratio_of_sums_nor_a_median() -> None:
     """ADR% is the mean of the ratios (design 07 "Notation"), which the windows above cannot tell
-    from two near misses (the #37 review, 2026-10-13). Ten bars at H 52, L 50 and ten at H 106, L
-    100 average (0.04 + 0.06)/2 = 0.05, where the sums give 1580/1500 - 1 = 0.05333333; ten ratios
-    of 0.04, five of 0.06 and five of 0.10 average 1.2/20 = 0.06, where the median of the twenty
-    is (0.04 + 0.06)/2 = 0.05."""
+    from two near misses. Ten bars at H 52, L 50 and ten at H 106, L 100 average (0.04 + 0.06)/2 =
+    0.05, where the sums give 1580/1500 - 1 = 0.05333333; ten ratios of 0.04, five of 0.06 and five
+    of 0.10 average 1.2/20 = 0.06, where the median of the twenty is (0.04 + 0.06)/2 = 0.05."""
     lows = [_bar(i, ("51", "52", "50", "51", "1000")) for i in range(10)] + [
         _bar(10 + i, ("103", "106", "100", "103", "1000")) for i in range(10)
     ]
@@ -277,15 +272,14 @@ def test_average_daily_range_is_neither_a_ratio_of_sums_nor_a_median() -> None:
 
 
 def test_largest_return_takes_the_largest_one_session_return_and_the_later_of_a_tie() -> None:
-    """C6 of issue #37 at value level (design 07: "the largest one-session return in 60 sessions,
-    with its date"; owner decision of 2026-10-13 on open point 2: a tie goes to the later session,
-    and decimal-v1 compares the eight-decimal values). Sixty-one closes of 100.00 with 112.00 at
-    index 50: the largest `C_t / C_(t-1) - 1` is 0.12 at index 50, the session after it falls by
-    100/112 - 1 = -0.10714286 and counts for nothing, as does a fall larger than the rise, 90/112 -
-    1 = -0.19642857 (the spec review of 2026-10-13). Two exact 0.12 jumps give the later index;
-    0.120000004 before 0.120000001 tie at 0.12000000, so the later one wins, where the raw values
-    would pick the earlier (measured 2026-10-13). One close has no return, and a zero previous close
-    leaves the window unknown; a zero last close is a return of -1."""
+    """Design 07: "the largest one-session return in 60 sessions, with its date"; a tie goes to the
+    later session, and decimal-v1 compares the eight-decimal values. Sixty-one closes of 100.00
+    with 112.00 at index 50: the largest `C_t / C_(t-1) - 1` is 0.12 at index 50, the session after
+    it falls by 100/112 - 1 = -0.10714286 and counts for nothing, as does a fall larger than the
+    rise, 90/112 - 1 = -0.19642857. Two exact 0.12 jumps give the later index; 0.120000004 before
+    0.120000001 tie at 0.12000000, so the later one wins, where the raw values would pick the
+    earlier (measured). One close has no return, and a zero previous close leaves the window
+    unknown; a zero last close is a return of -1."""
     jump = [Decimal("100.00")] * 50 + [Decimal("112.00")] + [Decimal("100.00")] * 10
     assert largest_return(jump) == (50, Decimal("0.12"))
     assert largest_return([Decimal(100), Decimal(112), Decimal(90)]) == (1, Decimal("0.12"))

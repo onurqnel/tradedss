@@ -1,4 +1,4 @@
-"""Independent references for file-only ingestion against a real, isolated PostgreSQL (#2, #11).
+"""Independent references for file-only ingestion against a real, isolated PostgreSQL.
 
 Counts are hand-derived from the fixture layout documented in `fixtures/demo/README.md`;
 instants are offset arithmetic; hashes are `sha256sum` values or the plain `json` +
@@ -112,7 +112,7 @@ def _ingest(
 
 def _count(connection: Connection[tuple[Any, ...]], table: str) -> int:
     with connection.transaction():
-        row = connection.execute(f"SELECT count(*) FROM {table}").fetchone()  # noqa: S608
+        row = connection.execute(f"SELECT count(*) FROM {table}").fetchone()
     assert row is not None
     return int(row[0])
 
@@ -295,7 +295,7 @@ def test_changed_bytes_create_a_second_revision_and_keep_the_first_reachable(
 def test_the_open_snapshot_and_the_closed_bar_are_two_revisions_loaded_in_receipt_order(
     ingested: tuple[Connection[tuple[Any, ...]], RawArchive],
 ) -> None:
-    """Inputs load in receipt order (item 15): the snapshot, received first, gets the lower id."""
+    """Inputs load in receipt order: the snapshot, received first, gets the lower id."""
     connection, _ = ingested
     with connection.transaction():
         rows = connection.execute(
@@ -401,7 +401,7 @@ def test_a_malformed_correction_is_one_rejected_attempt_with_a_storable_error_te
 def test_rows_are_never_later_than_their_raw_object(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive
 ) -> None:
-    """Item 14: a row received or ready after the object that carries it rejects the file."""
+    """A row received or ready after the object that carries it rejects the file."""
     _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     later_ready = CORRECTION.read_bytes().replace(
         b"Z,2026-08-28T06:00:00Z\n", b"Z,2026-08-28T06:00:30Z\n"
@@ -473,7 +473,6 @@ def test_a_manifest_whose_file_bytes_do_not_match_writes_nothing(
 def test_a_manifest_under_another_feed_is_refused_before_any_write(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
 ) -> None:
-    """Item 11: the review doubled bar_revision to 25,226 through `fixture.feed`."""
     _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
     counts = _counts(migrated)
 
@@ -495,7 +494,6 @@ def test_a_manifest_under_another_feed_is_refused_before_any_write(
 def test_a_rehashed_manifest_under_a_registered_identity_is_refused_before_any_write(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
 ) -> None:
-    """Item 12: the review committed 57 inputs before `dataset_manifest_identity` fired."""
     _ingest(migrated, archive, MANIFEST, schema_dir=SCHEMA_DIR)
 
     def drop_one_input(_: Path, document: dict[str, Any]) -> None:
@@ -675,7 +673,7 @@ def test_a_non_utf8_note_is_the_notes_rejected_attempt(
 def test_ingest_works_when_the_roles_own_schema_exists(
     db_connection: Connection[tuple[Any, ...]], archive: RawArchive
 ) -> None:
-    """Item 16: with a schema named after the role, unqualified names resolve there."""
+    """With a schema named after the role, unqualified names resolve there."""
     with db_connection.transaction():
         db_connection.execute("CREATE SCHEMA AUTHORIZATION CURRENT_USER")
     apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
@@ -757,7 +755,7 @@ def test_ingestion_makes_no_network_or_process_call(
     assert _count(migrated, "claim") == 1
 
 
-# --- the dated index-membership file (issue #40) ------------------------------------------
+# --- the dated index-membership file ------------------------------------------------------
 
 INDEX_MEMBERSHIP_REF = "instruments/index_membership.csv"
 INDEX_HEADER = "instrument_id,index_id,valid_from,valid_to,known_at,source\n"
@@ -765,8 +763,8 @@ INDEX_ROWS = (
     "SYN-A1,IDX-NDX,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,hand\n"
     "SYN-A2,IDX-NDX,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,hand\n"
 )
-# SYN-A1's binding closed at 2026-03-02 in a row learned the next day: under owner decision 3 of
-# 2026-10-14 a revision learned later, stored beside the open row rather than refused as a change
+# SYN-A1's binding closed at 2026-03-02 in a row learned the next day: a revision learned later,
+# stored beside the open row rather than refused as a change
 CLOSING_ROW = "SYN-A1,IDX-NDX,2025-01-01T00:00:00Z,2026-03-02T00:00:00Z,2026-03-03T00:00:00Z,hand\n"
 
 
@@ -800,11 +798,9 @@ def _with_index_membership(rows: str, version: str) -> Callable[[Path, dict[str,
 def test_an_index_membership_file_stores_its_rows_once_and_a_later_row_beside_them(
     migrated: Connection[tuple[Any, ...]], archive: RawArchive, tmp_path: Path
 ) -> None:
-    """Issue #40 case 7: the demo dataset plus a two-row membership file, ingested twice, stores
-    its rows once (the second attempt reads two existing rows); the next dataset version, the same
-    file with one row added, stores only that row. The added row closes SYN-A1's binding in a row
-    learned later, so it is a second row of the binding (owner decision 3: `known_at` is part of
-    the identity). Each attempt row names the kind."""
+    """The demo dataset plus a two-row membership file, ingested twice, stores its rows once; the
+    next dataset version adds one row closing SYN-A1's binding, learned later, so it is a second
+    row of the binding (`known_at` is part of the identity)."""
     first = _manifest_copy(tmp_path / "a", _with_index_membership(INDEX_ROWS, "1"), rehash=True)
     loads = [_ingest(migrated, archive, first, schema_dir=SCHEMA_DIR) for _ in range(2)]
     later = _manifest_copy(

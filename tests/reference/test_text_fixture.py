@@ -1,5 +1,5 @@
-"""Independent references for the text slice of issue #2: schema plus code validation of a
-raw claim, the note kept as literal data, and the absence of any tool or network path.
+"""Independent references for the text slice: schema plus code validation of a raw claim, the
+note kept as literal data, and the absence of any tool or network path.
 
 Offsets and hashes were measured by hand on the shipped note (`str.index`, `sha256sum`) and
 recorded in the 2026-09-10 worklog; the validator under test produced no expected value.
@@ -158,8 +158,8 @@ def test_evidence_bounds_are_counted_in_code_points_of_the_source() -> None:
 
 
 def test_a_claim_schema_that_does_not_load_is_the_loader_error(tmp_path: Path) -> None:
-    """Issue #33 C4. A ValueError, so the note projection's `except ValueError` catches it; the
-    claim loader passes the loader's message on unchanged."""
+    """A ValueError, so the note projection's `except ValueError` catches it; the claim loader
+    passes the loader's message on unchanged."""
     path = tmp_path / "extraction.schema.json"
     path.write_text('{"type": 12}', encoding="utf-8")
     with pytest.raises(SchemaFileError) as raised:
@@ -183,9 +183,8 @@ def _imported_modules(path: Path) -> set[str]:
 
 
 def test_the_ingestion_path_imports_no_network_or_process_module() -> None:
-    """Every module under `swing.ingestion`, and the raw archive, is scanned (#44 criterion 3):
-    only `alpaca.py`, the owner-run fetch, imports a network module, and it imports urllib and
-    http.client only, no process or model module."""
+    """Only `alpaca.py`, the owner-run fetch, imports a network module, urllib and http.client;
+    no module imports a process or model module."""
     modules = [
         *sorted(Path(swing.ingestion.__file__).parent.glob("*.py")),
         Path(swing.infrastructure.archive.__file__),

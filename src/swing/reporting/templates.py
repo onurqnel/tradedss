@@ -1,11 +1,9 @@
-"""Fixed English sentences for the reason codes (issue #5): the human side of "why here", and
-the fixed labels of `report-v3` (#41).
+"""Fixed English sentences for the reason codes, and the fixed labels of `report-v3`.
 
 Each code maps to one sentence without a number; the report shows the computed values and the
-applied thresholds beside it, so a sentence never restates or recomputes a value (design 01:
-the machine side is the reason-code vocabulary of #3 and #4, the readable text is templated
-here). No sentence says "money flow" or names institutions: stage 1 measures relative strength
-and breadth, stage 4 is a price/volume accumulation proxy.
+applied thresholds beside it, so a sentence never restates or recomputes a value. No sentence
+says "money flow" or names institutions: stage 1 measures relative strength and breadth, stage 4
+is a price/volume accumulation proxy.
 """
 
 from collections.abc import Mapping
@@ -118,8 +116,8 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
 }
 
 
-# The fixed texts of a `report-v3` (#41, the owner's round of 2026-10-15): like the sentences above,
-# none restates or recomputes a value, says "money flow" or names an institution.
+# The fixed texts of a `report-v3`: like the sentences above, none restates or recomputes a value,
+# says "money flow" or names an institution.
 MARKET_NOT_RECORDED: Final = "The run recorded no market values."
 # stages 1, 3 and 4, the pivot distance and the per-row block are context under the gates key
 # (design 07, "Context (zero weight)"); their thresholds stay as base_reclaim_v1's references

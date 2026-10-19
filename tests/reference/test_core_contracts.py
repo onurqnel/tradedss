@@ -1,4 +1,4 @@
-"""Independent references for the #1 typed contracts.
+"""Independent references for the core typed contracts.
 
 Every expected value below is written by hand from the utc-v1 and decimal-v1 decisions,
 plain offset arithmetic and `sha256sum` over hand-written bytes (recorded in the
@@ -138,8 +138,8 @@ def test_non_finite_ohlcv_text_is_rejected(text: str) -> None:
 
 
 def test_ohlcv_stays_unquantized() -> None:
-    # Changed 2026-09-13 (issue #12, owner decision): the boundary refuses more than eight
-    # decimals, so "unquantized" shows as the text form staying as written, never padded.
+    # The boundary refuses more than eight decimals, so "unquantized" shows as the text form
+    # staying as written, never padded.
     revision = hand_bar_revision("100.12345678")
     assert revision.close == Decimal("100.12345678")
     assert str(revision.close) == "100.12345678"
@@ -149,13 +149,13 @@ def test_ohlcv_stays_unquantized() -> None:
 
 
 def test_more_than_eight_decimals_is_a_contract_error() -> None:
-    """Issue #12: a value the decimal-v1 document cannot render is refused at the boundary."""
+    """A value the decimal-v1 document cannot render is refused at the boundary."""
     with pytest.raises(ContractError, match="eight decimals"):
         hand_bar_revision("100.123456789")
     with pytest.raises(ContractError, match="eight decimals"):
         hand_bar_revision(volume_text="100.123456789")
     # 23 integer digits plus the eight-decimal quantum exceed the 28-digit decimal-v1 precision:
-    # the value could never be rendered, so it is refused before any range check (review of #12)
+    # the value could never be rendered, so it is refused before any range check
     with pytest.raises(NumericPolicyError):
         hand_bar_revision("12345678901234567890123.5")
 
@@ -181,7 +181,7 @@ def _dividend(
 
 
 def test_a_dividend_amount_is_bounded_like_ohlcv() -> None:
-    """Issue #15: the amount takes the #12 bar rule; eight decimals stay as written."""
+    """The amount takes the bar rule: at most eight decimals, kept as written."""
     accepted = _dividend("0.12345678")
     assert accepted.amount == Decimal("0.12345678")
     assert str(accepted.amount) == "0.12345678"
@@ -388,9 +388,9 @@ def test_setup_instance_values_are_fixed_at_the_contract_boundary() -> None:
 
 
 def test_a_run_id_with_a_colon_is_refused_so_the_setup_instance_join_is_injective() -> None:
-    """Issue #5, folded from the #12 review: `setup_instance_id` joins the run id and the
-    instrument id with ':', and the pairs ("run-a:b", "c") and ("run-a", "b:c") both gave
-    "run-a:b:c". A run id never holds ':', so the first ':' of an instance id splits it back."""
+    """`setup_instance_id` joins the run id and the instrument id with ':', so ("run-a:b", "c")
+    and ("run-a", "b:c") would both give "run-a:b:c"; a run id never holds ':', so the first ':'
+    of an instance id splits it back."""
     created = datetime(2026, 9, 8, 20, 0, 7, tzinfo=UTC)
     with pytest.raises(ContractError, match="':'"):
         RunIdentity(
@@ -435,7 +435,7 @@ def test_a_run_id_with_a_colon_is_refused_so_the_setup_instance_join_is_injectiv
 
 
 def test_a_closed_bar_is_never_ready_before_its_interval_ends() -> None:
-    """Decided with #4: readiness of a closed revision cannot precede the interval end."""
+    """Readiness of a closed revision cannot precede the interval end."""
     early = datetime(2026, 9, 8, 19, 59, 30, tzinfo=UTC)
     with pytest.raises(ContractError, match="interval_end"):
         hand_bar_revision(received_at=early, ready_at=early)
@@ -528,8 +528,8 @@ def test_optional_texts_are_none_or_non_empty_never_empty() -> None:
 
 
 def test_the_logical_key_separator_is_refused_inside_its_parts() -> None:
-    """Issue #12: `bar_logical_key_text` joins five parts with `|`; the join is injective only
-    while no part contains the separator, so an instrument id or feed with `|` is refused."""
+    """`bar_logical_key_text` joins five parts with `|`; the join is injective only while no
+    part contains the separator, so an instrument id or feed with `|` is refused."""
     for instrument_id, feed in (("AAPL|SYN", "fixture"), ("AAPL-SYN", "fix|ture")):
         with pytest.raises(ContractError, match=r"\|"):
             make_bar_key(
@@ -559,8 +559,8 @@ def test_the_logical_key_separator_is_refused_inside_its_parts() -> None:
 
 
 def test_an_ingestion_attempt_names_its_input_kind_from_the_vocabulary() -> None:
-    """Issue #14: the attempt row names a kind of `InputKind`, so a loader cannot record a kind
-    the manifest contract would refuse; the text `bar_file` maps onto the member."""
+    """The attempt row names a kind of `InputKind`, so a loader cannot record a kind the
+    manifest contract would refuse; the text `bar_file` maps onto the member."""
     attempt = make_ingestion_attempt(
         raw_object_hash=HEX64_ZERO,
         input_kind="bar_file",
@@ -591,9 +591,8 @@ def test_an_ingestion_attempt_names_its_input_kind_from_the_vocabulary() -> None
         )
 
 
-# Comparison edges (worklog 2026-09-27, after finding 1 of that day's assessment). Each test
-# below puts a value exactly on one edge and the nearest value on its other side; the direction
-# is read from the quoted words, never from the constructor.
+# Comparison edges: each test below puts a value exactly on one edge and the nearest value on
+# its other side; the direction is read from the quoted words, never from the constructor.
 
 
 def test_a_zero_volume_is_accepted_and_the_nearest_negative_one_refused() -> None:

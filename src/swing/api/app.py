@@ -6,7 +6,7 @@ from swing.api.routes import router
 
 
 def create_app() -> FastAPI:
-    """Create the presentation service independently of future storage adapters."""
+    """Create the presentation service with its routes under /api."""
     app = FastAPI(
         title="Swing Trade API",
         version="0.1.0",

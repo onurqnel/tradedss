@@ -14,18 +14,9 @@ import {
 import { cn } from "@/lib/utils";
 
 // The menu and the page's sheet, after the root layout of Tailwind Plus's "Studio" template
-// (https://tailwindcss.com/plus/templates/studio, Tailwind Labs, Tailwind Plus licence; the
-// owner's download, 2026-10-18), on every view, the landing hero's too: a strip over a sheet
-// with round top corners, a header floating on the sheet, and a toggle that pulls the sheet
-// down to show a panel of links behind it, in motion's layout animation (every layer
-// `layout`, so text and corners never stretch; the corners' radius a style motion corrects).
-// The strip and the panel are the landing footer's glass in place of Studio's black, so the
-// panel's header, standing where the floating one was, keeps its colours (the owner, the same
-// day). A link closes
-// the menu at once, any view's address remounting it closed (`key`), and under reduced motion
-// nothing moves. Studio's "Contact us" pill, offices, social links and grid pattern are left
-// out, and its hover highlight bleeding to the window's edges is a clipped box shadow in place
-// of a screen-wide span, which `tests/screen.ts` would count as cut content.
+// (https://tailwindcss.com/plus/templates/studio, Tailwind Labs, Tailwind Plus licence). Every
+// layer is motion `layout`, so text and corners never stretch in the layout animation; the
+// corners' radius is a style, which motion corrects.
 
 // The page's column, shared by the headers and the page below them (`App.tsx`).
 export const column = "mx-auto max-w-6xl px-4 sm:px-8";
@@ -47,10 +38,8 @@ function MenuIcon(props: ComponentPropsWithoutRef<"svg">) {
   );
 }
 
-// The strip's glass tint behind the sheet's round corners, where Studio's page is black. The
-// page here has no colour of its own, so the Aurora shows through the sheet; a band as high as
-// the corners' radius, right above the sheet and moving with it, paints only what lies outside
-// the two corners.
+// The sheet has no colour of its own, so the strip's tint outside its two round corners is a
+// band as high as their radius, right above the sheet and moving with it.
 const tint = "color-mix(in oklab, var(--card) 35%, transparent)";
 const corners = [
   `radial-gradient(circle at 100% 100%, transparent 40px, ${tint} 40px) left top / 40px 40px no-repeat`,
@@ -59,8 +48,7 @@ const corners = [
 
 type LogoHover = [boolean, (hovered: boolean) => void];
 
-// The app's mark and, from Tailwind's sm up, its name. Hovered in either header, the mark
-// fills with the accent colour from left to right, as Studio's logomark fills.
+// The mark fills from left to right while hovered in either header.
 function Logo({ filled }: { filled: boolean }) {
   return (
     <span className="flex items-center gap-x-3 text-foreground">
@@ -98,8 +86,8 @@ function Header({
   return (
     <div className={column}>
       {/* the row reaches into the column's padding by the toggle's padding, so the toggle's
-          icon ends on the column's edge, as Studio's, while its round hit area stays inside
-          the row, which `tests/screen.ts` would otherwise count as cut */}
+          icon ends on the column's edge while its round hit area stays inside the row, which
+          `tests/screen.ts` would otherwise count as cut */}
       <div className="-mr-2.5 flex items-center justify-between">
         <a
           href="#/"
@@ -125,9 +113,7 @@ function Header({
   );
 }
 
-// A tab's box, two to a row from Tailwind's sm up and one under the other on a phone, a 1 px
-// line between them. Studio draws its lines as gaps between black boxes over a grey ground,
-// which the glass would show through; here they are borders.
+// The lines between tabs are borders: gaps over a grey ground would show through the glass.
 const tab =
   "px-4 py-10 even:border-t sm:px-0 sm:py-16 sm:odd:pr-16 sm:even:border-t-0 sm:even:border-l sm:even:pl-16";
 
@@ -141,11 +127,11 @@ function NavigationRow({ children }: { children: ReactNode }) {
   );
 }
 
-// A tab leading to `href`, highlighted on hover out to the window's edge on its side: a box
-// shadow far wider than the window, clipped above, below and on the column's side, which
-// neither widens the panel nor clips the focus ring drawn inside the tab. A section's tab
-// scrolls it into view (`views.tsx`); on that address already the hash does not change, so
-// the click scrolls, once the menu has closed.
+// The hover highlight reaches the window's edge on the tab's side: a box shadow far wider than
+// the window, clipped above, below and on the column's side, so it neither widens the panel nor
+// clips the focus ring (a screen-wide span would count as cut in `tests/screen.ts`). On its own
+// address already the hash does not change, so the click scrolls to the section itself, once
+// the menu has closed.
 function NavigationItem({
   href,
   children,
@@ -185,7 +171,6 @@ function Navigation() {
       </NavigationRow>
       <NavigationRow>
         <NavigationItem href="#/history">History</NavigationItem>
-        {/* a placeholder filling the grid, not a link (the owner, 2026-10-18) */}
         <div className={tab}>Watchlist</div>
       </NavigationRow>
     </nav>
@@ -227,8 +212,8 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
         : {})}
     >
       <header>
-        {/* the glass panel would show this header through it, blurred, where Studio's black
-            hides it: it fades out as the panel opens, and back in as it closes */}
+        {/* the glass panel would show this header through it, blurred: it fades out as the
+            panel opens, and back in as it closes */}
         <motion.div
           animate={{ opacity: expanded ? 0 : 1 }}
           className="absolute inset-x-0 top-2 z-40 pt-14"
@@ -274,8 +259,6 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
         className="-mb-10 h-10"
         style={{ background: corners }}
       />
-      {/* the sheet, with no colour of its own: the page's Aurora is its ground and the glass
-          cards stand on it, as before the menu (the owner, 2026-10-18) */}
       <motion.div
         layout
         style={{ borderTopLeftRadius: 40, borderTopRightRadius: 40 }}
@@ -289,8 +272,8 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
   );
 }
 
-// The menu over the page; `path`, the view's address without its query, remounts it closed
-// on a new view, the logo's hover held above that.
+// `path`, the view's address without its query, remounts the menu closed on a new view; the
+// logo's hover lives above it, so a remount keeps it.
 export function MenuLayout({
   path,
   children,

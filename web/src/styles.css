@@ -1,8 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/geist-mono";
 
-/* The shadcn/ui theme tokens as Tailwind colours and radii; Geist Mono, bundled, the one font
-   (the owner, 2026-10-17). */
 @theme inline {
   --font-sans: "Geist Mono Variable", ui-monospace, monospace;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
@@ -34,7 +32,6 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* The aurora background's drift (`components/ui/aurora-background.tsx`). */
 @theme {
   --animate-aurora: aurora 60s linear infinite;
   @keyframes aurora {
@@ -51,7 +48,6 @@
   }
 }
 
-/* The instrument table's rows sliding in (`views.tsx`), after 21st.dev's animated table rows. */
 @theme {
   --animate-row-in: row-in 0.4s ease-out both;
   @keyframes row-in {
@@ -62,13 +58,7 @@
   }
 }
 
-/* The landing hero (`landing.tsx`), after reuno-ui's Hero Section on 21st.dev, with the
-   paste's keyframes: its words rising out of a blur, its guide lines drawing in, its dots
-   pulsing and drifting, and the dot a click leaves pulsing once. A line is drawn with
-   `pathLength` 1, so its dash runs 1 to 0 where the paste's 1000 left the end of a wide
-   screen's line undrawn; the paste lacked the classes setting the lines', dots' and drift's
-   durations, chosen here; every length halved on the owner's ask (2026-10-18: every animation
-   faster), the endless pulse and drift excepted. */
+/* grid-draw's dash runs 1 to 0: a guide line has `pathLength` 1 (`landing.tsx`). */
 @theme {
   --animate-word-appear: word-appear 0.4s ease-out both;
   /* rising, then sinking back by the same keyframes run backwards; the second fills only
@@ -141,15 +131,12 @@
   }
 }
 
-/* Liquid glass: a thin tint of the card colour that blurs
-   and saturates the Aurora behind it, a light ring, a bright top edge and a soft shadow. */
 @utility glass {
   @apply bg-card/35 shadow-lg ring-1 ring-white/40 inset-shadow-[0_1px_0_rgb(255_255_255/0.6)] backdrop-blur-xl backdrop-saturate-150 dark:bg-card/30 dark:ring-white/10 dark:inset-shadow-white/10;
 }
 
-/* shadcn/ui's neutral palette with one accent colour, the skeleton's green (#237151), as
-   --primary, which --ring follows; shadcn's own --accent token stays a neutral hover colour.
-   The dark values follow prefers-color-scheme. */
+/* The one accent colour is --primary, which --ring follows; shadcn's own --accent token stays a
+   neutral hover colour. */
 :root {
   color-scheme: light dark;
   --radius: 0.625rem;
@@ -196,8 +183,8 @@
 }
 
 @layer base {
-  /* from Tailwind's sm up, every rem-sized text, gap and width an eighth larger than the
-     browser's default (18 px); a phone keeps 16 px, where the larger size cut the tables */
+  /* from sm up every rem size is an eighth larger (18 px); a phone keeps 16 px, where 18 px cut
+     the tables */
   @media (width >= 40rem) {
     html {
       font-size: 112.5%;

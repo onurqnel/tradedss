@@ -1,9 +1,9 @@
-"""Independent references for the one JSON-schema loader, `swing.infrastructure.schemas` (#33).
+"""Independent references for the one JSON-schema loader, `swing.infrastructure.schemas`.
 
 Every expected message is a literal built from the test's own `tmp_path` and the texts of the
-standard library and jsonschema measured before the code (worklog
-`2026-10-11-schema-loader-error.md`), never read back from the loader. The depth 100 000 and the
-1 MiB thread stack are those of `conftest.in_a_small_stack`.
+standard library and jsonschema measured before the code (worklog 2026-10-11), never read back
+from the loader. The depth 100 000 and the 1 MiB thread stack are those of
+`conftest.in_a_small_stack`.
 """
 
 import json
@@ -37,13 +37,12 @@ TYPE_12 = "$.type: 12 is not valid under any of the given schemas"
     ],
 )
 def test_each_shipped_schema_loads_as_a_draft_2020_12_validator(name: str) -> None:
-    """L1, a characterisation pin: green before #33 and after it."""
     assert isinstance(load_schema_validator(SCHEMA_DIR / name), Draft202012Validator)
 
 
 def test_a_missing_file_is_the_loader_error_naming_it(tmp_path: Path) -> None:
-    """L2. The message embeds the OSError's own text, which names the path again, quoted as
-    Python's `repr` quotes it."""
+    """The message embeds the OSError's own text, which names the path again, quoted as Python's
+    `repr` quotes it."""
     path = tmp_path / "absent.schema.json"
     with pytest.raises(SchemaFileError) as raised:
         load_schema_validator(path)
@@ -54,7 +53,7 @@ def test_a_missing_file_is_the_loader_error_naming_it(tmp_path: Path) -> None:
 
 
 def test_bytes_that_are_not_utf8_are_the_loader_error_naming_the_file(tmp_path: Path) -> None:
-    """L3. 0xFF is never a UTF-8 lead byte."""
+    """0xFF is never a UTF-8 lead byte."""
     path = tmp_path / "latin.schema.json"
     path.write_bytes(b"\xff{")
     with pytest.raises(SchemaFileError) as raised:
@@ -67,7 +66,6 @@ def test_bytes_that_are_not_utf8_are_the_loader_error_naming_the_file(tmp_path: 
 
 
 def test_text_that_is_not_json_is_the_loader_error_naming_the_file(tmp_path: Path) -> None:
-    """L4."""
     path = tmp_path / "brace.schema.json"
     path.write_text("{", encoding="utf-8")
     with pytest.raises(SchemaFileError) as raised:
@@ -82,8 +80,8 @@ def test_text_that_is_not_json_is_the_loader_error_naming_the_file(tmp_path: Pat
 def test_json_that_is_no_draft_2020_12_schema_is_the_loader_error_naming_the_file(
     tmp_path: Path,
 ) -> None:
-    """L5. jsonschema's one-line text at its path in the schema, never its multi-line dump
-    (owner decision 5, 2026-10-12); the raised error is not itself a SchemaError."""
+    """jsonschema's one-line text at its path in the schema, never its multi-line dump; the raised
+    error is not itself a SchemaError."""
     path = tmp_path / "type12.schema.json"
     path.write_text('{"type": 12}', encoding="utf-8")
     with pytest.raises(SchemaFileError) as raised:
@@ -94,7 +92,7 @@ def test_json_that_is_no_draft_2020_12_schema_is_the_loader_error_naming_the_fil
 
 
 def test_a_file_nested_too_deeply_to_decode_is_the_loader_error(tmp_path: Path) -> None:
-    """L6. No RecursionError escapes."""
+    """No RecursionError escapes."""
     path = tmp_path / "deep.schema.json"
     path.write_text("[" * 100_000 + "]" * 100_000, encoding="ascii")
     raised = in_a_small_stack(lambda: load_schema_validator(path))
@@ -104,9 +102,8 @@ def test_a_file_nested_too_deeply_to_decode_is_the_loader_error(tmp_path: Path) 
 
 
 def test_a_refusal_whose_dump_cannot_print_is_worded_on_one_line(tmp_path: Path) -> None:
-    """L8 (Review 2, 2026-10-12). This 2010-byte file decodes and jsonschema refuses its `type`
-    list; the multi-line dump of that refusal recurses past the interpreter's limit, the
-    one-line text does not, so the message is the text and no RecursionError escapes."""
+    """This 2010-byte file decodes and jsonschema refuses its `type` list; the multi-line dump of
+    that refusal recurses past the interpreter's limit, the one-line text does not."""
     path = tmp_path / "deep-type.schema.json"
     nested = "[" * 1000 + "]" * 1000
     path.write_text('{"type": ' + nested + "}", encoding="ascii")
@@ -120,9 +117,8 @@ def test_a_refusal_whose_dump_cannot_print_is_worded_on_one_line(tmp_path: Path)
 
 
 def test_a_pattern_the_regex_compiler_cannot_size_is_the_loader_error(tmp_path: Path) -> None:
-    """L9 (Review 2, 2026-10-12). The metaschema's `regex` format check compiles each `pattern`;
-    a repetition count the compiler cannot hold raises OverflowError, neither a SchemaError nor
-    a ValueError, so the loader names it with the compiler's text."""
+    """The metaschema's `regex` format check compiles each `pattern`; a repetition count the
+    compiler cannot hold raises OverflowError, neither a SchemaError nor a ValueError."""
     path = tmp_path / "overflow.schema.json"
     path.write_text('{"pattern": "a{4294967296}"}', encoding="utf-8")
     with pytest.raises(SchemaFileError) as raised:
@@ -134,18 +130,16 @@ def test_a_pattern_the_regex_compiler_cannot_size_is_the_loader_error(tmp_path: 
 
 
 def test_the_loader_error_is_a_value_error() -> None:
-    """L7. It pins the seam of `swing.runs.note_input`, whose `except` around the claim-schema
-    load names `ValueError`; N1 below runs that seam."""
+    """The seam of `swing.runs.note_input`, whose `except` around the claim-schema load names
+    `ValueError`; the next test runs that seam."""
     assert issubclass(SchemaFileError, ValueError)
 
 
 def test_a_claim_schema_that_does_not_load_stops_the_note_projection_naming_it(
     tmp_path: Path,
 ) -> None:
-    """N1 (owner decision 4, 2026-10-11). `swing.runs.note_input` turns the loader error into a
-    `CommandError` that names the claim schema, which `run_demo` reports as its stored run's
-    `ArtifactError`, exit 1. The note and claim are the shipped fixture files, stored in a fresh
-    archive; no database."""
+    """`swing.runs.note_input` turns the loader error into a `CommandError` naming the claim
+    schema, which `run_demo` reports as its stored run's `ArtifactError`, exit 1; no database."""
     loaded = load_manifest(FIXTURE_DIR / "manifest.json", schema_dir=SCHEMA_DIR)
     archive = RawArchive(tmp_path / "raw")
     archive.store((FIXTURE_DIR / "text" / "note-0001.md").read_bytes())
@@ -163,10 +157,8 @@ def test_a_claim_schema_that_does_not_load_stops_the_note_projection_naming_it(
 
 
 def test_jsonschema_schema_error_is_named_only_by_the_loader() -> None:
-    """The standing form of #33's outcome check, `grep -rn SchemaError src/` matching only the
-    loader (its follow-up C2): the one-loader rule drifted once before, from #11's single
-    wrapper to three copies under an ADR sentence that still said "once". A token scan over the
-    package's source, so an import and an attribute access are both caught."""
+    """Only the loader names `SchemaError` in `src/`: a token scan over the package's source, so an
+    import and an attribute access are both caught."""
     naming = {
         path.relative_to(PACKAGE).as_posix()
         for path in sorted(PACKAGE.rglob("*.py"))

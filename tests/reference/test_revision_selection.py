@@ -1,35 +1,11 @@
-"""Independent reference for point-in-time revision selection on the SYN-A2 19:59 pair.
+"""Independent references for point-in-time revision selection and the edges of `series.py`:
+the engine never takes an id, insertion or list position as recency.
 
-The #1/#2 review (issue #11, item 15) reproduced that `swing ingest` loads inputs in manifest
-order, so the open snapshot of SYN-A2's 2026-08-28T19:59:00Z minute carries the higher
-`bar_revision_id` (12568) than the closed bar (12567): "newest by id" is the snapshot. The
-engine has no id and must never take an id, insertion or list position as recency:
-`series.select_bars` keeps, per logical key, the closed `ok` revision with the latest
-`ready_at` not after the cutoff, ties by `received_at` then `content_hash`. Expected values
-are the fixture's CSV texts (closed: received 20:00:05Z, ready 20:01:00Z, volume 2000;
-snapshot: received and ready 19:59:30Z, volume 900, `is_closed=false`), the generator's last
-half hour of SYN-A2 (110.55/110.75/110.50/110.70, 30 x 2000) and shell `sha256sum` results
-over the two hand-written 98-byte content-hash documents (worklog 2026-09-13). Nothing here
-derives an expectation from the module under test.
-
-The next section pins the comparison edges of the other two public checks of `series.py`, each
-with a value exactly on the edge and the direction taken from the quoted words:
-`validate_sessions` refuses a repeated session date ("strictly ascending"), accepts a session
-that opens at the instant the previous one closes ("must not overlap"; a session is `[open,
-close)`) and refuses a session whose close equals its open ("an open strictly before its
-close", `contracts.make_market_session`); `window` refuses the length 0 ("a window needs a
-positive length").
-
-The last section pins the rule the ADR "Pre-feed decision round" (2026-09-30) fixed and issue
-#20 implements: two competing revisions of one logical key that are equal on `ready_at`,
-`received_at` and `content_hash` and differ in `interval_end`, the one field of a closed `ok`
-revision that the hash does not cover and the database compares on a re-delivery, are refused
-with a `ContractError` naming the key, in either list order and beside any third revision. An
-exact copy, or one differing only in the receipt metadata `raw_object_hash` and
-`provider_available_at`, is not refused and never replaces the revision already selected; a
-pair whose order keys differ is decided by them as before. The hand key is (`HAND`, `hand`,
-one minute, 2026-08-28T13:30Z, raw), every price 50.30 and the volume 100; the content hash is
-the shell `sha256sum` of the hand document written beside it (worklog 2026-09-30).
+Expected values are the fixture's CSV texts (SYN-A2's 2026-08-28T19:59:00Z pair: closed,
+received 20:00:05Z, ready 20:01:00Z, volume 2000; the open snapshot received and ready
+19:59:30Z, volume 900), the generator's last half hour of SYN-A2 (110.55/110.75/110.50/110.70,
+30 x 2000), the quoted contract words, and shell `sha256sum` results over the hand-written
+content-hash documents (worklog 2026-09-13 and 2026-09-30).
 """
 
 import hashlib
@@ -173,7 +149,7 @@ def test_the_open_snapshot_listed_last_never_beats_the_closed_revision(
     intervals = closed_intervals(session)
     for minutes in (closed_minutes + (snapshot,), (snapshot, *closed_minutes)):
         # the composition `reclaim.evaluate_reclaim` performs for each row, here at the given
-        # cutoff where reclaim uses the row's `known_at` (issue #28)
+        # cutoff where reclaim uses the row's `known_at`
         early = select_bars(minutes, as_of=BEFORE_READY, feed=FEED, timeframe=Timeframe.MINUTE)
         pending = interval_bars_from_minutes(early.get(KEY, {}), intervals, as_of=BEFORE_READY)
         assert pending[12] is None and pending[11] is not None
@@ -245,10 +221,10 @@ def test_a_repeated_session_date_is_refused() -> None:
 
 
 def test_a_session_opening_at_the_previous_close_does_not_overlap_it() -> None:
-    # "sessions must not overlap": a session is `[open_at, close_at)` (`sessions.Interval` is
-    # "`[start, end)`" and a bar starting at `close_at` lies after the session), so the close
-    # instant belongs to no session and a session opening exactly there shares no instant with
-    # the previous one. One microsecond earlier it does.
+    # "sessions must not overlap": a session is `[open_at, close_at)` (a bar starting at
+    # `close_at` lies after the session), so the close instant belongs to no session and a
+    # session opening exactly there shares no instant with the previous one. One microsecond
+    # earlier it does.
     thursday = SessionWindow(THURSDAY, MIDNIGHT - timedelta(days=1), MIDNIGHT)
     friday = SessionWindow(FRIDAY, MIDNIGHT, MIDNIGHT + timedelta(days=1))
     assert validate_sessions((thursday, friday)) == (thursday, friday)
@@ -258,10 +234,10 @@ def test_a_session_opening_at_the_previous_close_does_not_overlap_it() -> None:
 
 
 def test_a_session_closing_at_its_open_is_refused() -> None:
-    # The session contract (`contracts.make_market_session`): "every other kind has an open
-    # strictly before its close", refused as "close_at must be after open_at"; the schema holds
-    # the same rule (`market_session_shape`: `close_at > open_at`). A close equal to the open is
-    # not after it; one microsecond later it is.
+    # The session contract (`contracts.make_market_session`) refuses a close not after the open,
+    # "close_at must be after open_at"; the schema holds the same rule (`market_session_shape`:
+    # `close_at > open_at`). A close equal to the open is not after it; one microsecond later it
+    # is.
     opening = datetime(2026, 8, 28, 13, 30, tzinfo=UTC)
     with pytest.raises(ContractError, match="session 2026-08-28 closes before it opens"):
         validate_sessions((SessionWindow(FRIDAY, opening, opening),))
@@ -271,7 +247,7 @@ def test_a_session_closing_at_its_open_is_refused() -> None:
 
 def test_a_window_of_length_zero_is_refused() -> None:
     # "a window needs a positive length": 0 is not positive. Read as a slice, `series[-0:]` is
-    # the whole series (measured 2026-09-27: `(1, 2)[-0:] == (1, 2)`), never "no bar", so the
+    # the whole series (measured: `(1, 2)[-0:] == (1, 2)`), never "no bar", so the
     # refusal is the only answer that invents nothing. Length 1 is the smallest window: the
     # last bar.
     bar = _snapshot()
@@ -337,11 +313,10 @@ def _select_tie(bars: Sequence[BarRevision], *, as_of: datetime = TIE_CUTOFF) ->
 
 
 def test_a_full_tie_of_two_revisions_that_differ_in_interval_end_is_refused() -> None:
-    # ADR "Pre-feed decision round", "A full tie of two revisions is refused": equal on
-    # ready_at, received_at and content_hash and different in interval_end, the pair is "a
-    # contract violation: `series.select_bars` raises a `ContractError` that names the key".
-    # Both ends satisfy the revision contract (ready 13:32:00Z is not before either end) and
-    # the hash covers no end, so nothing but the order keys could tell the two apart.
+    # Equal on ready_at, received_at and content_hash and different in interval_end, the pair is
+    # a contract violation: `series.select_bars` raises a `ContractError` naming the key. Both
+    # ends satisfy the revision contract (ready 13:32:00Z is not before either end) and the hash
+    # covers no end, so nothing but the order keys could tell the two apart.
     a, b = _tie_revision(ONE_MINUTE_END), _tie_revision(TWO_MINUTE_END)
     assert a.content_hash == b.content_hash == TIE_HASH
     assert (a.ready_at, a.received_at) == (b.ready_at, b.received_at)
@@ -351,22 +326,17 @@ def test_a_full_tie_of_two_revisions_that_differ_in_interval_end_is_refused() ->
 
 
 def test_an_exact_copy_of_a_revision_is_not_refused() -> None:
-    # The same bullet: "an exact copy is not refused". Design 02 "Bar identity and content
-    # hashes": re-receiving the same content creates no new revision, so the copy changes
-    # nothing about the selection.
+    # Re-receiving the same content creates no new revision, so the copy changes nothing about
+    # the selection.
     a = _tie_revision(ONE_MINUTE_END)
     assert _select_tie((a, a)) == _select_tie((a,)) == {TIE_KEY: {TIE_START: a}}
 
 
 def test_receipt_metadata_makes_no_conflict_and_never_replaces_the_selected_revision() -> None:
-    # The same bullet: "The receipt metadata (`raw_object_hash`, `provider_available_at`)
-    # makes no conflict, as in the database". `database.py` calls those columns
-    # first-observation metadata and leaves the stored row as it is on a re-delivery
-    # (`ON CONFLICT ... DO NOTHING`), so the revision selected first keeps its place and a
-    # copy is never promoted over it; the owner's decision 1 of issue #20 named this pin as
-    # its consequence, and it is the one case that kills the `>=` flip of the winner
-    # comparison, the 2026-09-27 survivor. No computed value reads either field; this pins
-    # which object the selection hands back.
+    # The receipt metadata (`raw_object_hash`, `provider_available_at`) makes no conflict, as in
+    # the database, which keeps the stored row on a re-delivery (`ON CONFLICT ... DO NOTHING`):
+    # the revision selected first keeps its place. The one case that catches a `>=` flip of the
+    # winner comparison; it pins which object the selection hands back.
     a = _tie_revision(ONE_MINUTE_END)
     for copy in (
         replace(a, raw_object_hash="1" * 64),
@@ -378,10 +348,9 @@ def test_receipt_metadata_makes_no_conflict_and_never_replaces_the_selected_revi
 
 
 def test_a_revision_ready_later_with_another_interval_end_is_selected_not_refused() -> None:
-    # The order keys decide when they differ: "the latest `ready_at` not after `as_of` (ties
-    # by `received_at`, then `content_hash`)" (`series.py`). The decision covers the tie only
-    # and the round of issue #20 left this pair accepted (open point 2). One microsecond is
-    # the utc-v1 quantum, so this is the nearest pair that is no tie.
+    # The order keys decide when they differ: the latest `ready_at` not after `as_of`, ties by
+    # `received_at`, then `content_hash`. One microsecond is the utc-v1 quantum, so this is the
+    # nearest pair that is no tie.
     a = _tie_revision(ONE_MINUTE_END)
     later = _tie_revision(TWO_MINUTE_END, ready_at=TIE_READY + MICROSECOND)
     assert later.content_hash == a.content_hash
@@ -390,9 +359,8 @@ def test_a_revision_ready_later_with_another_interval_end_is_selected_not_refuse
 
 
 def test_the_daily_tie_is_refused_through_select_daily_bars() -> None:
-    # `select_daily_bars` is "`select_bars` with `Timeframe.DAY`" (#3), and the ADR bullet's
-    # consequence: "`select_bars` is the one place, because every daily and minute selection
-    # passes through it".
+    # `select_daily_bars` is `select_bars` with `Timeframe.DAY`: every daily and minute selection
+    # passes through the one guard.
     a = _tie_revision(ONE_MINUTE_END, timeframe=Timeframe.DAY)
     b = _tie_revision(TWO_MINUTE_END, timeframe=Timeframe.DAY)
     assert a.content_hash == b.content_hash == TIE_HASH
@@ -402,9 +370,9 @@ def test_the_daily_tie_is_refused_through_select_daily_bars() -> None:
 
 
 def test_a_pair_that_never_competes_is_not_refused() -> None:
-    # `select_bars` selects "closed, `ok`, ready-at-or-before-`as_of` revisions of one feed
-    # and timeframe"; a pair outside that set competes for nothing, so its tie violates no
-    # contract (issue #20, R6): both ready after the cutoff, both of another feed, both open.
+    # `select_bars` selects closed, `ok`, ready-at-or-before-`as_of` revisions of one feed and
+    # timeframe; a pair outside that set competes for nothing, so its tie violates no contract:
+    # both ready after the cutoff, both of another feed, both open.
     a, b = _tie_revision(ONE_MINUTE_END), _tie_revision(TWO_MINUTE_END)
     assert _select_tie((a, b), as_of=TIE_READY - MICROSECOND) == {}
     other = (
@@ -421,10 +389,9 @@ def test_a_pair_that_never_competes_is_not_refused() -> None:
 
 
 def test_revisions_of_different_logical_keys_never_tie() -> None:
-    # The rule speaks of "two revisions of one logical key" (the ADR bullet). A revision of
-    # another instrument, price basis or interval start with the same order keys and another
-    # end is a different bar that competes with `a` for nothing, so both are selected and
-    # nothing is refused (the built-in review of 2026-09-30: the guard is scoped per key).
+    # The rule is per logical key: a revision of another instrument, price basis or interval
+    # start with the same order keys and another end competes with `a` for nothing, so both are
+    # selected and nothing is refused.
     a = _tie_revision(ONE_MINUTE_END)
     for other in (
         replace(a, key=replace(a.key, instrument_id="OTHER"), interval_end=TWO_MINUTE_END),
@@ -449,12 +416,12 @@ def test_revisions_of_different_logical_keys_never_tie() -> None:
 
 
 def test_the_refusal_is_independent_of_list_order_and_of_a_third_revision() -> None:
-    # Owner round of issue #20, decision 1: every tied conflicting pair among the competing
-    # revisions is refused, whether or not a later revision inside the cutoff supersedes it,
-    # as the database would have refused the pair at ingestion. All six orders of `a`, `b` and
-    # a third revision raise, whether that revision wins (a corrected close 50.31, received
-    # 13:32:05Z, ready 13:33:00Z) or loses (ready 13:31:30Z); without the tie the third
-    # revision is selected or not by the order keys alone.
+    # Every tied conflicting pair among the competing revisions is refused, whether or not a
+    # later revision inside the cutoff supersedes it, as the database would have refused the
+    # pair at ingestion. All six orders of `a`, `b` and a third revision raise, whether that
+    # revision wins (a corrected close 50.31, received 13:32:05Z, ready 13:33:00Z) or loses
+    # (ready 13:31:30Z); without the tie the third revision is selected or not by the order keys
+    # alone.
     a, b = _tie_revision(ONE_MINUTE_END), _tie_revision(TWO_MINUTE_END)
     wins = _tie_revision(
         ONE_MINUTE_END,

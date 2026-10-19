@@ -1,9 +1,9 @@
 """The single utc-v1 implementation: tz-aware instants, UTC normalization, canonical text.
 
-Since issue #7 also the time-zone data: a zone is read from the locked `tzdata` package, never
-from the system directory, and a local wall clock enters only through `local_instant`, which
-rejects an ambiguous or non-existent DST time. The package's IANA release is what a run
-manifest records as `tzdata_version`.
+Also the time-zone data: a zone is read from the locked `tzdata` package, never from the system
+directory, and a local wall clock enters only through `local_instant`, which rejects an
+ambiguous or non-existent DST time. The package's IANA release is what a run manifest records as
+`tzdata_version`.
 """
 
 import re
@@ -114,7 +114,7 @@ def reject_ambiguous_local_time(value: datetime) -> datetime:
 
 
 def tzdata_version() -> str:
-    """The IANA release of the installed `tzdata` package, e.g. `2026c` (issue #7)."""
+    """The IANA release of the installed `tzdata` package, e.g. `2026c`."""
     version: object = getattr(tzdata, "IANA_VERSION", None)
     if not isinstance(version, str) or version == "":
         raise TimePolicyError("the installed tzdata package names no IANA release")

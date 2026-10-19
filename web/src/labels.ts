@@ -1,10 +1,7 @@
-// Fixed Turkish labels for the codes a report holds (issue #52, the owner's round of
-// 2026-10-16). Each label translates the code's fixed English sentence in
-// `src/swing/reporting/templates.py` and, like it, restates no computed value: a window the
-// rule itself names (the fifty-session average, the thirty-minute interval) is written in
-// words. The report's own text is shown beside it. No label holds a digit, so every digit on
-// screen comes from the served data, the evening pipeline's rules text (`rules.tsx`) aside. A
-// code without a label shows the report's text alone; `unreachedLabel` alone names no code.
+// Fixed Turkish labels for the codes a report holds, each translating the code's English
+// sentence in `src/swing/reporting/templates.py`. No label holds a digit (a window the rule
+// names is written in words), so every digit on screen is served data. A code without a label
+// shows the report's text alone.
 
 export const outcomeLabels: Record<string, string> = {
   candidates: "İzleme listesinde aday var",
@@ -13,7 +10,7 @@ export const outcomeLabels: Record<string, string> = {
   data_failure: "Veri hatası: sonuç üretilmedi",
 };
 
-// The engine's stage order (design 01), so the funnel reads top down.
+// The engine's stage order, so the funnel reads top down.
 export const stageOrder = [
   "universe",
   "sector",
@@ -32,8 +29,8 @@ export const stageLabels: Record<string, string> = {
   setup: "Kurulum",
 };
 
-// The steps of a report-v4's gate funnel (#54): the gating stages and, between them, the market
-// gate the run decides once, so the setup step is the setup alone.
+// The gate funnel's steps: the gating stages and, between them, the market gate the run
+// decides once, so the setup step is the setup alone.
 export const stepLabels: Record<string, string> = {
   universe: "Evren",
   leader: "Lider",
@@ -47,15 +44,12 @@ export const statusLabels: Record<string, string> = {
   unknown: "Bilinmiyor",
 };
 
-// A stage a row never reached, having stopped at an earlier one, failed or unknown there (#58,
-// the owner's round of 2026-10-18): a word of its own, so Bilinmiyor is the engine's unknown
-// alone, which the funnel's Bilinmiyor node counts.
+// A stage a row never reached, having stopped at an earlier one: a word of its own, so
+// Bilinmiyor stays the engine's unknown, which the funnel's Bilinmiyor node counts.
 export const unreachedLabel = "Ulaşmadı";
 
-// The market gate's two legs, each by its served verdict (report-v5, #55), as the gate's
-// verdict in the shape of the reason labels, the index first (2026-10-18, owner, on the review:
-// an evening with no leader records no market reason, so the reason label alone did not say the
-// index closed the gate; a short "VIX koşulu tutuyor." under the label came before).
+// Each market leg's served verdict as a sentence shaped like the reason labels: an evening with
+// no leader records no market reason, so the legs say which one closed the gate.
 export const indexLegLabels: Record<string, string> = {
   pass: "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanıyor.",
   fail: "Piyasa endeksi, üssel hareketli ortalamasının (EMA) üstünde kapanmıyor.",
@@ -94,8 +88,7 @@ export const finalityLabels: Record<string, string> = {
 };
 
 export const edgeLabels: Record<string, string> = {
-  // the condition a market leg's value must meet against its reference; the sign is strict
-  // and held to its word by a no-break space
+  // the condition a market leg's value must meet; a no-break space holds the sign to its word
   "strictly above": "> üstünde olmalı",
   "strictly below": "< altında olmalı",
 };

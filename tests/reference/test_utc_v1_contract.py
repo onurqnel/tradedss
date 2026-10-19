@@ -1,10 +1,8 @@
 """Independent utc-v1 references.
 
-Every expected instant below is written by hand from the utc-v1 decision and plain
-offset arithmetic, never produced by running the module under test. Naive values are
-constructed on purpose, so the DTZ rules are suppressed one call at a time. Text inputs
-are literal ISO 8601 strings; the one test that calls `datetime.fromisoformat` directly
-pins CPython's behavior, not the module's.
+Every expected instant below is written by hand from the utc-v1 decision and plain offset
+arithmetic, never produced by running the module under test. Naive values are constructed on
+purpose, so the DTZ rules are suppressed one call at a time.
 """
 
 from datetime import UTC, datetime, timedelta, timezone, tzinfo

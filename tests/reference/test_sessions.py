@@ -1,8 +1,8 @@
-"""Independent references for the closed 30-minute intervals of stage 6 (issue #4).
+"""Independent references for the closed 30-minute intervals of stage 6.
 
 The 13 / 7 counts come from the session window's UTC bounds, never from a constant: the
 fixture's hand-listed sessions (`fixtures/demo/sessions.csv`, offsets written by hand from the
-US daylight-saving rule); a holiday's 0 is its absent window (issue #28). Hand-built
+US daylight-saving rule); a holiday's 0 is its absent window. Hand-built
 `SessionWindow` values cover other spans and the refusals. Every expected instant below is
 written out by hand; nothing is read from the module under test.
 """
@@ -138,11 +138,9 @@ def test_a_zero_interval_length_is_refused() -> None:
 
 
 def test_a_session_closing_at_its_open_is_refused() -> None:
-    # The session contract: "every other kind has an open strictly before its close"
-    # (`make_market_session`), "a non-holiday session needs a non-NULL close after its open"
-    # (ADR, `market_session_shape`); a holiday has no window, so it never reaches
-    # `closed_intervals`. A window whose close equals its open is no session, not a session
-    # of zero intervals.
+    # A non-holiday session needs a close after its open (`make_market_session`,
+    # `market_session_shape`); a holiday has no window, so it never reaches `closed_intervals`.
+    # A window whose close equals its open is no session, not a session of zero intervals.
     instant = datetime(2026, 9, 1, 13, 30, tzinfo=UTC)
     empty = SessionWindow(session_date=date(2026, 9, 1), open_at=instant, close_at=instant)
     with pytest.raises(ContractError, match="session 2026-09-01"):
@@ -150,8 +148,8 @@ def test_a_session_closing_at_its_open_is_refused() -> None:
 
 
 def test_an_interval_ending_at_the_cutoff_has_ended() -> None:
-    # `interval_ended`: "the end itself counts as ended" (issue #12). The 13:30-14:00Z
-    # interval has ended at 14:00:00Z and not at 13:59:59.999999Z.
+    # `interval_ended` counts the end itself as ended: the 13:30-14:00Z interval has ended at
+    # 14:00:00Z and not at 13:59:59.999999Z.
     interval = Interval(
         start=datetime(2026, 8, 28, 13, 30, tzinfo=UTC),
         end=datetime(2026, 8, 28, 14, 0, tzinfo=UTC),
@@ -171,7 +169,7 @@ def test_the_reclaim_session_is_found_by_its_close() -> None:
 
 
 def test_a_start_between_the_session_and_its_listed_neighbours_is_flagged() -> None:
-    # Issue #6: a one-minute bar of the session starts from the open to one minute before the
+    # A one-minute bar of the session starts from the open to one minute before the
     # close. A start in [previous listed close, open) or [close, next listed open) is flagged, a
     # start inside a neighbouring session is not, and a missing neighbour leaves its side open.
     friday = _session(date(2026, 8, 28))

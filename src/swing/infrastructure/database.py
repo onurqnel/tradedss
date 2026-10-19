@@ -1,8 +1,8 @@
-"""Plain psycopg adapter: one connection contract (UTC session) and the #1 write adapters.
+"""Plain psycopg adapter: one connection contract (UTC session) and the write adapters.
 
 No connection is opened at import time. Every instant passes `to_utc_instant` before it is
 bound, because psycopg dumps a naive datetime as `timestamp` and the server would complete
-it with the session zone silently (measured 2026-09-10).
+it with the session zone silently (measured).
 """
 
 from collections.abc import Mapping, Sequence
@@ -42,7 +42,7 @@ def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connecti
 
     A failed connection is a `DatabaseSessionError` with psycopg's message and no chained
     cause: psycopg's own frames carry the connection parameters, password included, and
-    a traceback printer must never see them (issue #11, item 22).
+    a traceback printer must never see them.
     """
     try:
         connection = psycopg.connect(
@@ -69,7 +69,7 @@ class StoredRecordConflict(Exception):
 @final
 @dataclass(frozen=True, slots=True)
 class EnsuredTable:
-    """The idempotency policy of one table (ADR 2026-09-13, issue #11).
+    """The idempotency policy of one table.
 
     `key` selects the stored row, `compared` must be equal on conflict, `extra` is inserted
     with the row but never compared (first-observation metadata), `conflict` is the
@@ -109,8 +109,8 @@ _ENSURED_TABLES: Final = (
         ("valid_to", "known_at", "source"),
         "ON CONSTRAINT sector_membership_binding",
     ),
-    # issue #40, owner decision 3: a binding's row learned later is another row, so `known_at`
-    # is part of the identity and only the end is compared; the source names the list
+    # a binding's row learned later is another row, so `known_at` is part of the identity and
+    # only the end is compared; the source names the list
     EnsuredTable(
         "index_membership",
         ("instrument_id", "index_id", "valid_from", "source", "known_at"),
@@ -165,8 +165,8 @@ _ENSURED_TABLES: Final = (
         ),
         "(extraction_run_id)",
     ),
-    # issue #5, owner decision 7: a version is its definition hash; the approval and the
-    # validity lie outside the hashed definition and are set in place, so they are metadata
+    # a version is its definition hash; the approval and the validity lie outside the hashed
+    # definition and are set in place, so they are metadata
     EnsuredTable(
         "setup_version",
         ("setup_id", "setup_version"),
@@ -325,10 +325,10 @@ _BAR_REVISION_INSERT: Final = (
 )
 # The content of an observation is the hashed OHLCV text and `is_closed`; `interval_end` and
 # `quality_status` must agree on a re-delivery, and the stored values are compared too so a
-# caller that kept a stale hash is caught (ADR 2026-09-13). Receipt times, the provider
-# availability and the raw object are first-observation metadata. The compared columns are
-# positions 5..12 of `_BAR_REVISION_INSERT`'s column list, in that order, so one parameter
-# tuple serves the insert, the key and the comparison.
+# caller that kept a stale hash is caught. Receipt times, the provider availability and the raw
+# object are first-observation metadata. The compared columns are positions 5..12 of
+# `_BAR_REVISION_INSERT`'s column list, in that order, so one parameter tuple serves the insert,
+# the key and the comparison.
 _BAR_REVISION_COMPARED: Final = (
     "interval_end",
     "open",
@@ -573,9 +573,8 @@ def ensure_extraction_run(connection: Connection[tuple[Any, ...]], run: Extracti
 
 
 def ensure_setup_version(connection: Connection[tuple[Any, ...]], version: SetupVersion) -> bool:
-    """A setup version is its definition hash; a different hash under the same id and version
-    is a conflict. The approval and `effective_from` are first-observation metadata, because
-    the owner approves a version in place (issue #5, owner decision 7)."""
+    """A different definition hash under the same id and version is a conflict; the approval
+    and `effective_from` are first-observation metadata."""
     return _ensure(
         connection,
         ENSURED["setup_version"],

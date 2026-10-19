@@ -1,14 +1,9 @@
 """The `swing` console entry point.
 
-`db upgrade` applies migrations and `ingest` loads a dataset manifest (#2). Since #5, `demo`
-runs the offline demo end to end (ingest, evaluate through the recorded-input path, store the
-run, write its artifact set), `replay` re-runs a recorded run from the raw archive without a
-database, and `verify` compares two artifact sets. Importing this module and printing help open
-no database connection and read no clock or git; settings, the code identity and the clock are
-read only when a command runs. One error boundary: exit 2 for a usage error (argparse) or a
-missing or malformed setting, 1 for everything else, never a traceback. An untrusted text the
-commands print, an error message included, passes `printable_text`; `UnicodeError` is caught as
-well, the backstop for a text that still cannot be encoded.
+Importing this module and printing help open no database connection and read no clock or git.
+One error boundary: exit 2 for a usage error or a missing or malformed setting, 1 for everything
+else, never a traceback. An untrusted text the commands print, an error message included, passes
+`printable_text`; catching `UnicodeError` is the backstop for a text that still cannot be encoded.
 """
 
 import argparse

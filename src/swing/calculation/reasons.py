@@ -1,8 +1,6 @@
-"""Stage, status, reason-code and reclaim-state vocabulary of the funnel (issues #3 and #4).
+"""Stage, status, reason-code and reclaim-state vocabulary of the funnel.
 
-Stages 1-5 come from #3; #4 adds the stage-6 states and the invalidation, gap, pending and
-expiry codes; #5 renders the codes through templates. A reason code is machine data: it never
-says "money flow" or "institutional buying" (design 01).
+A reason code is machine data: it never says "money flow" or "institutional buying".
 """
 
 from enum import StrEnum
@@ -20,7 +18,7 @@ class Stage(StrEnum):
 
 
 class FunnelStep(StrEnum):
-    """A step of the gate funnel (#54): a gating stage, or the market gate a run decides once
+    """A step of the gate funnel: a gating stage, or the market gate a run decides once
     between the leader stage and stage 5. The market is a step here, never a `Stage` member, which
     `_counts` would walk (design 07 "Market gate")."""
 
@@ -44,7 +42,7 @@ class ReasonCode(StrEnum):
     # Initial universe.
     UNIVERSE_INSTRUMENT_TYPE_EXCLUDED = "universe_instrument_type_excluded"
     # The dated index membership under the setup's `universe.index_ids`, checked right after the
-    # instrument type (#40, design 07 "Universe"): no binding to a named index valid and known at
+    # instrument type (design 07 "Universe"): no binding to a named index valid and known at
     # the cutoff, or no membership source at all.
     UNIVERSE_NOT_INDEX_MEMBER = "universe_not_index_member"
     INDEX_MEMBERSHIP_UNKNOWN = "index_membership_unknown"
@@ -66,7 +64,7 @@ class ReasonCode(StrEnum):
     LEADER_CUT_UNKNOWN = "leader_cut_unknown"
     TREND_CLOSE_NOT_ABOVE_SMA50 = "trend_close_not_above_sma50"
     TREND_SMA50_NOT_ABOVE_SMA200 = "trend_sma50_not_above_sma200"
-    # The count form's one trend leg, `C > EMA_n` (#34, design 07 "Leaders and trend").
+    # The count form's one trend leg, `C > EMA_n` (design 07 "Leaders and trend").
     TREND_CLOSE_NOT_ABOVE_EMA = "trend_close_not_above_ema"
     # Stage 3, consolidation.
     BASE_TOO_WIDE = "base_too_wide"
@@ -78,7 +76,7 @@ class ReasonCode(StrEnum):
     # Stage 5, setup qualification and the frozen instance.
     PRIOR_STAGE_FAILED = "prior_stage_failed"
     PRIOR_STAGE_UNKNOWN = "prior_stage_unknown"
-    # The market gate, checked right after the prior stages (#35, design 07 "Market gate"): the
+    # The market gate, checked right after the prior stages (design 07 "Market gate"): the
     # index does not close above its EMA, the volatility index does not close below the maximum.
     MARKET_INDEX_NOT_ABOVE_EMA = "market_index_not_above_ema"
     MARKET_VOLATILITY_NOT_BELOW_MAX = "market_volatility_not_below_max"
@@ -89,7 +87,7 @@ class ReasonCode(StrEnum):
     NEXT_SESSION_UNKNOWN = "next_session_unknown"
     # Ranking.
     RANK_BEYOND_LIMIT = "rank_beyond_limit"
-    # Stage 6, the 30-minute reclaim (#4): invalidation, a data gap, data not yet available,
+    # Stage 6, the 30-minute reclaim: invalidation, a data gap, data not yet available,
     # the session ending without an event, no session closing at the setup's expiry.
     BASE_BROKEN = "base_broken"
     INTERVAL_MISSING = "interval_missing"
@@ -110,6 +108,6 @@ class ReclaimState(StrEnum):
 
 
 class EventKind(StrEnum):
-    """The signal event kinds stage 6 emits (issue #12: a vocabulary, not a bare text)."""
+    """The signal event kinds stage 6 emits."""
 
     RECLAIM_OBSERVED = "reclaim_observed"

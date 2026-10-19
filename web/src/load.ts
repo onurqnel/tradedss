@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-// One request's state. A view that shows another key is mounted afresh (React's `key`), so
-// a new key starts at "loading" without a state change inside the effect.
+// A view that shows another key is mounted afresh (React's `key`), so a new key starts at
+// "loading" without a state change inside the effect.
 export type Load<T> =
   { state: "loading" } | { state: "failed" } | { state: "done"; value: T };
 

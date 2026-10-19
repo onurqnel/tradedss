@@ -1,11 +1,10 @@
-"""Independently documented expected examples for the numeric issues (#3, #4), from the
-closed-form fixture stocks of issue #2.
+"""Independently documented expected examples from the closed-form demo fixture stocks.
 
 Every literal below is hand arithmetic on the fixture parameters (`close_0 + n * step`,
 constant half-range `a`, constant volume), quantized to eight places by hand under decimal-v1
 (worklog 2026-09-10). The assertions re-derive each value from the shipped rows with plain
-`Decimal` arithmetic in this file, never with the engine, so a future engine that disagrees
-with these constants is wrong, not the fixture.
+`Decimal` arithmetic, never with the engine, so an engine that disagrees with these constants is
+wrong, not the fixture.
 
 Notation follows docs/design/03-funnel-and-reclaim.md: `d` is the cutoff session
 2026-08-27 (row index 259 of every 260-row file), `Rn = C_d / C_{d-n} - 1`, `SMAn` the mean
@@ -309,7 +308,7 @@ def test_syn_a4_passes_consolidation_but_fails_the_accumulation_proxy() -> None:
 #   A1 0.10974930 > A2 0.09418838 > A4 0.08583691 > A6 0.07509387 > A9 0.06006006 = A10 ... > A3
 # SYN-A8 (gapped, close_0 40.00, step 0.05): C_199 = 49.95, C_259 = 52.95,
 #   R60 = 3.00 / 49.95 = 0.060060060060... -> 0.06006006 (a row offset would give 49.90 and
-#   0.06112224, the value the 2026-09-13 review reproduced).
+#   0.06112224).
 def test_r60_ranks_the_two_candidates_first_in_their_sector() -> None:
     with numeric_localcontext():
         r60 = {}

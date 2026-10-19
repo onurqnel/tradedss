@@ -1,7 +1,7 @@
 """References for the `swing` console entry point: help without a database, clear failures.
 
-Every command runs in-process through `swing.cli.main` with explicit paths, so the tests do
-not depend on the working directory; one subprocess smoke test proves the module entry.
+Commands run in-process through `swing.cli.main` with explicit paths, so the working directory
+does not matter.
 """
 
 import importlib
@@ -81,7 +81,7 @@ def test_help_names_the_settings_and_flags(capsys: pytest.CaptureFixture[str]) -
     [
         ["db", "upgrade"],
         ["ingest", "--manifest", str(MANIFEST)],
-        # issue #29: `swing ingest` reads the settings before the manifest
+        # `swing ingest` reads the settings before the manifest
         ["ingest", "--manifest", str(MANIFEST.with_name("absent.json"))],
     ],
 )
@@ -262,9 +262,8 @@ def test_a_database_error_during_a_command_exits_one_without_a_traceback(
 def test_ingest_refuses_a_faulty_manifest_before_connecting(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    """Issue #29: the settings, then the manifest, then the archive and the connection. The feed
-    is edited and the shipped `manifest_hash` kept; `load_manifest` reads only the manifest
-    file, so the copy needs none of the inputs."""
+    """Settings, then manifest, then archive and connection: the edited feed breaks the shipped
+    `manifest_hash`, and `load_manifest` reads only the manifest, so the copy needs no inputs."""
     _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "not-a-real-secret"))
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
@@ -324,11 +323,8 @@ def test_a_manifest_or_schema_fault_exits_one_naming_it(
 def test_the_cli_context_carries_the_code_identity_and_the_lock_hash_it_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Issue #47 follow-up C1 (review 2): `_context` passes the revision and the dirty flag it
-    read with git and the lock hash it computed, unchanged. Hand values that differ from every
-    fixture's; the two mutants (`dirty=False`, `revision="0" * 40`) survived both suites before it:
-    the tests that assert those fields patch `_context` whole, and no test compares a real-context
-    run's revision or dirty flag with git's answer."""
+    """Hand values unlike every fixture's: the other tests of these fields patch `_context` whole,
+    so only this one sees `_context` replace git's revision, dirty flag or the lock hash."""
     revision = "fedcba9876543210fedcba9876543210fedcba98"
     lock_hash = "1" * 64
     monkeypatch.setattr(

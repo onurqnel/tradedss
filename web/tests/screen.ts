@@ -24,9 +24,8 @@ function trim(word: string) {
 
 // The served data as words: each word of every text value and every number, keys left out,
 // and each word with the zeros past its cents dropped, as the price column and the market
-// gate show it
-// ("130.00000000" as "130.00"; current decisions, Web app). A body that is not JSON (an
-// aborted request) holds none.
+// gate show it ("130.00000000" as "130.00"). A body that is not JSON (an aborted request)
+// holds none.
 function servedWords(bodies: string[]) {
   const words = new Set<string>();
   const visit = (value: unknown): void => {
@@ -55,11 +54,10 @@ function servedWords(bodies: string[]) {
 
 // Every state: no horizontal overflow, and no element whose content is wider than its box
 // (a card clips what overflows it, so a cut-off hash would not widen the page), a box that
-// scrolls sideways excepted, since what it holds is reached by scrolling; every
-// request so far went to the loopback host, so an external font, stylesheet, image or script
-// fails the state it appears in; and every word on screen that holds a digit is a whole word
-// or number of the served data, so the page shows no price, count or time of its own (the
-// scaffold's no-digit assertion, replaced with real results).
+// scrolls sideways excepted, since what it holds is reached by scrolling; every request so far
+// went to the loopback host, so an external font, stylesheet, image or script fails the state
+// it appears in; and every word on screen that holds a digit is a whole word or number of the
+// served data, so the page shows no price, count or time of its own.
 export async function expectSafeScreen(page: Page, watched: Watched) {
   const overflow = await page.evaluate(
     () =>
@@ -69,7 +67,7 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
   expect(overflow).toBeLessThanOrEqual(0);
   const cut = await page.locator("#root").evaluate((root) =>
     [...root.querySelectorAll("*")]
-      // an SVG element has no CSS box of its own (the funnel's sankey, #54)
+      // an SVG element has no CSS box of its own (the funnel's sankey)
       .filter((element) => !(element instanceof SVGElement))
       // text for screen readers only, clipped to nothing on purpose (the chat's answers)
       .filter((element) => !element.classList.contains("sr-only"))
@@ -92,9 +90,8 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
       .filter((word) => /\d/.test(word));
   // The page's text and its fixed texts with digits in one read, so a view that changes
   // between two reads cannot split them: the size the page-size select shows and the evening
-  // pipeline's rules text (`src/rules.tsx`, held to its setup's definition hash; current
-  // decisions, Web app). Each of their words is excused once, so the same number anywhere
-  // else still fails.
+  // pipeline's rules text (`src/rules.tsx`, held to its setup's definition hash). Each of their
+  // words is excused once, so the same number anywhere else still fails.
   const [text, fixed] = await page
     .locator("#root")
     .evaluate((root: HTMLElement): [string, string] => [

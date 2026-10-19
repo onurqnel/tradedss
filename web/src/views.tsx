@@ -61,9 +61,8 @@ import {
 // Every value below is the served report's own text; a code is shown by its Turkish label
 // and, where the report holds one, beside the report's English sentence.
 
-// Geçti green, Kaldı red, Bilinmiyor amber, wherever a status shows (on a secondary badge), and
-// Ulaşmadı, a stage never reached, amber too; a context stage stays grey, since it decides
-// nothing, with a faint edge of the same green, red or amber.
+// A context stage's badge stays grey, since it decides nothing, with a faint edge of its
+// status colour; Ulaşmadı, a stage never reached, takes Bilinmiyor's amber.
 const statusColours: Record<string, string> = {
   pass: "bg-primary/15 text-primary",
   fail: "bg-destructive/15 text-destructive",
@@ -82,7 +81,6 @@ function statusColour(cell: StageCell) {
   ];
 }
 
-// Geçti or Kaldı on a deciding stage, Olumlu or Olumsuz on a context stage.
 function statusText(cell: StageCell) {
   return label(
     cell.context === undefined ? statusLabels : contextStatusLabels,
@@ -162,9 +160,9 @@ function Failed({ title, retry }: { title: string; retry: () => void }) {
   );
 }
 
-// A bare section has no card of its own: it shares one with another (`Joined`). An anchor
-// is the id a link scrolls to, clear of the section menu.
-// An untitled section shows no heading; its title stays its region's name.
+// A bare section has no card of its own: it shares one with another (`Joined`). An anchor is
+// the id a link scrolls to, clear of the section menu. An untitled section shows no heading;
+// its title stays its region's name.
 function Section({
   title,
   children,
@@ -209,7 +207,6 @@ function Section({
   );
 }
 
-// Bare sections in one card, a line between them.
 function Joined({ children }: { children: ReactNode }) {
   return (
     <Card className="[&>section+section]:border-t [&>section+section]:pt-(--card-spacing)">
@@ -425,14 +422,10 @@ function isStock(row: Instrument) {
   );
 }
 
-// The page and its size come from the address (`?sayfa=2&satir=50`), so the back button and a
-// reload keep them; a size off the list is twenty rows, a page past the end the last page.
-// The range is the page's first and last instrument, words of the report, never a count.
-// The search keeps the rows whose ticker holds it, in any case, and starts again at the first
-// page; it is the view's own, so the address and a reload drop it.
-// After the stock its price ("eksik" where missing), then a column per stage any row holds, in
-// the funnel's order and an unknown stage last; an amber Ulaşmadı where a row holds no cell
-// for it (it stopped at an earlier stage, failed or unknown there; #58).
+// The page and its size live in the address (`?sayfa=2&satir=50`), so the back button and a
+// reload keep them; the search is the view's own, which both drop. The range is the page's
+// first and last instrument, words of the report, never a count. A column per stage any row
+// holds, in the funnel's order and an unknown stage last; Ulaşmadı where a row holds no cell.
 function Instruments({
   id,
   rows,
@@ -542,7 +535,6 @@ function Instruments({
           )}
         </div>
       )}
-      {/* a phone scrolls the table sideways inside the card */}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="border-b">
@@ -655,8 +647,7 @@ function LegValue({
   );
 }
 
-// A leg's edge is the condition its value must meet against the reference, not an observed
-// fact; whether the gate held is the market reason above the table.
+// A leg's edge is the condition its value must meet, not an observed fact.
 function Leg({ name, leg }: { name: string; leg: MarketLeg | null }) {
   return (
     <tr className="border-b">
@@ -678,15 +669,14 @@ function Leg({ name, leg }: { name: string; leg: MarketLeg | null }) {
   );
 }
 
-// The market reasons that close the gate, whose verdict reads in Kaldı's red (2026-10-17,
-// owner); an unknown leg's reason and an open gate keep the plain text.
+// The market reasons that close the gate, whose verdict reads in Kaldı's red; an unknown leg's
+// reason and an open gate keep the plain text.
 const closingReasons = new Set([
   "market_index_not_above_ema",
   "market_volatility_not_below_max",
 ]);
 
-// A leg's served verdict in the table's Geçti green, Kaldı red or Bilinmiyor amber (#55; the
-// amber since #58, #55's muted grey before); the page compares no value with its threshold.
+// A leg's served verdict in the badges' colours; the page compares no value with its threshold.
 const legColours: Record<string, string> = {
   pass: "text-primary",
   fail: "text-destructive",
@@ -710,11 +700,10 @@ function LegSentence({
   );
 }
 
-// The verdict first: in a report-v5 each leg's served verdict as a large sentence, the index
-// first (#55; 2026-10-18, owner, on the review); without a served leg (a report-v4 or older, or
-// a report-v5 written before #57 for an evening with no stage-5 row) the report's market reason
-// in Turkish without the report's sentence (2026-10-17, owner) and the report's statement; then
-// the two legs in one table.
+// The verdict first: each leg's served verdict as a large sentence, the index first; without a
+// served leg verdict (a report-v4 or older, or an early report-v5 for an evening with no
+// stage-5 row) the market reason's Turkish label alone and the report's statement; then the
+// two legs in one table.
 function MarketGate({ report }: { report: Report }) {
   const market = report.market;
   if (market === undefined || market === null) {
@@ -778,8 +767,7 @@ function MarketGate({ report }: { report: Report }) {
 }
 
 function Funnel({ report }: { report: Report }) {
-  // a report-v4 or report-v5 draws its gate funnel (#54); report-v2 and report-v3 keep the
-  // stage list
+  // a report-v4 or report-v5 draws its gate funnel; report-v2 and report-v3 keep the stage list
   if (report.funnel) return <FunnelChart funnel={report.funnel} />;
   const stages = [
     ...stageOrder,
@@ -815,11 +803,10 @@ function Funnel({ report }: { report: Report }) {
   );
 }
 
-// The sankey's flows (#54, the owner's round of 2026-10-17): a step's `passed` into the next
-// step (the last step's into "Geçti"), its `failed` and `unknown` into its own "Elenen" and
-// "Bilinmiyor" nodes ("Elenen" in the chart only, the table keeping "Kaldı"). Every flow and
-// every label's number is a served count, a zero flow and a node no flow touches are left
-// out, and the chart sums nothing it shows.
+// The sankey's flows: a step's `passed` into the next step (the last step's into "Geçti"), its
+// `failed` and `unknown` into its own "Elenen" and "Bilinmiyor" nodes ("Elenen" in the chart
+// only, the table keeping "Kaldı"). Every flow and every label's number is a served count, a
+// zero flow and a node no flow touches are left out, and the chart sums nothing it shows.
 function funnelSankey(funnel: GateFunnel) {
   const config: ChartConfig = {};
   const nodes: SankeyNode[] = [];
@@ -873,9 +860,6 @@ function funnelSankey(funnel: GateFunnel) {
   return { data: { nodes, links }, config };
 }
 
-// A report-v4's gate funnel as EvilCharts' ECharts sankey, drawn in SVG inside a figure whose
-// name holds every step's served counts, zeros included, and names the context stages, never
-// drawn as steps; under it, large and red, "Geçen Hisse Olmadı" when no stock passed.
 // Outside labels need the room the sankey keeps beside its outer columns (120 px a side), so
 // below Tailwind's `sm` it is drawn without them.
 const WIDE = "(min-width: 40rem)";
@@ -894,7 +878,7 @@ function useWide() {
 function FunnelChart({ funnel }: { funnel: GateFunnel }) {
   const { data, config } = funnelSankey(funnel);
   const wide = useWide();
-  // the step counts and the context stages are no text on screen (2026-10-17, owner), so the
+  // the step counts, zeros included, and the context stages are no text on screen, so the
   // chart is a figure named with them for a screen reader
   const name = [
     ...funnel.steps.map(

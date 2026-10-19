@@ -1,12 +1,11 @@
-"""Independent references for `fixtures/leader_reclaim/` and the run it gives (issue #42).
+"""Independent references for `fixtures/leader_reclaim/` and the run it gives.
 
 The tree is what `scripts/generate_leader_reclaim_fixtures.py` writes (the drift check, as for
 the demo). Every expected value below is the hand table of `fixtures/leader_reclaim/README.md`,
-derived from the issue's series before the generator existed: design 07's EMA (a linear series
-lags (n - 1)/2 steps), design 03's ATR, pivot, band and state machine, the issue's minutes. Cases
-3 and 4 evaluate the dataset under the shipped `setups/leader_reclaim_v1.json` through the call
-`swing demo` makes, `record_original_run` under the fixed run context (#47), from a raw archive of
-the fixture's files, without a database; #48 renders that run's report-v3 the same way.
+derived independently of the generator: design 07's EMA (a linear series lags (n - 1)/2 steps),
+design 03's ATR, pivot, band and state machine. The run evaluates the dataset under the shipped
+`setups/leader_reclaim_v1.json` through the call `swing demo` makes, `record_original_run` under
+the fixed run context, from a raw archive of the fixture's files, without a database.
 """
 
 import csv
@@ -45,7 +44,7 @@ GENERATOR = SCRIPTS / "generate_leader_reclaim_fixtures.py"
 SCHEMA_DIR = ROOT / "schemas"
 LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
-# the README's cutoffs (open point 4)
+# the README's cutoffs ("Sessions, cutoffs and receipt")
 DAILY_AS_OF = datetime(2026, 8, 13, 20, 20, tzinfo=UTC)
 RECLAIM_AS_OF = datetime(2026, 8, 14, 20, 5, tzinfo=UTC)
 # the README's masked ids, sorted
@@ -80,7 +79,7 @@ def _load_generator() -> ModuleType:
     return module
 
 
-# --- case 2: the dataset ------------------------------------------------------------------------
+# --- the dataset --------------------------------------------------------------------------------
 
 
 def test_regeneration_reproduces_the_checked_in_tree_byte_for_byte(tmp_path: Path) -> None:
@@ -95,10 +94,8 @@ def test_regeneration_reproduces_the_checked_in_tree_byte_for_byte(tmp_path: Pat
 
 
 def test_the_manifest_validates_and_lists_the_market_ids_among_its_masked_instruments() -> None:
-    """Issue #42 case 2: the manifest passes its schema and the contract, which recomputes the
-    pinned hash; every input's bytes and both data-only files hash to the declared values
-    (`hashlib`); the ten ids are the README's masked names, none a ticker (design 07's QQQ and VIX
-    are the market roles `MKT-IDX` and `MKT-VOL`), and the market ids are among them."""
+    """The ten ids are the README's masked names, none a ticker (design 07's QQQ and VIX are the
+    market roles `MKT-IDX` and `MKT-VOL`); every input hashes to its declared value."""
     loaded = load_manifest(FIXTURE_DIR / "manifest.json", schema_dir=SCHEMA_DIR)
     manifest = loaded.manifest
     assert manifest.manifest_hash == LEADER_RECLAIM_MANIFEST_HASH
@@ -145,12 +142,8 @@ def _seconds_after(end: str, instant: str) -> int:
 
 
 def test_every_bar_row_follows_the_receipt_rule_and_none_is_ready_after_its_object() -> None:
-    """Issue #42 open point 4 and design 02's point-in-time rules, on the CSVs alone: every row of
-    the 29 ordinary bar files sits 5 s and 60 s after its interval end and every row of the three
-    `MKT-VOL` daily files 905 s and 960 s (the manifest's `receipt_rule` integers name the common
-    case); each input's receipt in `fixture.inputs` is its last row's `ready_at`, so no row is
-    received or ready after its raw object; every daily input is ready by the daily cutoff and
-    every minute input by the stage-6 one."""
+    """README "Sessions, cutoffs and receipt" on the CSVs alone: the 29 ordinary bar files sit 5 s
+    and 60 s after each interval end, the three `MKT-VOL` daily files 905 s and 960 s."""
     document = json.loads((FIXTURE_DIR / "manifest.json").read_text(encoding="utf-8"))
     fixture = document["fixture"]
     rule = fixture["receipt_rule"]
@@ -184,7 +177,7 @@ def test_every_bar_row_follows_the_receipt_rule_and_none_is_ready_after_its_obje
     assert seen == {RECEIPT_OFFSETS: 29, VOLATILITY_RECEIPT_OFFSETS: 3}
 
 
-# --- cases 3 and 4: the original run, through the call `swing demo` makes -------------------------
+# --- the original run, through the call `swing demo` makes ---------------------------------------
 
 
 def _attached_run(as_of: datetime, archive_root: Path) -> AttachedRun:
@@ -240,9 +233,8 @@ def result(attached: AttachedRun) -> dict[str, Any]:
 
 
 def test_the_offline_document_is_the_pinned_end_to_end_result(result: dict[str, Any]) -> None:
-    """Issue #42 follow-up C1: the offline original run writes the bytes `swing demo` stores, so
-    its sha256 is `LEADER_RECLAIM_RESULT_HASH`, the engine-produced regression pin (never an
-    independent derivation; the hand values are the other tests')."""
+    """The offline run writes the bytes `swing demo` stores; `LEADER_RECLAIM_RESULT_HASH` is an
+    engine-produced regression pin, never an independent derivation."""
     assert hashlib.sha256(canonical_json_bytes(result)).hexdigest() == LEADER_RECLAIM_RESULT_HASH
 
 
@@ -267,8 +259,8 @@ def _outcome(evaluation: dict[str, Any]) -> tuple[str, str | None]:
 def test_the_universe_admits_the_five_nasdaq_100_stocks_and_ranks_nothing_else(
     result: dict[str, Any],
 ) -> None:
-    """Issue #42 case 3: the four `etf` rows fail on their type and `LR-X`, the strongest stock
-    but bound to no index, on the membership; only the five members reach a later stage."""
+    """The four `etf` rows fail on their type and `LR-X`, the strongest stock but bound to no
+    index, on the membership; only the five members reach a later stage."""
     assert result["canonical_output_contract_version"] == "canonical-output-v2"
     universe = {
         e["instrument_id"]: _outcome(e)
@@ -291,9 +283,8 @@ def test_the_universe_admits_the_five_nasdaq_100_stocks_and_ranks_nothing_else(
 
 
 def test_sector_t_fails_on_a_relative_strength_of_zero_as_context(result: dict[str, Any]) -> None:
-    """Issue #42 case 3: `BENCH` and `PROXY-T` are flat, so RS20 is 0, not above the reference 0;
-    breadth is 4 of 5 (`LR-2` closes 317.90 below its SMA50 323.878); every member's stage 1 is
-    context FAIL `sector_not_selected`."""
+    """`BENCH` and `PROXY-T` are flat, so RS20 is 0, not above the reference 0; breadth is 4 of 5
+    (`LR-2` closes 317.90 below its SMA50 323.878); every member's stage 1 is context FAIL."""
     [sector] = result["snapshot"]["sectors"]
     assert (sector["sector"], sector["proxy_instrument_id"]) == ("T", "PROXY-T")
     assert (sector["status"], sector["reason_code"], sector["selected"]) == (
@@ -308,8 +299,8 @@ def test_sector_t_fails_on_a_relative_strength_of_zero_as_context(result: dict[s
 
 
 def test_the_leader_cut_keeps_three_and_the_ema_leg_drops_lr_2(result: dict[str, Any]) -> None:
-    """Issue #42 case 3: relative R60 against a flat proxy, ranked before the EMA50 leg; `LR-2`
-    fails the leg at position 2 and `LR-4` is not promoted over it."""
+    """Relative R60 against a flat proxy, ranked before the EMA50 leg; `LR-2` fails the leg at
+    position 2 and `LR-4` is not promoted over it."""
     expected = {
         "LR-1": ("0.30000000", "1.00000000", "101.17647059", ("pass", None)),
         "LR-2": ("0.10000000", "2.00000000", "323.28039216", ("fail", "trend_close_not_above_ema")),
@@ -332,9 +323,8 @@ def test_the_leader_cut_keeps_three_and_the_ema_leg_drops_lr_2(result: dict[str,
 def test_stage_5_passes_lr_1_and_lr_3_on_the_market_gate_with_their_frozen_levels(
     result: dict[str, Any],
 ) -> None:
-    """Issue #42 case 3: the market passes on 649 above 624.50 and 15.50 below 17; `LR-1` and
-    `LR-3` pass with the README's pivot, boundary, ATR20 and epsilon although `LR-1`'s stages 1
-    and 3 are context FAIL; the three stage-2 failures fail on the prior stage."""
+    """The market passes on 649 above 624.50 and 15.50 below 17; `LR-1` and `LR-3` pass with the
+    README's levels although `LR-1`'s stages 1 and 3 are context FAIL."""
     market = {
         "market_index_close": "649.00000000",
         "market_index_ema_50": "624.50000000",
@@ -366,8 +356,8 @@ def test_stage_5_passes_lr_1_and_lr_3_on_the_market_gate_with_their_frozen_level
 
 
 def test_the_watchlist_is_lr_1_then_lr_3_with_lr_1_s_context(result: dict[str, Any]) -> None:
-    """Issue #42 case 3: relative return descending, the frozen pivot, boundary and epsilon,
-    expiring at the next close; `LR-1`'s block carries the README's EMA9 distance and RVOL50."""
+    """Relative return descending, the frozen pivot, boundary and epsilon, expiring at the next
+    close; `LR-1`'s block carries the README's EMA9 distance and RVOL50."""
     rows = result["snapshot"]["watchlist"]
     assert [(row["rank"], row["instrument_id"], row["relative_return"]) for row in rows] == [
         (1, "LR-1", "0.30000000"),
@@ -392,10 +382,10 @@ def test_the_watchlist_is_lr_1_then_lr_3_with_lr_1_s_context(result: dict[str, A
 
 
 def test_stage_6_reclaims_lr_1_once_and_lets_lr_3_expire(result: dict[str, Any]) -> None:
-    """Issue #42 case 4: `LR-1` goes above (131.50), lost (130.50) and reclaimed (131.40) in the
-    first three intervals, one event at 15:00Z, beside it the session low through the trigger
-    (130.20; interval 4's 129.00 comes later), `d`'s low 128 and the VWAP 15,717,000 / 120,000;
-    `LR-3` never closes above 106.22 and expires with the session."""
+    """`LR-1` goes above (131.50), lost (130.50) and reclaimed (131.40) in the first three
+    intervals, one event at 15:00Z, beside it the session low through the trigger (130.20;
+    interval 4's 129.00 comes later), `d`'s low 128 and the VWAP 15,717,000 / 120,000; `LR-3`
+    never closes above 106.22 and expires with the session."""
     reclaim = result["reclaim"]
     assert (reclaim["as_of"], reclaim["session_date"]) == (
         "2026-08-14T20:05:00.000000Z",
@@ -432,12 +422,12 @@ def test_stage_6_reclaims_lr_1_once_and_lets_lr_3_expire(result: dict[str, Any])
     assert [bar["close"] for bar in lr_3["bars"]] == ["105.00000000"] * 13
 
 
-# --- #48: that run's report-v3, offline ----------------------------------------------------------
+# --- that run's report, offline ------------------------------------------------------------------
 
 
 def _report_document(attached: AttachedRun) -> dict[str, Any]:
     """The run's report.json through the report builder with no stored event view and the
-    stage-6 finality derived as `swing replay` derives it (#48)."""
+    stage-6 finality derived as `swing replay` derives it."""
     reclaim = attached.result.reclaim
     report = build_original_report(
         record=attached.record,
@@ -461,12 +451,8 @@ def _report_document(attached: AttachedRun) -> dict[str, Any]:
 def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
     attached: AttachedRun,
 ) -> None:
-    """Issue #48: the original run through the report builder with no stored event view and the
-    stage-6 finality derived as `swing replay` derives it, so CI checks report-v3 against the real
-    engine. The market section is the README's, typed by hand in `test_cli_demo.py`, whose
-    PostgreSQL case checks the demo's and the replay's report against it; the labels are as
-    `_assert_report_v3_labels` reads them, in stage 5 the reference label on `max_pivot_distance`
-    alone and the context label on `pivot_distance`."""
+    """CI checks the report against the real engine without a database; the market section is the
+    README's, typed by hand in `test_cli_demo.py`."""
     assert attached.result.reclaim is not None
     document = _report_document(attached)
     assert document["report_version"] == "report-v5"
@@ -478,18 +464,15 @@ def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
         _assert_report_v3_labels(row["stages"], watchlisted=False)
 
 
-# --- open point 4: the daily cutoff against MKT-VOL's readiness --------------------------------
+# --- the daily cutoff against MKT-VOL's readiness ----------------------------------------------
 
 # `MKT-VOL`'s `d` bar is ready 16 min after the close (README "Sessions, cutoffs and receipt")
 VOLATILITY_READY_AT = datetime(2026, 8, 13, 20, 16, tzinfo=UTC)
 
 
 def test_the_cutoff_holds_by_four_minutes_over_mkt_vol_s_readiness(tmp_path: Path) -> None:
-    """Issue #42 open point 4: one second before `MKT-VOL`'s `d` bar is ready the volatility leg
-    has no value, so `LR-1` and `LR-3` are stage-5 UNKNOWN `bars_missing` naming `volatility_close`,
-    the three stage-2 failures stay FAIL (a known failure wins), the watchlist is empty and stage 6
-    has no row; at 20:16:00Z exactly (`ready_at <= as_of`) the run is the README's, so the 20:20Z
-    cutoff holds by a margin of four minutes, not by accident."""
+    """One second before `MKT-VOL`'s `d` bar is ready the volatility leg is UNKNOWN and a known
+    failure wins; at 20:16:00Z exactly (`ready_at <= as_of`) the run is the README's."""
     before = _original_run(VOLATILITY_READY_AT - timedelta(seconds=1), tmp_path / "before")
     stage_5 = {
         e["instrument_id"]: _outcome(e)
@@ -512,12 +495,12 @@ def test_the_cutoff_holds_by_four_minutes_over_mkt_vol_s_readiness(tmp_path: Pat
     ]
 
 
-# --- #54: the gate funnel of report-v4, offline -----------------------------------------------
+# --- the gate funnel, offline -------------------------------------------------------------------
 
 # the two market reasons of design 07's legs, typed by hand
 MARKET_REASONS = {"market_index_not_above_ema", "market_volatility_not_below_max"}
 # The README's table as the funnel's counts: the six stocks reach the universe, where LR-1 to LR-5
-# pass and LR-X fails, and the four etf rows, which the setup's types exclude, reach no step (#58);
+# pass and LR-X fails, and the four etf rows, which the setup's types exclude, reach no step;
 # of the five, LR-1 and LR-3 lead (LR-2's close is not above its EMA50, LR-4 and LR-5 fall below
 # the cut of 3); stages 1, 3 and 4 are context.
 UNIVERSE_AND_LEADER_STEPS = [
@@ -538,9 +521,8 @@ def _market_reason_rows(document: dict[str, Any]) -> list[str]:
 
 
 def test_the_offline_report_v4_s_funnel_is_the_readme_s(attached: AttachedRun) -> None:
-    """Issue #54: both market legs pass (the README's Market line), so the market step passes
-    LR-1 and LR-3, and both pass stage 5 (the watchlist). No stage-5 row carries a market reason,
-    as many as the market step failed."""
+    """Both market legs pass (the README's Market line), so the market step and stage 5 pass LR-1
+    and LR-3; no stage-5 row carries a market reason, as many as the market step failed."""
     document = _report_document(attached)
     assert document["report_version"] == "report-v5"
     assert document["funnel"] == {
@@ -557,10 +539,8 @@ def test_the_offline_report_v4_s_funnel_is_the_readme_s(attached: AttachedRun) -
 def test_an_unknown_volatility_leg_leaves_both_leaders_unknown_at_the_market_step(
     tmp_path: Path,
 ) -> None:
-    """Issue #54 with open point 4's cutoff, one second before `MKT-VOL`'s `d` bar is ready: the
-    run's verdict is UNKNOWN, so the market step leaves LR-1 and LR-3 unknown, counted apart from
-    a fail, and nothing reaches the setup step; their stage 5 is `bars_missing`, no market
-    reason, as many as the market step failed (none)."""
+    """One second before `MKT-VOL`'s `d` bar is ready the market step leaves LR-1 and LR-3 unknown,
+    counted apart from a fail; their stage 5 is `bars_missing`, no market reason."""
     document = _report_document(_attached_run(VOLATILITY_READY_AT - timedelta(seconds=1), tmp_path))
     assert document["funnel"] == {
         "steps": [
@@ -574,12 +554,8 @@ def test_an_unknown_volatility_leg_leaves_both_leaders_unknown_at_the_market_ste
 
 
 def test_a_closed_market_fails_both_leaders_as_many_as_carry_its_reason(tmp_path: Path) -> None:
-    """Issue #54 on the browser tests' market-closed set (`scripts/make_evening_test_sets.py`:
-    MKT-IDX closing at 600 on `d`, below its EMA50 622.57843137): the market step fails LR-1 and
-    LR-3 and nothing reaches the setup step, and both carry the index's reason in stage 5, as many
-    as the market step failed. The relation holds on this fixture, where no member is unknown at
-    the leader stage; a leader-stage unknown carries a closed market's reason too, without
-    reaching the market step (D in `test_gate_funnel.py`)."""
+    """The browser tests' market-closed set (`scripts/make_evening_test_sets.py`: MKT-IDX closing
+    at 600 on `d`, below its EMA50 622.57843137), where no member is unknown at the leader stage."""
     _load_script().write_sets(tmp_path)
     document = json.loads((tmp_path / "3-market-closed" / "report.json").read_bytes())
     assert document["funnel"] == {
@@ -593,12 +569,12 @@ def test_a_closed_market_fails_both_leaders_as_many_as_carry_its_reason(tmp_path
     assert _market_reason_rows(document) == ["LR-1", "LR-3"]
 
 
-# --- #55: each market leg's own verdict in report-v5, offline -----------------------------------
+# --- each market leg's own verdict, offline ----------------------------------------------------
 
 # Each evening set's (index leg, volatility leg), typed by hand: the README's market lines
 # (649 > 624.50, 15.50 < 17), the market-closed set's index (600 is not above 622.57843137, the
 # script's docstring) and the data shortage's volatility bar, not ready one second before 20:16Z
-# (open point 4 above), beside the README's index.
+# (`VOLATILITY_READY_AT` above), beside the README's index.
 MARKET_LEGS = {
     "4-candidates": ("pass", "pass"),
     "3-market-closed": ("fail", "pass"),
@@ -607,10 +583,8 @@ MARKET_LEGS = {
 
 
 def test_report_v5_serves_each_market_leg_s_own_verdict(tmp_path: Path) -> None:
-    """Issue #55 (owner D1, open points 2 and 3): on the browser tests' three evening sets the
-    engine's verdict of each leg, both legs, reaches report.json as the leg's `status` and
-    report.html as a status column of the legs table; on the market-closed set the volatility leg
-    holds although the index closes the gate."""
+    """Each leg's verdict reaches report.json as its `status` and report.html as a status column;
+    on the market-closed set the volatility leg holds although the index closes the gate."""
     _load_script().write_sets(tmp_path)
     for name, (index, volatility) in MARKET_LEGS.items():
         document = json.loads((tmp_path / name / "report.json").read_bytes())

@@ -1,4 +1,4 @@
-"""The report model of issue #5: what a report shows, built from stored typed outputs.
+"""The report model: what a report shows, built from stored typed outputs.
 
 A report is built from the engine's typed result (`EvaluationResult`), the run record that pins
 its inputs, the setup the run froze and the provenance the storage layer returned (the raw
@@ -6,8 +6,8 @@ inputs of every instrument, the stage-6 finality, the stored signal events). Not
 computes an indicator, a threshold, a rank, a state or a finality: every number is a value the
 engine computed, rendered in decimal-v1 text by `computed_text`, and a missing value stays a
 missing name, never a zero. Every row carries the identifiers of its run, setup, dataset and
-code and the raw inputs of its instrument (design 06, criterion 7); a replay row also names the
-replay run whose code computed its values, beside the recorded identifiers.
+code and the raw inputs of its instrument; a replay row also names the replay run whose code
+computed its values, beside the recorded identifiers.
 
 Source notes are a separate section of untrusted text with zero weight: a note is shown only
 with a recorded display right and once it was ready at the run's information cutoff, a claim
@@ -15,12 +15,8 @@ only once the claim and its extraction were, and a claim's text never becomes a 
 (`ComputedText` is minted from computed values only). A replay report is labelled an
 observation, never a live entry signal, and a data failure is never an empty result.
 
-A run recorded as `canonical-output-v2` gets `report-v5` (#55): `report-v3`'s keys (#41), the
-market gate as the run's snapshot carries it (#57), with the engine's own reason and no comparison
-made here; the context label on stages 1, 3 and 4 and the pivot distance, the v1 reference label
-on their thresholds; a row's block and null values as missing names; the values beside each event;
-the gate funnel the engine counted (#54); and each market leg's verdict the engine gave (#55). The
-layout follows the recorded contract version, never the setup's id.
+The market gate, the gate funnel and each market leg's verdict are shown as the run's snapshot
+carries them; no comparison is made here.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -78,9 +74,8 @@ from swing.reporting.templates import (
 )
 
 REPORT_VERSION: Final = "report-v2"
-# the report of a run recorded as `canonical-output-v2`: report-v2's document plus report-v3's keys
-# (#41), the gate funnel (#54) and each market leg's verdict (#55); this code writes report-v3 and
-# report-v4 no more, older sets keep them
+# the report of a run recorded as `canonical-output-v2`: report-v2's document plus report-v3's
+# keys, the gate funnel and each market leg's verdict
 REPORT_V5_VERSION: Final = "report-v5"
 # what a v2 run computes as zero-weight context (design 07): stages 1, 3 and 4, and in stage 5 the
 # pivot distance with its v1 reference (`PIVOT_DISTANCE`, `MAX_PIVOT_DISTANCE`, the setup module's)
@@ -100,7 +95,7 @@ text of a claim."""
 
 def computed_text(value: ComputedNumericResult | ThresholdValue | Decimal | date) -> ComputedText:
     """The decimal-v1 text of a computed value, or the ISO text of a session the engine chose
-    (#41: the largest jump's date); the only way a computed cell is made."""
+    (the largest jump's date); the only way a computed cell is made."""
     if isinstance(value, datetime):  # a `datetime` is a `date`: utc-v1 owns an instant's text
         raise ContractError(f"a computed cell takes a session date, not an instant: {value!r}")
     if isinstance(value, date):
@@ -200,7 +195,7 @@ class ValueCell:
     name: str
     value: ComputedText
     unit: str
-    # a report-v3's label on a context value or a v1 reference value (#41), else None
+    # a report-v3's label on a context value or a v1 reference value, else None
     label: str | None = None
 
 
@@ -214,7 +209,7 @@ class StageCell:
     values: tuple[ValueCell, ...]
     thresholds: tuple[ValueCell, ...]
     missing: tuple[str, ...]
-    # the context label of a report-v3's stage 1, 3 or 4 (#41), else None
+    # the context label of a report-v3's stage 1, 3 or 4, else None
     context: str | None
 
 
@@ -259,7 +254,7 @@ class RowProvenance:
 @final
 @dataclass(frozen=True, slots=True)
 class ContextCell:
-    """One value of a report-v3 row's context block (#37, #41): eight-decimal text, an ISO date
+    """One value of a report-v3 row's context block: eight-decimal text, an ISO date
     or None beside its own name in `missing`, never 0; `label` names what the proxy's value is."""
 
     name: str
@@ -282,12 +277,12 @@ class CandidateRow:
     rank: int
     instrument_id: str
     sector: str
-    # None only in a report-v3, its name then in `ranking_missing` (#36, #41)
+    # None only in a report-v3, its name then in `ranking_missing`
     sector_relative_strength: ComputedText | None
     relative_return: ComputedText
     base_width: ComputedText | None
     median_dollar_volume: ComputedText
-    # report-v3's names of the row's null values (#41), None in a report-v2
+    # report-v3's names of the row's null values, None in a report-v2
     ranking_missing: tuple[str, ...] | None
     context: ContextBlock | None
     setup_instance_id: str
@@ -371,8 +366,8 @@ class StoredEventCell:
 @final
 @dataclass(frozen=True, slots=True)
 class LevelsCell:
-    """The values beside a report-v3's reclaim event (#38, #41): reference levels for the trader's
-    stop, never a simulated trade; the VWAP is None, named in `missing`, when no share traded."""
+    """The values beside a report-v3's reclaim event: reference levels for the trader's stop,
+    never a simulated trade; the VWAP is None, named in `missing`, when no share traded."""
 
     session_low_to_signal: ComputedText
     previous_session_low: ComputedText
@@ -524,9 +519,9 @@ class Outcome:
 @final
 @dataclass(frozen=True, slots=True)
 class MarketLeg:
-    """One leg of the market gate as the run's snapshot carries it (#41, #57): its value and
-    reference, each None when the gate named it in `missing` instead, the leg's fixed edge word
-    and `status`, the engine's verdict of the leg (#55)."""
+    """One leg of the market gate as the run's snapshot carries it: its value and reference,
+    each None when the gate named it in `missing` instead, the leg's fixed edge word and
+    `status`, the engine's verdict of the leg."""
 
     value: ValueCell | None
     edge: str
@@ -538,9 +533,9 @@ class MarketLeg:
 @final
 @dataclass(frozen=True, slots=True)
 class MarketSection:
-    """The market gate of a `report-v3` (#41): the values the run compared once on `d`, the
-    engine's own reason, and since `report-v5` each leg's verdict (#55), all as the run's snapshot
-    carries them (#57), or a statement that it carries none; the report compares nothing."""
+    """The market gate of a `report-v3` or later: the values the run compared once on `d`, the
+    engine's own reason and, from `report-v5`, each leg's verdict, all as the run's snapshot
+    carries them, or a statement that it carries none; the report compares nothing."""
 
     statement: str | None
     index: MarketLeg | None
@@ -560,7 +555,7 @@ class Report:
     outcome: Outcome
     # None in a report-v2, and in a report-v5 whose replay produced no result
     market: MarketSection | None
-    # the engine's gate funnel (#54); None also in a report-v5 whose snapshot carries none
+    # the engine's gate funnel; None also in a report-v5 whose snapshot carries none
     funnel: GateFunnel | None
     stage_counts: tuple[StageCountCell, ...]
     candidates: tuple[CandidateRow, ...]
@@ -716,9 +711,8 @@ def _instant(value: datetime) -> str:
 
 
 def _report_version(run: RunSection) -> str:
-    """`report-v5` for a run recorded as `canonical-output-v2` (#55; `report-v4` before it, #54,
-    `report-v3` before that, #41), else `report-v2`: the layout follows the recorded contract
-    version, never the setup's id."""
+    """`report-v5` for a run recorded as `canonical-output-v2`, else `report-v2`: the layout
+    follows the recorded contract version, never the setup's id."""
     if run.canonical_output_contract_version == CANONICAL_OUTPUT_V2_CONTRACT_VERSION:
         return REPORT_V5_VERSION
     return REPORT_VERSION
@@ -811,7 +805,7 @@ def _row_provenance(
 
 
 def _stage_cell(evaluation: FunnelEvaluation, *, v3: bool = False) -> StageCell:
-    """One stage of one instrument; in a report-v3 (#41) the context stages carry the context
+    """One stage of one instrument; in a report-v3 the context stages carry the context
     label and their thresholds the reference label, and in stage 5 only the pivot distance and its
     `max_pivot_distance` do."""
     context = v3 and evaluation.stage in _CONTEXT_STAGES
@@ -916,8 +910,8 @@ def _result_parts(
         return _row_provenance(run, provenance.raw_inputs.get(instrument_id, ()), computed_by)
 
     def row_value(row: WatchlistRow, name: str, value: Decimal | None) -> ComputedText | None:
-        # report-v3 shows a null as its missing name (#41); report-v2 has no null row value, so a
-        # canonical-output-v2 result under a run recorded as v1 is refused (#36 decision 3)
+        # report-v3 shows a null as its missing name; report-v2 has no null row value, so a
+        # canonical-output-v2 result under a run recorded as v1 is refused
         if value is None and not v3:
             raise ContractError(
                 f"the {snapshot.canonical_output_contract_version} row {row.instrument_id} has no "
@@ -1009,7 +1003,7 @@ def _result_parts(
 
 
 def _context_block(values: tuple[ContextValue, ...]) -> ContextBlock:
-    """A row's #37 block in the engine's order; a null value stays null beside its own name."""
+    """A row's context block in the engine's order; a null value stays null beside its name."""
     return ContextBlock(
         label=CONTEXT_LABEL,
         values=tuple(
@@ -1026,7 +1020,7 @@ def _context_block(values: tuple[ContextValue, ...]) -> ContextBlock:
 
 
 def _market_section(snapshot: CandidateSnapshot) -> MarketSection:
-    """The market gate the run decided once on `d`, as its snapshot carries it (#57): each leg's
+    """The market gate the run decided once on `d`, as its snapshot carries it: each leg's
     values and verdict and the gate's own reason, on an evening with no stage-5 row too;
     reporting compares none of them."""
     gate = snapshot.market

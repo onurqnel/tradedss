@@ -1,13 +1,13 @@
-"""Independent references for the stage-6 reclaim state machine and its events (issue #4).
+"""Independent references for the stage-6 reclaim state machine and its events.
 
 The fixture sequence is the one `fixtures/demo/README.md` documents for 2026-08-28 (SYN-A1
 above, neutral, lost, neutral, reclaimed at the fifth close; SYN-A2 first breakout only);
 the pivot, boundary and epsilon are the hand values of `test_daily_funnel.py`; the
 idempotency key and the lineage hashes are `sha256sum` results over hand-written canonical
 documents (worklog 2026-09-13). Hand-built cases use a synthetic setup (P 50.00, epsilon 0.20,
-boundary 47.00) on a five-interval session; since #38 the same setup marked as v2 walks W for the
-values beside its event, and one case runs the daily scan on test_daily_funnel's one-sector
-universe. Nothing here derives an expectation from the module under test.
+boundary 47.00) on a five-interval session; the same setup marked as v2 walks W for the values
+beside its event, and one case runs the daily scan on test_daily_funnel's one-sector universe.
+Nothing here derives an expectation from the module under test.
 """
 
 import hashlib
@@ -444,7 +444,7 @@ def test_the_canonical_result_wraps_the_snapshot_and_the_reclaim(
     assert document["canonical_output_contract_version"] == "canonical-output-v1"
     snapshot_document = document["snapshot"]
     assert isinstance(snapshot_document, dict)
-    # the #3 snapshot document is embedded whole: its fourteen keys (README "Daily funnel")
+    # the daily snapshot document is embedded whole: its fourteen keys
     assert set(snapshot_document) == {
         "as_of",
         "session_date",
@@ -593,13 +593,12 @@ def _split(
             StageStatus.PASS,
             None,
         ),
-        # The edges of `_split_reason`, in the words of its docstring and of the ADR ("Splits
-        # at stage 6"): "effective after the setup's session and on or before the reclaim
-        # session" is pending; "effective on or before the setup's session but learned only
-        # after the daily cutoff" is unresolved; "splits stage 5 already saw are its
-        # responsibility". The setup's session is 2026-08-27, the daily cutoff 20:05:00Z.
-        # Effective on the setup's own session is not after it, so not pending; known a week
-        # before the daily cutoff, stage 5 saw it.
+        # The edges of `_split_reason`, in the words of its docstring: "effective after the
+        # setup's session and on or before the reclaim session" is pending; "effective on or
+        # before the setup's session but learned only after the daily cutoff" is unresolved;
+        # "splits stage 5 already saw are its responsibility". The setup's session is
+        # 2026-08-27, the daily cutoff 20:05:00Z. Effective on the setup's own session is not
+        # after it, so not pending; known a week before the daily cutoff, stage 5 saw it.
         pytest.param(
             _split(date(2026, 8, 27), datetime(2026, 8, 20, 21, 0, tzinfo=UTC)),
             ReclaimState.RECLAIMED,
@@ -682,8 +681,7 @@ def test_splits_learned_late_invalidate_the_frozen_setup(
             True,
         ),
         # the same minute arrives at 20:30Z, after the completeness instant 20:01Z: at 20:05Z
-        # the hole is a gap, and the later cutoff reads the same data as of 20:01Z (issue #13;
-        # before it, 20:35Z reclaimed under the same key)
+        # the hole is a gap, and the later cutoff reads the same data as of 20:01Z
         (
             datetime(2026, 8, 28, 20, 30, tzinfo=UTC),
             datetime(2026, 8, 28, 20, 5, tzinfo=UTC),
@@ -874,9 +872,8 @@ def _hand_minutes(
 
     `ready_after` moves every minute's `ready_at` to its start plus that delta past the
     constructor (`dataclasses.replace`): a "closed" minute usable before its own end, which
-    `make_bar_revision` refuses since #11 and the engine must still not act on (#12).
-    `offset` moves every minute away from the 13:30Z open, as bars stamped in the wrong
-    zone would be (#6).
+    `make_bar_revision` refuses and the engine must still not act on. `offset` moves every
+    minute away from the 13:30Z open, as bars stamped in the wrong zone would be.
     """
     session = HAND_SESSIONS[1]
     bars: list[BarRevision] = []
@@ -976,11 +973,11 @@ def test_closes_on_the_band_edges_never_move_the_state() -> None:
 
 # Design 03, "Equality" (its Greek letter written out here): "the transitions use strict
 # inequalities. A close exactly at P + epsilon or P - epsilon lies inside the neutral band
-# [P - epsilon, P + epsilon] and leaves the state unchanged"; the ADR's state machine: "the
-# band edges change nothing". By hand: P = 50.00 and epsilon = 0.20, so P + epsilon = 50.20
-# and P - epsilon = 49.80; 50.30 > 50.20 takes WAIT_ABOVE to ABOVE and 49.70 < 49.80 takes
-# ABOVE to LOST; 50.00 lies inside the band. The nearest values outside the band under the
-# eight-decimal quantum are 49.79999999 and 50.20000001.
+# [P - epsilon, P + epsilon] and leaves the state unchanged". By hand: P = 50.00 and
+# epsilon = 0.20, so P + epsilon = 50.20 and P - epsilon = 49.80; 50.30 > 50.20 takes
+# WAIT_ABOVE to ABOVE and 49.70 < 49.80 takes ABOVE to LOST; 50.00 lies inside the band. The
+# nearest values outside the band under the eight-decimal quantum are 49.79999999 and
+# 50.20000001.
 @pytest.mark.parametrize(
     ("closes", "states", "final", "events"),
     [
@@ -1029,9 +1026,8 @@ def test_a_close_on_a_band_edge_leaves_above_and_lost_unchanged(
 
 def test_a_cutoff_equal_to_the_snapshots_as_of_is_accepted() -> None:
     # `evaluate_reclaim` refuses a cutoff that "precedes the snapshot's as_of" (its error
-    # text), and the ADR's run-record rule has the daily cutoff "never after `as_of`": an
-    # equal instant precedes nothing. At 2026-08-27T20:05:00Z the 2026-08-28 session (13:30Z
-    # to 16:00Z) has not opened, so none of its five intervals has ended: all five are
+    # text): an equal instant precedes nothing. At 2026-08-27T20:05:00Z the 2026-08-28 session
+    # (13:30Z to 16:00Z) has not opened, so none of its five intervals has ended: all five are
     # pending and nothing can trigger.
     closes = ["50.30", "49.70", "50.30", "50.40", "50.50"]
     evaluation = _hand(closes, as_of=DAILY_AS_OF)
@@ -1056,9 +1052,8 @@ def test_a_cutoff_equal_to_the_snapshots_as_of_is_accepted() -> None:
 
 def test_the_document_names_the_expected_and_the_available_intervals_apart() -> None:
     # The fields `intervals_expected` and `intervals_available` render as `expected` and
-    # `available` (ADR, canonical result: "interval counts"); every document rendered so far
-    # had 13 of 13, which a swap of the two leaves unchanged. The 13:30-16:00Z session has
-    # five intervals (expected 5) and the 14:00 one is empty (available 4).
+    # `available`; the fixture's 13 of 13 would hide a swap of the two. The 13:30-16:00Z
+    # session has five intervals (expected 5) and the 14:00 one is empty (available 4).
     evaluation = _hand(["50.30", None, "49.70", "50.30", "50.40"])
     assert (evaluation.intervals_expected, evaluation.intervals_available) == (5, 4)
     document = reclaim_evaluation_document(evaluation)
@@ -1081,8 +1076,8 @@ def test_the_reclaim_is_terminal_and_emits_exactly_one_event() -> None:
 
 
 def test_an_interval_that_has_not_ended_at_the_cutoff_yields_no_bar() -> None:
-    # Issue #12: minutes "ready" 30 s after their start would let the 14:30-15:00 interval
-    # trigger at 14:59:45Z with an event dated 15:00:00Z, after the cutoff.
+    # Minutes "ready" 30 s after their start would let the 14:30-15:00 interval trigger at
+    # 14:59:45Z with an event dated 15:00:00Z, after the cutoff.
     evaluation = _hand(
         ["50.30", "49.70", "50.30", "50.40", "50.50"],
         as_of=datetime(2026, 8, 28, 14, 59, 45, tzinfo=UTC),
@@ -1104,8 +1099,8 @@ def test_an_interval_that_has_not_ended_at_the_cutoff_yields_no_bar() -> None:
 
 
 def test_a_hole_is_pending_while_the_last_interval_is_unavailable() -> None:
-    # Issue #12 gap rule: without the session's last bar a hole may still be delayed data; the
-    # cutoff lies before the session's completeness instant 16:01Z (issue #13)
+    # Without the session's last bar a hole may still be delayed data; the cutoff lies before
+    # the session's completeness instant 16:01Z
     evaluation = _hand(
         ["50.30", None, "49.70", "50.30", None],
         as_of=datetime(2026, 8, 28, 16, 0, 30, tzinfo=UTC),
@@ -1122,7 +1117,7 @@ def test_a_hole_is_pending_while_the_last_interval_is_unavailable() -> None:
 
 
 def test_every_hole_is_a_gap_once_the_session_is_complete() -> None:
-    # the default 16:05Z cutoff lies after the completeness instant 16:01Z (issue #13)
+    # the default 16:05Z cutoff lies after the completeness instant 16:01Z
     evaluation = _hand(["50.30", None, "49.70", None, "50.40"])
     assert (evaluation.state, evaluation.status, evaluation.reason_code) == (
         ReclaimState.INVALID,
@@ -1135,7 +1130,7 @@ def test_every_hole_is_a_gap_once_the_session_is_complete() -> None:
     assert evaluation.events == ()
 
 
-# --- the completeness instant (issue #13) ------------------------------------------------
+# --- the completeness instant ------------------------------------------------------------
 
 # The hand session closes at 16:00Z, so it is complete at 16:01:00Z (the close plus the 60 s
 # completion wait of design 03); the fixture session closes at 20:00Z and is complete at
@@ -1184,7 +1179,7 @@ def test_an_absent_last_interval_after_every_other_bar_is_a_gap_not_an_expiry() 
 
 def test_a_middle_hole_is_pending_until_the_instant_even_with_the_last_bar() -> None:
     # minutes ready at their own end: the last bar is ready at 16:00:00Z, before the instant,
-    # and a hole may still be delayed data until 16:01Z (under #12 alone it was a gap here)
+    # and a hole may still be delayed data until 16:01Z
     closes = ["50.30", None, "49.70", None, "50.40"]
     early = timedelta(minutes=1)
     before = _hand(closes, as_of=datetime(2026, 8, 28, 16, 0, 30, tzinfo=UTC), ready_after=early)
@@ -1281,8 +1276,8 @@ def test_a_minute_ready_after_the_completeness_instant_never_changes_the_outcome
 def test_an_after_close_minute_ready_after_the_instant_does_not_reopen_the_row(
     snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
 ) -> None:
-    # Issue #6 recorded that such a print turned the final RECLAIMED into session_unknown at a
-    # later cutoff; the session guard reads the data as of the instant too (issue #13)
+    # such a print must not turn the final RECLAIMED into session_unknown at a later cutoff:
+    # the session guard reads the data as of the instant too
     start = datetime(2026, 8, 28, 20, 0, tzinfo=UTC)
     late = make_bar_revision(
         make_bar_key(
@@ -1362,7 +1357,7 @@ def test_an_after_close_minute_ready_at_the_instant_is_seen_by_the_session_guard
 
 
 def test_a_row_that_expires_by_the_snapshot_cutoff_is_refused() -> None:
-    # Issue #13 review: stage 6 reads a row as of its session's completeness instant, so a row
+    # Stage 6 reads a row as of its session's completeness instant, so a row
     # expiring at or before the daily cutoff would read less than its frozen setup saw (a split
     # learned between the two would go unseen); the funnel never freezes such a row either
     def inputs(snapshot_as_of: datetime) -> ReclaimInputs:
@@ -1386,7 +1381,7 @@ def test_a_row_that_expires_by_the_snapshot_cutoff_is_refused() -> None:
     assert accepted.evaluations[0].state is ReclaimState.RECLAIMED
 
 
-# --- a wrong session or time zone (issue #6) ---------------------------------------------
+# --- a wrong session or time zone --------------------------------------------------------
 
 # Under the listed 13:30-16:00Z session the first close breaks the base (47.00); skipping that
 # interval would leave ABOVE, LOST, RECLAIMED.
@@ -1420,8 +1415,8 @@ def test_the_listed_session_breaks_the_base_in_its_first_interval() -> None:
 # minutes late has the intervals 14:00-16:30Z, of which 14:00-15:30 are complete (4; 16:00 has
 # not ended); the row an hour late 14:30-17:00Z with 14:30-15:30 complete (3); the row an hour
 # early 12:30-15:00Z with 13:30-14:30 complete (3); minutes written in New York time as UTC
-# (09:30-11:59Z) complete none of 13:30-15:30Z (0). The row an hour early is complete at 15:01Z
-# (issue #13), so stage 6 reads it as of 15:01Z: the minutes after its close (ready 15:02Z on)
+# (09:30-11:59Z) complete none of 13:30-15:30Z (0). The row an hour early is complete at 15:01Z,
+# so stage 6 reads it as of 15:01Z: the minutes after its close (ready 15:02Z on)
 # are not seen, and its empty first intervals are a gap, which cannot trigger either.
 GUARDED = (ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.SESSION_UNKNOWN, ("session",))
 
@@ -1466,7 +1461,7 @@ def test_minutes_outside_the_listed_session_cannot_trigger(
     available: int,
     outcome: tuple[ReclaimState, StageStatus, ReasonCode, tuple[str, ...]],
 ) -> None:
-    # before #6 the row 30 minutes late skipped the breaking bar and reclaimed at 15:30Z
+    # unguarded, the row 30 minutes late would skip the breaking bar and reclaim at 15:30Z
     evaluation = _hand(BROKEN_FIRST, sessions=sessions, offset=offset)
     assert (
         evaluation.state,
@@ -1525,7 +1520,7 @@ def test_the_session_guard_runs_before_the_corporate_action_and_split_checks(
     # Under the listed session a missing source is unknown, and a split effective on the
     # reclaim session (after the 2026-08-27 setup session) and learned at 12:00Z is pending:
     # INVALID and final. With the row 30 minutes late the guard answers first, so neither can
-    # name another cause or make the untrusted row final (issue #6).
+    # name another cause or make the untrusted row final.
     listed = _hand(BROKEN_FIRST, corporate_actions=corporate_actions)
     assert (listed.state, listed.status, listed.reason_code) == listed_outcome
     shifted = _hand(
@@ -1546,7 +1541,7 @@ def test_the_session_guard_runs_before_the_corporate_action_and_split_checks(
 def test_the_event_kind_is_a_vocabulary_and_the_key_is_recomputable(
     reclaim: ReclaimSnapshot,
 ) -> None:
-    # Issue #12: the document refuses an event whose key its own fields do not reproduce
+    # the document refuses an event whose key its own fields do not reproduce
     event = reclaim.events[0]
     assert event.event_kind is EventKind.RECLAIM_OBSERVED
     assert signal_event_key(event) == EVENT_KEY
@@ -1559,8 +1554,8 @@ def test_the_event_kind_is_a_vocabulary_and_the_key_is_recomputable(
 def test_rows_stopped_by_a_split_or_a_missing_source_still_report_availability(
     snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
 ) -> None:
-    # Issue #12: `intervals_available` counts the derived bars at the cutoff whatever stopped
-    # the row; at 20:05Z all 13 bars of SYN-A1 are ready, at 16:01Z five
+    # `intervals_available` counts the derived bars at the cutoff whatever stopped the row; at
+    # 20:05Z all 13 bars of SYN-A1 are ready, at 16:01Z five
     blind = _evaluation(
         evaluate_reclaim(
             _inputs(snapshot, minutes, corporate_actions=None), as_of=RECLAIM_AS_OF, run=RUN
@@ -1587,19 +1582,19 @@ def test_rows_stopped_by_a_split_or_a_missing_source_still_report_availability(
 def test_stage_6_reads_the_raw_minute_basis_only(
     snapshot: CandidateSnapshot, minutes: tuple[BarRevision, ...]
 ) -> None:
-    # the record layer pins `raw` (#12); the engine entry point refuses anything else too
+    # the record layer pins `raw`; the engine entry point refuses anything else too
     adjusted = replace(_inputs(snapshot, minutes), price_basis=PriceBasis.SPLIT_ADJUSTED)
     with pytest.raises(ContractError, match="price_basis"):
         evaluate_reclaim(adjusted, as_of=RECLAIM_AS_OF, run=RUN)
 
 
-# --- the values beside a v2 event (issue #38) --------------------------------------------
+# --- the values beside a v2 event --------------------------------------------------------
 
-# Design 07 "Stop reference levels" and "Notation" (the session VWAP to the signal), ADR 2026-10-07
-# "Stop reference levels" and the owner's decision of 2026-10-13: one flat `reference_levels`
-# object beside the event's fields. The v2 instance is `_hand_snapshot`'s (P 50.00, epsilon 0.20,
-# boundary 47.00) marked as v2: canonical-output-v2 and `d`'s split-adjusted low 49.35 frozen. A
-# minute is (H, L, C, V) with open = close, ready 60 s after its end; a flat minute has H = L = C.
+# Design 07 "Stop reference levels" and "Notation" (the session VWAP to the signal): one flat
+# `reference_levels` object beside the event's fields. The v2 instance is `_hand_snapshot`'s
+# (P 50.00, epsilon 0.20, boundary 47.00) marked as v2: canonical-output-v2 and `d`'s
+# split-adjusted low 49.35 frozen. A minute is (H, L, C, V) with open = close, ready 60 s after
+# its end; a flat minute has H = L = C.
 # Walk W on 2026-08-28: interval 1 (13:30Z) 30 flat minutes at 50.40 with V 100, ABOVE; interval 2
 # (14:00Z) the minute (49.80, 49.10, 49.60, 100), then 29 flat at 49.60, LOST; interval 3 (14:30Z)
 # 30 flat at 50.50 with V 300, RECLAIMED: the trigger; interval 4 (15:00Z) the minute (50.50,
@@ -1676,10 +1671,10 @@ def _levels(evaluation: ReclaimEvaluation) -> tuple[str, str, str | None]:
 
 
 def test_a_v2_event_carries_the_session_low_the_frozen_low_and_the_minute_vwap() -> None:
-    """Cases 1 and 2 of issue #38 (the block comment above): W reclaims once, at the end of
-    interval 3, and its event carries the session low 49.10000000, `d`'s frozen low 49.35000000
-    and the VWAP 50.29933333 of the minutes through the trigger. Interval 4's 48.00 counts in
-    neither, and the bars' typical prices would give 50.28000000."""
+    """W (the block comment above) reclaims once, at the end of interval 3, and its event carries
+    the session low 49.10000000, `d`'s frozen low 49.35000000 and the VWAP 50.29933333 of the
+    minutes through the trigger. Interval 4's 48.00 counts in neither, and the bars' typical
+    prices would give 50.28000000."""
     evaluation = _v2_hand()
     assert (evaluation.state, evaluation.status, evaluation.reason_code, evaluation.missing) == (
         ReclaimState.RECLAIMED,
@@ -1693,9 +1688,9 @@ def test_a_v2_event_carries_the_session_low_the_frozen_low_and_the_minute_vwap()
 
 
 def test_an_earlier_minute_low_is_the_session_low_beside_the_same_event() -> None:
-    """Case 3 of issue #38: W with interval 1's tenth minute (13:39Z) as (50.40, 49.00, 50.40, 100)
-    gives the session low 49.00000000, below the 49.10 of intervals 2 and 3; interval 1 still
-    closes at 50.40, so the states and the event are W's but for the values beside it."""
+    """W with interval 1's tenth minute (13:39Z) as (50.40, 49.00, 50.40, 100) gives the session
+    low 49.00000000, below the 49.10 of intervals 2 and 3; interval 1 still closes at 50.40, so
+    the states and the event are W's but for the values beside it."""
     first = list(W[0])
     first[9] = ("50.40", "49.00", "50.40", "100")
     earlier = _v2_hand((tuple(first), *W[1:]))
@@ -1706,11 +1701,11 @@ def test_an_earlier_minute_low_is_the_session_low_beside_the_same_event() -> Non
 
 
 def test_a_minute_low_inside_the_triggering_interval_is_the_session_low() -> None:
-    """The #38 review (T1): W with interval 3's first minute (14:30Z) as (50.50, 49.00, 50.50, 300)
-    gives the session low 49.00000000 from the triggering interval itself, below interval 2's
-    49.10 (the issue: "through the end of the triggering interval"); interval 3 still closes at
-    50.50, so the states are W's. That minute's typical price is 50.00, so the VWAP is 754,490.00 -
-    150.00 = 754,340.00 over 15,000 shares, 50.28933333."""
+    """W with interval 3's first minute (14:30Z) as (50.50, 49.00, 50.50, 300) gives the session
+    low 49.00000000 from the triggering interval itself, below interval 2's 49.10 (the low reads
+    through the end of the triggering interval); interval 3 still closes at 50.50, so the states
+    are W's. That minute's typical price is 50.00, so the VWAP is 754,490.00 - 150.00 =
+    754,340.00 over 15,000 shares, 50.28933333."""
     third = list(W[2])
     third[0] = ("50.50", "49.00", "50.50", "300")
     inside = _v2_hand((W[0], W[1], tuple(third), W[3]))
@@ -1719,11 +1714,11 @@ def test_a_minute_low_inside_the_triggering_interval_is_the_session_low() -> Non
 
 
 def test_a_corrected_minute_moves_the_session_low_under_the_same_key() -> None:
-    """Case 5 of issue #38: interval 2's first minute (14:00Z) corrected to low 49.05 by a revision
-    ready at 14:45Z, before the completeness instant 16:01Z that bounds what the row reads: the
-    corrected run's session low is 49.05000000, and both runs give HAND_EVENT_KEY, whose document
-    holds no level. The same correction ready at 16:30Z, after the instant, changes nothing at a
-    16:35Z cutoff: the values come from the minutes the walk read (the issue's "In scope")."""
+    """Interval 2's first minute (14:00Z) corrected to low 49.05 by a revision ready at 14:45Z,
+    before the completeness instant 16:01Z that bounds what the row reads: the corrected run's
+    session low is 49.05000000, and both runs give HAND_EVENT_KEY, whose document holds no level.
+    The same correction ready at 16:30Z, after the instant, changes nothing at a 16:35Z cutoff:
+    the values come from the minutes the walk read."""
     w = _v2_hand()
     early = _v2_hand(
         extra_bars=(
@@ -1761,8 +1756,8 @@ def test_a_corrected_minute_moves_the_session_low_under_the_same_key() -> None:
 def test_a_v2_row_that_ends_without_an_event_carries_no_value(
     closes: list[str], state: ReclaimState, reason: ReasonCode
 ) -> None:
-    """Case 6 of issue #38, which pins the rule: under the v2 instance the closes of
-    test_the_first_breakout_alone_is_not_a_reclaim end EXPIRED session_ended and those of
+    """Under the v2 instance the closes of test_the_first_breakout_alone_is_not_a_reclaim end
+    EXPIRED session_ended and those of
     test_a_close_below_the_boundary_invalidates_and_a_later_reclaim_emits_nothing INVALID
     base_broken, without an event, and the row's document names neither level nor the VWAP."""
     evaluation = _v2_hand([(_flat(close),) * 30 for close in closes])
@@ -1778,10 +1773,10 @@ def test_a_v2_row_that_ends_without_an_event_carries_no_value(
 
 
 def test_no_volume_leaves_the_vwap_null_and_named_missing_beside_the_event() -> None:
-    """Case 4 of issue #38: W with V 0 on every minute through the trigger (interval 4 keeps its
-    volume, after the trigger) still reclaims with one event and case 1's levels; its VWAP is null
-    and named missing beside the event, in the `reference_levels` object, while the row stays
-    RECLAIMED PASS with `missing` () (migration 0005: a PASS row names nothing missing)."""
+    """W with V 0 on every minute through the trigger (interval 4 keeps its volume, after the
+    trigger) still reclaims with one event and W's levels; its VWAP is null and named missing
+    beside the event, in the `reference_levels` object, while the row stays RECLAIMED PASS with
+    `missing` () (migration 0005: a PASS row names nothing missing)."""
     silent = tuple(tuple((high, low, close, "0") for high, low, close, _ in rows) for rows in W[:3])
     evaluation = _v2_hand((*silent, W[3]))
     assert (evaluation.state, evaluation.status, evaluation.missing) == (
@@ -1801,10 +1796,10 @@ def test_no_volume_leaves_the_vwap_null_and_named_missing_beside_the_event() -> 
 
 
 def test_a_silent_interval_leaves_the_vwap_over_the_traded_minutes() -> None:
-    """The #38 review (T2): W with V 0 on interval 2's minutes only still has traded shares, so
-    the VWAP is known (the issue: null when the minutes' sum of V is 0): 151,200.00 + 454,500.00 =
-    605,700.00 over 12,000 shares, 50.47500000, and nothing is missing. The low reads every
-    minute, so the silent interval's 49.10 is still the session low."""
+    """W with V 0 on interval 2's minutes only still has traded shares, so the VWAP is known (it
+    is null only when the minutes' sum of V is 0): 151,200.00 + 454,500.00 = 605,700.00 over
+    12,000 shares, 50.47500000, and nothing is missing. The low reads every minute, so the silent
+    interval's 49.10 is still the session low."""
     silent = tuple((high, low, close, "0") for high, low, close, _ in W[1])
     evaluation = _v2_hand((W[0], silent, W[2], W[3]))
     assert _observed(evaluation) == W_STATES
@@ -1818,9 +1813,9 @@ def test_a_silent_interval_leaves_the_vwap_over_the_traded_minutes() -> None:
 
 
 def test_the_v2_event_document_is_byte_identical_under_another_run_id() -> None:
-    """Case 8 of issue #38: W under the run ids run-hand-2 and run-hand-3 gives byte-identical
-    canonical event documents, the `reference_levels` object included with 49.35000000,
-    49.10000000 and 50.29933333 and nothing missing."""
+    """W under the run ids run-hand-2 and run-hand-3 gives byte-identical canonical event
+    documents, the `reference_levels` object included with 49.35000000, 49.10000000 and
+    50.29933333 and nothing missing."""
     (first,), (second,) = _v2_hand().events, _v2_hand(run_id="run-hand-3").events
     assert (first.calculation_run_id, second.calculation_run_id) == ("run-hand-2", "run-hand-3")
     body = canonical_json_bytes(signal_event_document(first))
@@ -1831,7 +1826,7 @@ def test_the_v2_event_document_is_byte_identical_under_another_run_id() -> None:
     ) in body
 
 
-# Case 7 through the daily scan: test_daily_funnel's one-sector universe under design 07's
+# L-2 through the daily scan: test_daily_funnel's one-sector universe under design 07's
 # definition built in code (the gates key, so v2), with the one stock L-2 on the 250 sessions
 # ending at `d` (session 298, 2026-07-26). Its split-adjusted (H, L, C) are flat at 50.00 but for
 # (50.00, 49.00, 50.00) on session 290 and (51.00, 49.35, 51.00) on `d`; the raw bars are the same
@@ -1847,14 +1842,13 @@ def test_the_v2_event_document_is_byte_identical_under_another_run_id() -> None:
 def test_stage_5_freezes_the_split_adjusted_low_of_d_and_a_later_correction_leaves_it(
     snapshot: CandidateSnapshot, reclaim: ReclaimSnapshot
 ) -> None:
-    """Case 7 of issue #38 (the block comment above): the stage-5 PASS of L-2 freezes its setup
-    at P 51.00000000, boundary 49.00000000, epsilon 0.01325000 and `d`'s split-adjusted low
-    49.35000000, not the raw 49.40 or the total-return 50.75; the snapshot's document keeps v1's
-    setup object and shows the low nowhere (the issue's "In scope"). A correction of that bar to
-    low 49.20, ready an hour after the daily cutoff, is data a later daily run freezes
-    (49.20000000), yet the stage-6 run at a later cutoff, which receives it among its bars as the
-    original run does, shows 49.35000000 beside the event. A base_reclaim_v1 instance freezes no
-    low, and its event carries no values."""
+    """The block comment above: the stage-5 PASS of L-2 freezes its setup at P 51.00000000,
+    boundary 49.00000000, epsilon 0.01325000 and `d`'s split-adjusted low 49.35000000, not the
+    raw 49.40 or the total-return 50.75; the snapshot's document keeps v1's setup object and
+    shows the low nowhere. A correction of that bar to low 49.20, ready an hour after the daily
+    cutoff, is data a later daily run freezes (49.20000000), yet the stage-6 run at a later
+    cutoff, which receives it among its bars as the original run does, shows 49.35000000 beside
+    the event. A base_reclaim_v1 instance freezes no low, and its event carries no values."""
     flat = [("50.00",) * 3 + ("1000000",)] * 249
     adjusted = [*flat[:241], ("50.00", "49.00", "50.00", "1000000"), *flat[242:]]
     rows = {
@@ -1933,15 +1927,15 @@ def test_stage_5_freezes_the_split_adjusted_low_of_d_and_a_later_correction_leav
 def test_the_fixture_under_design_07s_setup_carries_the_levels_beside_syn_a1s_event(
     minutes: tuple[BarRevision, ...],
 ) -> None:
-    """Follow-up C1 of the #38 review: the demo fixture under design 07's definition built in code
-    (test_daily_funnel's, with #35's passing market bars) watches SYN-A1, SYN-A2 and SYN-A4; stage 6
-    on the 2026-08-28 minutes walks SYN-A1 as under v1 to the one event at 16:00Z. By hand from the
-    fixture's CSVs (the review's plain `csv` and `decimal` read): `d`'s (2026-08-27) split-adjusted
-    low is 99.20; the lowest of the 150 minute lows from 13:30Z to 16:00Z is 99.50, at 13:49Z (the
-    first half hour's low, touched at its minute 20); every minute trades 2,000 shares, so the VWAP
-    is the minutes' mean typical price, their H + L + C summing to 45,013.90 and 45,013.90 / 450 =
-    100.03088889. SYN-A2's first breakout only ends EXPIRED, and SYN-A4, without minute bars,
-    INVALID interval_missing: neither carries a value."""
+    """The demo fixture under design 07's definition built in code (test_daily_funnel's, with its
+    passing market bars) watches SYN-A1, SYN-A2 and SYN-A4; stage 6 on the 2026-08-28 minutes
+    walks SYN-A1 as under v1 to the one event at 16:00Z. By hand from the fixture's CSVs (a plain
+    `csv` and `decimal` read): `d`'s (2026-08-27) split-adjusted low is 99.20; the lowest of the
+    150 minute lows from 13:30Z to 16:00Z is 99.50, at 13:49Z (the first half hour's low, touched
+    at its minute 20); every minute trades 2,000 shares, so the VWAP is the minutes' mean typical
+    price, their H + L + C summing to 45,013.90 and 45,013.90 / 450 = 100.03088889. SYN-A2's
+    first breakout only ends EXPIRED, and SYN-A4, without minute bars, INVALID interval_missing:
+    neither carries a value."""
     daily = evaluate_daily(
         _passing_market(_daily_inputs()),
         _leader_reclaim_definition(),

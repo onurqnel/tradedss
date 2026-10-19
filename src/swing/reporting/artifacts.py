@@ -1,35 +1,18 @@
-"""Artifact sets of `swing demo` and `swing replay` (issue #5): names, atomic writes, reading.
+"""Artifact sets of `swing demo` and `swing replay`: names, atomic writes, reading.
 
-A demo set is `run.json` (the `run-record-v3` document), `result.json` (the
-`canonical-output-v1` document, `canonical-output-v2` under a setup's `gates` key, #36),
-`report.json` (`report-v2`, `report-v5` for a run recorded as `canonical-output-v2`, #55),
-`report.html` and `setup.json`
-(the exact bytes of the setup file the run froze). A replay set is `replay.json` (`replay-v1`),
-`result.json` only when the replay produced a result, `report.json`, `report.html` and
-`setup.json`. An output directory holds one set of one kind and nothing else: a symlink, a
-file, a directory holding another name or a member that is a symlink is refused before any
-database work, so `--output .` can never write into the repository and a replay can never
-overwrite the demo set it replays. A set is written into a temporary directory beside the
-target and swapped into place, so a stale `result.json` never survives a later run; a refused
-run removes that directory and every parent directory the preparation created.
+An output directory holds one set of one kind and nothing else: a symlink, a file, a directory
+holding another name or a member that is a symlink is refused before any database work, so
+`--output .` can never write into the repository and a replay can never overwrite the demo set
+it replays. `setup.json` holds the exact bytes of the setup file the run froze.
+A set is written into a temporary directory beside the target and swapped into place, so a
+stale `result.json` never survives a later run; a refused run removes that directory and every
+parent directory the preparation created.
 
-The commands write a set only through `commit_demo_set` and `commit_replay_set` (#49): each
-renders its record document and both report files from typed parts and, before anything is
-written, refuses result bytes for a record naming no result, none for one naming a result, bytes
-that do not hash to it, and a `replay.json` that breaks the `replay-v1` rule `read_side` enforces;
-`required_names` states which members a complete set holds.
-
-`read_side` reads one side for `swing verify`: the record the set holds decides how
-(`run.json` through `load_run_record`'s rules, `replay.json` through its own layout), the result
-must be canonical JSON whose sha256 is the recorded hash, and every decoding fault, a text that is
-not valid Unicode included, is an `ArtifactError` naming the file, never a traceback. No clock,
-network or database.
-
-A set is validated from its members' bytes (#59): `side_from_files` makes `read_side`'s checks on
-a mapping of member names to bytes, and `check_complete_set` adds the members a complete set holds
-and, when the set holds `set.json`, its binding: the set manifest the evening store's publish
-writes (`bound_members`) names the kind and each other member's sha256, so a member of another
-run is refused by name. A set `swing demo` writes holds no manifest and is read as before.
+A set is validated from its members' bytes alone: the record decides how, the result must be
+canonical JSON whose sha256 is the recorded hash, and every decoding fault, a text that is not
+valid Unicode included, is an `ArtifactError` naming the file, never a traceback. A set holding
+`set.json` is bound by it (the kind and each other member's sha256), so a member of another run
+is refused by name; a set `swing demo` writes holds none. No clock, network or database.
 """
 
 import contextlib
@@ -272,7 +255,7 @@ def replay_record_document(
 def commit_demo_set(
     staged: StagedOutput, *, record: RunRecord, result: bytes, report: Report, setup: bytes
 ) -> None:
-    """Write a demo set from its parts (#49): `run.json` rendered from the finished record, the
+    """Write a demo set from its parts: `run.json` rendered from the finished record, the
     canonical result bytes, both report files rendered from the one report, the setup bytes."""
     try:
         if record.result_hash is None:
@@ -302,7 +285,7 @@ def commit_replay_set(
     report: Report,
     setup: bytes,
 ) -> None:
-    """Write a replay set from its parts (#49): `replay.json` rendered from the outcome and the
+    """Write a replay set from its parts: `replay.json` rendered from the outcome and the
     replay's execution and checked against the `replay-v1` rule `read_side` enforces, `result.json`
     exactly when the outcome names a result, both report files rendered from the one report, the
     setup bytes."""
@@ -415,7 +398,7 @@ def side_from_files(files: Mapping[str, bytes], label: str) -> ResultSide:
 
 def check_complete_set(files: Mapping[str, bytes], label: str) -> ResultSide:
     """A complete set from its members' bytes: its side, then every member its kind requires and
-    none it does not, then, when it holds `set.json`, each member bound by its hash (#59)."""
+    none it does not, then, when it holds `set.json`, each member bound by its hash."""
     side = side_from_files(files, label)
     names = set(files) - {SET_MANIFEST}
     missing = sorted(required_names(side.kind) - names)
@@ -433,7 +416,7 @@ def check_complete_set(files: Mapping[str, bytes], label: str) -> ResultSide:
 
 
 def bound_members(members: Mapping[str, bytes], label: str) -> dict[str, bytes]:
-    """A complete set's members with its `set.json` (#59): the kind and each other member's
+    """A complete set's members with its `set.json`: the kind and each other member's
     sha256 under `set-v1`, in the canonical form; a set already bound returns as it is."""
     side = check_complete_set(members, label)
     manifest: dict[str, CanonicalValue] = {
@@ -537,7 +520,7 @@ def _result(
 
 
 def _canonical_object(data: bytes, where: str) -> dict[str, CanonicalValue]:
-    """A JSON object in the #1 canonical byte form, with integers only; refused otherwise."""
+    """A JSON object in the canonical byte form, with integers only; refused otherwise."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
@@ -581,7 +564,7 @@ def _canonical_value(value: object) -> CanonicalValue:
 
 def _unicode_text(text: str) -> str:
     # a lone surrogate escape such as \ud800 decodes as JSON and survives the canonical byte
-    # form, but printing or encoding it later raises UnicodeEncodeError (measured 2026-09-14);
+    # form, but printing or encoding it later raises UnicodeEncodeError (measured);
     # the message never quotes the text, so it prints
     try:
         text.encode("utf-8")

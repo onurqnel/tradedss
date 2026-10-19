@@ -9,16 +9,9 @@ the close, the cutoff session is index 199 (2026-01-05 + 199 days = 2026-07-23) 
 session index 200 (2026-07-24).
 
 Every expected value is hand arithmetic shown beside its test and checked with plain
-`Decimal` (28 digits, no `swing` import) before the engine ran; the edge quotients
-11.70/97.50, 7.20/9.60, 750000/937500, 11/20 and 3/100 are exact. Nothing is derived from the
-engine under test.
-
-The tests of the last section (issue #22) put two or more failing or unknown checks of one
-stage on one stock and pin which check the stage reports (ADR "Status precedence"); the
-stage-5 test's next-session-only case, with the expiry as its one unknown, is the baseline its
-other two cases add to. They pin current behaviour and were green from the start: their values
-are hand arithmetic re-checked with plain `Decimal` (the engine was observed at HEAD only as a
-control), and the quotients 12/97.5 and 6/103.5 are rounded half-even at the eighth decimal.
+`Decimal` (28 digits, no `swing` import); the edge quotients 11.70/97.50, 7.20/9.60,
+750000/937500, 11/20 and 3/100 are exact, and the check-order section's quotients 12/97.5
+and 6/103.5 are rounded half-even at the eighth decimal.
 """
 
 import functools
@@ -83,7 +76,7 @@ CUTOFF_CLOSE = datetime(2026, 7, 23, 21, 0, tzinfo=UTC)  # close of session inde
 AS_OF = datetime(2026, 7, 23, 21, 5, tzinfo=UTC)
 MICROSECOND = timedelta(microseconds=1)  # the quantum of a utc-v1 instant
 EARLY = datetime(2025, 1, 1, tzinfo=UTC)
-JANUARY_FIRST = datetime(2026, 1, 1, tzinfo=UTC)  # the membership start of issue #20's V1 and V2
+JANUARY_FIRST = datetime(2026, 1, 1, tzinfo=UTC)  # valid_from of the dated hand bindings
 FILE_VALID_FROM = datetime(2025, 8, 15, tzinfo=UTC)  # setups/base_reclaim_v1.json, validity
 RUN = RunIdentity(
     calculation_run_id="run-edge-0001",
@@ -150,13 +143,13 @@ SERIES: dict[str, tuple[Row, ...]] = {
         ("96", "97", "95", "500000"),
         ("97", "98", "96", "500000"),
     ),
-    # issue #22: two checks of one stage fail on one stock (the last section)
+    # two checks of one stage fail on one stock (the check-order section)
     "T-FLAT": _flat("10.00", "3000000", 200),
     "S3-ALL": _stage_three(
         ("97.50", "103.50", "91.50", "1000000"), ("97.50", "103.50", "91.50", "1000000")
     ),
 }
-# fails the universe on purpose, so it stays out of SERIES and STOCKS (issue #22)
+# fails the universe on purpose, so it stays out of SERIES and STOCKS
 EXCLUDED: dict[str, tuple[Row, ...]] = {"U-BOTH": _flat("4.00", "1000000", 200)}
 ETFS = ("BM", "PX", "PT", "PV", "PW")
 STOCKS = tuple(name for name in SERIES if name not in ETFS)
@@ -374,14 +367,14 @@ def test_a_close_equal_to_sma50_is_not_above_it_for_breadth(snapshot: CandidateS
 @pytest.mark.parametrize(
     ("strength", "breadth", "status", "reason"),
     [
-        # Design 03 stage 1 and ADR "Sector selection": "positive RS20"; setups/README.md:
+        # Design 03 stage 1: "positive RS20"; setups/README.md:
         # "The 'positive RS20' rule is the threshold sector.min_relative_strength (strictly
         # above it)", and the file's threshold is "0": zero is not positive.
         pytest.param(
             "0", "0.60", StageStatus.FAIL, ReasonCode.SECTOR_RS_NOT_POSITIVE, id="rs20-zero"
         ),
         pytest.param("0.00000001", "0.60", StageStatus.PASS, None, id="rs20-one-quantum-above"),
-        # Design 03 stage 1: "at least 55%"; ADR: "breadth at least 55%"; 11 of 20 = 0.55.
+        # Design 03 stage 1: "at least 55%"; 11 of 20 = 0.55.
         pytest.param("0.01", "0.55", StageStatus.PASS, None, id="breadth-0.55"),
         pytest.param(
             "0.01",
@@ -523,8 +516,7 @@ def test_a_consolidation_value_equal_to_its_maximum_passes(
 ) -> None:
     # Design 03 stage 3: "(max H - min L)/C <= 12%, ATR5/ATR20 <= 0.75, mean V5/mean V20 <=
     # 0.8"; the setup file names the bounds "0.12", "0.75" and "0.8". The stocks have no
-    # sector membership: every stage is evaluated for every universe member (ADR "Status
-    # precedence").
+    # sector membership: every stage is evaluated for every universe member.
     stage = _evaluation(snapshot, Stage.CONSOLIDATION, instrument_id)
     assert _value(stage, feature) == on_the_edge
     assert _threshold(stage, threshold) == on_the_edge
@@ -623,9 +615,9 @@ def test_the_setup_validity_is_half_open(
 @pytest.mark.parametrize(
     ("known_at", "valid_from", "outcome"),
     [
-        # Root CLAUDE.md "Data, time and numbers": "Never use data learned after the run's
-        # as_of"; `_membership_at`: "The single sector binding valid and known at as_of". A
-        # binding learned at the instant as_of is known at as_of and not learned after it.
+        # "Never use data learned after the run's as_of"; `_membership_at`: "The single sector
+        # binding valid and known at as_of". A binding learned at the instant as_of is known at
+        # as_of and not learned after it.
         pytest.param(AS_OF, EARLY, (StageStatus.PASS, None), id="known-at-as_of"),
         pytest.param(
             AS_OF + MICROSECOND,
@@ -633,8 +625,8 @@ def test_the_setup_validity_is_half_open(
             (StageStatus.UNKNOWN, ReasonCode.SECTOR_MEMBERSHIP_UNKNOWN),
             id="known-just-after-as_of",
         ),
-        # ADR "Sector selection": "without a single valid membership at as_of it is UNKNOWN
-        # sector_membership_unknown"; a binding valid from the instant as_of is valid at it.
+        # "without a single valid membership at as_of it is UNKNOWN sector_membership_unknown";
+        # a binding valid from the instant as_of is valid at it.
         pytest.param(EARLY, AS_OF, (StageStatus.PASS, None), id="valid-from-as_of"),
         pytest.param(
             EARLY,
@@ -652,18 +644,17 @@ def test_a_membership_known_or_valid_from_exactly_as_of_counts(
 ) -> None:
     # S5-PIVOT's sector S passes stage 1 (RS20 0.01696353, breadth 1 of 1), so the stock's
     # stage 1 is PASS exactly when the binding counts at as_of. The edge at `valid_to` is
-    # pinned by the two tests below (ADR "Pre-feed decision round", 2026-09-30; issue #20).
+    # pinned by the two tests below.
     membership = _membership("S5-PIVOT", "S", known_at=known_at, valid_from=valid_from)
     result = evaluate_daily(_pivot_only(membership), setup, as_of=AS_OF, run=RUN)
     assert _outcome(_evaluation(result, Stage.SECTOR, "S5-PIVOT")) == outcome
 
 
 def test_a_membership_ending_at_as_of_has_ended(setup: SetupDefinition) -> None:
-    # ADR "Pre-feed decision round" (2026-09-30): "A sector membership is valid on
-    # `[valid_from, valid_to)`. At the instant `valid_to` the binding has ended". A membership
-    # ending at as_of gives S5-PIVOT no sector at as_of: stage 1 is UNKNOWN naming the two
-    # sector features it cannot read, sector S counts no member and nothing is frozen. One
-    # microsecond earlier the binding holds and the stock passes stage 1 (issue #20, V1).
+    # "A sector membership is valid on `[valid_from, valid_to)`. At the instant `valid_to` the
+    # binding has ended". A membership ending at as_of gives S5-PIVOT no sector at as_of: stage
+    # 1 is UNKNOWN naming the two sector features it cannot read, sector S counts no member and
+    # nothing is frozen. One microsecond earlier the binding holds and the stock passes stage 1.
     membership = _membership("S5-PIVOT", "S", valid_from=JANUARY_FIRST, valid_to=AS_OF)
     inputs = _pivot_only(membership)
     ended = evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
@@ -683,11 +674,11 @@ def test_a_membership_ending_at_as_of_has_ended(setup: SetupDefinition) -> None:
 def test_a_successor_membership_starting_at_as_of_holds_the_sector_at_as_of(
     setup: SetupDefinition,
 ) -> None:
-    # The same bullet, measured: "a membership that ends at T and its successor that starts
-    # at T give exactly one sector at T"; under a closed range both would be valid there and
-    # the stock UNKNOWN sector_membership_unknown. Sector T's proxy PT is the same line as PX,
-    # so T passes stage 1 as S does (RS20 0.01696353, breadth 1 of 1), and the watchlist row
-    # names the sector that holds at each cutoff (issue #20, V2).
+    # "A membership that ends at T and its successor that starts at T give exactly one sector
+    # at T"; under a closed range both would be valid there and the stock UNKNOWN
+    # sector_membership_unknown. Sector T's proxy PT is the same line as PX, so T passes stage
+    # 1 as S does (RS20 0.01696353, breadth 1 of 1), and the watchlist row names the sector that
+    # holds at each cutoff.
     old = _membership("S5-PIVOT", "S", valid_from=JANUARY_FIRST, valid_to=AS_OF)
     new = _membership("S5-PIVOT", "T", valid_from=AS_OF)
     inputs = _inputs(("BM", "PX", "PT", "S5-PIVOT"), (old, new), {"S": "PX", "T": "PT"})
@@ -722,7 +713,7 @@ def test_a_successor_membership_starting_at_as_of_holds_the_sector_at_as_of(
 def test_a_session_whose_close_equals_as_of_is_the_cutoff_session(
     setup: SetupDefinition, as_of: datetime, index: int, session_date: date, next_session_date: date
 ) -> None:
-    # ADR "Cutoff and expiry": "d is the last session whose close_at <= as_of"; session
+    # "d is the last session whose close_at <= as_of"; session
     # index 199 closes at 2026-07-23T21:00Z. Its bars are ready a minute later, so at both
     # cutoffs the features are unknown; only the session the run stands on is asserted.
     assert cutoff_index(SESSIONS, as_of) == index
@@ -731,18 +722,17 @@ def test_a_session_whose_close_equals_as_of_is_the_cutoff_session(
     assert result.next_session_date == next_session_date
 
 
-# --- check order inside one stage (issue #22) ---------------------------------------------
-# ADR "Status precedence": "the reason code is the first failing check in the stage's fixed
-# order, else the first unknown one". Each test below is a pin of that bullet: it puts two or
-# more failing or unknown checks of one stage on one stock and pins the reason reported (the
-# stage-5 test's next-session-only case is the one-unknown baseline). A pin of current
-# behaviour, green from the start; no red phase is claimed.
+# --- check order inside one stage ---------------------------------------------------------
+# "The reason code is the first failing check in the stage's fixed order, else the first
+# unknown one". Each test below puts two or more failing or unknown checks of one stage on one
+# stock and pins the reason reported (the stage-5 test's next-session-only case is the
+# one-unknown baseline).
 
 
 def test_a_price_below_the_minimum_is_reported_before_the_dollar_volume(
     snapshot: CandidateSnapshot,
 ) -> None:
-    # A pin of "Status precedence", price before dollar volume. U-BOTH closes 4.00 on
+    # Price before dollar volume. U-BOTH closes 4.00 on
     # 1,000,000 shares for 200 sessions: raw close 4.00 < 5 fails the price check; every
     # dollar volume, and so the 20-session median, is 4.00 x 1,000,000 = 4,000,000 <
     # 20,000,000 and fails too; 200 sessions pass. The price is checked first.
@@ -756,7 +746,7 @@ def test_a_price_below_the_minimum_is_reported_before_the_dollar_volume(
 def test_a_close_not_above_sma50_is_reported_before_the_sma_chain(
     snapshot: CandidateSnapshot,
 ) -> None:
-    # A pin of "Status precedence", the close before the SMA chain. T-FLAT closes 10.00 on all
+    # The close before the SMA chain. T-FLAT closes 10.00 on all
     # 200 sessions at 3,000,000 shares (10.00 x 3,000,000 = 30,000,000 passes the universe),
     # so close = SMA50 = SMA200 = 10.00 and both links of C > SMA50 > SMA200 fail; the close
     # is checked first. It is the only member of sector W: count ceil(0.20 x 1) = 1, rank 1,
@@ -791,7 +781,7 @@ def test_a_close_not_above_sma50_is_reported_before_the_sma_chain(
 def test_a_too_wide_base_is_reported_before_both_ratio_failures(
     snapshot: CandidateSnapshot,
 ) -> None:
-    # A pin of "Status precedence", the width before both ratios. Width (103.50 - 91.50)/97.50
+    # The width before both ratios. Width (103.50 - 91.50)/97.50
     # = 12/97.5 = 0.1230769230... > 0.12. Every true range is max(12.00, |103.50 - 97.50|,
     # |91.50 - 97.50|) = 12.00 (the previous close, 97.50 from index 179 on, lies inside the
     # range), so ATR5 = ATR20 = 12.00 and the ratio 1.00 > 0.75; V5 = V20 = 1,000,000, ratio
@@ -808,7 +798,7 @@ def test_a_too_wide_base_is_reported_before_both_ratio_failures(
 def test_a_failed_prior_stage_is_reported_before_the_pivot_distance(
     snapshot: CandidateSnapshot,
 ) -> None:
-    # A pin of "Status precedence", a failed prior stage before the pivot distance. Stage 5
+    # A failed prior stage before the pivot distance. Stage 5
     # of S3-ALL: pivot max H over index 180..199 = 103.50, close 97.50, distance
     # (103.50 - 97.50)/103.50 = 6/103.5 = 0.0579710144... > 0.03, a failure on its own. The
     # prior stages: 1 and 2 UNKNOWN (no membership), 3 FAIL (above), 4 UNKNOWN (the 21
@@ -872,14 +862,13 @@ def test_stage_5_reports_prior_and_corporate_action_unknowns_before_the_next_ses
     reason: ReasonCode,
     missing: set[str],
 ) -> None:
-    # A pin of "Status precedence", the inherited and corporate-action unknowns before the missing
-    # next session. The session list cut to 200 entries ends at the cutoff session (index 199), so
-    # no next session exists and the expiry is unknown; the closed sessions and the bars are those
-    # of the full list, and the stage 1-4 outcomes are asserted. Stage 5 names the expiry missing in
-    # every case and reports the earlier unknown first. `missing` is asserted as a set under issue
-    # #20's rule (V1 above), which issue #22 makes binding: no design or ADR text fixes its order.
-    # A missing stage-5 feature (`bars_missing`) ranks after these unknowns: S6 of
-    # `test_daily_funnel.py` pins that on values (issue #26, owner decision 1 of 2026-10-02).
+    # The inherited and corporate-action unknowns before the missing next session. The session
+    # list cut to 200 entries ends at the cutoff session (index 199), so no next session exists
+    # and the expiry is unknown; the closed sessions and the bars are those of the full list.
+    # Stage 5 names the expiry missing in every case and reports the earlier unknown first;
+    # `missing` is a set, since no text fixes its order. A missing stage-5 feature
+    # (`bars_missing`) ranks after these unknowns, as `test_daily_funnel.py`'s
+    # test_a_missing_feature_is_the_last_unknown_and_never_outranks_a_failure pins on values.
     inputs = replace(_pivot_only(*memberships), sessions=SESSIONS[:200], corporate_actions=actions)
     result = evaluate_daily(inputs, setup, as_of=AS_OF, run=RUN)
     assert result.next_session_date is None
@@ -891,16 +880,15 @@ def test_stage_5_reports_prior_and_corporate_action_unknowns_before_the_next_ses
     assert result.watchlist == ()
 
 
-# --- the dated index membership (issue #40) -----------------------------------------------
+# --- the dated index membership -----------------------------------------------------------
 # Design 07 "Universe": under the setup's `universe.index_ids` a stock is a universe member only
 # while it holds a binding to a named index valid and known at the cutoff (the sector-membership
 # predicate: known_at <= as_of and valid_from <= as_of < valid_to); a run with no membership
-# source at all leaves it UNKNOWN, a known universe failure winning (ADR 2026-10-07 "Universe").
+# source at all leaves it UNKNOWN, a known universe failure winning.
 # The definition is base_reclaim_v1's plus the key naming the test index IDX-NDX, built in code;
 # the default binding is S5-PIVOT's to IDX-NDX from 2026-01-01, open, known since 2025-01-01.
-# The check comes right after the instrument type (owner decision 1 of 2026-10-14), and of the
-# rows of one binding (instrument, index, valid_from, source) known at the cutoff only the one
-# learned last counts (decision 3).
+# The check comes right after the instrument type, and of the rows of one binding (instrument,
+# index, valid_from, source) known at the cutoff only the one learned last counts.
 
 INDEX_ID = "IDX-NDX"
 EXIT = datetime(2026, 7, 1, tzinfo=UTC)  # the end a later row gives the default binding
@@ -965,7 +953,7 @@ def _universe_at(
         pytest.param(
             _binding(valid_from=AS_OF + MICROSECOND), NOT_MEMBER, id="valid-from-after-as_of"
         ),
-        # as_of < valid_to: at the instant valid_to the binding has ended (#20, for sectors)
+        # as_of < valid_to: at the instant valid_to the binding has ended (as for sectors)
         pytest.param(_binding(valid_to=AS_OF), NOT_MEMBER, id="valid-to-as_of"),
         pytest.param(_binding(valid_to=AS_OF + MICROSECOND), MEMBER, id="valid-to-after-as_of"),
     ],
@@ -975,7 +963,7 @@ def test_the_index_membership_predicate_at_the_cutoff(
     binding: IndexMembership,
     outcome: tuple[StageStatus, ReasonCode | None],
 ) -> None:
-    # Issue #40 case 1. S5-PIVOT passes every other universe check (200 sessions, raw close
+    # S5-PIVOT passes every other universe check (200 sessions, raw close
     # 97 >= 5, and a median dollar volume of 96 x 800,000 = 76,800,000 >= 20,000,000: of the
     # twenty close x volume values of index 180..199, five lie below it and eight above), so its
     # universe status is the predicate's; nothing is missing either way.
@@ -987,8 +975,9 @@ def test_the_index_membership_predicate_at_the_cutoff(
 def test_a_successor_binding_starting_at_as_of_keeps_the_stock_a_member(
     indexed: SetupDefinition,
 ) -> None:
-    # Issue #40 case 1, as #20's V2 for sectors: a binding ending at T and its successor starting
-    # at T are two bindings (two valid_from), one valid on each side of T.
+    # As test_a_successor_membership_starting_at_as_of_holds_the_sector_at_as_of for sectors: a
+    # binding ending at T and its successor starting at T are two bindings (two valid_from), one
+    # valid on each side of T.
     rows = (_binding(valid_to=AS_OF), _binding(valid_from=AS_OF))
     for as_of in (AS_OF, AS_OF - MICROSECOND):
         assert _outcome(_universe_at(indexed, rows, as_of)) == MEMBER, as_of
@@ -997,7 +986,7 @@ def test_a_successor_binding_starting_at_as_of_keeps_the_stock_a_member(
 def test_only_a_binding_to_a_named_index_counts_and_several_are_no_ambiguity(
     indexed: SetupDefinition,
 ) -> None:
-    # Issue #40 case 2: a binding to an index the key does not name is none; two bindings to
+    # A binding to an index the key does not name is none; two bindings to
     # IDX-NDX from two sources, both valid at T, are two lists agreeing, not an ambiguity (a
     # sector needs a single binding).
     assert _outcome(_universe_at(indexed, (_binding(index_id="IDX-OTHER"),))) == NOT_MEMBER
@@ -1006,11 +995,11 @@ def test_only_a_binding_to_a_named_index_counts_and_several_are_no_ambiguity(
 
 
 def test_no_membership_source_is_unknown_and_an_empty_one_fails(indexed: SetupDefinition) -> None:
-    # Issue #40 case 3. No source at all (None): S5-PIVOT is UNKNOWN naming exactly the
-    # membership, reaches no stage and no row; the report reads an instrument whose last
-    # evaluation is a universe UNKNOWN as undecided, so its headline reads insufficient data
-    # (reporting/model.py `_outcome`, unchanged; HAND-B of test_reporting's headline test). A
-    # source listing none (the empty tuple): every universe evaluation is decided, S5-PIVOT FAILs.
+    # No source at all (None): S5-PIVOT is UNKNOWN naming exactly the membership, reaches no
+    # stage and no row; the report reads an instrument whose last evaluation is a universe
+    # UNKNOWN as undecided, so its headline reads insufficient data (reporting/model.py
+    # `_outcome`; HAND-B of test_reporting's headline test). A source listing none (the empty
+    # tuple): every universe evaluation is decided, S5-PIVOT FAILs.
     none = evaluate_daily(_with_index_source(None), indexed, as_of=AS_OF, run=RUN)
     universe = _evaluation(none, Stage.UNIVERSE, "S5-PIVOT")
     assert _outcome(universe) == (StageStatus.UNKNOWN, ReasonCode.INDEX_MEMBERSHIP_UNKNOWN)
@@ -1027,7 +1016,7 @@ def test_no_membership_source_is_unknown_and_an_empty_one_fails(indexed: SetupDe
 def test_a_known_universe_failure_wins_over_a_missing_membership_source(
     indexed: SetupDefinition,
 ) -> None:
-    # Issue #40 case 4. U-BOTH closes 4.00 on 1,000,000 shares: raw close 4.00 < 5 fails and the
+    # U-BOTH closes 4.00 on 1,000,000 shares: raw close 4.00 < 5 fails and the
     # median dollar volume 4.00 x 1,000,000 = 4,000,000 is recorded; with no membership source
     # the known failure is reported and `missing` names the membership. The benchmark BM is an
     # etf outside `instrument_types` and reports its type with no source and with an empty one.
@@ -1052,7 +1041,7 @@ def test_a_known_universe_failure_wins_over_a_missing_membership_source(
 def test_the_membership_is_checked_right_after_the_instrument_type(
     indexed: SetupDefinition,
 ) -> None:
-    # Owner decision 1 of 2026-10-14: the failing checks in the order type, membership, price,
+    # The failing checks in the order type, membership, price,
     # dollar volume, history; the unknown ones membership before bars_missing. U-BOTH, a
     # non-member under an empty source whose price fails too, reports the membership. S5-PIVOT
     # without its raw bar of index 190 has 199 sessions on all three bases (the minimum is set
@@ -1094,10 +1083,10 @@ def test_the_membership_is_checked_right_after_the_instrument_type(
 def test_a_non_member_is_in_no_sector_and_a_member_passes_stage_1_as_before(
     indexed: SetupDefinition,
 ) -> None:
-    # Issue #40 case 5: a stock failing the check is outside every sector population (ADR
-    # "Universe gate and gap rule"): no stage 1-5 evaluation, and sector S counts no member. With
-    # its index binding beside its sector binding it passes stage 1 as today, sector S at RS20
-    # 0.01696353 with 1 member, and the stages up to the frozen setup (the pivot-distance test).
+    # A stock failing the check is outside every sector population: no stage 1-5 evaluation,
+    # and sector S counts no member. With its index binding beside its sector binding it passes
+    # stage 1 as without the key, sector S at RS20 0.01696353 with 1 member, and the stages up to
+    # the frozen setup (test_a_close_exactly_three_percent_below_the_pivot_qualifies).
     outside = evaluate_daily(_with_index_source(()), indexed, as_of=AS_OF, run=RUN)
     assert [e.stage for e in outside.evaluations if e.instrument_id == "S5-PIVOT"] == [
         Stage.UNIVERSE
@@ -1115,11 +1104,11 @@ def test_a_non_member_is_in_no_sector_and_a_member_passes_stage_1_as_before(
 def test_the_gate_records_no_value_or_threshold_of_its_own(
     setup: SetupDefinition, indexed: SetupDefinition
 ) -> None:
-    # Owner decision 2 of 2026-10-14 (open point 4): the index id is text the definition hash
-    # pins, and the reason code and the missing name carry the outcome, so a member's universe
-    # evaluation holds the values and thresholds it holds without the key. By hand, both hold
-    # S5-PIVOT's raw close 97, its median dollar volume 96 x 800,000 = 76,800,000 (the predicate
-    # test's comment) and its 200 sessions, against the shipped 5, 20,000,000 and 200.
+    # The index id is text the definition hash pins, and the reason code and the missing name
+    # carry the outcome, so a member's universe evaluation holds the values and thresholds it
+    # holds without the key. By hand, both hold S5-PIVOT's raw close 97, its median dollar
+    # volume 96 x 800,000 = 76,800,000 (test_the_index_membership_predicate_at_the_cutoff) and
+    # its 200 sessions, against the shipped 5, 20,000,000 and 200.
     assert indexed.universe.thresholds() == setup.universe.thresholds()
     plain = _universe_at(setup, None)
     gated = _universe_at(indexed, (_binding(),))
@@ -1143,7 +1132,7 @@ def test_the_gate_records_no_value_or_threshold_of_its_own(
 
 
 def test_without_the_key_a_membership_source_changes_no_byte(setup: SetupDefinition) -> None:
-    # Issue #40 case 10: base_reclaim_v1 names no index, so the gate does not exist and the
+    # base_reclaim_v1 names no index, so the gate does not exist and the
     # canonical document is one with no source, an empty one and one listing bindings.
     documents = {
         canonical_json_bytes(
@@ -1174,7 +1163,7 @@ def test_without_the_key_a_membership_source_changes_no_byte(setup: SetupDefinit
 def test_a_later_row_closing_a_binding_ends_it_once_learned(
     indexed: SetupDefinition, learned: datetime, outcome: tuple[StageStatus, ReasonCode | None]
 ) -> None:
-    # Owner decision 3 of 2026-10-14 (open point 5): the list first records S5-PIVOT as an open
+    # The list first records S5-PIVOT as an open
     # member (known 2025-01-01), then closes the same binding at EXIT = 2026-07-01 in a row
     # learned later. Read as any row valid and known, the open row would still pass after the
     # exit is known; only the row learned last counts, in either input order.
@@ -1187,7 +1176,7 @@ def test_a_later_row_closing_a_binding_ends_it_once_learned(
 def test_a_closing_row_of_one_source_leaves_another_sources_binding(
     indexed: SetupDefinition,
 ) -> None:
-    # Owner decision 3 of 2026-10-14: a binding is one (instrument, index, valid_from, source),
+    # A binding is one (instrument, index, valid_from, source),
     # so a later row of the source "other" closing its binding at EXIT ends that binding only;
     # the binding of "hand", still open, keeps S5-PIVOT a member. Closed in both sources, no
     # binding holds at the cutoff.
@@ -1204,7 +1193,7 @@ def test_a_closing_row_of_one_source_leaves_another_sources_binding(
 def test_a_binding_to_any_named_index_counts_and_the_index_is_part_of_the_binding(
     setup: SetupDefinition,
 ) -> None:
-    # Owner decisions 2 and 3 of 2026-10-14 under a key naming two indexes, IDX-NDX and IDX-SPX:
+    # Under a key naming two indexes, IDX-NDX and IDX-SPX:
     # a binding to the second alone counts; a binding is one (instrument, index, valid_from,
     # source), so IDX-SPX's row closing at EXIT, learned later, ends no IDX-NDX binding, and two
     # rows of the two indexes learned at one instant with different ends are no tie.
@@ -1227,8 +1216,8 @@ def test_a_binding_to_any_named_index_counts_and_the_index_is_part_of_the_bindin
             True,
             id="tie-learned-last",
         ),
-        # the pair is the violation whether or not a later row supersedes it, as #20 refuses a
-        # tie of two bar revisions
+        # the pair is the violation whether or not a later row supersedes it, as a tie of two
+        # bar revisions is
         pytest.param(
             (_binding(valid_to=EXIT), _binding(), _binding(valid_to=EXIT, known_at=LEARNED)),
             True,
@@ -1251,10 +1240,9 @@ def test_a_binding_to_any_named_index_counts_and_the_index_is_part_of_the_bindin
 def test_two_rows_of_one_binding_learned_together_with_different_ends_are_refused(
     indexed: SetupDefinition, rows: tuple[IndexMembership, ...], refused: bool
 ) -> None:
-    # Owner decision 3 of 2026-10-14: which of the two would count is undecidable, so the run is
-    # refused naming the binding, as a revision tie is (ADR #20, decision 1), in every input
-    # order: a check of each row against the binding's current last row alone would miss the
-    # superseded tie whenever the later row comes first.
+    # Which of the two would count is undecidable, so the run is refused naming the binding, as
+    # a revision tie is, in every input order: a check of each row against the binding's
+    # current last row alone would miss the superseded tie whenever the later row comes first.
     for order in itertools.permutations(rows):
         if refused:
             with pytest.raises(

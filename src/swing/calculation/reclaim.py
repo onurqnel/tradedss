@@ -1,28 +1,22 @@
-"""Stage 6: the 30-minute pivot reclaim state machine on the frozen setups (issue #4).
+"""Stage 6: the 30-minute pivot reclaim state machine on the frozen setups.
 
 `evaluate_reclaim` is pure. It takes the daily `CandidateSnapshot`, the ordered session list,
 the minute bar revisions, the corporate actions known so far and an explicit stage-6 cutoff,
 and evaluates every watchlist row against the closed 30-minute bars of the session that ends
-at the frozen setup's expiry. Rules (design 03 and the owner decisions of 2026-09-11 in the
-ADR): only bars derived from complete, ready minute data count; WAIT_ABOVE -> ABOVE on a close
-above P + epsilon, ABOVE -> LOST on a close below P - epsilon, LOST -> RECLAIMED on a close
-above P + epsilon with exactly one event; a close inside [P - epsilon, P + epsilon] changes
-nothing; a close below the invalidation boundary, a data gap or a split that moves the frozen
-share unit make the setup INVALID; every interval consumed without an event is EXPIRED; data
-that is not yet available leaves the outcome UNKNOWN and names the pending intervals. A
-session's data is complete at its completeness instant, its close plus
-`RECLAIM_COMPLETION_WAIT` (design 03's completion wait; issue #13). Before it an unavailable
-interval reached before a terminal state is pending, because it may still be delayed data; from
-it on that interval is a gap, INVALID `interval_missing`, whether or not the session's last
-interval ever arrives. At a cutoff at or after the instant a row reads every input as of the
-instant, so data learned later (a late minute, a correction, a split, a print outside the
-session) never changes its outcome and every later cutoff agrees. A minute that starts between
-the session and its listed neighbours means the listed bounds and the bars disagree (a shifted
-row, a wrong zone), so the row stays UNKNOWN `session_unknown` rather than walk another stretch
-of the day (issue #6). Nothing is fabricated for a missing input. Beside the event of an instance
-that froze `d`'s low (the `gates` key, #38) the walk records the reference levels from the minutes
-its bars were built from: the lowest raw minute low and the session VWAP from the open through the
-triggering interval, each quantized once, outside the event's key; nothing reads them back.
+at the frozen setup's expiry. Rules (design 03): only bars derived from complete, ready minute
+data count; WAIT_ABOVE -> ABOVE on a close above P + epsilon, ABOVE -> LOST on a close below
+P - epsilon, LOST -> RECLAIMED on a close above P + epsilon with exactly one event; a close
+inside [P - epsilon, P + epsilon] changes nothing; a close below the invalidation boundary, a
+data gap or a split that moves the frozen share unit make the setup INVALID; every interval
+consumed without an event is EXPIRED; data that is not yet available leaves the outcome UNKNOWN
+and names the pending intervals.
+
+A session's data is complete at its close plus `RECLAIM_COMPLETION_WAIT`. Before that instant
+an unavailable interval reached before a terminal state is pending, as it may still be delayed
+data; from it on that interval is a gap, INVALID `interval_missing`. At a cutoff at or after the
+instant a row reads every input as of the instant, so data learned later (a late minute, a
+correction, a split) never changes its outcome and every later cutoff agrees. Nothing is
+fabricated for a missing input.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -78,10 +72,10 @@ MISSING_CORPORATE_ACTIONS: Final = "corporate_actions"
 RECLAIM_TIMEFRAME: Final = Timeframe.THIRTY_MINUTE
 """The only stage-6 bar timeframe this engine implements (design 03); a run record pins it."""
 RECLAIM_PRICE_BASIS: Final = PriceBasis.RAW
-"""The minute price basis stage 6 reads (ADR, issue #4); a run record pins it."""
+"""The minute price basis stage 6 reads; a run record pins it."""
 RECLAIM_COMPLETION_WAIT: Final = timedelta(seconds=60)
 """Design 03's completion wait, an unmeasured starting value: a session's data is complete at
-its close plus this (issue #13); a run record pins it."""
+its close plus this; a run record pins it."""
 STAGE6_TRIPLES: Final[frozenset[tuple[ReclaimState, StageStatus, ReasonCode | None]]] = frozenset(
     {
         (ReclaimState.RECLAIMED, StageStatus.PASS, None),
@@ -98,7 +92,7 @@ STAGE6_TRIPLES: Final[frozenset[tuple[ReclaimState, StageStatus, ReasonCode | No
     }
 )
 """Every (state, status, reason) outcome stage 6 produces, as enum members; `_outcome` refuses
-any other (issue #27). Which of them are final is `swing.infrastructure.finality`'s decision."""
+any other. Which of them are final is `swing.infrastructure.finality`'s decision."""
 _TERMINAL: Final = frozenset({ReclaimState.RECLAIMED, ReclaimState.INVALID})
 
 
@@ -114,7 +108,7 @@ def evaluate_reclaim(
         )
     for row in snapshot.watchlist:
         # a row reads its data as of its session's completeness instant, which must not precede
-        # the daily cutoff its setup was frozen at; the funnel never freezes such a row (#13)
+        # the daily cutoff its setup was frozen at; the funnel never freezes such a row
         if row.setup_instance.expires_at <= snapshot.as_of:
             raise ContractError(
                 f"the setup of {row.instrument_id} expires at "
@@ -168,7 +162,7 @@ def idempotency_key(
     """The stable identity of a setup instance's event: no run id, dataset, feed or revision.
 
     Reprocessing the same frozen setup, even after a corrected revision moved the triggering
-    interval, yields the same key, so an event is never duplicated (design 02, 03).
+    interval, yields the same key, so an event is never duplicated (design 03).
     """
     document: dict[str, CanonicalValue] = {
         "event_kind": event_kind.value,
@@ -185,7 +179,7 @@ def idempotency_key(
 
 
 def signal_event_key(event: SignalEvent) -> str:
-    """The key an event's own identity fields produce; a stored key must equal it (#12)."""
+    """The key an event's own identity fields produce; a stored key must equal it."""
     return idempotency_key(
         event_kind=event.event_kind,
         instrument_id=event.instrument_id,
@@ -221,7 +215,7 @@ def _evaluate_row(
         )
     intervals = closed_intervals(session)
     # from the session's completeness instant on, the row reads what was known at it, so no
-    # later cutoff can change the outcome (issue #13)
+    # later cutoff can change the outcome
     complete_at = session.close_at + RECLAIM_COMPLETION_WAIT
     known_at = min(cutoff, complete_at)
     # availability is a fact about the data at that cutoff, reported whatever stops the row
@@ -231,7 +225,7 @@ def _evaluate_row(
     bars = interval_bars_from_minutes(own, intervals, as_of=known_at)
     available = sum(1 for bar in bars if bar is not None)
     # bars beside the listed bounds mean a shifted row or a wrong zone: the walk would read
-    # another stretch of the day and could skip a bar that breaks the base (issue #6)
+    # another stretch of the day and could skip a bar that breaks the base
     if starts_between_sessions(sessions, session, tuple(own)):
         return _outcome(
             row,
@@ -312,7 +306,7 @@ def _walk(
                 if candidate is None
             )
             # from the session's completeness instant on an unavailable interval is a gap;
-            # before it, it is data that may still arrive (issue #13)
+            # before it, it is data that may still arrive
             if complete:
                 return _outcome(
                     row,
@@ -437,11 +431,12 @@ def _split_reason(
 def _reference_levels(
     instance: SetupInstance, minutes: Mapping[datetime, BarRevision], walked: Sequence[Interval]
 ) -> ReferenceLevels | None:
-    """The values beside a v2 event (#38, design 07 "Stop reference levels" and "Notation"): the
+    """The values beside a v2 event (design 07 "Stop reference levels" and "Notation"): the
     lowest raw minute low and the session VWAP `sum((H + L + C) / 3 * V) / sum(V)` over the minutes
     from the open through the triggering interval, each quantized once, beside the low of `d` that
     stage 5 froze. They are the minutes the walk's bars were built from, all present because those
-    bars are; a VWAP without a traded share is None. An instance without a frozen low gets none."""
+    bars are; a VWAP without a traded share is None. An instance without a frozen low gets none.
+    The levels stay outside the event's key and nothing reads them back."""
     if instance.previous_session_low is None:
         return None
     to_signal = [

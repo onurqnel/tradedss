@@ -3,8 +3,8 @@
 Validated construction lives in `contracts.py`, which binds the decimal-v1 and utc-v1
 policy functions at the input boundary; these classes carry fields and nothing else. Beside
 them, the `UNIT_*` strings are the one unit vocabulary of `ComputedNumericResult.unit`,
-`ThresholdValue.unit` and `ContextValue.unit`: plain constants without behaviour (#23); `date`
-marks the context block's one non-numeric entry (#37).
+`ThresholdValue.unit` and `ContextValue.unit`: plain constants without behaviour; `date`
+marks the context block's one non-numeric entry.
 """
 
 from dataclasses import dataclass
@@ -62,7 +62,7 @@ class ComputedNumericResult:
 
 
 class PriceBasis(StrEnum):
-    """Which basis a bar carries; the three are never mixed (design 02)."""
+    """Which basis a bar carries; the three are never mixed."""
 
     SPLIT_ADJUSTED = "split_adjusted"
     TOTAL_RETURN = "total_return"
@@ -88,8 +88,8 @@ class SessionKind(StrEnum):
 
 
 class InputKind(StrEnum):
-    """The `input_kind` vocabulary of `schemas/dataset-manifest.schema.json`, owned here since
-    issue #14: the schema enum, the ingestion table and both dispatches are pinned to it."""
+    """The `input_kind` vocabulary of `schemas/dataset-manifest.schema.json`, owned here: the
+    schema enum, the ingestion table and both dispatches are pinned to it."""
 
     INSTRUMENT_FILE = "instrument_file"
     IDENTIFIER_HISTORY_FILE = "identifier_history_file"
@@ -101,7 +101,7 @@ class InputKind(StrEnum):
 
 
 class RunMode(IntEnum):
-    """`calculation_run.run_mode`; the MVP writes only ORIGINAL (design 02, run modes)."""
+    """`calculation_run.run_mode`; the MVP writes only ORIGINAL."""
 
     ORIGINAL = 1
     NEW_RULE_EXPERIMENT = 2
@@ -149,7 +149,7 @@ class SectorMembership:
 @final
 @dataclass(frozen=True, slots=True)
 class IndexMembership:
-    """A dated index binding (#40, design 07 "Universe"); `known_at` is when it was learned and
+    """A dated index binding (design 07 "Universe"); `known_at` is when it was learned and
     the source names the list, so no mapping version is carried."""
 
     instrument_id: str
@@ -237,8 +237,8 @@ class SetupInstance:
     """A setup on one instrument; pivot, boundary and epsilon are contract-boundary values.
 
     `previous_session_low` is `d`'s split-adjusted low, the session before the one the setup is
-    watched in: frozen at stage 5 under the `gates` key (#38) as a contract-boundary value, else
-    None. It is shown beside the event only; nothing compares it.
+    watched in: frozen at stage 5 under the `gates` key (design 07 "Stop reference levels") as a
+    contract-boundary value, else None. It is shown beside the event only; nothing compares it.
     """
 
     setup_instance_id: str
@@ -324,7 +324,7 @@ class IngestionAttempt:
 @final
 @dataclass(frozen=True, slots=True)
 class SourceRecord:
-    """A text source with its four recorded rights decisions (design 04, step 1)."""
+    """A text source with its four recorded rights decisions."""
 
     source_id: str
     platform: str
@@ -380,7 +380,7 @@ class CorporateActionType(StrEnum):
 @final
 @dataclass(frozen=True, slots=True)
 class CorporateActionRevision:
-    """One observed corporate action; `known_at` is when it was learned (design 02).
+    """One observed corporate action; `known_at` is when it was learned.
 
     A split carries `ratio_numerator` new shares per `ratio_denominator` old shares (2:1 is
     2 and 1); a cash dividend carries `amount` per share. The other field stays None.
@@ -403,8 +403,7 @@ class CorporateActionRevision:
 class SessionWindow:
     """A trading session as the daily engine receives it: local date and UTC bounds.
 
-    A run derives the values from the versioned calendar (`session_calendar.session_windows`,
-    issue #7); the engine tests also read the fixture's hand-listed session list.
+    A run derives the values from the versioned calendar (`session_calendar.session_windows`).
     """
 
     session_date: date
@@ -471,8 +470,8 @@ class StageCounts:
 @final
 @dataclass(frozen=True, slots=True)
 class FunnelCount:
-    """One step of the gate funnel (#54): how many instruments reached it, and of them how many
-    passed, failed or were unknown there."""
+    """One step of the gate funnel: how many instruments reached it, and of them how many passed,
+    failed or were unknown there."""
 
     step: FunnelStep
     reached: int
@@ -484,8 +483,8 @@ class FunnelCount:
 @final
 @dataclass(frozen=True, slots=True)
 class GateFunnel:
-    """A run's gate funnel (#54): its steps in order and the zero-weight context stages no step
-    reads, named beside them. The report shows it; the canonical output holds none of it."""
+    """A run's gate funnel: its steps in order and the zero-weight context stages no step reads,
+    named beside them. The report shows it; the canonical output holds none of it."""
 
     steps: tuple[FunnelCount, ...]
     context: tuple[Stage, ...]
@@ -494,8 +493,8 @@ class GateFunnel:
 @final
 @dataclass(frozen=True, slots=True)
 class MarketLegs:
-    """Each leg of a run's market gate with its own verdict on `d` (#55): the index leg, its close
-    above its EMA, and the volatility leg, its close below the maximum. The report shows them; the
+    """Each leg of a run's market gate with its own verdict on `d`: the index leg, its close above
+    its EMA, and the volatility leg, its close below the maximum. The report shows them; the
     canonical output holds none of it, as with the gate funnel."""
 
     index: StageStatus
@@ -505,7 +504,7 @@ class MarketLegs:
 @final
 @dataclass(frozen=True, slots=True)
 class MarketGate:
-    """A run's market gate as the engine decided it once on `d` (#57): each leg's own verdict, the
+    """A run's market gate as the engine decided it once on `d`: each leg's own verdict, the
     (status, reason) pair stage 5 reads, and the values compared, each quantized once and stamped
     with its index's id or named in `missing`, beside the maximum applied. The report builds its
     market section from it, so an evening with no stage-5 row shows the gate too; the canonical
@@ -522,7 +521,7 @@ class MarketGate:
 @final
 @dataclass(frozen=True, slots=True)
 class ContextValue:
-    """One zero-weight context value of a watchlist row (#37, design 07 "Context (zero weight)"):
+    """One zero-weight context value of a watchlist row (design 07 "Context (zero weight)"):
     a quantized value, the session date of the largest jump (unit `date`), or None when it cannot
     be determined. Nothing filters, ranks or freezes it."""
 
@@ -534,11 +533,11 @@ class ContextValue:
 @final
 @dataclass(frozen=True, slots=True)
 class WatchlistRow:
-    """One ranked candidate with its frozen setup and the four ranking keys (design 01).
+    """One ranked candidate with its frozen setup and the four ranking keys.
 
     The sector relative strength and the base width are None only under the `gates`
-    `leader_and_market` (#36), where they are context that may be unknown. `context` holds the
-    row's zero-weight context values under a definition with the context section (#37), else None.
+    `leader_and_market`, where they are context that may be unknown. `context` holds the row's
+    zero-weight context values under a definition with the context section, else None.
     """
 
     rank: int
@@ -555,19 +554,18 @@ class WatchlistRow:
 @final
 @dataclass(frozen=True, slots=True)
 class CandidateSnapshot:
-    """The daily scan's immutable result (design 01): the object #4 binds to and #5 renders.
+    """The daily scan's immutable result: what stage 6 reads and the report renders.
 
     `calculation_run_id`, `created_at` and the setup-instance ids are execution identity and
     stay outside the canonical document; everything else is semantic and in it, but for each
-    setup's `previous_session_low`, which only the reclaim event's document shows (#38).
+    setup's `previous_session_low`, which only the reclaim event's document shows.
     `canonical_output_contract_version` names the result document's form, which
     `canonical_result_document` writes beside the snapshot's own document, never inside it:
-    `evaluate_daily` sets it from the definition (#36), and the default is the
+    `evaluate_daily` sets it from the definition, and the default is the
     `contracts.CANONICAL_OUTPUT_CONTRACT_VERSION` text. `funnel`, the gate funnel `evaluate_daily`
     counts under the definition's `gates` key and None without it, stays outside the canonical
-    document too: only the report shows it (#54). So does `market`, the run's market gate with
-    each leg's own verdict (#55) under a definition with the market section, None without one
-    (#57).
+    document too: only the report shows it. So does `market`, the run's market gate under a
+    definition with the market section, None without one.
     """
 
     as_of: datetime
@@ -594,7 +592,7 @@ class CandidateSnapshot:
 @final
 @dataclass(frozen=True, slots=True)
 class DerivedBar:
-    """A bar aggregated from minute revisions (#4); OHLCV stay unquantized.
+    """A bar aggregated from minute revisions; OHLCV stay unquantized.
 
     `source_hash` is a derived lineage identity, a third family beside the raw content hashes
     and the decimal-v1 value hashes: sha256 over the canonical list of the minute revisions'
@@ -652,7 +650,7 @@ class BarObservation:
 @final
 @dataclass(frozen=True, slots=True)
 class ReferenceLevels:
-    """The values beside a v2 reclaim event (#38, design 07 "Stop reference levels"): the lowest
+    """The values beside a v2 reclaim event (design 07 "Stop reference levels"): the lowest
     raw minute low and the session VWAP from the open through the triggering interval, and `d`'s
     low frozen at stage 5. Contract-boundary values; the VWAP is None when no share traded."""
 
@@ -668,7 +666,7 @@ class SignalEvent:
 
     `idempotency_key` identifies the setup instance's event (setup identity, cutoff, expiry,
     pivot, epsilon); the triggering interval and revisions are provenance. The `reference_levels`
-    beside a v2 event (#38) are computed values outside the key, None under an instance without a
+    beside a v2 event are computed values outside the key, None under an instance without a
     frozen low. `calculation_run_id` and `setup_instance_id` are execution identity and stay
     outside the canonical document. `signal_event_document` refuses an event whose key its own
     fields do not reproduce.
@@ -741,7 +739,7 @@ class ReclaimSnapshot:
 @final
 @dataclass(frozen=True, slots=True)
 class EvaluationResult:
-    """The daily snapshot and, when stage 6 ran, its reclaim snapshot: what #5 and #6 compare."""
+    """The daily snapshot and, when stage 6 ran, its reclaim snapshot."""
 
     snapshot: CandidateSnapshot
     reclaim: ReclaimSnapshot | None

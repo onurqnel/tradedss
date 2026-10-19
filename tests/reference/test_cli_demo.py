@@ -1,11 +1,11 @@
-"""Independent references for `swing demo`, `swing replay` and `swing verify` (issue #5).
+"""Independent references for `swing demo`, `swing replay` and `swing verify`.
 
 Every command runs in-process through `swing.cli.main` against an isolated database and a
 temporary raw archive. The expected values are independent of the code under test: the
-canonical result hash of the fixture was measured on the unchanged tree `c8d0ed8` before any
-#5 code existed (worklog 2026-09-13), hashes are recomputed here with `hashlib`, the reclaim
-close is the fixture README's 100.50, and the refusals are the rules the owner fixed for
-#5 (one set per directory, no database work before the output is accepted, no traceback).
+canonical result hash of the fixture was measured on the unchanged tree `c8d0ed8` before the
+commands existed (worklog 2026-09-13), hashes are recomputed here with `hashlib`, the reclaim
+close is the fixture README's 100.50, and the refusals are the owner's rules (one set per
+directory, no database work before the output is accepted, no traceback).
 """
 
 import ast
@@ -49,7 +49,7 @@ SCHEMA_DIR = ROOT / "schemas"
 MANIFEST = ROOT / "fixtures" / "demo" / "manifest.json"
 SETUP = ROOT / "setups" / "base_reclaim_v1.json"
 CALENDAR = ROOT / "calendars" / "nyse-v1.json"
-# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured 2026-09-15, issue #7)
+# `IANA_VERSION` of the locked tzdata 2026.3 wheel (measured)
 TZDATA_RELEASE = "2026c"
 DEMO_FILES = {"run.json", "result.json", "report.json", "report.html", "setup.json"}
 REPLAY_FILES = {"replay.json", "result.json", "report.json", "report.html", "setup.json"}
@@ -237,7 +237,7 @@ def test_demo_replay_and_verify_reproduce_the_fixture_end_to_end(
     assert {path.name for path in sets.replay.iterdir()} == REPLAY_FILES
     record = json.loads((sets.demo / "run.json").read_text(encoding="utf-8"))
     assert record["result_hash"] == BASELINE_RESULT_HASH
-    # issue #7: the sessions came from the versioned calendar and the packaged tzdata
+    # the sessions came from the versioned calendar and the packaged tzdata
     assert record["record_version"] == "run-record-v3"
     assert (record["manifest"]["calendar_version"], record["manifest"]["tzdata_version"]) == (
         "nyse-v1",
@@ -333,19 +333,18 @@ def test_a_second_demo_run_keeps_the_one_event_its_first_run_recorded(
     assert event["stored"]["recorded_by_run"] == first["execution"]["calculation_run_id"]
 
 
-# --- the fixed run context through the CLI (#32) ---------------------------------------------
+# --- the fixed run context through the CLI ---------------------------------------------------
 
 
 @pytest.mark.postgres
 def test_the_commands_take_their_execution_identity_from_the_cli_context(
     sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Issue #32, a pin of current behaviour: with `swing.cli._context` answering the fixed
-    adapter, a demo and its replay write hand execution values. One adapter mints `run-fixed-1`
-    for the demo (clock readings 0 and 1 s) and `run-fixed-2` for the replay (2 and 3 s); made
-    dirty, it runs a second demo, `run-fixed-3` (4 and 5 s), which records the dirty flag it is
-    given. Each demo is stored once, and the module's one event stays the one `sets`'s first run
-    recorded."""
+    """With `swing.cli._context` answering the fixed adapter, a demo and its replay write hand
+    execution values. One adapter mints `run-fixed-1` for the demo (clock readings 0 and 1 s) and
+    `run-fixed-2` for the replay (2 and 3 s); made dirty, it runs a second demo, `run-fixed-3` (4
+    and 5 s), which records the dirty flag it is given. Each demo is stored once, and the module's
+    one event stays the one `sets`'s first run recorded."""
     _configure(monkeypatch, sets.settings)
     context = fixed_run_context()
     monkeypatch.setattr(swing.cli, "_context", lambda: context)
@@ -391,9 +390,9 @@ def test_the_commands_take_their_execution_identity_from_the_cli_context(
     assert _count(sets.settings, "SELECT count(*) FROM signal_event") == 1
 
 
-# --- a gated run with market ids, end to end (#39 follow-up C1) --------------------------------
+# --- a gated run with market ids, end to end ---------------------------------------------------
 
-# the two market instruments of test_replay's case 7, as etf rows the universe never ranks
+# the two market instruments of test_replay's `_market_files`, as etf rows the universe never ranks
 MARKET_INSTRUMENT_ROWS = (
     "MKT-IDX,etf,USD,Synthetic Market Index Trust\n",
     "MKT-VOL,etf,USD,Synthetic Market Volatility Index\n",
@@ -402,12 +401,12 @@ SECT_A_FILE = "bars/daily/SECT-A.split_adjusted.csv"
 
 
 def _market_fixture(root: Path) -> Path:
-    """A copy of the demo fixture naming the market instruments (#39 review 2, item 2):
-    test_replay's two hand market files under bars/daily/, MKT-IDX and MKT-VOL as rows of the
-    instrument file (a stored bar's instrument must exist), in `instrument_ids` and
-    `fixture.instruments`, the bar files' receipts copied from SECT-A's (a row is never ready
-    after its raw object), `inputs` sorted by (kind, ref, hash), the market block and the manifest
-    hash recomputed with the plain json module. Returns the manifest path."""
+    """A copy of the demo fixture naming the market instruments: test_replay's two hand market
+    files under bars/daily/, MKT-IDX and MKT-VOL as rows of the instrument file (a stored bar's
+    instrument must exist), in `instrument_ids` and `fixture.instruments`, the bar files' receipts
+    copied from SECT-A's (a row is never ready after its raw object), `inputs` sorted by (kind,
+    ref, hash), the market block and the manifest hash recomputed with the plain json module.
+    Returns the manifest path."""
     fixture = root / "fixture"
     shutil.copytree(MANIFEST.parent, fixture)
     files = _market_files()
@@ -448,13 +447,12 @@ def _market_fixture(root: Path) -> Path:
     return fixture / "manifest.json"
 
 
-# #41 follow-up C1: the gated run's market section as report-v3 writes it, typed from the hand
-# values above (75.90, 73.45, 16.99 and the setup's ceiling 17, quantised once) and the fixed edge
-# words of the ADR section "`report-v3` (2026-10-15, issue #41)"; the labels are the owner's texts
-# of that section; SYN-A1's levels are #38's hand values from the fixture CSVs (session low 99.50,
-# `d`'s low 99.20, the session VWAP 100.03088889). Each leg's `status` (#55) by the same values:
+# The gated run's market section, typed from the hand values of test_replay's `_market_files`
+# (75.90, 73.45, 16.99 and the setup's ceiling 17, quantised once) and the fixed edge words; the
+# labels are the owner's texts; SYN-A1's levels are hand values from the fixture CSVs (session low
+# 99.50, `d`'s low 99.20, the session VWAP 100.03088889). Each leg's `status` by the same values:
 # 75.90 > 73.45 and 16.99 < 17, so both legs pass, the gate records no reason and the section no
-# statement (#57, owner).
+# statement.
 CONTEXT_LABEL = "Context, zero weight: not a filter and not a rank."
 REFERENCE_LABEL = "v1 reference values: compared for context, never a gate."
 GATED_MARKET_SECTION = {
@@ -490,7 +488,7 @@ def _assert_report_v3_labels(stages: list[dict[str, Any]], *, watchlisted: bool)
     """The context label on stages 1, 3 and 4 and the reference label on each of their
     thresholds; in stage 5 the reference label on `max_pivot_distance` alone and the context label
     on `pivot_distance` alone (a watchlisted row computes it); nothing on the universe and leader
-    gates (#41 follow-up C1). An instrument that fails the universe carries that stage alone."""
+    gates. An instrument that fails the universe carries that stage alone."""
     if watchlisted:
         assert [cell["stage"] for cell in stages] == [
             "universe",
@@ -528,15 +526,14 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """#39 follow-up C1, the first v2 run through the commands: `swing demo` on the market copy
-    under the shipped definition with `GATED` added (its hash recomputed), then `swing replay`
-    and `swing verify`. Expected values are hand ones: the watchlist SYN-A1 and SYN-A2 and the
-    market values 75.90, 73.45 and 16.99 of test_replay's case 7 (SECT-A's linear closes, an EMA50
-    lagging (50 - 1) / 2 steps of 0.10; a one-row volatility close below 17), the issue's
-    `canonical-output-v2` and test_replay's hand configuration hash of the two ids; the result
-    hash is a relation between run.json, result.json, replay.json and verify's line. Its own
-    database: the gated file keeps the shipped setup id and version, which `sets`'s database
-    stores under base_reclaim_v1's definition hash."""
+    """`swing demo` on the market copy under the shipped definition with `GATED` added (its hash
+    recomputed), then `swing replay` and `swing verify`. Expected values are hand ones: the
+    watchlist SYN-A1 and SYN-A2 and the market values 75.90, 73.45 and 16.99 of test_replay's
+    `_market_files` (SECT-A's linear closes, an EMA50 lagging (50 - 1) / 2 steps of 0.10; a
+    one-row volatility close below 17) and test_replay's hand configuration hash of the two ids;
+    the result hash is a relation between run.json, result.json, replay.json and verify's line.
+    Its own database: the gated file keeps the shipped setup id and version, which `sets`'s
+    database stores under base_reclaim_v1's definition hash."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
     monkeypatch.setattr(swing.cli, "_context", lambda: context)
@@ -578,7 +575,7 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     report = json.loads((tmp_path / "demo" / "report.json").read_text(encoding="utf-8"))
     assert report["run"]["canonical_output_contract_version"] == "canonical-output-v2"
     assert [row["instrument_id"] for row in report["candidates"]] == watchlist
-    # #41 follow-up C1: the first real report-v3, its market section, labels and levels typed
+    # the market section, labels and levels typed by hand above
     assert report["report_version"] == "report-v5"
     assert report["market"] == GATED_MARKET_SECTION
     for row in report["candidates"]:
@@ -620,11 +617,11 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     assert lines[-1] == f"equal: canonical-output-v2 {record['result_hash']}"
 
 
-# --- a definition naming an index, end to end (#40 follow-up C1) -------------------------------
+# --- a definition naming an index, end to end --------------------------------------------------
 
 INDEX_MEMBERSHIP_FILE = "instruments/index_membership.csv"
 SECTOR_MEMBERSHIP_FILE = "instruments/sector_membership.csv"
-# the two sentences issue #40 names (open point 2, owner decision 2 of 2026-10-14)
+# the two sentences of the index-membership refusals
 NOT_INDEX_MEMBER_TEXT = (
     "The stock holds no membership of the setup's index that is valid and known at the cutoff."
 )
@@ -632,11 +629,11 @@ NO_INDEX_SOURCE_TEXT = "The run has no index-membership source, so the universe 
 
 
 def _index_fixture(root: Path) -> Path:
-    """A copy of the demo fixture with test_replay's hand index-membership file (#40 follow-up C1):
-    SYN-A1 to SYN-A10 bound to IDX-NDX from 2025-01-01, open, known since then, SYN-B1 and SYN-B2
-    in no binding; its entry in `inputs` sorted by (kind, ref, hash), its receipt the sector
-    file's (a row is never ready after its raw object), the manifest hash recomputed with the
-    plain json module. Returns the manifest path."""
+    """A copy of the demo fixture with test_replay's hand index-membership file: SYN-A1 to SYN-A10
+    bound to IDX-NDX from 2025-01-01, open, known since then, SYN-B1 and SYN-B2 in no binding; its
+    entry in `inputs` sorted by (kind, ref, hash), its receipt the sector file's (a row is never
+    ready after its raw object), the manifest hash recomputed with the plain json module. Returns
+    the manifest path."""
     fixture = root / "fixture"
     shutil.copytree(MANIFEST.parent, fixture)
     data = _index_membership_file()
@@ -671,18 +668,15 @@ def test_a_definition_naming_an_index_runs_from_demo_to_verify(
     capsys: pytest.CaptureFixture[str],
     listed: bool,
 ) -> None:
-    """#40 follow-up C1, the index-membership kind through the commands: `swing demo` under the
-    shipped definition plus `universe.index_ids` ["IDX-NDX"] (its hash recomputed), then `swing
-    replay` and `swing verify`, on the demo copy with the hand membership file and on the demo
-    dataset without one. Expected values are hand ones from the issue's rule and the fixture:
-    with the file SYN-B1 and SYN-B2, the two stocks in no binding, are universe FAIL
-    `universe_not_index_member` with nothing missing, stored as such by `persist_run`, and the
+    """`swing demo` under the shipped definition plus `universe.index_ids` ["IDX-NDX"] (its hash
+    recomputed), then `swing replay` and `swing verify`, on the demo copy with the hand membership
+    file and on the demo dataset without one. With the file SYN-B1 and SYN-B2, the two stocks in
+    no binding, are universe FAIL `universe_not_index_member` with nothing missing, and the
     watchlist is the fixture's SYN-A1 and SYN-A2; without it each SYN-A stock is UNKNOWN
     `index_membership_unknown` naming the membership (SYN-A8, the fixture's stock without its
-    20-session dollar volume, naming that too, the membership first as decision 1 orders the
-    checks), no watchlist row and the insufficient-data headline. Both runs replay `reproduced`,
-    verify prints `equal: canonical-output-v1` with the recorded hash, and both reports render
-    the issue's sentence. Its own database: the file keeps the shipped setup id and version."""
+    20-session dollar volume, naming that too, the membership first), no watchlist row and the
+    insufficient-data headline. Its own database: the file keeps the shipped setup id and
+    version."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
     monkeypatch.setattr(swing.cli, "_context", lambda: context)
@@ -749,14 +743,14 @@ def test_a_definition_naming_an_index_runs_from_demo_to_verify(
         assert sentence in html.unescape(page), side
 
 
-# --- the shipped leader_reclaim file on its own dataset, end to end (#42) -----------------------
+# --- the shipped leader_reclaim file on its own dataset, end to end -----------------------------
 
 LEADER_RECLAIM_MANIFEST = ROOT / "fixtures" / "leader_reclaim" / "manifest.json"
 LEADER_RECLAIM_SETUP = ROOT / "setups" / "leader_reclaim_v1.json"
 # the hand values of fixtures/leader_reclaim/README.md: MKT-IDX closes 649 over its EMA50 624.50
 # (400 + i lags 24.5), MKT-VOL 15.50 under the file's 17; LR-1's event levels 130.20, 128 and
-# 15,717,000 / 120,000; the texts are report-v3's (#41), as in GATED_MARKET_SECTION above; both
-# legs pass by those values (649 > 624.50, 15.50 < 17), each leg's `status` (#55)
+# 15,717,000 / 120,000; the texts as in GATED_MARKET_SECTION above; both legs pass by those
+# values (649 > 624.50, 15.50 < 17)
 LEADER_RECLAIM_MARKET_SECTION = {
     "statement": GATED_MARKET_SECTION["statement"],
     "index": {
@@ -793,16 +787,12 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Issue #42 case 5: `swing demo --setup setups/leader_reclaim_v1.json --manifest
-    fixtures/leader_reclaim/manifest.json` stores a `canonical-output-v2` run, `swing replay`
-    reproduces it and `swing verify` prints `equal: canonical-output-v2` with the sha256 of the
-    result.json, the pinned `LEADER_RECLAIM_RESULT_HASH` (follow-up C1); the report is report-v5
-    (#55): report-v2's 13 keys, report-v3's `market` (#41) and `funnel` (#54), the market
-    section with the README's values and each leg's status, the watchlist LR-1 then LR-3, the
-    context and reference labels as `_assert_report_v3_labels` reads them, LR-1's pivot distance
-    1/131 labelled context in the page, LR-1's one event with its levels, and the replay's report
-    the same under its observation label. Its own database: one database per definition (#39's
-    note)."""
+    """`swing demo` on the leader_reclaim file and dataset stores a `canonical-output-v2` run
+    whose result.json hashes to the pinned `LEADER_RECLAIM_RESULT_HASH`; `swing replay`
+    reproduces it and `swing verify` prints `equal`. The report holds the 13 base keys plus
+    `market` and `funnel`, the market section with the README's values, the watchlist LR-1 then
+    LR-3, LR-1's pivot distance 1/131 labelled context in the page and LR-1's one event with its
+    levels. Its own database: one database per definition."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
     monkeypatch.setattr(swing.cli, "_context", lambda: context)
@@ -906,14 +896,11 @@ LEADER_RECLAIM_FILES = (
 def test_the_demo_names_every_raw_object_it_stored(
     isolated_database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Issue #59 (candidate 1): the leader_reclaim run stores 40 objects, counted by hand. The
-    README's file list gives the manifest's 38 inputs: 10 instruments on 3 bases, 2 minute files,
-    4 reference files, the note and its claim. Of the fixture block's data-only files the run
-    archives only the corporate actions (sessions.csv is "not loaded, calendars/nyse-v1.json
-    reproduces it"), beside the calendar it reads (docs/development.md "The demo, replay and
-    verify": the demo "checks the corporate actions ... and stores both in the raw archive"); the
-    manifest itself is the record's. The result names exactly these hashes, the objects the run's
-    fresh archive holds, so a publish needs no walk of the archive."""
+    """The leader_reclaim run stores 40 objects, counted by hand: the README's file list gives the
+    manifest's 38 inputs (10 instruments on 3 bases, 2 minute files, 4 reference files, the note
+    and its claim); of the data-only files the run archives only the corporate actions
+    (sessions.csv is "not loaded, calendars/nyse-v1.json reproduces it"), beside the calendar it
+    reads. The result names exactly the objects the run's fresh archive holds."""
     fixture = LEADER_RECLAIM_MANIFEST.parent
     expected = frozenset({_sha256(fixture / name) for name in LEADER_RECLAIM_FILES})
     expected |= {_sha256(CALENDAR)}
@@ -1094,8 +1081,8 @@ def test_a_data_only_file_that_does_not_parse_is_exit_one_naming_it(
 def test_the_demo_records_the_loaded_calendar_and_the_installed_tzdata_release(
     sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # Issue #7: the manifest's versions are the loaded file's and the installed package's,
-    # never constants. A calendar file of another version (the same definition, so the same
+    # The manifest's versions are the loaded file's and the installed package's, never
+    # constants. A calendar file of another version (the same definition, so the same
     # definition hash) and another IANA release on the package reach run.json unchanged,
     # and the canonical result, which holds neither, stays the baseline.
     _configure(monkeypatch, sets.settings)
@@ -1238,7 +1225,7 @@ def test_a_write_failure_after_the_commit_names_the_stored_run(
     def refuse(staged: StagedOutput, files: Mapping[str, bytes]) -> None:
         raise ArtifactError("the disk is full")
 
-    # the typed writer's checks pass; the staging write it ends in fails (#49)
+    # the typed writer's checks pass; the staging write it ends in fails
     monkeypatch.setattr(swing.reporting.artifacts, "commit_output", refuse)
     assert swing.cli.main(_demo(tmp_path / "late", sets.raw)) == 1
     captured = capsys.readouterr()
@@ -1254,12 +1241,11 @@ def test_a_write_failure_after_the_commit_names_the_stored_run(
 def test_a_claim_schema_that_breaks_before_the_note_projection_is_exit_one_naming_it(
     sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Issue #33's untranslated path, end to end (its follow-up C1). Ingestion and the note
-    projection read the claim schema from the same path, so the one knob that lets ingestion
-    read the shipped schema and the projection a broken one is the file name `swing.runs`
-    binds; it is a test knob, not a seam. The loader's error is a `ValueError`, which
+    """Ingestion and the note projection read the claim schema from the same path, so the one knob
+    that lets ingestion read the shipped schema and the projection a broken one is the file name
+    `swing.runs` binds; it is a test knob, not a seam. The loader's error is a `ValueError`, which
     `note_input` turns into the `CommandError` that `run_demo` reports as the stored run's
-    `ArtifactError`: exit 1, one line naming the file, the run stored once, no artifact."""
+    `ArtifactError`."""
     _configure(monkeypatch, sets.settings)
     schema_dir = tmp_path / "schemas"
     shutil.copytree(SCHEMA_DIR, schema_dir)
@@ -1412,7 +1398,7 @@ def test_replay_prints_its_problems_and_output_escaped(
     assert f"artifacts {tmp_path}/out\\udcff\n" in out
 
 
-# --- criterion 8: no dev-only runtime import -------------------------------------------------
+# --- no dev-only runtime import --------------------------------------------------------------
 
 
 def _top_level_imports(path: Path) -> set[str]:

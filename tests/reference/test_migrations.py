@@ -32,39 +32,31 @@ from swing.infrastructure.settings import DatabaseSettings
 
 PROBE_SQL = "CREATE TABLE probe (id integer PRIMARY KEY);\n"
 PROBE_CHECKSUM = "dd7a46da58364dabfdb9d26645e7a8369d6f7c8df5fd61cd369257952d050f54"
-# `sha256sum migrations/0001_core.sql`, worklog 2026-09-10 (issue #1) and 2026-09-13.
+# `sha256sum migrations/0001_core.sql`, worklog 2026-09-10 and 2026-09-13.
 CORE_CHECKSUM = "1bf63f7fb898a28236f401bec96ce8aa0bf1be36afb661df37543b0e7f9185ca"
 # `sha256sum migrations/0002_ingestion_text.sql`, worklog 2026-09-13.
 INGESTION_TEXT_CHECKSUM = "a21f00c202e2cd5815529ccc2a4e607f1e223e407938b1bde05d6d630363ef7b"
-# `sha256sum migrations/0003_constraint_shapes.sql`, worklog 2026-09-13 (issue #11).
+# `sha256sum migrations/0003_constraint_shapes.sql`, worklog 2026-09-13.
 CONSTRAINT_SHAPES_CHECKSUM = "80b5f2fe7a6ccf5f0c04ae6b4e9c401c6d773497bebd0a7889035429f6aea7fe"
-# `sha256sum migrations/0004_closed_bar_readiness.sql`, worklog 2026-09-13 (issue #11 review).
+# `sha256sum migrations/0004_closed_bar_readiness.sql`, worklog 2026-09-13.
 CLOSED_BAR_READINESS_CHECKSUM = "6374616b9f6a6184b82555d7f4e51c795d23bc9cebfe062b1b6e56811c4b3707"
-# `sha256sum migrations/0005_run_results.sql`, worklog 2026-09-13 (issue #5): a file pin taken
-# once the SQL was final, in the same change as the file, as 0003 was. Retaken 2026-09-14 after
-# review finding A1-2 added reclaim_evaluation_complete (was 2905e676…).
+# `sha256sum migrations/0005_run_results.sql`, worklog 2026-09-14.
 RUN_RESULTS_CHECKSUM = "b896bd467e71cdfb65a2e2db9a0ef8ff0d46b75c87b45467ab5adc4a19d8e2e6"
-# `sha256sum migrations/0006_stage6_completeness.sql`, worklog 2026-09-15 (issue #13): taken once
-# the SQL was final, in the same change as the file.
+# `sha256sum migrations/0006_stage6_completeness.sql`, worklog 2026-09-15.
 STAGE6_COMPLETENESS_CHECKSUM = "d03fb1b50108eee26e1944752c753272db473f79de3759af0303e08babb933de"
-# `sha256sum migrations/0007_sector_cut_unknown.sql`, worklog 2026-09-30 (issue #19): taken once
-# the SQL was final, in the same change as the file.
+# `sha256sum migrations/0007_sector_cut_unknown.sql`, worklog 2026-09-30.
 SECTOR_CUT_UNKNOWN_CHECKSUM = "31a0af3b70406479660fb32b38a87a837f46d58113cfd3b142a01193bdd6b62e"
-# `sha256sum migrations/0008_trend_close_not_above_ema.sql`, worklog 2026-10-09 (issue #34): taken
-# once the SQL was final, in the same change as the file.
+# `sha256sum migrations/0008_trend_close_not_above_ema.sql`, worklog 2026-10-09.
 TREND_CLOSE_NOT_ABOVE_EMA_CHECKSUM = (
     "68dad8cb27ac7110a8bf06daf8f5d9d559020f62446d8c601c5e8c2b98ceb23e"
 )
-# `sha256sum migrations/0009_market_gate.sql`, worklog 2026-10-09 (issue #35): taken once the SQL
-# was final, in the same change as the file.
+# `sha256sum migrations/0009_market_gate.sql`, worklog 2026-10-09.
 MARKET_GATE_CHECKSUM = "0a62550a34a25da76866d39f3a9a9967c9e4dd91a14d9ae13cf7bb3c83f02c11"
-# `sha256sum migrations/0010_nullable_watchlist_values.sql`, worklog 2026-10-12 (issue #36): taken
-# once the SQL was final, in the same change as the file.
+# `sha256sum migrations/0010_nullable_watchlist_values.sql`, worklog 2026-10-12.
 NULLABLE_WATCHLIST_VALUES_CHECKSUM = (
     "e8010cf14c665dc7e1e6c6d4bf21d29a3f2c89e34debb7d2900a332757bd99ea"
 )
-# `sha256sum migrations/0011_index_membership.sql`, worklog 2026-10-14 (issue #40): taken once the
-# SQL was final, in the same change as the file.
+# `sha256sum migrations/0011_index_membership.sql`, worklog 2026-10-14.
 INDEX_MEMBERSHIP_CHECKSUM = "03b2704b0719143d3b5b4eb1e10792e5a87a47bf8054752c3bd311ddda8171d9"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
@@ -107,7 +99,7 @@ CORE_TABLES = {
     "signal_event",
 }
 
-# migrations/0002_ingestion_text.sql (issue #2).
+# migrations/0002_ingestion_text.sql
 INGESTION_TEXT_TABLES = {
     "ingestion_attempt",
     "source",
@@ -116,7 +108,7 @@ INGESTION_TEXT_TABLES = {
     "claim",
 }
 
-# migrations/0005_run_results.sql (issue #5): the stored run results beside the 0001 tables.
+# migrations/0005_run_results.sql: the stored run results beside the 0001 tables.
 RUN_RESULTS_TABLES = {
     "calculation_result",
     "funnel_evaluation",
@@ -124,7 +116,7 @@ RUN_RESULTS_TABLES = {
     "reclaim_evaluation",
 }
 
-# migrations/0011_index_membership.sql (issue #40): the dated index bindings.
+# migrations/0011_index_membership.sql: the dated index bindings.
 INDEX_MEMBERSHIP_TABLES = {"index_membership"}
 
 
@@ -397,10 +389,8 @@ def test_a_failing_migration_leaves_no_record_and_no_partial_table(
 def test_a_file_that_ends_the_transaction_is_refused_by_the_runtime_guard(
     db_connection: Connection[tuple[Any, ...]],
 ) -> None:
-    """The lexical guard is the rule; the runner also checks the transaction is still open.
-
-    Discovery would refuse this text, so the migration record is built by hand here.
-    """
+    """Discovery would refuse this text, so the record is built by hand; the runner itself
+    checks the transaction is still open."""
     sql = "CREATE TABLE guard_probe (id integer PRIMARY KEY);\nCOMMIT;\n"
     migration = Migration(1, "guard", Path("0001_guard.sql"), sql, "0" * 64)
     with pytest.raises(MigrationError, match="0001_guard"):
@@ -443,7 +433,7 @@ def test_two_runners_on_an_empty_database_both_complete(
             with connect(isolated_database) as connection:
                 barrier.wait(timeout=10)
                 results[name] = apply_migrations(connection, migrations)
-        except Exception as error:  # noqa: BLE001 - the failure mode is the result
+        except Exception as error:
             results[name] = f"{type(error).__name__}: {error}"
 
     runners = [threading.Thread(target=run, args=(name,)) for name in ("a", "b")]
@@ -468,12 +458,8 @@ def test_two_runners_on_an_empty_database_both_complete(
 def test_a_second_runner_waits_for_the_lock_and_then_skips(
     isolated_database: DatabaseSettings,
 ) -> None:
-    """Two runners serialise: the second blocks on the advisory lock and never applies twice.
-
-    The holder plays the first runner inside one open transaction (lock, DDL, version
-    row written as the table specification); the real runner on a second connection must
-    wait as a `Lock` in `pg_stat_activity` and, once the holder commits, report `skipped`.
-    """
+    """The holder plays the first runner inside one open transaction; the real runner must wait
+    as a `Lock` in `pg_stat_activity` and, once the holder commits, report `skipped`."""
     migration = discover_migrations(MIGRATIONS_DIR)[0]
     outcomes: list[tuple[MigrationOutcome, ...]] = []
     with connect(isolated_database) as holder, connect(isolated_database) as second:

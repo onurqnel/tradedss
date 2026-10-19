@@ -1,19 +1,14 @@
-"""Stage-6 finality, derived in the persistence layer and never in the canonical document (#5).
+"""Stage-6 finality, derived in the persistence layer and never in the canonical document.
 
 A stored reclaim evaluation is final when no later cutoff can change it. The table holds the
-eleven (state, status, reason) triples `swing.calculation.reclaim` produces, as the owner fixed
-them for issue #5 on the #12 follow-up and for issue #13: RECLAIMED, INVALID `base_broken` /
-`split_pending` / `split_unresolved` / `interval_missing` and EXPIRED `session_ended` are final;
-every UNKNOWN state stays open. `interval_missing` exists only from the session's completeness
-instant on, where stage 6 reads the data as of that instant (issue #13). Any other triple is a
-`ContractError`, so a new
-engine outcome is classified by a decision, never by a default. The module imports no database
-driver: the orchestration derives the replay's finality from it too, and migration 0006 mirrors
-the rule as a CHECK (it replaced the one 0005 created).
-
-The engine declares the same eleven triples as `swing.calculation.reclaim.STAGE6_TRIPLES`; the
-database-free tests of `test_results_persistence.py` pin both equal to the owner's hand triples
-(issue #27).
+eleven (state, status, reason) triples `swing.calculation.reclaim` produces, the same as its
+`STAGE6_TRIPLES` (a test pins both): RECLAIMED, INVALID `base_broken` / `split_pending` /
+`split_unresolved` / `interval_missing` and EXPIRED `session_ended` are final; every UNKNOWN
+state stays open. `interval_missing` exists only from the session's completeness instant on,
+where stage 6 reads the data as of that instant. Any other triple is a `ContractError`, so a
+new engine outcome is classified by a decision, never by a default. The module imports no
+database driver: the replay's finality is derived from it too, and migration 0006 mirrors the
+rule as a CHECK.
 """
 
 from collections.abc import Mapping

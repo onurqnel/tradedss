@@ -1,25 +1,16 @@
-"""Original-run replay: resolve the recorded revisions and run the same engine (issue #4).
+"""Original-run replay: resolve the recorded revisions and run the same engine.
 
-Run mode 1 of design 02. The record names every retained input by content hash; the bytes come
-from the raw archive through the injected `read_object` (`RawArchive.read` verifies the hash),
-so a later correction or a future input can never be substituted: it is simply not in the
-record; the run parameters (the benchmark, the proxies, the feed and the market instruments,
-#39) come from the record's configuration alone. Missing or damaged evidence, an incompatible
-setup or contract version (the output contract must be the one the loaded setup produces,
-#39) and a contract violation while evaluating are explicit outcomes, never a partial or
-"latest data" result. The note and claim inputs are resolved like every other input and never used;
-no model, provider, network or notification is involved. The sessions are re-derived from the
-calendar file the record pins by hash, over the dataset's coverage, and only when the retained
-calendar and the installed tzdata are the versions the manifest names (issue #7); otherwise the
-recorded time data is unavailable and the replay is `non_reproducible`, never run on other data.
-Every retained object is read and parsed once under its own content hash, keyed by (kind, ref,
-hash), so two revisions listed under one ref both count (issue #12). The caller's run identity must
-name the record's dataset manifest. The code and lock identity of the current checkout are compared
-when the caller supplies them and reported beside the result, never inside it; a record made from a
-dirty tree matches no revision. `attach_result` attaches the original run's result to its draft
-record before `persist_run` stores the run (#30). The original run itself is one call beside its
-replay, `record_original_run` (#47), through the same calls; its `RunContext` holds the code
-identity as two plain values, so this module imports nothing that spawns a process.
+The record names every retained input by content hash and the bytes come through the injected
+`read_object` (`RawArchive.read` verifies the hash), so a later correction or a future input is
+never substituted; the run parameters come from the record's configuration alone. Missing or
+damaged evidence, an incompatible setup or contract version and a contract violation while
+evaluating are explicit outcomes, never a partial or "latest data" result. The note and claim
+inputs are resolved and never used; no model, provider, network or notification is involved.
+The sessions are re-derived from the pinned calendar only when the retained calendar and the
+installed tzdata are the versions the manifest names, otherwise the replay is
+`non_reproducible`. The current checkout's code and lock identity are reported beside the
+result, never inside it. `RunContext` holds the code identity as plain values, so this module
+imports nothing that spawns a process.
 """
 
 from collections.abc import Callable, Sequence
@@ -118,7 +109,7 @@ class ReplayOutcome:
     code_revision_matches: bool | None
     dependency_lock_matches: bool | None
     # the resolved inputs whenever resolution succeeded, for the report's per-instrument raw
-    # inputs (issue #5, owner decision 9); never part of the compared result
+    # inputs; never part of the compared result
     inputs: RecordedInputs | None
 
 
@@ -201,7 +192,7 @@ def resolve_recorded_inputs(
 
     instruments: list[Instrument] = []
     memberships: list[SectorMembership] = []
-    # None until the record lists the kind: no index-membership source, never an empty one (#40)
+    # None until the record lists the kind: no index-membership source, never an empty one
     index_memberships: list[IndexMembership] | None = None
     bars: list[BarRevision] = []
     for item in record.dataset_manifest.inputs:
@@ -334,14 +325,13 @@ def attach_result(
 ) -> AttachedRun:
     """Attach a result to the draft record it was evaluated under and finish the record.
 
-    The record, the result and the setup must describe one run, refused before any storage
-    (review finding A1-1 of #5): one run id, the record's setup and dataset, the output
-    contract its result carries (#39), its daily cutoff, a stage-6 part exactly when the record
-    names one (#30) at its stage-6 cutoff, and this result's hash when the record already names
-    one. Each mismatch is a `ContractError`. The record is then finished through
-    `make_run_record` with the result hash and `finished_at` in UTC, so a finish before the
-    start is a `RecordError`; a naive `finished_at` is a `TimePolicyError` (utc-v1), raised
-    before the record is built.
+    The record, the result and the setup must describe one run, refused before any storage:
+    one run id, the record's setup and dataset, the output contract its result carries, its
+    daily cutoff, a stage-6 part exactly when the record names one at its stage-6 cutoff, and
+    this result's hash when the record already names one. Each mismatch is a `ContractError`.
+    The record is then finished through `make_run_record` with the result hash and
+    `finished_at` in UTC, so a finish before the start is a `RecordError`; a naive
+    `finished_at` is a `TimePolicyError` (utc-v1), raised before the record is built.
     """
     run_id = record.execution.calculation_run_id
     ids = {result.snapshot.calculation_run_id}
@@ -420,9 +410,8 @@ def attach_result(
 @final
 @dataclass(frozen=True, slots=True)
 class RunContext:
-    """Where a run's execution identity comes from: a clock, a run-id minter, the code.
-
-    The code identity is two plain values, which the CLI reads with git (#47)."""
+    """Where a run's execution identity comes from: a clock, a run-id minter and the code
+    identity, plain values the CLI reads with git."""
 
     clock: Callable[[], datetime]
     mint_run_id: Callable[[], str]
@@ -441,14 +430,10 @@ def record_original_run(
     context: RunContext,
     read_object: Callable[[str], bytes],
 ) -> tuple[AttachedRun, RecordedInputs]:
-    """Record the original run in one call, through the replay's own calls (#47).
+    """Record the original run in one call, through the replay's own calls.
 
-    It mints the run id, reads the clock for the start, starts the draft record at `as_of` (the
-    stage-6 cutoff when stage 6 runs) with the setup's identity, the output contract the setup
-    produces and the installed tzdata release, resolves and evaluates the recorded inputs under
-    the run's id, dataset and start, then reads the clock for the finish and attaches the result,
-    which `persist_run` stores. It raises what its parts raise: `EvidenceError`, `ContractError`,
-    `NumericPolicyError`, `TimePolicyError` and `RecordError`.
+    `as_of` is the stage-6 cutoff when stage 6 runs. It raises what its parts raise:
+    `EvidenceError`, `ContractError`, `NumericPolicyError`, `TimePolicyError` and `RecordError`.
     """
     run_id = context.mint_run_id()
     started_at = to_utc_instant(context.clock())

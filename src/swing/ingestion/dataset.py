@@ -1,18 +1,13 @@
-"""Manifest-driven, file-only ingestion into the raw archive and PostgreSQL (issues #2, #11).
+"""Manifest-driven, file-only ingestion into the raw archive and PostgreSQL.
 
-`load_manifest` validates the manifest (schema, contract, hash, rights, receipt metadata) and
-reads none of its inputs. `ingest_dataset` takes the loaded manifest, checks the database
-schema and the registered dataset identity, reads every input and compares its bytes with the
-manifest's hash before anything is written, then per input stores the bytes content-addressed,
-records the raw object, loads the rows in one transaction together with their
-`ingestion_attempt`, and registers the dataset manifest last. Identical bytes on a second run
-create no new object, row or revision; a file at fault keeps its raw object and a `rejected`
-attempt and writes no row; a fault of the manifest, the configuration or the infrastructure is
-an `IngestionError` with no attempt row. No provider, model, network or subprocess is involved:
-the inputs are local files and the manifest is data. When the caller already holds a
-transaction, the per-input transactions become savepoints and the caller commits.
-`check_dataset` makes the same file checks without a database (#46): the hashes, then each
-input through the parse step its loader runs before it stores the rows.
+Every input's bytes are compared with the manifest's hash before anything is written; each
+input's rows load in one transaction with their `ingestion_attempt`, and the dataset manifest is
+registered last. Identical bytes on a second run create no new object, row or revision; a file
+at fault keeps its raw object and a `rejected` attempt and writes no row; a fault of the
+manifest, the configuration or the infrastructure is an `IngestionError` with no attempt row. No
+provider, model, network or subprocess is involved: the inputs are local files and the manifest
+is data. When the caller already holds a transaction, the per-input transactions become
+savepoints and the caller commits.
 """
 
 import json
@@ -192,8 +187,8 @@ class TextMetadata:
 @dataclass(frozen=True, slots=True)
 class DataOnlyFile:
     """A file the fixture ships beside its inputs (the corporate actions): loaded into no table,
-    pinned by content hash in the run configuration (#4, #5). The fixture's session list is one
-    too, but since #7 a run's sessions come from the versioned calendar, so no run reads it."""
+    pinned by content hash in the run configuration. The fixture's session list is one too, but
+    no run reads it: a run's sessions come from the versioned calendar."""
 
     input_ref: str
     content_hash: str
@@ -202,11 +197,11 @@ class DataOnlyFile:
 @final
 @dataclass(frozen=True, slots=True)
 class FixtureRunDefaults:
-    """The run parameters of the fixture block `swing demo` uses (issue #5): the benchmark,
-    the sector proxies, the daily and stage-6 cutoffs and the corporate-action file, and since
-    #39 the market instruments of the optional `market_instruments` block, None when not named.
-    Outside the hash like the rest of the block, and validated when the manifest is loaded; like
-    the benchmark and the proxies, no id is checked against `instrument_ids`."""
+    """The run parameters of the fixture block `swing demo` uses: the benchmark, the sector
+    proxies, the daily and stage-6 cutoffs, the corporate-action file and the market instruments
+    of the optional `market_instruments` block, None when not named. Outside the hash like the
+    rest of the block, and validated when the manifest is loaded; no id is checked against
+    `instrument_ids`."""
 
     benchmark_instrument_id: str
     sector_proxies: Mapping[str, str]
@@ -249,8 +244,8 @@ class _InputStep:
 
 
 def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
-    """Read and validate a manifest file: schema, the #1 contract and its hash, the rights,
-    then the receipt metadata and text references the hash does not cover."""
+    """Read and validate a manifest file: schema, the dataset contract and its hash, the rights,
+    then the receipt metadata and text references the hash does not cover; no input is read."""
     try:
         document = json.loads(path.read_bytes().decode("utf-8"))
     except OSError as error:
@@ -382,9 +377,8 @@ def _text_metadata(text: Mapping[str, Any], path: Path) -> TextMetadata:
     run = text["extraction_run"]
     note_ref = str(revision["input_ref"])
     claim_ref = str(run["claim_ref"])
-    # Rights gate (design 04 step 1, decided 2026-09-13): collection and storage must be
-    # permitted before a byte is archived; display gates the reports (#5); model
-    # transmission is a recorded decision while no model is called.
+    # Rights gate: collection and storage must be permitted before a byte is archived; display
+    # gates the reports; model transmission is a recorded decision while no model is called.
     refused = [name for name in ("collection", "storage") if rights[name] is not True]
     if refused:
         raise IngestionError(

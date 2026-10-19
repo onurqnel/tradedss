@@ -1,7 +1,6 @@
 """Independent references for the content-addressed raw archive.
 
-Expected hashes are `sha256sum` values of the literal bytes (worklog 2026-09-10, issue #2);
-the archive under test never produced an expected value.
+Expected hashes are `sha256sum` values of the literal bytes (worklog 2026-09-10).
 """
 
 from pathlib import Path
@@ -68,9 +67,8 @@ def test_read_returns_the_stored_bytes_and_rejects_unknown_hashes(tmp_path: Path
 
 
 def test_the_archive_reports_every_object_it_stored_and_no_other(tmp_path: Path) -> None:
-    """Issue #59 (candidate 1): `stored` names each hash this archive stored, once, an object
-    another run left in the root included when this run stores its bytes too, and not the other
-    objects of the root, so a publish copies what the run needs without walking the root."""
+    """`stored` names each hash this archive stored, once, an earlier run's object included when
+    this run stores its bytes too, and no other object, so a publish need not walk the root."""
     earlier = RawArchive(tmp_path)
     earlier.store(b"other")
     earlier.store(b"x")

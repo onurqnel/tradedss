@@ -1,5 +1,5 @@
-"""Independent references for the dataset writer (issue #46): the bar-row text, the derived
-manifest fields, the write-time check and the placement.
+"""Independent references for the dataset writer: the bar-row text, the derived manifest fields,
+the write-time check and the placement.
 
 Every expected byte is written by hand from the `fixture-csv-v1` grammar (`test_bar_csv_grammar.py`)
 and the utc-v1 text rules; a content hash is `hashlib.sha256` over those hand bytes and the
@@ -85,7 +85,7 @@ def _line(**cells: str) -> str:
     return ",".join(values[name] for name in HEADER.split(","))
 
 
-# --- item 2 and 3: the row text (`bar_file_bytes`) ------------------------------------------------
+# --- the row text (`bar_file_bytes`) --------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -186,7 +186,7 @@ def test_a_bar_rows_fields_are_the_header_in_order() -> None:
     assert [field.name for field in fields(BarRow)] == HEADER.split(",")
 
 
-# --- item 8: `check_dataset`, offline -----------------------------------------------------------
+# --- `check_dataset`, offline -------------------------------------------------------------------
 
 # The demo's SYN-A1 raw row 2 is session 0 of its README series (close_0 40.00, step 0.25,
 # a = 1.00): 39.75, 41.00, 39.00, 40.00; `4e1` is the close the parser refuses.
@@ -273,7 +273,7 @@ def test_check_dataset_refuses_offline_a_claim_bound_to_another_run(tmp_path: Pa
         check_dataset(_rehashed(loaded, CLAIM_FIXTURE_REF, rebound), schema_dir=SCHEMA_DIR)
 
 
-# --- the small dataset of items 1, 4-7 ---------------------------------------------------------
+# --- a small dataset ---------------------------------------------------------------------------
 
 ROW_2 = BarRow(
     instrument_id="SYN-W",
@@ -493,7 +493,7 @@ def _document(root: Path) -> dict[str, Any]:
     return document
 
 
-# --- item 1: the bytes and the independent manifest hash ----------------------------------------
+# --- the bytes and the independent manifest hash ------------------------------------------------
 
 
 def test_a_small_dataset_is_written_as_the_hand_bytes_under_the_independent_hash(
@@ -524,7 +524,7 @@ def test_a_small_dataset_is_written_as_the_hand_bytes_under_the_independent_hash
     assert text.endswith(b"\n}\n")
 
 
-# --- item 4: receipts ---------------------------------------------------------------------------
+# --- receipts -----------------------------------------------------------------------------------
 
 
 def test_a_bar_files_receipt_is_its_latest_rows_ready_at_whatever_the_row_order(
@@ -543,7 +543,7 @@ def test_a_bar_files_receipt_is_its_latest_rows_ready_at_whatever_the_row_order(
     }
 
 
-# --- item 5: the derived fields -----------------------------------------------------------------
+# --- the derived fields -------------------------------------------------------------------------
 
 
 def test_the_writer_derives_media_types_hashes_receipts_and_the_four_references(
@@ -694,7 +694,7 @@ def test_a_reference_named_twice_or_as_a_directory_is_refused(
     assert list(tmp_path.iterdir()) == []
 
 
-# --- item 6: placement --------------------------------------------------------------------------
+# --- placement ----------------------------------------------------------------------------------
 
 
 def test_a_new_target_appears_complete_under_a_created_parent(tmp_path: Path) -> None:
@@ -821,7 +821,7 @@ def test_a_refusal_at_the_manifest_stage_names_manifest_json_not_the_temporary_p
     assert list(tmp_path.iterdir()) == []
 
 
-# --- item 7: the round trip ---------------------------------------------------------------------
+# --- the round trip -----------------------------------------------------------------------------
 
 
 def test_the_returned_manifest_gives_back_the_run_defaults_and_the_text_slice(

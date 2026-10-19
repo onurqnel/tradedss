@@ -1,7 +1,6 @@
-"""Service liveness and the evening artifact sets, read only (#52), through the evening-set store
-(#59). Nothing is computed here but the number of a report's candidate rows, which the listing
-repeats beside the report's head; the listing keeps each set's entry while the set's token holds
-(#56: the local store's token is the set's lstat signature)."""
+"""Service liveness and the evening artifact sets, read only, through the evening-set store.
+Nothing is computed here but the number of a report's candidate rows; the listing keeps each
+set's entry while the set's token holds."""
 
 import functools
 from collections.abc import Hashable
@@ -105,9 +104,8 @@ def _entry(evening: Evening) -> AcceptedEntry | RefusedEntry:
 
 
 def _head(report: bytes) -> ReportHead | None:
-    """`read_side` checks the record and the result, never report.json: a report without the
-    head the listing repeats is refused on its own, so one hand-edited file cannot fail the
-    whole listing."""
+    """None for a report without the head the listing repeats (`read_side` never checks
+    report.json), so one hand-edited file cannot fail the whole listing."""
     try:
         return ReportHead.model_validate_json(report)
     except ValidationError:

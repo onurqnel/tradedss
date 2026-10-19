@@ -1,12 +1,12 @@
-"""Generate the synthetic `leader_reclaim` dataset under `fixtures/leader_reclaim/` (issue #42).
+"""Generate the synthetic `leader_reclaim` dataset under `fixtures/leader_reclaim/`.
 
 Decimal and int arithmetic only: no float, no clock, no zoneinfo, no network. The parameters below
 are the hand design of `fixtures/leader_reclaim/README.md`; every expected value under
 `tests/reference/` is derived from it by hand, never by running this script. The checked-in tree
 must equal this script's output byte for byte (`tests/reference/test_leader_reclaim_fixture.py`).
 The session list, the receipt rule and the synthetic row builder are the demo generator's, imported
-unchanged; both datasets are written by the dataset writer (`swing.ingestion.dataset_writer`, #46),
-so they share one grammar. The note holds no instruction-like text; the demo's note carries one on
+unchanged; both datasets are written by the dataset writer (`swing.ingestion.dataset_writer`), so
+they share one grammar. The note holds no instruction-like text; the demo's note carries one on
 purpose, which `tests/reference/test_cli_demo.py` asserts.
 
 Usage: uv run --frozen --offline python scripts/generate_leader_reclaim_fixtures.py [--output DIR]
@@ -494,7 +494,7 @@ def generate(output: Path) -> None:
             ),
             cutoff=Cutoff(
                 LISTED[CUTOFF_INDEX].day,
-                # after MKT-VOL's 20:16Z readiness on `d` (open point 4)
+                # after MKT-VOL's 20:16Z readiness on `d`
                 LISTED[CUTOFF_INDEX].close_at + timedelta(minutes=20),
                 LISTED[NEXT_INDEX].day,
                 LISTED[NEXT_INDEX].close_at + timedelta(minutes=5),

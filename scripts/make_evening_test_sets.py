@@ -1,12 +1,8 @@
-"""Write the synthetic evening artifact sets the API and browser tests read (issue #52).
+"""Write the synthetic evening artifact sets the API and browser tests read.
 
-Four demo sets, each written the way `swing demo` writes one but with no database: the run
-configuration and both cutoffs from the manifest's fixture block (the README's cutoffs unless
-named), the original run through `record_original_run` on a fixed run context, its report through
-`build_original_report` with the raw inputs `swing demo` names (`runs._raw_inputs`), no stored
-event (the database holds those), the stage-6 finality derived as `swing replay` derives it and no
-source note, and the set through `commit_demo_set`. The data is `fixtures/leader_reclaim` under
-`setups/leader_reclaim_v1.json`:
+Four demo sets, each written the way `swing demo` writes one but with no database (no stored
+event, no source note, the stage-6 finality derived as `swing replay` derives it), from
+`fixtures/leader_reclaim` under `setups/leader_reclaim_v1.json`:
 
 - `4-candidates`: LR-1 and LR-3 on the watchlist;
 - `3-market-closed`: the dataset regenerated with MKT-IDX closing at 600 on `d` instead of 649,

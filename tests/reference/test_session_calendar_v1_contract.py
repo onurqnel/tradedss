@@ -1,11 +1,11 @@
-"""Independent references for the session calendar `nyse-v1` and the packaged tzdata (issue #7).
+"""Independent references for the session calendar `nyse-v1` and the packaged tzdata.
 
 Every expected value is written by hand or read from a source independent of the module under
 test: the UTC bounds from the NYSE local hours (09:30-16:00, the 13:00 early close) and the US
 daylight-saving rule (EDT -04:00 until 2025-11-02 and from 2026-03-08, EST -05:00 between);
-the IANA release the locked tzdata 2026.3 wheel declares in its own `__init__.py` (measured
-2026-09-15); the definition hash from `sha256sum` over the plain-json canonical bytes; the
-fixture's hand-listed `fixtures/demo/sessions.csv`.
+the IANA release the locked tzdata 2026.3 wheel declares in its own `__init__.py`; the
+definition hash from `sha256sum` over the plain-json canonical bytes; the fixture's hand-listed
+`fixtures/demo/sessions.csv`.
 """
 
 import csv
@@ -48,12 +48,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_DIR = ROOT / "schemas"
 CALENDAR_FILE = ROOT / "calendars" / "nyse-v1.json"
 SESSIONS_FILE = ROOT / "fixtures" / "demo" / "sessions.csv"
-# `IANA_VERSION` of the tzdata 2026.3 wheel, read from its `__init__.py` on 2026-09-15; the
-# system directory of this host carries the same release (`# version 2026c` in tzdata.zi).
+# `IANA_VERSION` of the tzdata 2026.3 wheel, read from its `__init__.py`
 TZDATA_RELEASE = "2026c"
 NEW_YORK = "America/New_York"
 # sha256sum of the file's `definition` object as sorted-keys, no-whitespace, ASCII-escaped JSON
-# (2270 bytes), computed in the shell with the plain json module on 2026-09-15.
+# (2270 bytes), computed in the shell with the plain json module.
 DEFINITION_HASH = "3002384e00aa1507f42a079f3dd219c987153e3589570e6cb0e9bf9aff6496e4"
 REGULAR, EARLY_CLOSE, HOLIDAY = SessionKind.REGULAR, SessionKind.EARLY_CLOSE, SessionKind.HOLIDAY
 
@@ -99,8 +98,7 @@ def test_the_zone_is_read_from_the_package_never_from_the_system_directory(
 ) -> None:
     # A decoy TZPATH whose America/New_York and America/Chicago are the package's own UTC
     # zone: CPython 3.14's ZoneInfo(key) opens a TZPATH file before it falls back to the
-    # package (measured 2026-09-15), so the plain constructor reads the decoy; the packaged
-    # zone must not.
+    # package, so the plain constructor reads the decoy; the packaged zone must not.
     (tmp_path / "America").mkdir()
     utc_bytes = resources.files("tzdata.zoneinfo").joinpath("UTC").read_bytes()
     for city in ("New_York", "Chicago"):
@@ -112,8 +110,7 @@ def test_the_zone_is_read_from_the_package_never_from_the_system_directory(
         assert datetime(2026, 1, 15, 9, 30, tzinfo=plain).utcoffset() == timedelta(0)
         # New York was loaded before the decoy (the module fixture), so a lookup cached then
         # would pass the New York checks below. No test or module loads America/Chicago, so
-        # its first lookup happens here: CST -06:00 in January, 09:30 local is 15:30Z
-        # (measured 2026-09-15).
+        # its first lookup happens here: CST -06:00 in January, 09:30 local is 15:30Z.
         chicago = packaged_zone("America/Chicago")
         assert datetime(2026, 1, 15, 9, 30, tzinfo=chicago).utcoffset() == timedelta(hours=-6)
         document = _document()
@@ -237,7 +234,7 @@ def test_a_trading_day_has_the_hand_written_utc_bounds(
 
 def test_a_holiday_has_no_bounds_and_no_interval(calendar: SessionCalendar) -> None:
     # Thanksgiving 2025, Independence Day observed 2026, Christmas observed 2027: no window is
-    # projected, so stage 6 derives no interval (issue #28)
+    # projected, so stage 6 derives no interval
     for day in (date(2025, 11, 27), date(2026, 7, 3), date(2027, 12, 24)):
         session = market_session(calendar, day)
         assert session is not None and session.session_kind is HOLIDAY
@@ -272,7 +269,7 @@ def test_a_reversed_range_is_refused_even_outside_the_coverage(calendar: Session
 
 def test_a_range_ending_on_the_last_representable_day_yields_its_sessions() -> None:
     # 9999-12-30 and 9999-12-31 are a Thursday and a Friday, and New York's POSIX rule gives
-    # EST -05:00 in December (both measured 2026-09-15): 09:30-16:00 local is 14:30-21:00Z.
+    # EST -05:00 in December (both measured): 09:30-16:00 local is 14:30-21:00Z.
     document = _document()
     document["definition"].update(
         coverage={"start": "9999-12-30", "end": "9999-12-31"}, holidays=[], early_closes=[]
@@ -288,9 +285,9 @@ def test_a_range_ending_on_the_last_representable_day_yields_its_sessions() -> N
 
 
 def test_the_calendar_reproduces_the_fixture_session_list(calendar: SessionCalendar) -> None:
-    # ADR, #2 section: the fixture's hand-listed sessions (2025-08-15 to 2026-08-28) are the
-    # reference; every listed session matches with its kind and UTC bounds, the hand offset
-    # puts every open at 09:30 local, and every other weekday of the window is a holiday.
+    # The fixture's hand-listed sessions (2025-08-15 to 2026-08-28) are the reference: every
+    # listed session matches with its kind and UTC bounds, the hand offset puts every open at
+    # 09:30 local, and every other weekday of the window is a holiday.
     rows = list(csv.DictReader(SESSIONS_FILE.read_text(encoding="utf-8").splitlines()))
     assert len(rows) == 261
     windows = session_windows(calendar, date(2025, 8, 15), date(2026, 8, 28))
@@ -321,7 +318,7 @@ def test_the_calendar_reproduces_the_fixture_session_list(calendar: SessionCalen
 
 
 def test_the_calendar_rejects_a_non_existent_or_ambiguous_local_session_time() -> None:
-    # Cairo moves its clocks on weekdays (measured 2026-09-15 with tzdata 2026c): 00:00-01:00
+    # Cairo moves its clocks on weekdays (measured with tzdata 2026c): 00:00-01:00
     # on Friday 2026-04-24 does not exist, 23:00-24:00 on Thursday 2026-10-29 occurs twice.
     # The US changes fall on Sundays, so no NYSE session meets one; this calendar shows that a
     # session time falling there is rejected, never resolved with a default fold.
@@ -604,8 +601,8 @@ def test_a_calendar_file_outside_its_schema_unreadable_or_without_schema_is_refu
 def test_a_calendar_schema_that_does_not_load_is_a_calendar_file_error_naming_it_once(
     tmp_path: Path,
 ) -> None:
-    """Issue #33 C2. The loader's error becomes a CalendarFileError carrying its message
-    unchanged and caused by it; the schema's name occurring twice would mean a second prefix."""
+    """The loader's error becomes a CalendarFileError carrying its message unchanged and caused
+    by it; the schema's name occurring twice would mean a second prefix."""
     schema = tmp_path / "calendar.schema.json"
     schema.write_text('{"type": 12}', encoding="utf-8")
     with pytest.raises(CalendarFileError, match="calendar.schema.json") as raised:

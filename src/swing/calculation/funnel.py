@@ -1,50 +1,21 @@
 """The daily funnel: initial universe, stages 1-5, deterministic ranking and the frozen setup.
 
-`evaluate_daily` is the single entry point for the live scan and for replay (#4). It is pure:
-it receives every bar revision it may consider, the ordered session list, point-in-time
-sector and index memberships, the corporate actions known so far, the typed setup definition, the
-information cutoff `as_of` and the run identity, and returns an immutable
-`CandidateSnapshot`. It reads no clock, file, database or network. Beside it, the rules a
-stage applies to its inputs are public and testable without the engine: `evaluate_sectors`
-(stage 1), `evaluate_leaders` (stage 2), `corporate_action_status`, `market_verdict` and
-`setup_verdict` (stage 5) and `rank_candidates` (the watchlist order); `output_contract_version`
-names the result form a definition's runs carry, for the run manifest and the replay too (#39);
-`gate_funnel` counts how far the instruments got through the definition's gates, a snapshot value
-outside the canonical document that only the report shows (#54), as is the run's market gate: its
-two legs, each with its own verdict from `market_legs`, which `market_verdict` reads (#55), its
-pair and the values it compared, so the report shows the gate on an evening with no stage-5 row
-(#57).
+`evaluate_daily` is the single entry point for the live scan and for replay. It is pure: it
+receives every bar revision it may consider, the ordered session list, point-in-time sector and
+index memberships, the corporate actions known so far, the typed setup definition, the
+information cutoff `as_of` and the run identity, and returns an immutable `CandidateSnapshot`.
+It reads no clock, file, database or network. The rule each stage applies to its inputs is
+public and testable without the engine.
 
-Under the definition's `universe.index_ids` (#40, design 07 "Universe") the universe checks a
-stock's dated index membership right after its instrument type: without a binding to a named
-index valid and known at the cutoff it fails, and a run with no membership source leaves it
-unknown unless a known universe failure decides it.
-
-Stage 5 checks, in this order: the prior stages; the market gate, under a definition with the
-market section only, decided once per run from the cutoff session's index and volatility bars
-(#35, design 07 "Market gate"); the pivot distance; the split; the next session; last, its own
-features (#26). Under the definition's `gates` `leader_and_market` (#36, design 07 "Stage 5,
-ranking and stage 6") the prior stage it reads is stage 2 alone and the pivot distance is
-recorded but never compared: stages 1, 3 and 4 and the distance are zero-weight context, still
-evaluated and recorded for every universe member. The watchlist is then ranked by relative
-return, then id, and a row's sector relative strength and base width may be unknown; each frozen
-setup also keeps `d`'s split-adjusted low, shown beside the reclaim event only (#38, design 07
-"Stop reference levels"). Under the definition's context section (#37, design 07 "Context (zero
-weight)") each displayed row then carries its zero-weight context values, computed after the
-ranking from the row's own bars, the market index's total-return bars and its sector proxy's
-split-adjusted and raw bars: nothing reads them back, so no status, reason, stage value, rank or
-frozen value depends on them.
-
-Rules implemented (docs/design/03-funnel-and-reclaim.md; owner decisions of 2026-09-11 in
-the ADR): windows are the last n sessions of the session list and a missing session bar
-inside a window makes the feature UNKNOWN; price bases are raw for the universe price and
-every dollar volume, split-adjusted for levels, averages, true range, the base and the
-up/down direction, total-return for the 20- and 60-session returns; a stage is FAIL when a
-known component fails, else UNKNOWN when a component is unknown, else PASS; comparisons,
-ranking and the frozen pivot, boundary and epsilon use the eight-decimal contract values,
-while a value derived from another (epsilon from ATR20, the ATR ratio) is computed from the
-unquantized intermediate and rounded once (#10). Missing data never raises: every UNKNOWN
-evaluation names what could not be determined.
+Rules (design 03, extended by design 07): windows are the last n sessions of the session list
+and a missing session bar inside a window makes the feature UNKNOWN; price bases are raw for the
+universe price and every dollar volume, split-adjusted for levels, averages, true range, the base
+and the up/down direction, total-return for every return; a stage is FAIL when a known component
+fails, else UNKNOWN when a component is unknown, else PASS; comparisons, ranking and the frozen
+pivot, boundary and epsilon use the eight-decimal contract values, while a value derived from
+another (epsilon from ATR20, the ATR ratio) is computed from the unquantized intermediate and
+rounded once. Missing data never raises: every UNKNOWN evaluation names what could not be
+determined.
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -148,7 +119,7 @@ _DOLLAR: Final = PriceBasis.RAW
 
 MISSING_PRIOR_STAGES: Final = "prior_stages"
 """Named in `missing` when stage 5 inherits UNKNOWN from the prior stages it reads: stages 1-4,
-or stage 2 alone under the `gates` `leader_and_market` (#36)."""
+or stage 2 alone under the `gates` `leader_and_market`."""
 MISSING_LEADER_STATUS: Final = "leader_status"
 """Named in `missing` when unknown members of the sector leave the cut band undecidable."""
 MISSING_SECTOR_SELECTION: Final = "sector_selection"
@@ -156,7 +127,7 @@ MISSING_SECTOR_SELECTION: Final = "sector_selection"
 MISSING_EXPIRES_AT: Final = "expires_at"
 """Named in `missing` when no session follows the cutoff, so stage 5 has no expiry."""
 MISSING_INDEX_MEMBERSHIP: Final = "index_membership"
-"""Named in `missing` when a definition naming indexes runs with no membership source (#40)."""
+"""Named in `missing` when a definition naming indexes runs with no membership source."""
 
 
 @final
@@ -169,7 +140,7 @@ class RunIdentity:
     created_at: datetime
 
     def __post_init__(self) -> None:
-        # the setup-instance join `<run id>:<instrument id>` stays injective (issue #5)
+        # the setup-instance join `<run id>:<instrument id>` stays injective
         require_run_id("calculation_run_id", self.calculation_run_id)
 
 
@@ -178,15 +149,13 @@ class RunIdentity:
 class DailyInputs:
     """Everything the daily scan may look at; selection by `as_of` happens inside the engine.
 
-    `feed` names the one feed this run evaluates; a bar of another feed is not a revision of
-    the same logical bar and is left out (#10). `corporate_actions=None` means no
-    corporate-action source was supplied at all, which leaves stage 5 UNKNOWN for every stock
-    no known failure decides; an empty tuple means a source that lists none.
-    `index_instrument_id` and `volatility_instrument_id` name the market gate's instruments
-    (#35), which only a definition with the market section reads; the context section (#37)
-    reads the index's total-return bars as well, for each row's return against the market. An
-    id left None leaves that leg's values unknown, as a missing bar does. `index_memberships`
-    are the dated index bindings only a definition with `universe.index_ids` reads (#40): as
+    `feed` names the one feed this run evaluates; a bar of another feed is left out.
+    `corporate_actions=None` means no corporate-action source at all, which leaves stage 5
+    UNKNOWN for every stock no known failure decides; an empty tuple means a source that lists
+    none. `index_instrument_id` and `volatility_instrument_id` name the market gate's
+    instruments, read only under the market section; the context section also reads the index's
+    total-return bars. An id left None leaves that leg's values unknown, as a missing bar does.
+    `index_memberships` are the dated index bindings, read only under `universe.index_ids`; as
     for corporate actions, None means no source at all and an empty tuple a source listing none.
     """
 
@@ -227,7 +196,7 @@ class LeaderValues:
 
     `relative_return` is the member's return minus its sector proxy's over the rule's return
     window, None when either is unknown; `sma_fast` and `sma_slow` are the averages of the share
-    form's two windows, `ema` the count form's `EMA_n` (#34); the values the form does not read
+    form's two windows, `ema` the count form's `EMA_n`; the values the form does not read
     stay None. Values may be unquantized: the rule quantizes them (decimal-v1).
     """
 
@@ -260,11 +229,11 @@ class LeaderVerdict:
 @final
 @dataclass(frozen=True, slots=True)
 class RankingRecord:
-    """A stage-5 survivor with its four ranking keys (design 01), all contract values.
+    """A stage-5 survivor with its four ranking keys, all contract values.
 
     The sector relative strength and the base width are None only where stage 5 did not read
-    stages 1 and 3, under the `gates` `leader_and_market` (#36): there they are context, never
-    ranked, and may be unknown.
+    stages 1 and 3, under the `gates` `leader_and_market`: there they are context, never ranked,
+    and may be unknown.
     """
 
     instrument_id: str
@@ -289,7 +258,7 @@ class SplitCheck:
 @final
 @dataclass(frozen=True, slots=True)
 class MarketValues:
-    """The market gate's inputs on the cutoff session `d`, computed once per run (#35).
+    """The market gate's inputs on the cutoff session `d`, computed once per run.
 
     `index_close` and `volatility_close` are `d`'s split-adjusted closes and `index_ema` the
     index's `EMA_n` over design 07's `5n` closes ending at `d`; each is None when it cannot be
@@ -310,7 +279,7 @@ class _Stock:
     levels: AlignedSeries
     returns: AlignedSeries
     dollar: AlignedSeries
-    index_member: bool | None  # read under `universe.index_ids` only; None: no source (#40)
+    index_member: bool | None  # read under `universe.index_ids` only; None: no source
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,8 +306,7 @@ class _SetupValues:
 
 @dataclass(frozen=True, slots=True)
 class _Market:
-    """The run's market gate, decided once on `d`: its rule, its values, its verdict and each
-    leg's own verdict (#55)."""
+    """The run's market gate, decided once on `d`."""
 
     rule: MarketRule
     values: MarketValues
@@ -351,8 +319,7 @@ class _Market:
 
 def output_contract_version(setup: SetupDefinition) -> str:
     """The result form a definition's runs carry (design 07 "Output and data contracts"):
-    `canonical-output-v2` under the `gates` key (#36), else `canonical-output-v1`. The snapshot
-    names it, and so do the run manifest and the replay's compatibility check (#39)."""
+    `canonical-output-v2` under the `gates` key, else `canonical-output-v1`."""
     if setup.gates is None:
         return CANONICAL_OUTPUT_CONTRACT_VERSION
     return CANONICAL_OUTPUT_V2_CONTRACT_VERSION
@@ -366,7 +333,7 @@ def evaluate_daily(
         raise ContractError(
             f"as_of {canonical_instant_text(cutoff)} is outside the setup's valid range"
         )
-    # a definition built in code past the builder meets the context section's rules here (#37)
+    # a definition built in code past the builder meets the context section's rules here
     check_context(setup.context, setup.gates)
     sessions = validate_sessions(inputs.sessions)
     index = cutoff_index(sessions, cutoff)
@@ -495,7 +462,7 @@ def evaluate_daily(
         )
 
     ranked, beyond = rank_candidates(records, max_rows=setup.ranking.max_rows, gates=setup.gates)
-    # the zero-weight context of each displayed row, after the ranking it can no longer touch (#37)
+    # the zero-weight context of each displayed row, after the ranking it can no longer touch
     context_of: dict[str, tuple[ContextValue, ...]] = {}
     if setup.context is not None:
         member_of = {stock.instrument_id: stock for stock in members}
@@ -565,7 +532,7 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> _StageOutcome:
     if stock.instrument_type not in rule.instrument_types:
         fail = ReasonCode.UNIVERSE_INSTRUMENT_TYPE_EXCLUDED
 
-    # the index gate, right after the type (#40, owner decision 1 of 2026-10-14)
+    # the index gate, right after the type
     unknown: ReasonCode | None = None
     if rule.index_ids is not None:
         if stock.index_member is None:
@@ -659,8 +626,8 @@ def evaluate_sectors(
     still qualify and could outrank it when its RS20 is unknown, greater, or equal with a
     smaller sector id; with `u` such sectors the passing sector is selected when
     `p + u <= max_sectors`, UNKNOWN `SECTOR_CUT_UNKNOWN` when `p <= max_sectors < p + u`, and
-    FAIL `SECTOR_BEYOND_CAP` when `p > max_sectors` (#19, ADR "Pre-feed decision round"): the
-    three-way cut `_cut_status`, shared with `evaluate_leaders`, which counts its own `u` (#25).
+    FAIL `SECTOR_BEYOND_CAP` when `p > max_sectors`: the three-way cut `_cut_status`, shared
+    with `evaluate_leaders`, which counts its own `u`.
     `selection_rank` is `p`, the position among the sectors passing at the cutoff; an UNKNOWN
     sector that could outrank a selected one does not lower it. An UNKNOWN sector keeps its
     own reason and is never selected.
@@ -787,22 +754,21 @@ def evaluate_leaders(
     """Apply the stage-2 rule to one sector's members; one verdict per member, in input order.
 
     A leader is in the top `share` by relative return, with close > SMA fast > SMA slow.
-    `count = share × n` over all n members, rounded as the rule names (`ceil` in the shipped
-    file); the members with a known relative return are ranked by it descending, then instrument
-    id (position `p`). With `u` members whose relative return is unknown, `p` leads when
-    `p + u <= count`, is UNKNOWN `LEADER_CUT_UNKNOWN` in the band when `p <= count < p + u`, and
-    FAIL `LEADER_BELOW_CUT` when `p > count`: the three-way cut `evaluate_sectors` shares (ADR
-    "Leader cut"). The trend comparisons are strict. A known failure wins over an unknown one,
-    and the reason is the first failing check in the order cut, close vs SMA fast, SMA fast vs
-    SMA slow, else the first unknown one: `SECTOR_PROXY_MISSING` when `sector_return_missing`
-    (set first, as the producer finds it, so a member is never PASS then), `BARS_MISSING` for an
-    unknown relative return, `LEADER_CUT_UNKNOWN`, `BARS_MISSING` for an unknown close or SMA
-    (ADR "Status precedence"). The cut, the tie-break and the trend comparisons are exact on the
-    eight-decimal contract values (decimal-v1); the ranking key negates the quantized relative
-    return under the caller's context, as `evaluate_sectors` and `rank_candidates` do (#25
-    decision 2, inherited unchanged).
+    `count = share × n` over all n members, rounded as the rule names; the members with a known
+    relative return are ranked by it descending, then instrument id (position `p`). With `u`
+    members whose relative return is unknown, `p` leads when `p + u <= count`, is UNKNOWN
+    `LEADER_CUT_UNKNOWN` in the band when `p <= count < p + u`, and FAIL `LEADER_BELOW_CUT` when
+    `p > count`: the three-way cut `evaluate_sectors` shares. The trend comparisons are strict. A
+    known failure wins over an unknown one, and the reason is the first failing check in the
+    order cut, close vs SMA fast, SMA fast vs SMA slow, else the first unknown one:
+    `SECTOR_PROXY_MISSING` when `sector_return_missing` (set first, as the producer finds it, so a
+    member is never PASS then), `BARS_MISSING` for an unknown relative return,
+    `LEADER_CUT_UNKNOWN`, `BARS_MISSING` for an unknown close or SMA. The cut, the tie-break and
+    the trend comparisons are exact on the eight-decimal contract values (decimal-v1); the ranking
+    key negates the quantized relative return under the caller's context, as `evaluate_sectors`
+    and `rank_candidates` do.
 
-    Under the count form (`LeaderCountRule`, #34; design 07 "Leaders and trend") `count` is the
+    Under the count form (`LeaderCountRule`, design 07 "Leaders and trend") `count` is the
     file's fixed count, cut by the same rule, and the one trend leg is close > EMA, strict, failing
     `TREND_CLOSE_NOT_ABOVE_EMA`; the order is the cut, the leg, then the unknowns, with
     `BARS_MISSING` for an unknown close or EMA. Members are ranked before the leg, so a leader
@@ -1136,10 +1102,10 @@ def corporate_action_status(
 
 
 def market_legs(values: MarketValues, rule: MarketRule) -> MarketLegs:
-    """Each leg of design 07's market gate with its own verdict (#55): the index leg passes when its
-    close is above its EMA, the volatility leg when its close is below `max_volatility_close`, each
-    fails otherwise and is UNKNOWN when one of its values is None; both comparisons are strict, on
-    the eight-decimal contract values (decimal-v1)."""
+    """Each leg of the market gate (design 07 "Market gate") with its own verdict: the index leg
+    passes when its close is above its EMA, the volatility leg when its close is below
+    `max_volatility_close`, each fails otherwise and is UNKNOWN when one of its values is None;
+    both comparisons are strict, on the eight-decimal contract values (decimal-v1)."""
     index_close = _optional_contract_value(values.index_close)
     index_ema = _optional_contract_value(values.index_ema)
     volatility_close = _optional_contract_value(values.volatility_close)
@@ -1159,7 +1125,7 @@ def market_verdict(values: MarketValues, rule: MarketRule) -> tuple[StageStatus,
 
     The pair reads the legs' own verdicts (`market_legs`) in design 07's table order, index first,
     and a known failure wins over an unknown value: `MARKET_INDEX_NOT_ABOVE_EMA`, else
-    `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a value is None (#35 decision 3).
+    `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a value is None.
     """
     return _market_pair(market_legs(values, rule))
 
@@ -1177,7 +1143,7 @@ def _market_pair(legs: MarketLegs) -> tuple[StageStatus, ReasonCode | None]:
 
 
 def _market_gate(market: _Market, inputs: DailyInputs, context: _Context) -> MarketGate:
-    """The run's market gate as its snapshot carries it (#57): the legs and the pair, and the values
+    """The run's market gate as its snapshot carries it: the legs and the pair, and the values
     compared in stage 5's order, each stamped with its index's id or named missing, beside the
     rule's maximum."""
     values: list[ComputedNumericResult] = []
@@ -1221,23 +1187,20 @@ def setup_verdict(
     `prior` holds the statuses of stages 1-4, `distance` the pivot distance `(P - C) / P` or None,
     `feature_missing` whether the stage recorded one of its features missing, `split` the result
     of `corporate_action_status`, and `market` the run's `market_verdict` pair under a definition
-    with the market section, None without one (no market check, #35). The checks run in the
-    stage's fixed order, the one issue #26 states with the market gate where design 07 places it:
-    a FAIL among the prior stages (`PRIOR_STAGE_FAILED`), else an UNKNOWN one
-    (`PRIOR_STAGE_UNKNOWN`); the market's FAIL or UNKNOWN reason; a distance above
+    with the market section, None without one. The checks run in this order, the market gate
+    where design 07 places it: a FAIL among the prior stages (`PRIOR_STAGE_FAILED`), else an
+    UNKNOWN one (`PRIOR_STAGE_UNKNOWN`); the market's FAIL or UNKNOWN reason; a distance above
     `max_pivot_distance` (`CLOSE_TOO_FAR_BELOW_PIVOT`, design 03 "at most 3% below the top of the
     base"), compared at its eight-decimal contract value (decimal-v1); the split check's FAIL or
     UNKNOWN reason; no next session (`NEXT_SESSION_UNKNOWN`); last, a missing feature
-    (`BARS_MISSING`, #26 decision 1). A known failure wins over every unknown, and the first of
-    each kind is reported (ADR "Status precedence"). Under the definition's `gates`
-    `leader_and_market` (#36, design 07 "Stage 5, ranking and stage 6") the prior stages read are
-    stage 2 alone and the distance is never compared: stages 1, 3 and 4 and the distance are
-    zero-weight context. Inputs `evaluate_daily` never produces (#26 decision 3, #35 decision 4
-    and its review, #36 decision 1): a `prior` that is not four statuses, a split check or a
-    market pair whose status and reason disagree raise `ContractError`, as does a market pair left
-    out under a definition with the market section or passed under one without it; an unknown
-    distance with no feature recorded missing still counts as a missing feature, so it is never
-    PASS, under the gates too.
+    (`BARS_MISSING`). A known failure wins over every unknown, and the first of each kind is
+    reported. Under the definition's `gates` `leader_and_market` (design 07 "Stage 5, ranking and
+    stage 6") the prior stages read are stage 2 alone and the distance is never compared: stages
+    1, 3 and 4 and the distance are zero-weight context. Inputs `evaluate_daily` never produces
+    raise `ContractError`: a `prior` that is not four statuses, a split check or a market pair
+    whose status and reason disagree, a market pair left out under a definition with the market
+    section or passed under one without it. An unknown distance with no feature recorded missing
+    still counts as a missing feature, so it is never PASS, under the gates too.
     """
     if len(prior) != 4:
         raise ContractError(f"prior must hold the four statuses of stages 1-4, not {len(prior)}")
@@ -1300,7 +1263,7 @@ def _evaluate_setup(
     if StageStatus.UNKNOWN in gating and StageStatus.FAIL not in gating:
         missing.append(MISSING_PRIOR_STAGES)
     if market is not None:
-        # the market's values first, as it is checked first; a missing one is named (#35)
+        # the market's values first, as it is checked first; a missing one is named
         record(MARKET_INDEX_CLOSE, market.values.index_close, UNIT_PRICE)
         record(
             f"{MARKET_INDEX_EMA_PREFIX}{market.rule.index_ema_window}",
@@ -1370,8 +1333,8 @@ def _evaluate_setup(
         and epsilon is not None
         and next_session is not None
     ):
-        # `d`'s split-adjusted low beside each v2 event (#38): a PASS read `d`'s close, so `d`'s
-        # bar exists
+        # `d`'s split-adjusted low beside each v2 event (design 07 "Stop reference levels"); a
+        # PASS read `d`'s close, so `d`'s bar exists
         low = None
         if context.setup.gates is not None:
             low = quantize_contract_value(_known(stock.levels[-1]).low)
@@ -1387,7 +1350,7 @@ def _evaluate_setup(
 
 def _gating_statuses(prior: Sequence[StageStatus], setup: SetupDefinition) -> Sequence[StageStatus]:
     """The prior statuses stage 5 reads: stages 1-4, or stage 2's alone under the `gates`
-    `leader_and_market` (#36)."""
+    `leader_and_market`."""
     return prior if setup.gates is None else prior[1:2]
 
 
@@ -1418,10 +1381,10 @@ def rank_candidates(
 ) -> tuple[tuple[RankingRecord, ...], tuple[RankingRecord, ...]]:
     """Sector strength, relative return and liquidity descending, base width ascending, id.
 
-    That is design 01's order, in which an unknown key is refused. Under the definition's `gates`
-    `leader_and_market` (#36, design 07 "Stage 5, ranking and stage 6") the order is relative
-    return descending, then id: the other keys are context and never rank. Returns the displayed
-    rows (at most `max_rows`) and the survivors beyond the limit.
+    An unknown key is refused. Under the definition's `gates` `leader_and_market` (design 07
+    "Stage 5, ranking and stage 6") the order is relative return descending, then id: the other
+    keys are context and never rank. Returns the displayed rows (at most `max_rows`) and the
+    survivors beyond the limit.
     """
     if max_rows < 0:
         raise ContractError("max_rows must not be negative")
@@ -1452,8 +1415,8 @@ def _row_context(
     sessions: Sequence[SessionWindow],
     rule: ContextRule,
 ) -> tuple[ContextValue, ...]:
-    """The zero-weight context values of one displayed row (#37, design 07 "Context (zero
-    weight)"), each quantized once, or None when its window is short or has a gap or its
+    """The zero-weight context values of one displayed row (design 07 "Context (zero weight)"),
+    each quantized once, or None when its window is short or has a gap or its
     denominator is zero; the names carry the section's windows. The stock's own values read its
     split-adjusted bars, the returns its total-return bars and the index's; the sector proxy's
     up-volume share is design 03's stage-4 formula on the proxy's bars."""
@@ -1523,7 +1486,7 @@ def _relative_volume(series: AlignedSeries, length: int) -> Decimal | None:
 
 def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, CanonicalValue]:
     """The semantic content of a snapshot: no run id, instance id or execution clock time, and no
-    setup's `previous_session_low`, which only the reclaim event's document shows (#38)."""
+    setup's `previous_session_low`, which only the reclaim event's document shows."""
     sectors: list[CanonicalValue] = [
         {
             "sector": s.sector,
@@ -1626,7 +1589,7 @@ def _membership_at(memberships: Iterable[SectorMembership], as_of: datetime) -> 
     """The single sector binding valid and known at `as_of`; none or several is unknown.
 
     A binding is valid on `[valid_from, valid_to)`: at the instant `valid_to` it has ended, and
-    a successor starting there holds alone (ADR "Pre-feed decision round", 2026-09-30; #20).
+    a successor starting there holds alone.
     """
     sectors = {
         m.sector
@@ -1639,19 +1602,19 @@ def _membership_at(memberships: Iterable[SectorMembership], as_of: datetime) -> 
 
 
 type _Binding = tuple[str, str, datetime, str]
-"""One index binding: instrument, index, `valid_from` and source (#40)."""
+"""One index binding: instrument, index, `valid_from` and source."""
 
 
 def _index_members_at(
     memberships: Iterable[IndexMembership], index_ids: tuple[str, ...], as_of: datetime
 ) -> frozenset[str]:
-    """The instruments holding a binding to a named index at `as_of` (#40, design 07 "Universe").
+    """The instruments holding a binding to a named index at `as_of` (design 07 "Universe").
 
     A binding is one (instrument, index, `valid_from`, source), valid on `[valid_from, valid_to)`
-    as a sector binding is (#20). Of its rows known at `as_of` only the one learned last counts,
-    so a later row closing it ends it from when it is learned (owner decision 3 of 2026-10-14);
-    two of its rows learned at one instant with different ends are refused, as a revision tie is
-    (#20), whether or not a later row supersedes them.
+    as a sector binding is. Of its rows known at `as_of` only the one learned last counts, so a
+    later row closing it ends it from when it is learned; two of its rows learned at one instant
+    with different ends are refused, as a revision tie is, whether or not a later row supersedes
+    them.
     """
     learned: dict[tuple[_Binding, datetime], IndexMembership] = {}
     for row in memberships:
@@ -1697,7 +1660,7 @@ def _sma(series: AlignedSeries, length: int) -> Decimal | None:
 
 def _ema(series: AlignedSeries, length: int) -> Decimal | None:
     """Unquantized `EMA_length` over the last `5 × length` closes (design 07 "Notation"); a short
-    or gapped window is None before the feature is reached, as for the SMA (#34)."""
+    or gapped window is None before the feature is reached, as for the SMA."""
     bars = window(series, EMA_WINDOW_FACTOR * length)
     return None if bars is None else exponential_moving_average([b.close for b in bars], length)
 
@@ -1730,7 +1693,7 @@ def _cut_status(position: int, unknown_ahead: int, cap: int) -> StageStatus:
     """The three-way cut of stages 1 and 2 at a cap counted strictly: PASS when
     `position + unknown_ahead <= cap`, UNKNOWN when `position <= cap < position + unknown_ahead`,
     FAIL when `position > cap`. Each caller counts its own `unknown_ahead` and maps the outcome to
-    its own reason codes (ADR "Leader cut"; "Stage-1 sector cut UNKNOWN")."""
+    its own reason codes."""
     if position > cap:
         return StageStatus.FAIL
     if position + unknown_ahead > cap:
@@ -1828,8 +1791,8 @@ def _values_document(values: Sequence[ComputedNumericResult]) -> dict[str, Canon
 
 
 def _context_document(values: Sequence[ContextValue]) -> dict[str, CanonicalValue]:
-    """A row's context block (#37): each value by name with its text or null, its unit and, when
-    null, its own name as missing, never 0."""
+    """A row's context block: each value by name with its text or null, its unit and, when null,
+    its own name as missing, never 0."""
     names = [v.name for v in values]
     if len(set(names)) != len(names):
         raise ContractError(f"duplicate context names in one row: {sorted(names)}")
@@ -1875,7 +1838,7 @@ def _known[T](value: T | None) -> T:
     return value
 
 
-# The steps of each `gates` value in order (#54, design 07 "Gates"), each with the stage it reads;
+# The steps of each `gates` value in order (design 07 "Gates"), each with the stage it reads;
 # the market's None is the run's verdict, which stage 5 applies once to every stock.
 _FUNNEL_STEPS: Final[Mapping[Gates, tuple[tuple[FunnelStep, Stage | None], ...]]] = {
     Gates.LEADER_AND_MARKET: (
@@ -1890,17 +1853,17 @@ _FUNNEL_STEPS: Final[Mapping[Gates, tuple[tuple[FunnelStep, Stage | None], ...]]
 def gate_funnel(
     evaluations: Iterable[FunnelEvaluation], market: StageStatus, *, gates: Gates
 ) -> GateFunnel:
-    """The gate funnel of a run under the definition's `gates` (#54): per step in order, how many
+    """The gate funnel of a run under the definition's `gates`: per step in order, how many
     instruments reached it and how many of them passed, failed or were unknown there.
 
     Every instrument with a universe evaluation reaches the first step but one the universe fails
-    on its type, an input of the scan such as a sector fund or the benchmark, which no step counts
-    (#58: the Stocks table leaves it out). An instrument reaches a later step only when it passed
-    every earlier one, so an UNKNOWN stops it as a FAIL does and is counted apart. The market step
-    has no evaluation of its own: `market`, the run's verdict, passes, fails or leaves unknown
-    every instrument reaching it. The stages no step reads (1, 3 and 4 under `leader_and_market`)
-    are named as context. Unlike `stage_counts`, which counts each stage over the whole universe,
-    the funnel is not part of the canonical output."""
+    on its type, an input of the scan such as a sector fund or the benchmark, which no step
+    counts. An instrument reaches a later step only when it passed every earlier one, so an
+    UNKNOWN stops it as a FAIL does and is counted apart. The market step has no evaluation of its
+    own: `market`, the run's verdict, passes, fails or leaves unknown every instrument reaching it.
+    The stages no step reads (1, 3 and 4 under `leader_and_market`) are named as context. Unlike
+    `stage_counts`, which counts each stage over the whole universe, the funnel is not part of the
+    canonical output."""
     evaluation_of = {(e.stage, e.instrument_id): e for e in evaluations}
     reached = [
         instrument

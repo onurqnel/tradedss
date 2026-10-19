@@ -25,8 +25,7 @@ export default defineConfig({
   webServer: [
     {
       // The API serves the synthetic evening sets the script writes from
-      // fixtures/leader_reclaim (#52) under the ignored artifacts/web-test, never the
-      // owner's sets.
+      // fixtures/leader_reclaim under the ignored artifacts/web-test, never the owner's sets.
       command:
         ".venv/bin/python scripts/make_evening_test_sets.py artifacts/web-test/owner-evening && exec .venv/bin/python -m uvicorn swing.api.app:create_app --factory --host 127.0.0.1 --port 18001",
       cwd: fileURLToPath(new URL("..", import.meta.url)),

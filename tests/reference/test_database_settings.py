@@ -71,11 +71,8 @@ _CHILD_MARKER = "SWING_SECRET_PATH_PROBE_CHILD"
 def test_a_failed_connection_under_the_documented_test_form_prints_no_parameter(
     tmp_path: Path,
 ) -> None:
-    """Issue #11 item 22: pytest's long traceback printed `conninfo` with the password.
-
-    A scratch test lets the connection error escape (the worst case) and pytest runs it
-    under the repository's configuration; the fake password must not appear anywhere.
-    """
+    """pytest's long traceback can print `conninfo`; a scratch test lets the connection error
+    escape under the repository's configuration, and the fake password must appear nowhere."""
     probe = tmp_path / "test_probe_leak.py"
     # The value reaches the scratch test through the environment, as a real password would,
     # so no source line pytest echoes carries it.

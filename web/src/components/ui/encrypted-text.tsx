@@ -3,21 +3,12 @@ import { useEffect, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-// Encrypted Text, after the integration prompt the owner pasted from 21st.dev for the chat's
-// answers (2026-10-18; no URL, author or licence given), rebuilt rather than copied, as the
-// hero was: the text shows as flickering random letters, its real characters taking their
-// place one by one, `revealDelayMs` apart, the flicker changing every `flipDelayMs`. Changed
-// from the paste: it starts `delayMs` after it appears, where the paste waited until it
-// scrolled into view, and stays hidden until then, its place kept; its letters hold no digit
-// (the screen shows no digit of its own, `tests/screen.ts`); the real text is read out once
-// and the flicker is hidden from the accessibility tree, where the paste's `role="text"` is no
-// ARIA role; the flicker lives in state, set from the animation frames, not in a ref read
-// during render; under reduced motion the text shows at once. `motion` was already pinned.
+// Encrypted Text, rebuilt after a 21st.dev integration prompt (no URL, author or licence given).
 
+// no digit: the screen shows no digit of its own (`tests/screen.ts`)
 const LETTERS =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!@#$%^&*()_+-={}[];:,.<>/?";
 
-// random letters for every character but the spaces
 function scramble(text: string, charset: string) {
   return text
     .split("")

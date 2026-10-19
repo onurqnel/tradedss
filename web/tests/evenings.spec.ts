@@ -7,8 +7,8 @@ import { expectSafeScreen, watch, type Watched } from "./screen";
 // watchlist, the market legs, the stage counts, LR-1's event and LR-3's expiry; for the
 // market-closed set, MKT-IDX's 600 against its EMA50 (2 * 600 + 49 * 623.50) / 51 =
 // 622.57843137; LR-1's raw inputs are the manifest's file names, its event's closing revision
-// the key of design 02's bar identity for the interval's last minute. Report sentences are
-// the templates of `src/swing/reporting/`.
+// the bar identity key of the interval's last minute. Report sentences are the templates of
+// `src/swing/reporting/`.
 
 const REFUSED_RECORD =
   "the record names 7a16b6327307dde2fe35e22479675301835907749b041a875a63a727cfe40c3b";
@@ -22,8 +22,8 @@ function region(page: Page, name: string) {
   return page.getByRole("region", { name, exact: true });
 }
 
-// The colour of the Stocks table's first status badge reading `text` (#55: the VIX sentence
-// takes the table's Geçti green and Kaldı red, and since #58 its Bilinmiyor amber).
+// The colour of the Stocks table's first status badge reading `text`, which the market legs'
+// sentences share.
 async function badgeColour(page: Page, text: string) {
   return region(page, "Stocks")
     .locator("[data-slot=badge]", { hasText: new RegExp(`^${text}$`) })
@@ -54,7 +54,7 @@ async function copyInstruments(page: Page) {
   });
 }
 
-// The funnel's sankey (#54) is drawn in SVG; on the desktop project its node labels read each
+// The funnel's sankey is drawn in SVG; on the desktop project its node labels read each
 // node with its served count, and a phone draws it without labels.
 async function expectSankey(stages: Locator, labels: string[]) {
   await expect(stages.locator("svg path").first()).toBeVisible();
@@ -65,7 +65,7 @@ async function expectSankey(stages: Locator, labels: string[]) {
 
 // The funnel's head in each of the three engine-written sets, by the README's table: the six
 // stocks reach Evren, where LR-X fails (the etf rows, which the setup's types exclude, reach no
-// step: #58), and of LR-1 to LR-5 the two leaders reach the market gate; as the figure's name
+// step), and of LR-1 to LR-5 the two leaders reach the market gate; as the figure's name
 // begins and as the sankey's first nodes.
 const FUNNEL_HEAD =
   "Evren: Ulaştı 6, Elenen 1, Bilinmiyor 0; Lider: Ulaştı 5, Elenen 3, Bilinmiyor 0; ";
@@ -111,7 +111,7 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
     "Endeks 649.00 market_index_close > üstünde olmalı 624.50 market_index_ema_50",
     "Oynaklık 15.50 volatility_close < altında olmalı 17.00 max_volatility_close",
   ]);
-  // report-v5's leg verdicts (#55) are the gate's verdict: two sentences larger than the
+  // report-v5's leg verdicts are the gate's verdict: two sentences larger than the
   // table's text, the index first, each in the table's Geçti green, and neither a reason
   // label nor the report's statement
   await expect(region(page, "Piyasa kapısı")).toContainText(
@@ -141,8 +141,8 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   await expect(
     region(page, "Piyasa kapısı").getByText("Rapor metni"),
   ).toHaveCount(0);
-  // report-v4's gate funnel (#54): the six stocks reach Evren (the etf rows, which the setup's
-  // types exclude, reach no step, as the table lists none of them: #58), LR-1 to LR-5 Lider, the
+  // report-v4's gate funnel: the six stocks reach Evren (the etf rows, which the setup's types
+  // exclude, reach no step, as the table lists none of them), LR-1 to LR-5 Lider, the
   // two leaders the open market gate and Kurulum; the context stages are named, never steps. The
   // step counts and the context stages are no text on screen: the sankey's figure name holds
   // them for a screen reader
@@ -166,7 +166,7 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   const instruments = region(page, "Stocks");
   // the price, each row's close at `d` (the universe stage's raw_close); then a column per
   // stage, named alone (a context stage shows in its cells); Ulaşmadı where a row that failed
-  // the universe holds no cell (#58). The etf rows (BENCH, PROXY-T, MKT-IDX, MKT-VOL), which the
+  // the universe holds no cell. The etf rows (BENCH, PROXY-T, MKT-IDX, MKT-VOL), which the
   // universe excludes on type, are inputs of the scan, not stocks, and are left out
   await expect(instruments.getByRole("columnheader")).toHaveText([
     "Stock",
@@ -655,8 +655,8 @@ test("past evenings list every set newest first and open one", async ({
   await expect(
     region(page, "Piyasa kapısı").getByText("üstünde kapanmıyor."),
   ).toHaveCount(1);
-  // the VIX leg holds although the index closes the gate (#55): its sentence next, in the
-  // table's Geçti green
+  // the VIX leg holds although the index closes the gate: its sentence next, in the table's
+  // Geçti green
   await expect(region(page, "Piyasa kapısı")).toContainText(
     /kapanmıyor\.\s+Oynaklık endeksi \(VIX\), kurulumun üst sınırının altında kapanıyor\.[\s\S]*Endeks\s+600\.00/,
     { useInnerText: true },
@@ -702,8 +702,7 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
     "Oynaklık eksik volatility_close < altında olmalı 17.00 max_volatility_close",
   ]);
   // the index leg holds, in the table's Geçti green; an unknown VIX leg reads in the table's
-  // Bilinmiyor amber (#58; #55's muted grey before), never green or red; the gate's bars_missing
-  // label is not shown
+  // Bilinmiyor amber, never green or red; the gate's bars_missing label is not shown
   const gate = region(page, "Piyasa kapısı");
   await expect(gate.getByText("Bu aşamanın ihtiyaç duyduğu")).toHaveCount(0);
   await expect(
@@ -731,7 +730,7 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
   await expect(region(page, "Adaylar")).toHaveCount(0);
   // the unknown gate leaves both leaders' Kurulum Bilinmiyor, the engine's unknown, which the
   // funnel's Bilinmiyor node counts; LR-X's stages it never reached read Ulaşmadı in the same
-  // amber (#58). MKT-VOL, whose `d` bar is not ready at this cutoff, is an etf row the table
+  // amber. MKT-VOL, whose `d` bar is not ready at this cutoff, is an etf row the table
   // leaves out, its missing close shown in the market gate
   const stocks = region(page, "Stocks");
   await expectLines(stocks, [
@@ -756,8 +755,8 @@ test("a data shortage shows its unknown market leg and its unknowns in the funne
 test("the VIX sentence reads the served verdict, never a comparison", async ({
   page,
 }) => {
-  // #55: the page compares nothing: the newest set's volatility leg served as "fail", beside
-  // its own 15.50 under 17, reads "... altında kapanmıyor." in the table's Kaldı red
+  // the page compares nothing: the newest set's volatility leg served as "fail", beside its own
+  // 15.50 under 17, reads "... altında kapanmıyor." in the table's Kaldı red
   await page.route("**/api/evenings/4-candidates", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
@@ -779,11 +778,10 @@ test("the VIX sentence reads the served verdict, never a comparison", async ({
 test("a hidden market reason changes nothing on the card: the legs' sentences stand", async ({
   page,
 }) => {
-  // #55 review (2026-10-18): a report-v5 written before #57 serves no market reason on an
-  // evening with no leader, since no stage-5 row carries it (#57 serves the gate's own); the
-  // market-closed set served that way still reads the index sentence in Kaldı's red beside the
-  // green VIX sentence, each the leg's served verdict, with no "not recorded" label and no
-  // report statement
+  // a report-v5 written before the report served the run's own gate has no market reason on
+  // an evening with no leader, since no stage-5 row carries it; the market-closed set served
+  // that way still reads the index sentence in Kaldı's red beside the green VIX sentence, each
+  // the leg's served verdict, with no "not recorded" label and no report statement
   await page.route("**/api/evenings/3-market-closed", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
@@ -815,8 +813,7 @@ test("a hidden market reason changes nothing on the card: the legs' sentences st
 test("an evening with no universe member shows the gate the run decided", async ({
   page,
 }) => {
-  // #57 (owner, open point 1 (c)): the report builds its market section from the gate the run's
-  // snapshot carries, so an evening where no instrument passes the universe, with no stage-5
+  // the report builds its market section from the gate the run's snapshot carries, so an evening where no instrument passes the universe, with no stage-5
   // row, reads like any other: the market-closed set served as such an evening, every row
   // stopped at a failed universe and the funnel passing none, its gate as the report serves it
   await page.route("**/api/evenings/3-market-closed", async (route) => {
@@ -872,9 +869,8 @@ test("an evening with no universe member shows the gate the run decided", async 
 });
 
 test("a report-v4 set shows no leg sentence", async ({ page }) => {
-  // Sets written before #55 are report-v4, with no leg verdicts: the newest set's report in
-  // that form, its version, no `status` keys and the passing gate's statement (none since #57),
-  // is the bytes the code wrote for it before #55.
+  // A report-v4 set has no leg verdicts: the newest set's report in that form, its version, no
+  // `status` keys and the passing gate's statement, is the bytes the report-v4 code wrote for it.
   await page.route("**/api/evenings/4-candidates", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
@@ -897,8 +893,8 @@ test("a report-v4 set shows no leg sentence", async ({ page }) => {
 });
 
 test("a report-v3 set keeps the stage list", async ({ page }) => {
-  // Sets written before #54 are report-v3, with no funnel: the newest set's report in that
-  // form, its version and no `funnel` key, is the bytes the code wrote for it before #54.
+  // A report-v3 set has no funnel: the newest set's report in that form, its version and no
+  // `funnel` key, is the bytes the report-v3 code wrote for it.
   await page.route("**/api/evenings/4-candidates", async (route) => {
     const response = await route.fetch();
     const report = await response.json();
@@ -1065,9 +1061,8 @@ test("a stored event and an unknown watched session show as the report holds the
   await expectSafeScreen(page, watched);
 });
 
-// The menu (`src/menu.tsx`), Tailwind Plus Studio's (the owner, 2026-10-18): a toggle at the
-// top of the page pulls the page down on its sheet to show a dark panel of links, which a
-// link closes at once.
+// The menu (`src/menu.tsx`): a toggle at the top of the page pulls the page down on its sheet
+// to show a panel of links, which a link closes at once.
 function menuParts(page: Page) {
   const toggle = page.getByRole("button", { name: "Toggle navigation" });
   return {
@@ -1081,8 +1076,8 @@ function menuParts(page: Page) {
       return (await page.locator(`[id="${id}"]`).boundingBox())?.height;
     },
     // The frames, over the second from `act` on, in which the panel stands between the heights
-    // it starts and ends with, counted in the page: a layout animation draws dozens (measured
-    // 2026-10-18: about 0.6 s), a change at once none, however slow the machine.
+    // it starts and ends with, counted in the page: a layout animation draws dozens (measured:
+    // about 0.6 s), a change at once none, however slow the machine.
     midFrames: async (act: () => Promise<void>) => {
       const id = (await toggle.getAttribute("aria-controls")) ?? "";
       const [frames] = await Promise.all([
@@ -1138,11 +1133,10 @@ test("the menu pulls the page down to show its links and folds back, the focus f
   await expect(region(page, "Piyasa kapısı")).toBeVisible();
   // closed: one toggle, no links, the page on a sheet with round top corners below the strip
   await expect(sheet).toHaveCSS("border-top-left-radius", "40px");
-  // the sheet has no colour of its own, so the page's Aurora is its ground, as before the menu
-  // (the owner, 2026-10-18)
+  // the sheet has no colour of its own, so the page's Aurora is its ground
   await expect(page.locator('[class*="animate-aurora"]')).toHaveCount(1);
   await expect(sheet).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  // the landing's empty glass footer closes the evening view (the owner, 2026-10-18)
+  // the landing's empty glass footer closes the evening view
   await expect(page.locator("main + footer")).toHaveCSS(
     "backdrop-filter",
     /blur/,
@@ -1165,7 +1159,7 @@ test("the menu pulls the page down to show its links and folds back, the focus f
     "Stocks",
     "History",
   ]);
-  // a fourth tab fills the grid, a placeholder leading nowhere (the owner, 2026-10-18)
+  // a fourth tab fills the grid, a placeholder leading nowhere
   await expect(menu.getByText("Watchlist", { exact: true })).toBeVisible();
   expect((await sheet.boundingBox())?.y).toBeGreaterThan(closedTop + 200);
   const open = await strip();

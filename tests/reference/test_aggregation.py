@@ -1,10 +1,9 @@
-"""Independent references for the minute-to-30-minute and minute-to-daily aggregation (#4).
+"""Independent references for the minute-to-30-minute and minute-to-daily aggregation.
 
-Expected bars are the scripted half hours of `scripts/generate_demo_fixtures.py`, which is
-the fixture's definition (first open, the high touched at minute 10, the low at minute 20,
-the last close, 30 times the constant minute volume), the daily rows #2 ships, and content
-hashes computed in the shell with `sha256sum` over hand-written canonical documents (worklog
-2026-09-13). Nothing here derives an expectation from the module under test.
+Expected bars are the scripted half hours of `scripts/generate_demo_fixtures.py`, the fixture's
+definition (first open, the high touched at minute 10, the low at minute 20, the last close, 30
+times the constant minute volume), the daily rows the fixture ships, and `sha256sum` content
+hashes of hand-written canonical documents (worklog 2026-09-13).
 """
 
 import hashlib
@@ -120,7 +119,7 @@ def _derive(
     bars: tuple[BarRevision, ...], session_date: date, instrument_id: str, as_of: datetime
 ) -> tuple[DerivedBar | None, ...]:
     # the composition `reclaim.evaluate_reclaim` performs for each row, here at `as_of` where
-    # reclaim uses the row's `known_at` (issue #28)
+    # reclaim uses the row's `known_at`
     return interval_bars_from_minutes(
         _selected(bars, instrument_id, as_of), closed_intervals(_session(session_date)), as_of=as_of
     )
@@ -129,9 +128,8 @@ def _derive(
 def _session_bar(
     bars: tuple[BarRevision, ...], session_date: date, instrument_id: str, as_of: datetime
 ) -> DerivedBar | None:
-    """The whole session as one daily bar from the same minutes (issue #28). It holds no cutoff
-    rule of its own: the bar exists only once `interval_bars_from_minutes` yields the last
-    interval."""
+    """The whole session as one daily bar from the same minutes; no cutoff rule of its own: it
+    exists only once `interval_bars_from_minutes` yields the last interval."""
     intervals = closed_intervals(_session(session_date))
     minutes = _selected(bars, instrument_id, as_of)
     if interval_bars_from_minutes(minutes, intervals[-1:], as_of=as_of)[0] is None:
@@ -305,7 +303,7 @@ def test_select_bars_generalises_the_daily_selection_without_changing_it() -> No
     daily_as_of = datetime(2026, 8, 27, 20, 5, tzinfo=UTC)
     # bars/daily/SYN-A1.raw.csv ships 260 raw daily rows, the last for 2026-08-27 ready at
     # 20:01:00Z; the 15 next-session rows are ready at 2026-08-28T20:01:00Z (row counts by
-    # grep -c '', 2026-09-13). Both selections must show exactly that, not merely each other.
+    # grep -c ''). Both selections must show exactly that, not merely each other.
     for selection in (
         select_daily_bars(bars, as_of=daily_as_of, feed=FEED),
         select_bars(bars, as_of=daily_as_of, feed=FEED, timeframe=Timeframe.DAY),
@@ -322,10 +320,9 @@ def test_select_bars_generalises_the_daily_selection_without_changing_it() -> No
 
 
 def test_no_bar_exists_for_an_interval_that_has_not_ended_at_the_cutoff() -> None:
-    """Issue #12: the engine holds the rule itself. A closed minute usable before its own end
-    cannot be built through `make_bar_revision` since #11, so the case is built with
-    `dataclasses.replace`; at 14:59:45Z the third interval (14:30-15:00) has not ended. At
-    19:59:59Z all 390 minutes are selected, so only the rule leaves out the session bar."""
+    """Minutes ready 30 s after their start (built with `replace`: `make_bar_revision` refuses
+    them): at 14:59:45Z the third interval (14:30-15:00) has not ended; at 19:59:59Z all 390
+    minutes are selected, so only the engine's own rule leaves out the session bar."""
     early = tuple(
         replace(m, ready_at=m.key.interval_start + timedelta(seconds=30))
         for m in _minutes("SYN-A1", "2026-08-28")

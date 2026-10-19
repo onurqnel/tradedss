@@ -16,7 +16,7 @@ class HealthResponse(BaseModel):
 
 
 # The parts of a set's report.json an evening's listing entry repeats, as the report holds them;
-# every other key of the report is ignored here and served whole by the evening route (#52).
+# every other key of the report is ignored here and served whole by the evening route.
 
 
 class ReportRun(BaseModel):
@@ -51,8 +51,7 @@ class ReportHead(BaseModel):
 
 
 class AcceptedEntry(BaseModel):
-    """A listed evening whose set is served: its report's head and how many candidate rows the
-    report holds."""
+    """A listed evening whose set is served: its report's head and candidate-row count."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

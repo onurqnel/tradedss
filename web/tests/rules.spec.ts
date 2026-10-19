@@ -4,13 +4,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { expectSafeScreen, watch, type Watched } from "./screen";
 
-// The evening pipeline and its rules panels at the top of the evening views (`src/rules.tsx`,
-// the owner's text of 2026-10-17 and their edits of 2026-10-18: shorter card lines, no panel
-// subtitles, step 1's note removed). The expected texts are that text, with the wording the
-// owner took from the setup and designs 03 and 07; the setup and definition hash the component
-// holds (`data-rules`) are read from the one leader_reclaim file under `setups/`, so a changed
-// definition or a new version fails here until the rules are rewritten for it (current
-// decisions, Web app).
+// The evening pipeline and its rules panels (`src/rules.tsx`). The expected texts are the
+// owner's, worded after the setup and designs 03 and 07; the setup and definition hash the
+// component holds (`data-rules`) are read from the one leader_reclaim file under `setups/`, so
+// a changed definition or a new version fails here until the rules are rewritten for it.
 
 const setups = new URL("../../setups/", import.meta.url);
 
@@ -47,7 +44,6 @@ test("the evening pipeline opens the evening views below the menu: six cards, st
     ],
     { useInnerText: true },
   );
-  // a gate's card is solid, the context step's dashed
   for (const [index, style] of [
     "solid",
     "solid",
@@ -61,7 +57,7 @@ test("the evening pipeline opens the evening views below the menu: six cards, st
       style,
     );
   }
-  // the next session's row, the legend and the setup line are gone (the owner, 2026-10-17)
+  // no next session's row, legend or setup line
   for (const gone of ["ERTESİ SEANS", "Kapı:", "Kurulum tanımı özeti"]) {
     await expect(pipeline).not.toContainText(gone);
   }

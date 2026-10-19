@@ -1,12 +1,10 @@
-"""Closed intraday intervals of a trading session (stage 6, issue #4).
+"""Closed intraday intervals of a trading session for stage 6.
 
 The count is derived from the session window's UTC bounds, never from a constant: a regular
 NYSE session (09:30-16:00 America/New_York, 13:30-20:00Z in EDT and 14:30-21:00Z in EST) has
-thirteen 30-minute intervals and a 13:00 early close seven. The `SessionWindow` values come
-from the versioned calendar of #7 (`session_calendar.session_windows`) in a run, and also from
-the fixture's hand-listed sessions in the engine tests; a holiday has no window, so it yields no
-interval (issue #28). Pure: no clock, no time-zone data; the DST shift is already inside the
-bounds.
+thirteen 30-minute intervals and a 13:00 early close seven. A run's windows come from the
+versioned calendar (`session_calendar.session_windows`); a holiday has no window, so it yields no
+interval. Pure: no clock, no time-zone data; the DST shift is already inside the bounds.
 """
 
 from collections.abc import Sequence
@@ -36,10 +34,8 @@ def closed_intervals(
 ) -> tuple[Interval, ...]:
     """The consecutive intervals from the window's open to its close.
 
-    A run's windows are those `session_calendar.session_windows` projects, none for a holiday,
-    so a holiday yields no intervals because it has no window. The session span must be a whole
-    number of intervals; anything else is a contract error, never a truncated or padded last
-    interval.
+    The session span must be a whole number of intervals; anything else is a contract error,
+    never a truncated or padded last interval.
     """
     if length <= timedelta(0):
         raise ContractError("an interval length must be positive")
@@ -59,8 +55,8 @@ def closed_intervals(
 
 
 def interval_ended(interval: Interval, cutoff: datetime) -> bool:
-    """Whether the interval has ended at the cutoff (issue #12): no bar exists for one that has
-    not, whatever a minute revision's readiness claims; the end itself counts as ended."""
+    """Whether the interval has ended at the cutoff: no bar exists for one that has not, whatever
+    a minute revision's readiness claims; the end itself counts as ended."""
     return interval.end <= cutoff
 
 
@@ -86,7 +82,7 @@ def session_closing_at(
 def starts_between_sessions(
     sessions: Sequence[SessionWindow], session: SessionWindow, starts: Sequence[datetime]
 ) -> bool:
-    """Whether a bar starts between the session and its listed neighbours (issue #6).
+    """Whether a bar starts between the session and its listed neighbours.
 
     Such a bar means the listed bounds and the bars disagree: a shifted session row or bars
     stamped in the wrong zone. A missing neighbour leaves that side unbounded; `session` is a

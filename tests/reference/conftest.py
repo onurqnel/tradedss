@@ -1,12 +1,8 @@
-"""Shared fixtures and hand-built inputs for the reference tests.
+"""Shared fixtures and hand-built inputs for the reference tests: inputs, never expected values.
 
-Database: a missing configuration skips the `postgres`-marked tests with a reason that names
-the variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded
-verification run cannot pass by skipping. `module_database` serves the tests of one module
-that share one setup from a single throwaway database. The helpers below are shared inputs,
-never expected values: `NoOffset`, the fixture CSV reader, the hand-written bar revision of
-the #1 tests and `fixed_run_context`, the second `RunContext` adapter (#32), with its hand code
-identity `CODE_REVISION` and lock hash `EMPTY_SHA256`.
+A missing database configuration skips the `postgres`-marked tests with a reason naming the
+variables; `SWING_REQUIRE_DATABASE=1` turns that skip into a failure so a recorded verification
+run cannot pass by skipping.
 """
 
 import csv
@@ -37,8 +33,7 @@ FIXTURE_DIR = ROOT / "fixtures" / "demo"
 MIGRATIONS_DIR = ROOT / "migrations"
 HEX64_ZERO = "0" * 64
 # The demo manifest's hash: sha256sum over the 9,368 sorted-keys canonical bytes of its
-# hashed fields, produced in the shell with the plain json module (2026-09-13, issue #11:
-# `feed` is hashed; the 2026-09-10 value b0a59cd6…8461 had no feed key).
+# hashed fields, produced in the shell with the plain json module.
 DEMO_MANIFEST_HASH = "de0b542f00f2d0ea42ec6346fd326275ec3f3814c6606fc177d8731fa80650b8"
 DEMO_MANIFEST_BYTES = 9368
 HASHED_MANIFEST_FIELDS = (
@@ -52,16 +47,15 @@ HASHED_MANIFEST_FIELDS = (
     "numeric_policy_version",
     "time_policy_version",
 )
-# The hand-written bar of the #1 tests: sha256sum of
+# The hand-written bar: sha256sum of
 # {"close":"101.50","high":"102.00","is_closed":true,"low":"99.25","open":"100.00","volume":"12345"}
 # is CLOSED_BAR_HASH (worklog 2026-09-10).
 BAR_START = datetime(2026, 9, 8, 13, 30, tzinfo=UTC)
 BAR_END = datetime(2026, 9, 8, 20, 0, tzinfo=UTC)
 BAR_RECEIVED = datetime(2026, 9, 8, 20, 0, 5, tzinfo=UTC)
 BAR_READY = datetime(2026, 9, 8, 20, 0, 6, tzinfo=UTC)
-# The hand code identity of `fixed_run_context` and of the records the replay tests build, moved
-# here unchanged from test_replay.py (#32): a full 40-hex revision written by hand, and the
-# sha256 of empty bytes as the lock hash.
+# The hand code identity of `fixed_run_context` and the replay tests' records: a full 40-hex
+# revision written by hand, and the sha256 of empty bytes as the lock hash.
 CODE_REVISION = "0123456789abcdef0123456789abcdef01234567"
 EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
@@ -109,11 +103,9 @@ def fixture_rows(relative: str) -> list[dict[str, str]]:
 def in_a_small_stack(call: Callable[[], object]) -> BaseException | None:
     """Run `call` on a thread with a fixed 1 MiB stack; return what it raised, else None.
 
-    The C JSON decoder raises RecursionError when it runs out of C stack, so the nesting that
-    overflows depends on the process stack limit: 100 000 levels overflow under
-    `ulimit -s 8192` but parse under `ulimit -s unlimited`, as on the CI runner (measured
-    2026-09-14). A thread's stack size is fixed when it starts, so the overflow is the same on
-    every machine.
+    The C JSON decoder's RecursionError depends on the stack limit: 100 000 levels overflow under
+    `ulimit -s 8192` but parse under `ulimit -s unlimited`, as on the CI runner (measured). A
+    thread's stack size is fixed when it starts, so the overflow is the same on every machine.
     """
     raised: list[BaseException | None] = [None]
 
@@ -180,7 +172,7 @@ def fixed_run_context(
     dirty: bool = False,
     dependency_lock_hash: str = EMPTY_SHA256,
 ) -> RunContext:
-    """The `RunContext` the `swing.runs` docstring promises tests, from hand inputs only (#32).
+    """The `RunContext` the `swing.runs` docstring promises tests, from hand inputs only.
 
     The clock reads 2026-09-01T09:00:00Z, then one second later at each further reading; the
     minter answers `run-fixed-1`, `run-fixed-2`, … in minting order; the code identity is the

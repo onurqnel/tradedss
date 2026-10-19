@@ -1,4 +1,4 @@
-"""Canonical result comparison for `swing verify` (issue #4): every difference by path.
+"""Canonical result comparison for `swing verify`: every difference by path.
 
 Two canonical documents are semantically equal exactly when their canonical bytes, and hence
 their sha256 hashes, are equal; this module lists where they differ so a mismatch is useful.

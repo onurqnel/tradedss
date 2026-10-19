@@ -1,12 +1,11 @@
-"""Independent references for the evening-set store (issue #59): a set validated from its member
-bytes and bound by the set manifest the store's publish writes.
+"""Independent references for the evening-set store: a set validated from its member bytes and
+bound by the set manifest the store's publish writes.
 
 The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
-with no database (as `test_evenings_api.py` reads them). The expected values are hand values:
-every hash is taken here with `hashlib` over the bytes on disk, the set manifest is written out
-with the plain `json` module in the #1 canonical form (sorted keys, no whitespace, ASCII
-escapes), and the refusals are the owner's rules of 2026-10-18: a published set is bound member
-by member, and a member that hashes otherwise is refused by name.
+with no database. Every hash is taken here with `hashlib` over the bytes on disk, and the set
+manifest is written out with the plain `json` module in the canonical form (sorted keys, no
+whitespace, ASCII escapes). A published set is bound member by member, and a member that hashes
+otherwise is refused by name.
 """
 
 import gzip
@@ -80,15 +79,14 @@ def _bound(members: dict[str, bytes]) -> dict[str, bytes]:
     return {**members, "set.json": _canonical(manifest)}
 
 
-# --- a set validated from its member bytes (candidate 4) ----------------------------------------
+# --- a set validated from its member bytes ------------------------------------------------------
 
 
 def test_a_set_validates_from_its_member_bytes_as_its_directory_did(
     sets: dict[str, dict[str, bytes]],
 ) -> None:
-    """Candidate 4: the three served sets are complete from their bytes alone, the candidates'
-    naming the golden master; the refused one keeps its reason, the label standing where the
-    directory's path stood."""
+    """The three served sets are complete from their bytes alone, the candidates' naming the
+    golden master; the refused one keeps its reason, named by its label."""
     for name in SET_NAMES[:3]:
         assert sorted(sets[name]) == sorted(MEMBERS)
         check_complete_set(sets[name], name)
@@ -106,9 +104,8 @@ def test_a_set_validates_from_its_member_bytes_as_its_directory_did(
 def test_publishing_binds_every_member_by_its_hash_in_set_json(
     sets: dict[str, dict[str, bytes]],
 ) -> None:
-    """The owner's round of 2026-10-18: the store's publish adds `set.json`, naming the kind and
-    each other member's sha256 under `set-v1`; the members themselves are unchanged, and a set
-    already bound binds to itself."""
+    """The store's publish adds `set.json`, naming the kind and each other member's sha256 under
+    `set-v1`; the members themselves are unchanged, and a set already bound binds to itself."""
     bound = bound_members(sets["4-candidates"], "4-candidates")
     assert bound == _bound(sets["4-candidates"])
     assert check_complete_set(bound, "4-candidates").result_hash == LEADER_RECLAIM_RESULT_HASH
@@ -118,9 +115,8 @@ def test_publishing_binds_every_member_by_its_hash_in_set_json(
 def test_a_report_json_of_another_set_is_refused_by_name(
     sets: dict[str, dict[str, bytes]],
 ) -> None:
-    """Every member is bound to the record through set.json, which names run.json's hash too: the
-    market-closed evening's report.json beside the candidates' record is refused, naming the
-    member, its hash and the one set.json names."""
+    """Every member is bound to the record through set.json, which names run.json's hash too, so
+    another evening's report.json beside the candidates' record is refused."""
     bound = bound_members(sets["4-candidates"], "4-candidates")
     other = sets["3-market-closed"]["report.json"]
     with pytest.raises(ArtifactError) as raised:
@@ -151,7 +147,7 @@ def test_an_incomplete_set_is_refused_naming_what_it_lacks(
         check_complete_set({**full, "notes.txt": b"x"}, "4-candidates")
 
 
-# --- one contract suite for every store adapter (candidate 3) -----------------------------------
+# --- one contract suite for every store adapter -------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -194,11 +190,11 @@ class _Object:
 
 
 class _FakeStorage(urllib.request.BaseHandler):
-    """Storage as its server code answers (tag v1.83.5, read 2026-10-18): a POST stores a new
-    object and is refused, HTTP 400 with the code KeyAlreadyExists, for a name that holds one; a
-    GET of a missing object is HTTP 400 with NoSuchKey; a list answers one level below a prefix,
-    in name order, a folder with id null; a request without the key and the token is HTTP 400
-    with AccessDenied. Every request is recorded with its headers."""
+    """Storage as its server code answers (tag v1.83.5): a POST stores a new object and is
+    refused, HTTP 400 with the code KeyAlreadyExists, for a name that holds one; a GET of a
+    missing object is HTTP 400 with NoSuchKey; a list answers one level below a prefix, in name
+    order, a folder with id null; a request without the key and the token is HTTP 400 with
+    AccessDenied. Every request is recorded with its headers."""
 
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], _Object] = {}
@@ -311,8 +307,7 @@ def test_a_published_set_is_listed_newest_first_and_read_back_bound(
 def test_a_published_name_is_never_replaced(
     backend: _Backend, sets: dict[str, dict[str, bytes]]
 ) -> None:
-    """Write-once, the owner's round of 2026-10-18: a second publish under a listed name is
-    refused and the first set stays as it was."""
+    """Write-once: a second publish under a listed name is refused, the first set unchanged."""
     store = backend.store
     store.publish(NEWER, sets["4-candidates"])
     with pytest.raises(
@@ -351,8 +346,8 @@ def test_a_member_changed_after_publishing_is_refused_by_name(
 def test_a_set_manifest_that_is_no_manifest_is_refused_by_name(
     backend: _Backend, sets: dict[str, dict[str, bytes]]
 ) -> None:
-    """Unknown data stays explicit (root CLAUDE.md): a set.json that is not JSON makes the set
-    refused for its set.json, never read as a set without members."""
+    """Unknown data stays explicit: a set.json that is not JSON makes the set refused for its
+    set.json, never read as a set without members."""
     store = backend.store
     store.publish(NEWER, sets["4-candidates"])
     backend.overwrite(NEWER, "set.json", b"not json")
@@ -364,10 +359,8 @@ def test_a_set_manifest_that_is_no_manifest_is_refused_by_name(
 def test_the_supabase_store_uploads_gzip_members_then_the_manifest_and_never_asks_to_overwrite(
     sets: dict[str, dict[str, bytes]],
 ) -> None:
-    """The owner's rounds of 2026-10-18 (gzip in the adapter, Storage REST): a set's members go
-    to `sets/<name>/<member>.gz` in name order, its manifest last to `manifests/<name>.json.gz`,
-    each the gzip of the bytes; no request asks to overwrite (`x-upsert`), each carries the key
-    and the token, and a second publish of the name is refused before anything is uploaded."""
+    """Members go to `sets/<name>/<member>.gz` in name order, the manifest last; no request asks
+    to overwrite, and a second publish of the name is refused before anything is uploaded."""
     fake = _FakeStorage()
     store = SupabaseEvenings(
         SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
@@ -435,9 +428,9 @@ def test_no_key_or_token_reaches_a_raised_or_printed_text(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """AC1: every operation of the adapter, and the store over it, fails without the publishable
-    key or the token in the error's text, its repr, its formatted traceback or any output, and
-    chains no cause that could print them."""
+    """Every operation of the adapter, and the store over it, fails without the publishable key
+    or the token in the error's text, its repr, its formatted traceback or any output, and chains
+    no cause that could print them."""
     storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport)
     store = SupabaseEvenings(storage)
     archive = RawArchive(tmp_path / "raw")
@@ -498,7 +491,7 @@ def test_only_a_project_url_ever_receives_the_key(url: str) -> None:
     assert fake.requests == []
 
 
-# --- the publish of a run's evidence to the raw bucket (candidate 1) ----------------------------
+# --- the publish of a run's evidence to the raw bucket ------------------------------------------
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "leader_reclaim"
 
@@ -506,11 +499,9 @@ FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "leader_reclaim"
 def test_the_publish_copies_only_the_run_s_objects_and_its_dataset_write_once(
     tmp_path: Path,
 ) -> None:
-    """Candidate 1: the objects the run stored go to `raw/<hh>/<sha256>.gz`, never another object
-    of the archive's root; then the dataset directory's 42 files (the fixture's, counted by hand)
-    under `datasets/<dataset_version>/` (the owner's round-2 layout), in name order with
-    manifest.json last; each
-    object the gzip of the bytes. A second publish of the same run stores nothing new."""
+    """The objects the run stored go to `raw/<hh>/<sha256>.gz`, never another object of the
+    archive's root; then the dataset directory's 42 files (the fixture's, counted by hand) under
+    `datasets/<dataset_version>/`, in name order with manifest.json last, each gzipped."""
     root = tmp_path / "raw"
     RawArchive(root).store(b"another run's object")
     archive = RawArchive(root)
