@@ -7,6 +7,7 @@ come 11-23, 11-24, 11-25, 11-27 (the 13:00 early close; 11-26 is Thanksgiving), 
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -207,6 +208,37 @@ def test_a_missing_entry_or_exit_bar_makes_that_horizon_unknown_never_filled() -
     assert rows["GAP-X", 10].stock_return is None
     assert rows["GAP-X", 5].stock_return == Decimal("0.05000000")
     assert rows["GAP-X", 20].stock_return == Decimal("0.20000000")
+
+
+def test_a_bar_ready_after_the_dataset_s_cutoff_is_not_read() -> None:
+    """R's 5th-session bar and M's are ready a day after `as_of`, though both bars exist and the
+    session is before the dataset's last: R's h = 5 lacks its exit and is unknown, h = 10 and 20
+    stay known; at h = 10 both members are read. With R's bar on time and only M's late, h = 5 is
+    known over the one member R, M counted missing."""
+    late = EVERYTHING_READY + timedelta(days=1)
+
+    def late_fifth(instrument_id: str, start: int) -> list[BarRevision]:
+        on_time = [
+            bar
+            for bar in _rising(instrument_id, start, 1)
+            if bar.key.interval_start != AFTER[4].open_at
+        ]
+        delayed = _bar(
+            instrument_id, PriceBasis.TOTAL_RETURN, AFTER[4], str(start + 4), str(start + 5)
+        )
+        return [*on_time, replace(delayed, received_at=late, ready_at=late)]
+
+    bench = _rising("BENCH", 200, 1)
+    rows = _rows(_run(("R",), ("R", "M")), late_fifth("R", 100) + late_fifth("M", 50) + bench)
+
+    assert rows["R", 5].status is HorizonStatus.UNKNOWN
+    assert rows["R", 5].stock_return is None
+    assert rows["R", 10].status is HorizonStatus.KNOWN
+    assert (rows["R", 10].universe_members, rows["R", 10].universe_missing) == (2, 0)
+    rows = _rows(_run(("R",), ("R", "M")), _rising("R", 100, 1) + late_fifth("M", 50) + bench)
+    assert rows["R", 5].status is HorizonStatus.KNOWN
+    assert (rows["R", 5].universe_members, rows["R", 5].universe_missing) == (1, 1)
+    assert rows["R", 5].universe_excess == Decimal("0.00000000")
 
 
 def test_an_exit_after_the_later_dataset_s_last_session_is_pending_not_unknown() -> None:
