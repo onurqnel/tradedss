@@ -1,4 +1,5 @@
-"""Independent references for the owner's deploy of the evening job, `scripts/deploy_vercel.py`.
+"""Independent references for the owner's deploy of the evening job and of the public site,
+`scripts/deploy_vercel.py`.
 
 The checkout is a throwaway repository under `tmp_path` built with git itself, so the expected
 commit is what git prints for it and the lock hash the FIPS 180-2 sha256 of `abc`. `vercel` is a
@@ -50,14 +51,17 @@ def _git(repo: Path, *args: str) -> str:
     return completed.stdout
 
 
-def _checkout(root: Path, pyproject: str = PYPROJECT) -> str:
-    """A committed checkout, with an ignored `.env` beside it."""
+def _checkout(root: Path, pyproject: str = PYPROJECT, files: dict[str, str] | None = None) -> str:
+    """A committed checkout, `files` among it, with an ignored `.env` beside it."""
     root.mkdir()
     _git(root, "init", "-q")
     (root / ".gitignore").write_text(".env\n", encoding="utf-8")
     (root / "pyproject.toml").write_text(pyproject, encoding="utf-8")
     (root / "uv.lock").write_bytes(b"abc")
     (root / "app.py").write_text("app = None\n", encoding="utf-8")
+    for name, text in (files or {}).items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
     _git(root, "add", ".")
     _git(root, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "c")
     (root / ".env").write_text("POSTGRES_PASSWORD=fake-ignored-0007\n", encoding="utf-8")
@@ -74,7 +78,8 @@ def _fake_vercel(tmp_path: Path) -> tuple[dict[str, str], Path]:
         f'printf "%s\\n" "$@" > "{record}/argv"\n'
         f'pwd > "{record}/cwd"\n'
         f'ls -A > "{record}/listing"\n'
-        f'cp code-identity.json pyproject.toml "{record}/"\n'
+        f'find . -type f | sort > "{record}/files"\n'
+        f'cp code-identity.json pyproject.toml vercel.json "{record}/" 2>/dev/null\n'
         f'if [ "$VERCEL_TOKEN" = "{TOKEN}" ]; then echo found > "{record}/token"; fi\n'
         "echo https://example.invalid/deployment\n",
         encoding="utf-8",
@@ -112,16 +117,58 @@ def test_a_clean_checkout_deploys_an_export_of_head_with_its_identity_baked(tmp_
     assert exported != tmp_path / "repo" and not exported.exists()
 
 
+def test_the_site_deploys_an_export_of_head_s_web_tree_alone(tmp_path: Path) -> None:
+    """By hand: `--web` sends web/'s tracked files at the export's root, the site's own
+    `vercel.json` among them; nothing of the job (its `app.py`, its `vercel.json`, a baked
+    identity) and no ignored file."""
+    _checkout(
+        tmp_path / "repo",
+        files={
+            "vercel.json": '{"crons": []}\n',
+            "web/vercel.json": '{"framework": "vite"}\n',
+            "web/src/main.tsx": "export {};\n",
+        },
+    )
+    (tmp_path / "repo" / "web" / ".env").write_text("VITE_X=fake-ignored-0008\n", encoding="utf-8")
+    environ, record = _fake_vercel(tmp_path)
+    code = deploy_vercel.main(["--web", "tradedss"], environ=environ, repository=tmp_path / "repo")
+    assert code == 0
+    argv = (record / "argv").read_text(encoding="utf-8").splitlines()
+    assert argv == ["deploy", "--prod", "--non-interactive", "--project", "tradedss"]
+    assert (record / "token").read_text(encoding="utf-8") == "found\n"
+    assert (record / "files").read_text(encoding="utf-8").splitlines() == [
+        "./src/main.tsx",
+        "./vercel.json",
+    ]
+    assert (record / "vercel.json").read_text(encoding="utf-8") == '{"framework": "vite"}\n'
+    exported = Path((record / "cwd").read_text(encoding="utf-8").strip())
+    assert exported != tmp_path / "repo" / "web" and not exported.exists()
+
+
+def test_the_site_project_builds_the_static_vite_app_and_nothing_else() -> None:
+    """By hand: Vite's preset, the lockfile's exact install, the type-checked build and its
+    `dist`, whatever preset the project was created with; no function, cron or region."""
+    assert json.loads((ROOT / "web" / "vercel.json").read_text(encoding="utf-8")) == {
+        "framework": "vite",
+        "installCommand": "npm ci",
+        "buildCommand": "npm run build",
+        "outputDirectory": "dist",
+    }
+
+
+@pytest.mark.parametrize("web", [False, True])
 @pytest.mark.parametrize("change", ["a tracked file", "an untracked file"])
 def test_a_dirty_checkout_is_refused_before_anything_is_exported(
-    tmp_path: Path, change: str
+    tmp_path: Path, change: str, web: bool
 ) -> None:
     _checkout(tmp_path / "repo")
     changed = "app.py" if change == "a tracked file" else "new.py"
     (tmp_path / "repo" / changed).write_text("app = 1\n", encoding="utf-8")
     environ, record = _fake_vercel(tmp_path)
     with pytest.raises(deploy_vercel.DeployError, match="dirty"):
-        deploy_vercel.deploy("swing-evening", repository=tmp_path / "repo", environ=environ)
+        deploy_vercel.deploy(
+            "swing-evening", repository=tmp_path / "repo", environ=environ, web=web
+        )
     assert list(record.iterdir()) == []
 
 

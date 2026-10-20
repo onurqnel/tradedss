@@ -17,6 +17,14 @@ export function watch(page: Page): Watched {
   return watched;
 }
 
+// The page's requests to the API once it has settled, so one made at mount counts too.
+export async function apiRequests(page: Page, watched: Watched) {
+  await page.waitForLoadState("networkidle");
+  return watched.requested.filter((url) =>
+    new URL(url).pathname.startsWith("/api"),
+  );
+}
+
 // A word without the punctuation around it, as on screen.
 function trim(word: string) {
   return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");

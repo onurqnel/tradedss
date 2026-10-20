@@ -39,5 +39,13 @@ export default defineConfig({
       env: { SWING_API_PROXY_TARGET: "http://127.0.0.1:18001" },
       reuseExistingServer: false,
     },
+    {
+      // The production build, as the web project serves it (`tests/production.spec.ts`).
+      command:
+        "node_modules/.bin/vite build && exec node_modules/.bin/vite preview --port 15174",
+      url: "http://127.0.0.1:15174",
+      env: { SWING_API_PROXY_TARGET: "http://127.0.0.1:18001" },
+      reuseExistingServer: false,
+    },
   ],
 });

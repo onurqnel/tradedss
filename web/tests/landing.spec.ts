@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { expectSafeScreen, watch, type Watched } from "./screen";
+import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
 
 // The landing hero and the About page (`src/landing.tsx`), the features below the hero
 // (`src/features.tsx`), and the About page's onboarding chat (`src/chat.tsx`). The headline's
@@ -140,6 +140,9 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   await expect(heading).toBeVisible();
   await expect(menu).toHaveCount(1);
   await expectSafeScreen(page, watched);
+
+  // none of them asked the API for anything: the listing is the evening views' alone
+  expect(await apiRequests(page, watched)).toEqual([]);
 });
 
 test("the hero's words rise one by one, nothing follows the pointer, and a click leaves a fading dot", async ({
