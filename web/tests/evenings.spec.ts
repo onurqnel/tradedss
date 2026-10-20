@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { expectSafeScreen, watch, type Watched } from "./screen";
+import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
 
 // The four sets `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
 // before Playwright starts the API. Every expected value is the README's hand table: the
@@ -1079,6 +1079,39 @@ test("a listing that is loading, then fails, recovers on a retry", async ({
   await page.unroute("**/api/evenings");
   await page.getByRole("button", { name: "Yeniden dene" }).click();
   await expect(region(page, "Adaylar")).toBeVisible();
+  await expectSafeScreen(page, watched);
+});
+
+test("the listing is asked once: back from a public page, a failed one stays failed until its retry", async ({
+  page,
+}) => {
+  await page.route("**/api/evenings", (route) =>
+    route.fulfill({ status: 500, json: { evenings: [] } }),
+  );
+  await page.goto("/#/history");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Akşamlar alınamadı",
+  );
+  const asked = (await apiRequests(page, watched)).length;
+  await page.evaluate(() => {
+    location.hash = "#/login";
+  });
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Sign in");
+
+  // the API answers again, yet coming back asks it nothing: the failure stays, with its retry
+  await page.unroute("**/api/evenings");
+  await page.evaluate(() => {
+    location.hash = "#/history";
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Akşamlar alınamadı",
+  );
+  expect(await apiRequests(page, watched)).toHaveLength(asked);
+  await expectSafeScreen(page, watched);
+  await page.getByRole("button", { name: "Yeniden dene" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
   await expectSafeScreen(page, watched);
 });
 

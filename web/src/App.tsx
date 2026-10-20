@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { AuroraBackground } from "@/components/ui/aurora-background";
 
@@ -115,10 +115,13 @@ export function App() {
     route.view === "about" ||
     route.view === "pricing" ||
     route.view === "login";
-  // the listing is the evening views' alone: a public page asks the API for nothing
+  // the listing is the evening views': asked at the first of them and kept, so a public page
+  // asks the API for nothing and a return to an evening view asks nothing again
+  const [listed, setListed] = useState(!publicPage);
+  if (!publicPage && !listed) setListed(true);
   const [listing, retryListing] = useLoad(
     fetchEvenings,
-    publicPage ? null : "evenings",
+    listed ? "evenings" : null,
   );
 
   // a new view starts at the top; turning a table page does not, and "", "#" and "#/" are
