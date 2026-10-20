@@ -21,6 +21,7 @@ in `test_reporting.py`) change only in their own change, after the owner has rev
 | Appending future data never changes a past result | `test_daily_funnel.py`, `test_mvp_acceptance.py` |
 | A later correction never changes a replay under the old manifest | `test_replay.py`, `test_mvp_acceptance.py` |
 | Identical inputs give identical order, events and result hash | `test_fixture_ingestion.py`, `test_reclaim.py`, `test_replay.py`, `test_cli_demo.py`, `test_mvp_acceptance.py` |
+| Forward returns across a holiday and an early close, a dividend, the controls, the Newey–West standard error and the verdict | `test_forward_measure.py`, `test_cli_measure.py` |
 
 `tests/typecheck/` holds the mypy fixtures for the raw/computed type boundary and the exhaustive
 `InputKind` match. A green run proves no rule's economic value.
