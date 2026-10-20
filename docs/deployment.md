@@ -105,3 +105,11 @@ line.
 Supabase → the organization's Usage page: Free holds 500 MB of database and 1 GB of storage, an
 evening adds about 1 MB and 9 MB. After the first evening stored in Supabase, delete the local
 real data, `.local/alpaca` and `.local/raw`.
+
+## 8. The first morning
+
+From the function log of the first scheduled fire, record on the issue:
+
+- the minute the cron fired, the log line's time;
+- `fetch=` and `demo=`, the two exit codes;
+- `candidates=`, `events=` and `market=`, the counts and the gate state.
