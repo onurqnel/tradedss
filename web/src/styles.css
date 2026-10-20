@@ -66,6 +66,9 @@
   --animate-word-appear-sink:
     word-appear 0.4s ease-out both, word-appear 0.4s ease-out reverse forwards;
   --animate-grid-draw: grid-draw 1s ease-out both;
+  /* the pricing grid's lines, drawn in as the guide lines are */
+  --animate-draw-x: draw-x 1s ease-out both;
+  --animate-draw-y: draw-y 1s ease-out both;
   --animate-pulse-glow: pulse-glow 3s ease-in-out infinite both;
   --animate-ripple: pulse-glow 0.5s ease-out forwards;
   --animate-float: float 4s ease-in-out infinite both;
@@ -97,6 +100,16 @@
     100% {
       stroke-dashoffset: 0;
       opacity: 0.15;
+    }
+  }
+  @keyframes draw-x {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes draw-y {
+    from {
+      transform: scaleY(0);
     }
   }
   @keyframes pulse-glow {

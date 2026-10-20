@@ -1,4 +1,3 @@
-import { ChartNoAxesCombined } from "lucide-react";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import {
   useEffect,
@@ -24,8 +23,10 @@ export const column = "mx-auto max-w-6xl px-4 sm:px-8";
 function XIcon(props: ComponentPropsWithoutRef<"svg">) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
-      <path d="m5.636 4.223 14.142 14.142-1.414 1.414L4.222 5.637z" />
-      <path d="M4.222 18.363 18.364 4.22l1.414 1.414L5.636 19.777z" />
+      <g className="origin-center transition-transform group-hover:rotate-90 motion-reduce:transition-none">
+        <path d="m5.636 4.223 14.142 14.142-1.414 1.414L4.222 5.637z" />
+        <path d="M4.222 18.363 18.364 4.22l1.414 1.414L5.636 19.777z" />
+      </g>
     </svg>
   );
 }
@@ -33,7 +34,14 @@ function XIcon(props: ComponentPropsWithoutRef<"svg">) {
 function MenuIcon(props: ComponentPropsWithoutRef<"svg">) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
-      <path d="M2 6h20v2H2zM2 16h20v2H2z" />
+      <path
+        d="M2 6h20v2H2z"
+        className="transition-transform group-hover:translate-y-0.5 motion-reduce:transition-none"
+      />
+      <path
+        d="M2 16h20v2H2z"
+        className="transition-transform group-hover:-translate-y-0.5 motion-reduce:transition-none"
+      />
     </svg>
   );
 }
@@ -46,57 +54,25 @@ const corners = [
   `radial-gradient(circle at 0 100%, transparent 40px, ${tint} 40px) right top / 40px 40px no-repeat`,
 ].join(", ");
 
-type LogoHover = [boolean, (hovered: boolean) => void];
-
-// The mark fills from left to right while hovered in either header.
-function Logo({ filled }: { filled: boolean }) {
-  return (
-    <span className="flex items-center gap-x-3 text-foreground">
-      <span className="relative">
-        <ChartNoAxesCombined className="size-8" />
-        <ChartNoAxesCombined
-          className={cn(
-            "absolute inset-0 size-8 text-primary transition-[clip-path] duration-300 motion-reduce:transition-none",
-            filled ? "[clip-path:inset(0)]" : "[clip-path:inset(0_100%_0_0)]",
-          )}
-        />
-      </span>
-      <span className="hidden text-xl font-semibold tracking-tight sm:block">
-        TradeDSS
-      </span>
-    </span>
-  );
-}
-
 function Header({
   panelId,
   icon: Icon,
   expanded,
   onToggle,
   toggleRef,
-  logo: [logoHovered, setLogoHovered],
 }: {
   panelId: string;
   icon: ComponentType<{ className?: string }>;
   expanded: boolean;
   onToggle: () => void;
   toggleRef: RefObject<HTMLButtonElement | null>;
-  logo: LogoHover;
 }) {
   return (
     <div className={column}>
       {/* the row reaches into the column's padding by the toggle's padding, so the toggle's
           icon ends on the column's edge while its round hit area stays inside the row, which
           `tests/screen.ts` would otherwise count as cut */}
-      <div className="-mr-2.5 flex items-center justify-between">
-        <a
-          href="#/"
-          aria-label="Home"
-          onMouseEnter={() => setLogoHovered(true)}
-          onMouseLeave={() => setLogoHovered(false)}
-        >
-          <Logo filled={logoHovered} />
-        </a>
+      <div className="-mr-2.5 flex h-8 items-center justify-end">
         <button
           ref={toggleRef}
           type="button"
@@ -104,9 +80,9 @@ function Header({
           aria-expanded={expanded}
           aria-controls={panelId}
           aria-label="Toggle navigation"
-          className="group -my-2.5 rounded-full p-2.5 transition hover:bg-foreground/10"
+          className="group -my-2.5 rounded-full p-2.5"
         >
-          <Icon className="size-6 fill-foreground group-hover:fill-foreground/80" />
+          <Icon className="size-6 fill-foreground" />
         </button>
       </div>
     </div>
@@ -129,9 +105,7 @@ function NavigationRow({ children }: { children: ReactNode }) {
 
 // The hover highlight reaches the window's edge on the tab's side: a box shadow far wider than
 // the window, clipped above, below and on the column's side, so it neither widens the panel nor
-// clips the focus ring (a screen-wide span would count as cut in `tests/screen.ts`). On its own
-// address already the hash does not change, so the click scrolls to the section itself, once
-// the menu has closed.
+// clips the focus ring (a screen-wide span would count as cut in `tests/screen.ts`).
 function NavigationItem({
   href,
   children,
@@ -142,11 +116,6 @@ function NavigationItem({
   return (
     <a
       href={href}
-      onClick={() => {
-        const section = new URLSearchParams(href.split("?")[1]).get("bolum");
-        if (section && window.location.hash === href)
-          setTimeout(() => document.getElementById(section)?.scrollIntoView());
-      }}
       className={cn(
         tab,
         "shadow-[0_0_0_100vmax_transparent] transition odd:[clip-path:inset(0_0_0_-100vmax)] even:[clip-path:inset(0_-100vmax_0_0)] hover:bg-foreground/5 hover:shadow-[0_0_0_100vmax_color-mix(in_oklab,var(--foreground)_5%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
@@ -157,27 +126,48 @@ function NavigationItem({
   );
 }
 
-function Navigation() {
+// The menu's pages, two to a row: each address and its link's name.
+const pages = [
+  [
+    ["about", "About"],
+    ["pricing", "Pricing"],
+  ],
+  [
+    ["evening", "Dashboard"],
+    ["login", "Login"],
+  ],
+] as const;
+
+// The link to the page in view reads Home and leads to the landing instead.
+function Navigation({ path }: { path: string | undefined }) {
   return (
     <nav
       aria-label="Bölümler"
       className="text-[2.5rem]/12 font-medium tracking-tight text-foreground"
     >
-      <NavigationRow>
-        <NavigationItem href="#/evening?bolum=sonuc">Results</NavigationItem>
-        <NavigationItem href="#/evening?bolum=enstrumanlar">
-          Stocks
-        </NavigationItem>
-      </NavigationRow>
-      <NavigationRow>
-        <NavigationItem href="#/history">History</NavigationItem>
-        <div className={tab}>Watchlist</div>
-      </NavigationRow>
+      {pages.map((row) => (
+        <NavigationRow key={row[0][0]}>
+          {row.map(([page, name]) => (
+            <NavigationItem
+              key={page}
+              href={page === path ? "#/" : `#/${page}`}
+            >
+              {page === path ? "Home" : name}
+            </NavigationItem>
+          ))}
+        </NavigationRow>
+      ))}
     </nav>
   );
 }
 
-function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
+function Sheet({
+  path,
+  children,
+}: {
+  path: string | undefined;
+  children: ReactNode;
+}) {
   const panelId = useId();
   const [expanded, setExpanded] = useState(false);
   // only a toggle animates; a mount, a remount and a link's close are instant
@@ -187,7 +177,7 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
   const shouldReduceMotion = useReducedMotion();
 
   // A link closes the menu at once: one to another view remounts it anyway, and one to this
-  // view, or to one of its sections, may not change the address at all.
+  // view does not change the address at all.
   useEffect(() => {
     function onClick(event: MouseEvent) {
       if (event.target instanceof Element && event.target.closest("a")) {
@@ -226,7 +216,6 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
             toggleRef={openRef}
             expanded={expanded}
             onToggle={() => toggle(closeRef)}
-            logo={logo}
           />
         </motion.div>
 
@@ -239,17 +228,16 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
           inert={!expanded || undefined}
         >
           <motion.div layout>
-            <div className="pt-14 pb-16">
+            <div className="pt-14 pb-10">
               <Header
                 panelId={panelId}
                 icon={XIcon}
                 toggleRef={closeRef}
                 expanded={expanded}
                 onToggle={() => toggle(openRef)}
-                logo={logo}
               />
             </div>
-            <Navigation />
+            <Navigation path={path} />
           </motion.div>
         </motion.div>
       </header>
@@ -272,8 +260,7 @@ function Sheet({ logo, children }: { logo: LogoHover; children: ReactNode }) {
   );
 }
 
-// `path`, the view's address without its query, remounts the menu closed on a new view; the
-// logo's hover lives above it, so a remount keeps it.
+// `path`, the view's address without its query, remounts the menu closed on a new view.
 export function MenuLayout({
   path,
   children,
@@ -281,10 +268,9 @@ export function MenuLayout({
   path: string | undefined;
   children: ReactNode;
 }) {
-  const [logoHovered, setLogoHovered] = useState(false);
   return (
     <div className="flex min-h-svh flex-col">
-      <Sheet key={path} logo={[logoHovered, setLogoHovered]}>
+      <Sheet key={path} path={path}>
         {children}
       </Sheet>
     </div>

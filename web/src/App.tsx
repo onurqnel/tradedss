@@ -4,9 +4,11 @@ import { AuroraBackground } from "@/components/ui/aurora-background";
 
 import { fetchEvenings } from "./api/client";
 import type { Evenings } from "./api/schemas";
-import { Landing } from "./landing";
+import { About, Landing } from "./landing";
 import { useLoad, type Load } from "./load";
+import { Login } from "./login";
 import { column, MenuLayout } from "./menu";
+import { Pricing } from "./pricing";
 import { EveningRules } from "./rules";
 import {
   EveningView,
@@ -17,10 +19,14 @@ import {
 } from "./views";
 
 // Hash routes, so the back button works without a router package: `#/evening` the newest
-// evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, any other address
-// the landing; the instrument table keeps its page in a query (`#/evening?sayfa=2&satir=50`).
+// evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`,
+// `#/pricing`, `#/login` (Sign up at `#/login?signup`), any other address the landing; the
+// instrument table keeps its page in a query (`#/evening?sayfa=2&satir=50`).
 type Route =
   | { view: "landing" }
+  | { view: "about" }
+  | { view: "pricing" }
+  | { view: "login"; signUp: boolean }
   | { view: "evening"; id: string | null; paging: URLSearchParams }
   | { view: "row"; id: string; instrument: string }
   | { view: "history" };
@@ -36,6 +42,9 @@ function parseRoute(hash: string): Route {
   }
   const [view, id, row, instrument] = parts;
   if (view === "history") return { view: "history" };
+  if (view === "about") return { view: "about" };
+  if (view === "pricing") return { view: "pricing" };
+  if (view === "login") return { view: "login", signUp: paging.has("signup") };
   if (view !== "evening") return { view: "landing" };
   if (id && row === "row" && instrument) return { view: "row", id, instrument };
   return { view: "evening", id: id || null, paging };
@@ -55,7 +64,7 @@ function View({
   listing,
   retryListing,
 }: {
-  route: Exclude<Route, { view: "landing" }>;
+  route: Exclude<Route, { view: "landing" | "about" | "pricing" | "login" }>;
   listing: Load<Evenings>;
   retryListing: () => void;
 }) {
@@ -109,29 +118,32 @@ export function App() {
     <div className="min-h-svh">
       <AuroraBackground />
       <MenuLayout path={path}>
-        {route.view === "landing" ? (
-          // cancels the sheet's pt-14 and pt-9 (`menu.tsx`), so the hero fills the window from
-          // its top, under the floating header
+        {route.view === "landing" ||
+        route.view === "about" ||
+        route.view === "pricing" ||
+        route.view === "login" ? (
+          // cancels the sheet's pt-14 and pt-9 (`menu.tsx`), so the page fills the window from
+          // its top, under the floating header, and the footer is a scroll down
           <div className="-mt-23">
-            <Landing />
+            {route.view === "landing" ? (
+              <Landing />
+            ) : route.view === "about" ? (
+              <About />
+            ) : route.view === "pricing" ? (
+              <Pricing />
+            ) : (
+              <Login signUp={route.signUp} />
+            )}
           </div>
         ) : (
-          <>
-            <main
-              className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
-            >
-              {route.view === "evening" && <EveningRules />}
-              <View
-                route={route}
-                listing={listing}
-                retryListing={retryListing}
-              />
-            </main>
-            {route.view === "evening" && (
-              <footer aria-hidden="true" className="glass mt-auto h-[10svh]" />
-            )}
-          </>
+          <main
+            className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
+          >
+            {route.view === "evening" && <EveningRules />}
+            <View route={route} listing={listing} retryListing={retryListing} />
+          </main>
         )}
+        <footer aria-hidden="true" className="glass mt-auto h-[10svh]" />
       </MenuLayout>
     </div>
   );

@@ -5,10 +5,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { EncryptedText } from "@/components/ui/encrypted-text";
 import { cn } from "@/lib/utils";
 
-// The onboarding chat on the page below the landing hero, rising in `start` ms after that page
-// comes into view. It scrolls its conversation inside itself, so the page never moves. Scripted:
-// every line is the fixed text below and a typed question is routed by keyword; no model is
-// called. Its text holds no digit (`tests/screen.ts`).
+// The onboarding chat on the About page, rising in `start` ms after that page opens. It scrolls
+// its conversation inside itself, so the page never moves. Scripted: every line is the fixed text
+// below and a typed question is routed by keyword; no model is called. Its text holds no digit (`tests/screen.ts`).
 
 type Id =
   "start" | "how" | "setup" | "unknown" | "limits" | "advice" | "unclear";
@@ -102,12 +101,13 @@ function route(question: string): Id {
   );
 }
 
-// The hero title's type (`landing.tsx`), semibold only in the suggestions and the question box.
-const type = "text-xs tracking-[0.2em] uppercase md:text-sm";
+// The hero title's type (`landing.tsx`), a size smaller on a phone so the chat fits its width,
+// semibold only in the suggestions and the question box.
+const type = "text-[0.625rem] tracking-[0.2em] uppercase md:text-sm";
 
 const chip = cn(
   buttonVariants({ variant: "ghost", size: "sm" }),
-  "glass h-8 rounded-full px-3",
+  "glass h-8 rounded-md px-3",
   type,
   "font-semibold",
 );
@@ -212,8 +212,8 @@ export function Chat({ start }: { start: number }) {
 
   return (
     // two rows between the outer guide lines from md up: the conversation and the suggestions,
-    // then the question box centred on the rows' boundary, which is the middle guide line until
-    // the first question and the lower one after it
+    // then the question box centred on the rows' boundary, which is the page's middle until the
+    // first question and the lower guide line after it
     <section
       lang="en"
       aria-label="Chat"
@@ -221,7 +221,7 @@ export function Chat({ start }: { start: number }) {
         "absolute inset-0 grid px-4 transition-[grid-template-rows] duration-250 motion-reduce:transition-none md:inset-x-[20%] md:px-0",
         turns.length === 1
           ? "grid-rows-[minmax(0,1fr)_minmax(0,1fr)]"
-          : "grid-rows-[minmax(0,4fr)_minmax(0,1fr)]",
+          : "grid-rows-[minmax(0,9fr)_minmax(0,1fr)]",
       )}
     >
       <div className="flex min-h-0 flex-col">
@@ -236,7 +236,7 @@ export function Chat({ start }: { start: number }) {
               {turn.asked !== undefined && (
                 <p
                   className={cn(
-                    "glass ml-auto max-w-[85%] rounded-2xl px-4 py-2 wrap-anywhere",
+                    "glass ml-auto max-w-[85%] rounded-md px-4 py-2 wrap-anywhere",
                     type,
                   )}
                 >
@@ -256,10 +256,10 @@ export function Chat({ start }: { start: number }) {
         </div>
         {suggestions}
       </div>
-      {/* half its height above the second row's top, so the guide lines cross at its centre */}
+      {/* half its height above the second row's top, so the rows' boundary crosses its centre */}
       <form
         onSubmit={send}
-        className="glass mx-auto -mt-6 flex h-12 w-full animate-word-appear items-center gap-2 rounded-full pr-1.5 pl-4 focus-within:ring-2 focus-within:ring-ring/50 motion-reduce:animate-none md:w-[65%]"
+        className="glass mx-auto -mt-6 flex h-12 w-full animate-word-appear items-center gap-2 rounded-md pr-1.5 pl-4 focus-within:ring-white/40 hover:ring-white/40 motion-reduce:animate-none md:w-[65%]"
         style={{ animationDelay: `${opened}ms` }}
       >
         <input
@@ -267,15 +267,19 @@ export function Chat({ start }: { start: number }) {
           maxLength={200}
           value={text}
           onChange={(event) => setText(event.target.value)}
+          // the left padding matches the send button's side, so the text centres on the bar
           className={cn(
-            "min-w-0 flex-1 bg-transparent font-semibold outline-none",
+            "min-w-0 flex-1 bg-transparent pl-7.5 text-center font-semibold outline-none",
             type,
           )}
         />
         <button
           type="submit"
           aria-label="Send"
-          className={cn(buttonVariants({ size: "icon" }), "rounded-full")}
+          className={cn(
+            buttonVariants({ size: "icon" }),
+            "rounded-sm bg-white/70 text-black hover:bg-white/50",
+          )}
         >
           <ArrowUp aria-hidden="true" />
         </button>

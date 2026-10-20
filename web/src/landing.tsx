@@ -1,35 +1,57 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useReducedMotion } from "motion/react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 
+import { EncryptedText } from "@/components/ui/encrypted-text";
 import { cn } from "@/lib/utils";
 
 import { Chat } from "./chat";
 
 // The landing hero, after reuno-ui's "Hero Section" on 21st.dev
-// (https://21st.dev/@reuno-ui/components/hero-section, licence not stated). It is English, so
-// its capitals are English ("DECISION", not "DECİSİON"), and its text holds no digit
-// (`tests/screen.ts`).
+// (https://21st.dev/@reuno-ui/components/hero-section, licence not stated), and the About page.
+// Both are English, so their capitals are English ("DECISION", not "DECİSİON"), and their text
+// holds no digit (`tests/screen.ts`).
 
 // The guide lines (x1, y1, x2, y2) and the dots pulsing where they cross (cx, cy, r, delay in ms).
-const lines = [
+export const lines = [
   ["0", "20%", "100%", "20%"],
   ["0", "80%", "100%", "80%"],
   ["20%", "0", "20%", "100%"],
   ["80%", "0", "80%", "100%"],
-  ["50%", "0", "50%", "100%"],
-  ["0", "50%", "100%", "50%"],
 ] as const;
 const crossings = [
   ["20%", "20%", 2, 1500],
   ["80%", "20%", 2, 1600],
   ["20%", "80%", 2, 1700],
   ["80%", "80%", 2, 1800],
-  ["50%", "50%", 1.5, 2000],
+] as const;
+// The About page's: the upper line open between the vertical ones, over the chat's opening, and
+// the lower one further down, where the question box sits once asked (`chat.tsx`).
+const aboutLines = [
+  ["0", "20%", "20%", "20%"],
+  ["0", "90%", "100%", "90%"],
+  ...lines.slice(2),
+  ["80%", "20%", "100%", "20%"],
+] as const;
+const aboutCrossings = [
+  ...crossings.slice(0, 2),
+  ["20%", "90%", 2, 1700],
+  ["80%", "90%", 2, 1800],
 ] as const;
 const corners = [
   "top-8 left-8",
   "top-8 right-8",
   "bottom-8 left-8",
   "bottom-8 right-8",
+];
+// The Dashboard link's frame, after the plus grid of Tailwind's "Radiant" template: a cross on
+// each of its corners, and two lines above it and two below that end where the crosses do, the
+// inner ones on its edges. All of it stays inside the frame's box (`tests/screen.ts`).
+const frameLines = ["top-0", "top-2", "bottom-2", "bottom-0"];
+const frameCrosses = [
+  "top-0 left-0",
+  "top-0 right-0",
+  "bottom-0 left-0",
+  "bottom-0 right-0",
 ];
 // the drifting dots (top, left)
 const drifting = [
@@ -39,11 +61,11 @@ const drifting = [
   ["75%", "90%"],
 ] as const;
 
-const tagline =
+export const tagline =
   "text-xs font-light tracking-[0.2em] text-balance text-muted-foreground uppercase md:text-sm";
 
 // The colour every decorative part paints with `currentColor`.
-const decoration = "text-blue-300 dark:text-blue-100";
+export const decoration = "text-blue-300 dark:text-blue-100";
 
 // A word's rise, `word-appear`'s length in `styles.css`.
 const rise = 400;
@@ -51,7 +73,7 @@ const rise = 400;
 // Words that rise in one by one: the first `start` ms after the page opens, each next `step`
 // ms later. With `hold` they sink back the same way, last word first, `hold` ms after the last
 // has risen.
-function Words({
+export function Words({
   words,
   start,
   step,
@@ -68,7 +90,7 @@ function Words({
       {index > 0 && " "}
       <span
         className={cn(
-          "inline-block transition-[text-shadow] duration-300 hover:[text-shadow:0_0_20px_color-mix(in_oklab,var(--color-primary)_50%,transparent)] motion-reduce:animate-none",
+          "inline-block transition-[text-shadow] duration-300 hover:[text-shadow:0_0_16px_color-mix(in_oklab,var(--color-blue-400)_75%,transparent)] motion-reduce:animate-none",
           hold === undefined
             ? "animate-word-appear"
             : "animate-word-appear-sink",
@@ -86,8 +108,30 @@ function Words({
   ));
 }
 
+// A word that scrambles now and then and decrypts back. Plain text until the first round, so
+// the opening's words stay as they are; a sentence's words, mounted together, keep in step.
+export function Flickering({ word }: { word: string }) {
+  const still = useReducedMotion();
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (still) return;
+    const timer = setInterval(() => setRound((round) => round + 1), 7000);
+    return () => clearInterval(timer);
+  }, [still]);
+  return round === 0 ? (
+    word
+  ) : (
+    <EncryptedText
+      key={round}
+      text={word}
+      revealDelayMs={80}
+      encryptedClassName={decoration}
+    />
+  );
+}
+
 // "Let's get started" rises, holds and sinks back; `startedGone` (the text's `data-gone`) is
-// when it is all gone, in ms after its page comes into view, for the chat to rise in from.
+// when it is all gone, in ms after the About page opens, for the chat to rise in from.
 const started = {
   words: "Let's get started".split(" "),
   start: 500,
@@ -100,19 +144,20 @@ const startedGone =
   2 * rise +
   started.hold;
 
-// The page below the hero holds its decoration `paused` until it comes into view.
-function Decoration({ paused = false }: { paused?: boolean }) {
+function Decoration({
+  guides = lines,
+  dots = crossings,
+}: {
+  guides?: readonly (readonly [string, string, string, string])[];
+  dots?: readonly (readonly [string, string, number, number])[];
+}) {
   return (
     <div
       aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute inset-0",
-        decoration,
-        paused && "[&_*]:[animation-play-state:paused]",
-      )}
+      className={cn("pointer-events-none absolute inset-0", decoration)}
     >
       <svg className="absolute inset-0 size-full">
-        {lines.map(([x1, y1, x2, y2], index) => (
+        {guides.map(([x1, y1, x2, y2], index) => (
           <line
             key={index}
             x1={x1}
@@ -126,7 +171,7 @@ function Decoration({ paused = false }: { paused?: boolean }) {
             style={{ animationDelay: `${250 + index * 250}ms` }}
           />
         ))}
-        {crossings.map(([cx, cy, r, delay]) => (
+        {dots.map(([cx, cy, r, delay]) => (
           <circle
             key={delay}
             cx={cx}
@@ -158,56 +203,8 @@ function Decoration({ paused = false }: { paused?: boolean }) {
   );
 }
 
-// Whether an element has been half in view yet.
-function useSeen<T extends Element>() {
-  const ref = useRef<T>(null);
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setSeen(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.5 },
-    );
-    if (ref.current) observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, seen] as const;
-}
-
-// The empty page below the hero, after 21st.dev's "Cinematic Footer" (no URL, author or licence
-// given), with none of its items: no background of its own, so the fixed Aurora shows through
-// as behind the hero. Half in view, it draws in the hero's lines and dots, "Let's get started"
-// rises and sinks, and then the chat rises in.
-function PageBelow() {
-  const [ref, seen] = useSeen<HTMLDivElement>();
-  return (
-    <div ref={ref} className="relative h-svh">
-      <Decoration paused={!seen} />
-      <div
-        aria-hidden="true"
-        className="glass absolute inset-x-0 bottom-0 h-[10svh]"
-      />
-      {seen && (
-        <>
-          <p
-            aria-hidden="true"
-            data-gone={startedGone}
-            className="absolute inset-x-0 top-1/2 -translate-y-full px-8 pb-6 text-center text-2xl leading-tight font-extralight tracking-tight motion-reduce:hidden md:text-4xl lg:text-5xl"
-          >
-            <Words {...started} />
-          </p>
-          <Chat start={startedGone} />
-        </>
-      )}
-    </div>
-  );
-}
-
-export function Landing() {
+// A click leaves a fading dot where it landed.
+function useRipple() {
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -224,83 +221,149 @@ export function Landing() {
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
   }, []);
+}
 
+// The About page, after 21st.dev's "Cinematic Footer" (no URL, author or licence given), with
+// none of its items: no background of its own, so the fixed Aurora shows through as behind the
+// hero. It draws in the hero's lines and dots, "Let's get started" rises and sinks, and then the
+// chat rises in. It fills the window, as the hero does.
+export function About() {
+  useRipple();
   return (
-    <>
-      <main lang="en" className="relative min-h-svh">
-        <Decoration />
+    <main lang="en" className="relative h-svh">
+      <Decoration guides={aboutLines} dots={aboutCrossings} />
+      <p
+        aria-hidden="true"
+        data-gone={startedGone}
+        className="absolute inset-x-0 top-1/2 -translate-y-full px-8 pb-6 text-center text-2xl leading-tight font-extralight tracking-tight motion-reduce:hidden md:text-4xl lg:text-5xl"
+      >
+        <Words {...started} />
+      </p>
+      <Chat start={startedGone} />
+    </main>
+  );
+}
 
-        <div className="relative flex min-h-svh flex-col items-center px-8 pt-24 pb-12 text-center md:px-16 md:pb-20">
-          {/* the title ends on the first guide line, a fifth of the way down */}
-          <p
-            className={cn(
-              tagline,
-              "absolute inset-x-0 top-1/5 -translate-y-full px-8 pb-3 font-semibold",
-            )}
-          >
+export function Landing() {
+  useRipple();
+  return (
+    <main lang="en" className="relative min-h-svh">
+      <Decoration />
+
+      <div className="relative flex min-h-svh flex-col items-center px-8 pt-24 pb-12 text-center md:px-16 md:pb-20">
+        {/* the title ends on the first guide line, a fifth of the way down */}
+        <p
+          className={cn(
+            tagline,
+            "absolute inset-x-0 top-1/5 -translate-y-full px-8 pb-3 font-semibold",
+          )}
+        >
+          <Words
+            start={0}
+            step={100}
+            words={"Trade Decision Support System".split(" ").map((word) => (
+              <Flickering key={word} word={word} />
+            ))}
+          />
+        </p>
+        <h1 className="mt-auto max-w-5xl text-2xl leading-tight font-extralight tracking-tight text-balance md:text-5xl lg:text-6xl">
+          <span className="mb-4 block md:mb-6">
             <Words
-              start={0}
-              step={100}
-              words={"Trade Decision Support System".split(" ")}
+              start={800}
+              step={75}
+              words={"Every market close, stocks checked against your rules".split(
+                " ",
+              )}
+            />
+          </span>
+          <span className="block text-xl leading-relaxed font-thin text-muted-foreground md:text-3xl lg:text-4xl">
+            <Words
+              start={1400}
+              step={75}
+              words={"Access and compare proven setups.".split(" ")}
+            />
+            <br />
+            <Words
+              start={1850}
+              step={75}
+              words={"Publish and monetize yours.".split(" ")}
+            />
+          </span>
+        </h1>
+        <div
+          className="mt-8 mb-auto flex animate-word-appear flex-wrap items-center justify-center gap-2 motion-reduce:animate-none md:mt-12"
+          style={{ animationDelay: "2500ms" }}
+        >
+          <div className="relative p-2">
+            <div
+              aria-hidden="true"
+              className={cn("pointer-events-none absolute inset-0", decoration)}
+            >
+              {frameLines.map((place) => (
+                <span
+                  key={place}
+                  className={cn("absolute inset-x-0 h-px bg-current/15", place)}
+                />
+              ))}
+              {frameCrosses.map((place) => (
+                <svg
+                  key={place}
+                  viewBox="0 0 17 17"
+                  className={cn(
+                    "absolute size-4.25 fill-current opacity-40",
+                    place,
+                  )}
+                >
+                  <path d="M8 0h1v8h8v1H9v8H8V9H0V8h8z" />
+                </svg>
+              ))}
+            </div>
+            <a
+              href="#/evening"
+              className="block px-6 py-2 text-sm font-light tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring md:text-lg"
+            >
+              Get started
+            </a>
+          </div>
+          {/* no frame, smaller and muted, so Get started stays the one that draws the eye */}
+          <a
+            href="#/about"
+            className="px-4 py-2 text-xs font-light tracking-tight text-muted-foreground transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:text-base"
+          >
+            Learn more
+          </a>
+        </div>
+        <div>
+          <div
+            aria-hidden="true"
+            className={cn(
+              "mx-auto mb-4 h-px w-16 bg-linear-to-r from-transparent via-current to-transparent opacity-30",
+              decoration,
+            )}
+          />
+          <p className={tagline}>
+            <Words
+              start={2200}
+              step={50}
+              words={"No orders · no guessed data · decision support, not advice.".split(
+                " ",
+              )}
             />
           </p>
-          <h1 className="my-auto max-w-5xl text-3xl leading-tight font-extralight tracking-tight text-balance md:text-5xl lg:text-6xl">
-            <span className="mb-4 block md:mb-6">
-              <Words
-                start={800}
-                step={75}
-                words={"Every evening, every stock through the setup's gates.".split(
-                  " ",
-                )}
-              />
-            </span>
-            <span className="block text-2xl leading-relaxed font-thin text-muted-foreground md:text-3xl lg:text-4xl">
-              <Words
-                start={1400}
-                step={75}
-                words={"Gates gives verdicts and reasons.".split(" ")}
-              />
-              <br />
-              <Words
-                start={1850}
-                step={75}
-                words={"Unknown stays unknown.".split(" ")}
-              />
-            </span>
-          </h1>
-          <div>
-            <div
-              aria-hidden="true"
-              className={cn(
-                "mx-auto mb-4 h-px w-16 bg-linear-to-r from-transparent via-current to-transparent opacity-30",
-                decoration,
-              )}
-            />
-            <p className={tagline}>
-              <Words
-                start={2200}
-                step={50}
-                words={"No orders · no broker keys · no guessed data · decision support, not advice.".split(
-                  " ",
-                )}
-              />
-            </p>
-            <div
-              aria-hidden="true"
-              className={cn(
-                "mt-6 flex animate-word-appear justify-center gap-4 motion-reduce:animate-none",
-                decoration,
-              )}
-              style={{ animationDelay: "3000ms" }}
-            >
-              <span className="size-1 rounded-full bg-current opacity-40" />
-              <span className="size-1 rounded-full bg-current opacity-60" />
-              <span className="size-1 rounded-full bg-current opacity-40" />
-            </div>
+          <div
+            aria-hidden="true"
+            className={cn(
+              "mt-6 flex animate-word-appear justify-center gap-4 motion-reduce:animate-none",
+              decoration,
+            )}
+            style={{ animationDelay: "3000ms" }}
+          >
+            <span className="size-1 rounded-full bg-current opacity-40" />
+            <span className="size-1 rounded-full bg-current opacity-60" />
+            <span className="size-1 rounded-full bg-current opacity-40" />
           </div>
         </div>
-      </main>
-      <PageBelow />
-    </>
+      </div>
+    </main>
   );
 }

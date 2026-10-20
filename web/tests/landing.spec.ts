@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { expectSafeScreen, watch, type Watched } from "./screen";
 
-// The landing hero (`src/landing.tsx`), the page below it and its onboarding chat
+// The landing hero and the About page (`src/landing.tsx`), and the About page's onboarding chat
 // (`src/chat.tsx`). The headline's words are checked to rise in reading order from 0.8 s, so a
 // reworded line keeps the check.
 
@@ -41,15 +41,15 @@ function fixedCount(page: Page) {
   );
 }
 
-test("the app opens on the TradeDSS hero, in English and under the menu, whose logo leads back to it", async ({
+test("the app opens on the TradeDSS hero, in English and under the menu", async ({
   page,
 }) => {
   await page.goto("/");
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toContainText(
-    "Every evening, every stock through the setup's gates.",
+    "Every market close, stocks checked against your rules",
   );
-  // the second line's first sentence ends a row, and "Unknown stays unknown." stands alone below
+  // the second line's first sentence ends a row, and "Publish and monetize yours." stands alone below
   // it: its words grouped by their row, in reading order
   const rows = await heading
     .locator(":scope > span")
@@ -64,7 +64,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu, whose l
         ]);
       return [...byTop.values()].map((row) => row.join(" "));
     });
-  expect(rows.at(-1)).toBe("Unknown stays unknown.");
+  expect(rows.at(-1)).toBe("Publish and monetize yours.");
   expect(rows.at(-2)).toMatch(/\.$/);
   // the title alone, in bold, ends right on the guide line a fifth of the way down
   const title = await hero(page).evaluate((main) => {
@@ -83,37 +83,55 @@ test("the app opens on the TradeDSS hero, in English and under the menu, whose l
   expect(title?.weight).toBe("600");
   expect(Math.abs(title?.gap ?? Infinity)).toBeLessThanOrEqual(1);
   await expect(hero(page)).toContainText(
-    "No orders · no broker keys · no guessed data · decision support, not advice.",
+    "No orders · no guessed data · decision support, not advice.",
   );
+  // below the heading, a link to the newest evening
+  await expect(
+    hero(page).getByRole("link", { name: "Get started" }),
+  ).toHaveAttribute("href", "#/evening");
+  // and beside it a quieter one to About
+  await expect(
+    hero(page).getByRole("link", { name: "Learn more" }),
+  ).toHaveAttribute("href", "#/about");
   // the hero is English, so its capitals are English: "DECISION", never the page's Turkish
   // "DECİSİON"
   await expect(hero(page)).toHaveAttribute("lang", "en");
   await expect(hero(page)).toContainText("TRADE DECISION SUPPORT SYSTEM", {
     useInnerText: true,
   });
-  // no evening on the landing: neither the pipeline nor the results
+  // no evening and no chat on the landing: neither the pipeline nor the results
   for (const name of ["Akşam akışı", "Piyasa kapısı"])
     await expect(page.getByRole("region", { name, exact: true })).toHaveCount(
       0,
     );
-  // and the menu over it, its links leading into the evening
+  await expect(chat(page)).toHaveCount(0);
+  // and the menu over it
   const menu = page.getByRole("button", { name: "Toggle navigation" });
   await expect(menu).toHaveAttribute("aria-expanded", "false");
   await expectSafeScreen(page, watched);
   await menu.click();
   await expect(
     page.getByRole("navigation", { name: "Bölümler" }).getByRole("link"),
-  ).toHaveText(["Results", "Stocks", "History"]);
-  await menu.click();
+  ).toHaveText(["About", "Pricing", "Dashboard", "Login"]);
+  // About opens its own page, holding the chat, the menu closed
+  await page.getByRole("link", { name: "About" }).click();
+  await expect(page).toHaveURL(/#\/about$/);
+  await expect(log(page)).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
-
-  // the menu's logo goes home, to the hero, from any other view, the menu closed; an unknown
-  // address lands there too
-  await page.goto("/#/history");
+  // both pages end on the glass footer
+  await expect(page.locator("footer")).toHaveCSS("backdrop-filter", /blur/);
+  // on About its link reads Home and leads back to the hero
+  await menu.click();
+  await expect(
+    page.getByRole("navigation", { name: "Bölümler" }).getByRole("link"),
+  ).toHaveText(["Home", "Pricing", "Dashboard", "Login"]);
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(heading).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("footer")).toHaveCSS("backdrop-filter", /blur/);
+
+  // an unknown address lands on the hero too
   await page.goto("/#/no-such-view");
   await expect(heading).toBeVisible();
   await expect(menu).toHaveCount(1);
@@ -149,64 +167,25 @@ test("the hero's words rise one by one, nothing follows the pointer, and a click
   await expectSafeScreen(page, watched);
 });
 
-// Which is at a height of the window (a share of its height): the hero or the page below it.
-function pageAt(page: Page, y: number) {
-  return page.evaluate((y) => {
-    const element = document.elementFromPoint(
-      window.innerWidth / 2,
-      y * window.innerHeight,
-    );
-    if (element?.closest("main")) return "hero";
-    if (element?.closest("main + div")) return "below";
-    return element?.tagName;
-  }, y);
-}
-
-// Scrolls the window so the page below the hero has its top `at` (a share of the window's
-// height) down it; 0 scrolls to the bottom.
-function scrollBelowTo(page: Page, at: number) {
-  return page
-    .locator("main + div")
-    .evaluate(
-      (element, at) =>
-        window.scrollTo(
-          0,
-          (element as HTMLElement).offsetTop - at * window.innerHeight,
-        ),
-      at,
-    );
-}
-
-test("below the hero a page draws in the hero's lines, says \"Let's get started\" and, once that is gone, the chat rises in", async ({
+test("the About page draws in the hero's lines, says \"Let's get started\" and, once that is gone, the chat rises in", async ({
   page,
 }) => {
-  await page.goto("/");
-  // one page below the hero, holding the hero's guide lines and dots and nothing else until it
-  // comes into view, so they draw in as the hero's do when the app opens
-  const below = page.locator("main ~ div");
-  await expect(below).toHaveCount(1);
-  const running = () =>
-    below
-      .locator("line")
-      .first()
-      .evaluate((line) => getComputedStyle(line).animationPlayState);
-  await expect(below).toHaveText("");
-  await expect(below.locator("line")).toHaveCount(6);
-  await expect(below.locator("circle")).toHaveCount(5);
-  expect(await running()).toBe("paused");
-  expect(await pageAt(page, 0.75)).toBe("hero");
-
-  // a quarter in, below the hero, its lines still wait; at the bottom it fills the window and
-  // they draw in, "Let's get started" rises, out of the accessibility tree, and the chat with it
-  await scrollBelowTo(page, 0.75);
-  await expect.poll(() => pageAt(page, 0.9)).toBe("below");
-  expect(await pageAt(page, 0.5)).toBe("hero");
-  expect(await running()).toBe("paused");
-  await expect(chat(page)).toHaveCount(0);
-  await scrollBelowTo(page, 0);
-  await expect.poll(() => pageAt(page, 0.25)).toBe("below");
-  await expect.poll(running).toBe("running");
-  const started = below.locator("p[data-gone]");
+  await page.goto("/#/about");
+  // an English page holding the hero's guide lines and dots, drawing in as the hero's do when
+  // the app opens; "Let's get started" rises, out of the accessibility tree
+  const about = page.getByRole("main");
+  await expect(about).toHaveAttribute("lang", "en");
+  await expect(about.locator("line")).toHaveCount(5);
+  await expect(about.locator("circle")).toHaveCount(4);
+  // it fills the window, as the hero does, the glass footer a tenth as tall right below it, a
+  // scroll down
+  const [aboutBox, footerBox] = await Promise.all(
+    [about, page.locator("footer")].map((part) => part.boundingBox()),
+  );
+  expect(footerBox!.y).toBeCloseTo(aboutBox!.y + aboutBox!.height, 0);
+  expect(footerBox!.y).toBeGreaterThanOrEqual(page.viewportSize()!.height);
+  expect(footerBox!.height).toBeCloseTo(aboutBox!.height / 10, 0);
+  const started = about.locator("p[data-gone]");
   await expect(started).toHaveText("Let's get started");
   await expect(started).toHaveAttribute("aria-hidden", "true");
 
@@ -249,51 +228,58 @@ test("below the hero a page draws in the hero's lines, says \"Let's get started\
 
   // no background of its own, so the page's Aurora shows through it as behind the hero, and
   // the lines and dots in the hero's colour, on either screen
-  for (const colorScheme of ["light", "dark"] as const) {
+  const schemes = ["light", "dark"] as const;
+  const colour = () =>
+    page
+      .locator("main svg")
+      .first()
+      .evaluate((svg) => getComputedStyle(svg).color);
+  const onAbout: string[] = [];
+  for (const colorScheme of schemes) {
     await page.emulateMedia({ colorScheme });
-    await expect(below).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    const [onHero, onBelow] = await page.evaluate(() =>
-      ["main svg", "main + div svg"].map(
-        (selector) => getComputedStyle(document.querySelector(selector)!).color,
-      ),
-    );
-    expect(onBelow).toBe(onHero);
+    await expect(about).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    onAbout.push(await colour());
+  }
+  await page.goto("/");
+  for (const [index, colorScheme] of schemes.entries()) {
+    await page.emulateMedia({ colorScheme });
+    expect(await colour()).toBe(onAbout[index]);
   }
 });
 
-test("under reduced motion the hero, the page below and its chat stand still: every word at once, no dot on a click", async ({
+test("under reduced motion the hero, the About page and its chat stand still: every word at once, no dot on a click", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // nothing in the hero or the About page animates, so every word, line and dot shows from the
+  // start
+  const animated = () =>
+    page.evaluate(
+      () =>
+        [...document.querySelectorAll("main *")].filter(
+          (element) => getComputedStyle(element).animationName !== "none",
+        ).length,
+    );
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.mouse.click(200, 300);
   await expect(page.locator("body > span")).toHaveCount(0);
-  // below, "Let's get started" never shows and the chat is there at once, its answers too
-  await scrollBelowTo(page, 0);
+  expect(await animated()).toBe(0);
+  // on About, "Let's get started" never shows and the chat is there at once, its answers too
+  await page.goto("/#/about");
   await expect(log(page)).toContainText("Welcome to TradeDSS.");
   await expect(page.locator("p[data-gone]")).toBeHidden();
   await suggestions(page)
     .getByRole("button", { name: "What doesn't it do?" })
     .click();
   await expect(log(page)).toContainText("It places no orders");
-  // nothing in the hero or the page below it animates, so every word, line and dot shows
-  // from the start
-  expect(
-    await page.evaluate(
-      () =>
-        [...document.querySelectorAll("main *, main ~ div *")].filter(
-          (element) => getComputedStyle(element).animationName !== "none",
-        ).length,
-    ),
-  ).toBe(0);
+  expect(await animated()).toBe(0);
   await expectSafeScreen(page, watched);
 });
 
-// Opens the landing and brings the page below, and with it the chat, into view.
+// Opens the About page and with it the chat.
 async function openChat(page: Page) {
-  await page.goto("/");
-  await scrollBelowTo(page, 0);
+  await page.goto("/#/about");
   await expect(log(page)).toBeVisible();
 }
 
@@ -327,7 +313,7 @@ test("the chat greets in English with two questions to pick and the way to the n
   await expectSafeScreen(page, watched);
 });
 
-test("the chat's opening ends just above the upper guide line, its suggestions stand over a narrower question box centred where the middle lines cross, and from the md width up it spans the outer guide lines", async ({
+test("the chat's opening ends just above the upper guide line, its suggestions stand over a narrower question box centred midway between the guide lines, and from the md width up it spans the outer guide lines", async ({
   page,
 }) => {
   // under reduced motion nothing is in mid-rise, so every box stands where it stays
@@ -335,7 +321,7 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
   await openChat(page);
   const measure = () =>
     page.evaluate(() => {
-      const lines = document.querySelectorAll("main + div line");
+      const lines = document.querySelectorAll("main line");
       const box = (element: Element | null | undefined) =>
         element!.getBoundingClientRect();
       const chips = document.querySelectorAll("section fieldset > *");
@@ -348,10 +334,12 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
       }
       return {
         upper: box(lines[0]).top,
-        middle: box(lines[5]).top,
+        middle:
+          box(document.querySelector("main")).top +
+          box(document.querySelector("main")).height / 2,
         lower: box(lines[1]).top,
         left: box(lines[2]).left,
-        centre: box(lines[4]).left,
+        centre: (box(lines[2]).left + box(lines[3]).left) / 2,
         right: box(lines[3]).left,
         opening: box(
           [...document.querySelectorAll("[role=log] > :first-child p")].at(-1),
@@ -383,8 +371,8 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
   }
   await expectSafeScreen(page, watched);
 
-  // after the visitor's first question the box moves down to centre on the crossing of the
-  // lower guide line and the middle vertical one, the suggestions just above it
+  // after the visitor's first question the box moves down to centre on the lower guide line,
+  // midway between the vertical ones, the suggestions just above it
   await suggestions(page)
     .getByRole("button", { name: "How does it work?" })
     .click();
@@ -405,14 +393,13 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
   page,
 }) => {
   await openChat(page);
-  // the page's height, the window's scroll and the page below's middle guide line, which a
-  // growing conversation must leave as they are
+  // the page's height, the window's scroll and the page's lower guide line, which a growing
+  // conversation must leave as they are
   const background = () =>
     page.evaluate(() => [
       document.documentElement.scrollHeight,
       window.scrollY,
-      document.querySelectorAll("main + div line")[5]!.getBoundingClientRect()
-        .top,
+      document.querySelectorAll("main line")[1]!.getBoundingClientRect().top,
     ]);
   const before = await background();
   await suggestions(page)
@@ -480,15 +467,11 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
   await expectSafeScreen(page, watched);
 });
 
-test("the chat writes in the hero title's type: the suggestions and the question box in its weight, the bot's lines and the visitor's in the regular one", async ({
+test("the chat writes in the hero title's type, a size smaller on a phone: the suggestions and the question box in its weight, the bot's lines and the visitor's in the regular one", async ({
   page,
 }) => {
   // under reduced motion the bot's lines are plain text at once
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openChat(page);
-  await question(page).fill("Does it place orders?");
-  await question(page).press("Enter");
-  await expect(log(page)).toContainText("It places no orders");
   const type = (element: Element) => {
     const style = getComputedStyle(element);
     return [
@@ -499,11 +482,21 @@ test("the chat writes in the hero title's type: the suggestions and the question
       style.textTransform,
     ].join(" | ");
   };
+  await page.goto("/");
   const title = await hero(page)
     .locator("p", { hasText: "Trade Decision Support System" })
     .evaluate(type);
   expect(title).toMatch(/^600 \| /);
-  const words = title.replace(/^600/, "400");
+  // below md the chat's size is 10px, its tracking 0.2em of that: 2px
+  const chat =
+    page.viewportSize()!.width < 768
+      ? title.replace(/ \| [\d.]+px \| [\d.]+px \| /, " | 10px | 2px | ")
+      : title;
+  await openChat(page);
+  await question(page).fill("Does it place orders?");
+  await question(page).press("Enter");
+  await expect(log(page)).toContainText("It places no orders");
+  const words = chat.replace(/^600/, "400");
   for (const line of await log(page).locator("p[data-at]").all())
     expect(await line.evaluate(type)).toBe(words);
   expect(await log(page).locator(":scope > p").first().evaluate(type)).toBe(
@@ -513,7 +506,7 @@ test("the chat writes in the hero title's type: the suggestions and the question
     suggestions(page).getByRole("button").first(),
     question(page),
   ])
-    expect(await part.evaluate(type)).toBe(title);
+    expect(await part.evaluate(type)).toBe(chat);
   await expectSafeScreen(page, watched);
 });
 

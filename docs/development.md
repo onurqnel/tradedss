@@ -177,9 +177,9 @@ Both listen on loopback only and are not production servers. Other ports:
   for a refused set.
 
 Web routes: `#/` the landing (any unknown address too), `#/evening` the newest evening,
-`#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`. A new component or package enters
-only by [`web/CLAUDE.md`](../web/CLAUDE.md). `make dev` serves the static placeholder of
-`src/swing/reporting/static/` and proves nothing.
+`#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/pricing`,
+`#/login`. A new component or package enters only by [`web/CLAUDE.md`](../web/CLAUDE.md).
+`make dev` serves the static placeholder of `src/swing/reporting/static/` and proves nothing.
 
 ## The evening-set store and Supabase Storage
 
