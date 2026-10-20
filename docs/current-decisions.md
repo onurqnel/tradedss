@@ -22,6 +22,7 @@ purpose, with what it waits on.
 | Playwright | Desktop and mobile against the real local API and proxy; `make web-test` stays outside CI. |
 | Local raw files | Parquet and DuckDB wait for real data volume; a run's archive is local while it runs, its cloud copy the `raw` bucket. |
 | Supabase Storage over REST, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence; no SDK. |
+| Vercel Hobby and Supabase Free | The [evening job](#evening-job): one Python function and its daily cron in Vercel's job project; PostgreSQL 17 and Storage in Supabase. |
 | Loopback static server | The legacy `make dev` serves the report placeholder; it proves nothing. |
 
 Every module under `src/swing/` holds working code; a package `__init__.py` holds a docstring only.
@@ -29,10 +30,12 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
 ## Deferred
 
 - GitHub Actions beyond the minimum CI and every hosted or scheduled agent automation (scheduled
-  reviews, review actions, Dependabot, production jobs); Claude Code hooks in the project settings.
-- Live feeds, LLM calls, social ingestion, real result APIs, systemd/VPS deployment, queue workers,
-  notifications, multi-user access and provider SDKs. Left this list: the owner-run historical
-  fetch and the read-only evening routes (2026-10-16). Broker orders are outside the product.
+  reviews, review actions, Dependabot); production jobs but the evening job; Claude Code hooks in
+  the project settings.
+- Live feeds, LLM calls, social ingestion, real result APIs, queue workers, notifications,
+  multi-user access and provider SDKs. Left this list: the owner-run historical fetch and the
+  read-only evening routes (2026-10-16), the evening job on Vercel in place of a VPS deployment
+  (2026-10-20: the evening scan runs unattended). Broker orders are outside the product.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for bars
   and memberships: the stored canonical document holds the universe evaluations, the raw archive
   pinned by the run configuration the corporate actions; the original run reads the archive.
@@ -47,8 +50,8 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
   "no risk"), and measuring symbol precision and extraction quality on human-labelled held-out
   samples.
 - The LLM watchlist grade column ([Untrusted text and claims](#untrusted-text-and-claims)).
-- Licensing ([Open decisions](design/06-mvp-scope.md#open-decisions)): the owner's reading of
-  2026-10-16 is the default; Cboe's terms are unread. The data provider is Alpaca.
+- Licensing ([Open decisions](design/06-mvp-scope.md#open-decisions)): the owner's reading there
+  is the default. The data provider is Alpaca.
 
 Dependency downloads and explicitly requested GitHub issue operations are setup activities; HTTP
 checks against the local app are inside the boundary of root `CLAUDE.md`.
@@ -113,8 +116,12 @@ validation of external values is `contracts.py`, which reads market numbers only
 
 - **Settings.** The five `POSTGRES_*` names come from the process environment only; an empty value
   is unset and the password stays out of every text. Only the `test`, `db-upgrade`, `demo` and
-  `evening` recipes source `.env`, each in its own shell.
-- **Database.** Compose PostgreSQL 17 on loopback, on a network that is not `internal`. Every
+  `evening` recipes source `.env`, each in its own shell. An optional sixth, `POSTGRES_SSLROOTCERT`,
+  names a root certificate and makes every connection TLS `verify-full` against it; unset, libpq's
+  default stays (2026-10-19: libpq's `prefer` never checks the server).
+- **Database.** Compose PostgreSQL 17 on loopback, on a network that is not `internal`; in
+  production Supabase's, through its shared pooler in session mode (IPv4, port 5432, user
+  `postgres.<ref>`), so session advisory locks and prepared statements work (2026-10-19). Every
   connection sets and checks `TimeZone=UTC`; every instant passes `to_utc_instant` before it is
   bound. A refused session raises `DatabaseSessionError` without a chained cause and pytest runs
   with `--tb=short`, so no traceback prints the password. Each `postgres` test gets a throwaway
@@ -123,7 +130,8 @@ validation of external values is `contracts.py`, which reads market numbers only
 - **Migrations.** Contiguous `NNNN_name.sql` files under a sha256 checksum; an applied file is
   immutable, so a constraint changes through a new file. A run holds the session advisory lock
   `7233001` throughout, checks the recorded history before any file runs, and applies each file with
-  its record in one transaction; `swing db upgrade` is the only caller.
+  its record in one transaction; `swing db upgrade` and the evening job, before each fire's
+  decision, are the callers (2026-10-19: no production password on the owner's machine).
 - **One idempotency policy per addressing scheme.** `database.ENSURED` names each table's identity,
   compared columns and first-observation metadata; `_ensure` inserts `ON CONFLICT DO NOTHING`,
   raising `StoredRecordConflict` if the stored row differs. `raw_object` compares size and media
@@ -134,7 +142,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   `index_membership` keys on `known_at` too, so a later row is a revision.
 - **Results.** `persist_run` writes one run in one transaction and re-hashes the stored document,
   which holds values and thresholds. CHECKs hold the status rules, the finality and the funnel
-  reasons; `feature_value` and `market_session` stay unwritten.
+  reasons; `feature_value` and `market_session` stay unwritten. `stored_run_for` finds a setup's
+  stored run by its result's `snapshot.session_date`, the engine's own `d` (2026-10-19: no
+  migration).
 - **Raw archive.** `SWING_RAW_DIR/<hh>/<sha256>`, written once and re-hashed on store and on read; a
   mismatch is an error, never a replacement. An archive names every hash it stored
   (`RawArchive.stored`); a run works in a local directory, and `publish_run` then copies exactly
@@ -149,10 +159,12 @@ validation of external values is `contracts.py`, which reads market numbers only
   HTTP 400 `KeyAlreadyExists`; equal stored bytes count as present). Supabase objects are gzip
   (level 9, mtime 0) under `<name>.gz`, every hash over the plain bytes; the adapter calls only
   `https://<ref>.supabase.co`, repeats only the server's short code and cuts the key and the token
-  from every error. The job holds the publishable key and a dedicated Auth user's password; the
-  policies give that user INSERT and SELECT on `evenings` and `raw`, nobody UPDATE or DELETE.
-  **Open:** checked against the Storage server's code (v1.83.5) and documentation only, until the
-  cloud spike confirms it on a project.
+  from every error. The job holds the publishable key and a dedicated Auth user's password, signs
+  in by Auth's password grant and reads the owner's dashboard uploads in the private bucket
+  `inputs` as they are; the policies give that user INSERT and SELECT on `evenings` and `raw`,
+  SELECT on `inputs`, nobody UPDATE or DELETE. A request Storage throttles (HTTP 429) is sent again
+  after 0.5, 1, 2, 4 and 8 s, then fails (2026-10-20: a burst of uploads met `SlowDown`). The
+  write-once and policy behaviour is confirmed on a project (2026-10-20: the spike).
 
 ## Market-data ingestion (file-only boundary)
 
@@ -160,7 +172,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   Every file's bytes are checked against the manifest before the first write; inputs load kind by
   kind, one transaction each; bars load under the manifest's `feed`.
 - **Providers.** No module calls a model; only `ingestion/alpaca.py`, run by the owner's
-  `scripts/fetch_alpaca.py`, calls a provider (rules: design 02
+  `scripts/fetch_alpaca.py` or by the evening job, calls a provider (rules: design 02
   [Provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe)).
 - **Bar files.** `fixture-csv-v1`: header-matched columns, decimal text with at most eight decimals,
   instants through `parse_instant_text`. Any malformed part rejects the whole file, which keeps its
@@ -257,7 +269,10 @@ validation of external values is `contracts.py`, which reads market numbers only
   UTF-8, no repeated key) over the dataset's coverage; a date outside the calendar is a
   `ContractError`, never guessed. Zone data comes from the locked `tzdata` package
   (`timebase.packaged_zone`, never `TZPATH`), the one file read inside `calculation/`;
-  `timebase.local_instant` is the one wall-clock entry.
+  `timebase.local_instant` is the one wall-clock entry. `session_calendar.final_session` (the last
+  session whose daily bar is final by an instant: 20:15 local, after an early close too) and
+  `next_session` are the session window of the fetch and the evening job (2026-10-20: out of the
+  network module).
 - **Bars.** Intervals come from a `SessionWindow`: 13 for a regular session, 7 for a 13:00 early
   close, none for a holiday, which has no window; a span that is not a whole number of them is a
   `ContractError`. A 30-minute bar exists only when every minute has a closed revision and the
@@ -313,7 +328,10 @@ validation of external values is `contracts.py`, which reads market numbers only
 ## CLI, runs and result persistence
 
 - **Commands.** `swing db upgrade | ingest | demo | replay | verify | measure`: exit 2 for usage or
-  a bad `POSTGRES_*` setting, 1 for any other failure, never a traceback.
+  a bad `POSTGRES_*` setting, 1 for any other failure, never a traceback; `cli.exit_code` gives a
+  failure the same status for the evening job, and `run_demo` returns the engine's `d` and its
+  market gate beside the counts and stored hashes (2026-10-19: the job's status line parses no
+  text and recomputes no gate).
 - **Runs.** `replay.original.record_original_run` is the original run in one call through the
   replay's own calls: it mints the run id, reads the clock at the start and the finish, and derives
   the setup's identity, output contract and tzdata release; its `RunContext` holds the code revision
@@ -322,9 +340,13 @@ validation of external values is `contracts.py`, which reads market numbers only
   checks the output before any database work, ingests, makes that call, stores the run, then swaps
   its own `--output` set in whole. `swing replay` reads no database (`run.json`, the frozen
   `setup.json`, the archive) and exits 0 only for `reproduced`. A signal event keeps its first run's
-  row, with the run's clock as `created_at`. Provenance reads HEAD and the dirty state with git, the
-  only spawned process, and never makes up a revision. `swing demo` takes the market ids from the
-  fixture block.
+  row, with the run's clock as `created_at`. The code identity is git's HEAD and dirty state when
+  the package sits in a git checkout (git, given PATH and HOME alone, is the one process the
+  package spawns), else the commit and lock hash a deploy baked into `code-identity.json`, else the
+  run is refused; `provenance.run_context` builds the context of every command and of the evening
+  job (2026-10-19: a deployed bundle has no git, and a baked file left in a checkout changes
+  nothing; 2026-10-20: HOME keeps the developer's own ignore rules).
+  `swing demo` takes the market ids from the fixture block.
 - **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`, `replay-v1`,
   `report-v2`/`-v5`, `forward-measure-v1`
   ([Artifact contract](development.md#artifact-contract)). An output directory holds one set of one
@@ -429,6 +451,42 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   page stays.
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
+
+## Evening job
+
+- **Fire.** Vercel's cron calls `GET /evening` on the job project's one function (`app.py`, which
+  serves `scripts/evening_job.py`) at `0 11 * * *` UTC, at some minute of that hour on Hobby. A
+  request without `Authorization: Bearer $CRON_SECRET` gets 401 before anything else; the owner
+  starts a missed morning with the same request, and nothing retries (2026-10-18).
+- **Decision.** A fire takes the job's session advisory lock `7233002` (held elsewhere: skip),
+  applies the pending migrations, then runs `d`, the last session final by now, only before the
+  session after it opens and only when `stored_run_for` finds no run for `d`; every other fire
+  skips with its reason. So Friday's evening runs on Saturday's fire, and Sunday's or Monday's
+  fire runs it only when Saturday's was missed (2026-10-20: the issue's window rule).
+- **Evening.** In one process: the owner's seven input files from the `inputs` bucket, the fetch,
+  `swing demo` of `setups/leader_reclaim_v1.json`, the evening set, then the run's evidence. Each
+  call is handed only its own secret: the fetch the key pair as headers, the demo the database
+  settings, the sign-in the job user's password. A failed step ends the evening; an upload that
+  fails after the run is stored leaves the evening failed, with no re-run (2026-10-20: the set goes
+  first, so it stays visible).
+- **Status line.** One line per fire, from the typed results only: `evening d=<d>
+  fetch=<exit> demo=<exit> publish=ok|failed candidates=<n> events=<n> market=open|closed|UNKNOWN`,
+  `-` for what was not reached (`market=-` without a gate); `evening skip: <reason>`; or `evening
+  failed before the decision: <error type>`. A missing key or Supabase variable is the fetch
+  step's exit 2, as a missing key is the fetch's. The line is printed to the function log and
+  returned as the answer, 500 when the evening failed. Every other printed text has the job's
+  secret values cut out.
+- **Deploy.** `scripts/deploy_vercel.py` refuses a dirty checkout, exports HEAD with `git archive`,
+  writes `code-identity.json` (the commit and the `uv.lock` hash) and drops the uv pin in the
+  export only, then runs `vercel deploy --prod` there, the token taken from `VERCEL_TOKEN`; the
+  upload is `.vercelignore`'s allowlist (2026-10-19: the CLI ignores `.gitignore`, so a checkout
+  would upload `.env` and `.local/`; 2026-10-20: Vercel's builder runs uv 0.10.11).
+- **Projects.** Vercel Hobby (300 s on 1 vCPU / 2 GB), the function in the Supabase project's
+  region (`iad1` for `us-east-1`). Supabase Free, with the Data API off and new tables not exposed;
+  PostgreSQL is reached `verify-full` against the committed Supabase Root 2021 CA. The job
+  project's Secrets: the key pair, `POSTGRES_PASSWORD`, the job user's password and `CRON_SECRET`
+  (2026-10-20).
+- **Open:** the parallel upload of the evidence waits for its measurement on the spike.
 
 ## Agent tooling, docs, CI and checks
 

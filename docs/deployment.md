@@ -1,0 +1,107 @@
+# Deploying the evening job
+
+The evening job runs on Vercel and keeps its runs and files in Supabase
+([decisions](current-decisions.md#evening-job)). Do every step in a shell that never starts Claude
+Code, and never paste a key, password, token or secret into a chat or an issue.
+
+## 1. Accounts
+
+Turn on two-factor authentication for the Vercel and the Supabase account first.
+
+## 2. Supabase
+
+1. New project, region **Americas**. Before **Create**, under Security, untick **Automatically
+   expose new tables**. Note the region it gets (for example `us-east-1`).
+2. Project Settings → Data API: turn the Data API **off**.
+3. Project Settings → Database → SSL Configuration → **Download certificate**. It must be the
+   committed `certs/supabase-root-2021-ca.crt`, so this prints
+   `sha256 Fingerprint=80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`:
+
+   ```sh
+   openssl x509 -in <downloaded file> -noout -fingerprint -sha256
+   ```
+
+4. **Connect** → Session pooler: note the host (`aws-…-<region>.pooler.supabase.com`) and the
+   user (`postgres.<ref>`). Project Settings → API Keys: note the project URL
+   (`https://<ref>.supabase.co`) and the publishable key (`sb_publishable_…`).
+5. Storage: three **private** buckets, `evenings`, `raw` and `inputs`. Upload the fetch's seven
+   files to the root of `inputs`: `instruments.csv`, `identifier_history.csv`,
+   `sector_membership.csv`, `index_membership.csv`, `note.md`, `claim.json`, `config.json`
+   ([Fetching real data](development.md#fetching-real-data)); replace a file there to change it.
+6. Authentication → Users → Add user: the job user, an email you control, a generated password,
+   Auto Confirm on. Copy its UID, then in the SQL editor:
+
+   ```sql
+   create policy "job adds objects" on storage.objects for insert to authenticated
+     with check (bucket_id in ('evenings', 'raw') and (select auth.uid()) = '<job user id>');
+   create policy "job reads objects" on storage.objects for select to authenticated
+     using (bucket_id in ('evenings', 'raw', 'inputs') and (select auth.uid()) = '<job user id>');
+   ```
+
+   No policy grants UPDATE or DELETE. The secret key bypasses every policy and is never the job's.
+
+## 3. Vercel
+
+Create a token (Account Settings → Tokens) with the shortest expiry, scoped to the project when
+Hobby offers it, and the project once:
+
+```sh
+read -rs VERCEL_TOKEN
+VERCEL_TOKEN=$VERCEL_TOKEN vercel project create swing-evening
+unset VERCEL_TOKEN
+```
+
+When the Supabase region is not `us-east-1`, put its Vercel region in `vercel.json` (`regions`)
+and commit that first. Project → Settings → Environment Variables, environment **Production**:
+
+| Name | Value | Type |
+|---|---|---|
+| `CRON_SECRET` | 64 random hex characters | Secret |
+| `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` | the paper-only key pair | Secret |
+| `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER` | the pooler host, `5432`, `postgres`, `postgres.<ref>` | Config |
+| `POSTGRES_PASSWORD` | the database password | Secret |
+| `POSTGRES_SSLROOTCERT` | `certs/supabase-root-2021-ca.crt` | Config |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | the project URL, the publishable key | Config |
+| `SUPABASE_JOB_EMAIL` | the job user's email | Config |
+| `SUPABASE_JOB_PASSWORD` | the job user's password | Secret |
+
+## 4. Deploy
+
+From a clean checkout of the commit to deploy:
+
+```sh
+read -rs VERCEL_TOKEN
+VERCEL_TOKEN=$VERCEL_TOKEN uv run --frozen --offline python scripts/deploy_vercel.py swing-evening
+unset VERCEL_TOKEN
+```
+
+It refuses a dirty checkout, deploys an export of HEAD with its commit and `uv.lock` hash baked
+in, and exits with the CLI's status (0 deployed, 1 failed, 2 a usage error or no token).
+
+## 5. Logs
+
+Project → Logs, filtered on `/evening`: each fire prints one
+[status line](current-decisions.md#evening-job), for example
+`evening d=2026-10-19 fetch=0 demo=0 publish=ok candidates=31 events=0 market=open`; a failed
+step's line names its exit, with an `evening: <step>: …` line above it.
+
+## 6. A missed morning
+
+Before the next session opens, against the project's production domain (Project → Settings →
+Domains):
+
+```sh
+read -rs CRON_SECRET
+printf 'header = "Authorization: Bearer %s"\n' "$CRON_SECRET" | curl -sS --max-time 330 -K - https://<production domain>/evening
+unset CRON_SECRET
+```
+
+or Project → Settings → Cron Jobs → **Run**. It answers the status line; a fire for an evening
+already stored skips. `curl -K -` reads the header from the pipe, so the secret is on no command
+line.
+
+## 7. Usage
+
+Supabase → the organization's Usage page: Free holds 500 MB of database and 1 GB of storage, an
+evening adds about 1 MB and 9 MB. After the first evening stored in Supabase, delete the local
+real data, `.local/alpaca` and `.local/raw`.

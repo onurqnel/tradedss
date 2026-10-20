@@ -38,9 +38,13 @@ Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5.
   plan does not prove the planned usage rights are held. Alpaca's
   [terms](https://files.alpaca.markets/disclosures/library/TermsAndConditions.pdf)
   allow personal, non-commercial use without redistribution and do not address
-  storage or calculation; Cboe's terms are unread. Default (the owner's reading,
-  2026-10-16, #44): a single-user pilot that downloads, stores and calculates on
-  one machine for personal, non-commercial use. It shares nothing but the
+  storage or calculation; Cboe's terms allow personal, non-commercial use, and
+  storing their data needs Cboe's written consent, a risk the owner accepted
+  on 2026-10-17 (#51). Default (the owner's
+  reading, 2026-10-16, #44; moved to the cloud on 2026-10-18, #51): a
+  single-user pilot that downloads, stores and calculates in the owner's own
+  Vercel and Supabase projects, the one place real data lives, for personal,
+  non-commercial use. It shares nothing but the
   results shown to Fuat for personal, non-commercial use, a risk the owner
   accepted on 2026-10-16 (#52); no team rollout, redistribution or other
   display before written terms covering non-display calculation, archive and

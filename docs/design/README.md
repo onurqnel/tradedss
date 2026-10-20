@@ -25,6 +25,7 @@ Design sections are named by file number; code paths without a top-level directo
 | Reporting and artifacts | 01 "Two corrected strategy statements"; 03 "Evaluation output and ranking"; 04 "Untrusted text and prompt injection"; 07 "Market gate", "Context (zero weight)", "Stop reference levels"; [Reporting][ra] | `reporting/` |
 | HTTP API | [HTTP API][ha] | `api/{app,routes,schemas}.py`; `infrastructure/evenings.py` |
 | Web app | 01 "Terminology"; [Web app][wa] | `web/`; `scripts/make_evening_test_sets.py` |
+| Evening job (Vercel) | [Evening job][ej]; [Storage][st]; [CLI][cl]; [Stage 6][s6]; [Deferred][def]; `docs/deployment.md` | `scripts/{evening_job,deploy_vercel}.py`; `app.py`; `vercel.json`; `.vercelignore`; `certs/` |
 | Agent tooling, docs, CI and checks | 06 "Work order"; [Agent tooling][at]; [Local infrastructure][li]; [Deferred][def] | `CLAUDE.md`; `.claude/`; `scripts/check_scaffold.py`; `Makefile`; `.github/workflows/ci.yml`; `pyproject.toml` |
 
 [ct]: ../current-decisions.md#contracts-decimal-v1-and-utc-v1
@@ -43,4 +44,5 @@ Design sections are named by file number; code paths without a top-level directo
 [ra]: ../current-decisions.md#reporting-and-artifacts
 [ha]: ../current-decisions.md#http-api
 [wa]: ../current-decisions.md#web-app
+[ej]: ../current-decisions.md#evening-job
 [at]: ../current-decisions.md#agent-tooling-docs-ci-and-checks

@@ -60,8 +60,9 @@ are `scripts/generate_demo_fixtures.py` and `scripts/generate_leader_reclaim_fix
 
 `scripts/fetch_alpaca.py` writes the evening scan's real data as a dataset `swing demo` loads
 unchanged: Alpaca's SIP daily bars on the three price bases, its splits and cash dividends, and
-Cboe's VIX file. Only the owner runs it; an agent writes and tests it offline, and the project
-settings deny it the command.
+Cboe's VIX file. Only the owner runs it, or the evening job on Vercel
+([Deploying the evening job](deployment.md)); an agent writes and tests it offline, and the
+project settings deny it the command.
 
 The input directory holds:
 
@@ -185,21 +186,9 @@ only by [`web/CLAUDE.md`](../web/CLAUDE.md). `make dev` serves the static placeh
 `swing.infrastructure.evenings` holds the evening-set store; `LocalEvenings(root)` and
 `SupabaseEvenings(SupabaseStorage(url, publishable_key, token))` pass one contract suite
 (`tests/reference/test_evening_store.py`). `publish_run(storage, dataset=…, archive=…, stored=…)`
-copies a run's evidence to the bucket `raw`. Both buckets stay private.
-
-The job's credential is a dedicated Supabase Auth user (email and password as Secrets of the job
-project); the runner signs in with `POST /auth/v1/token?grant_type=password`. The policies on
-`storage.objects`:
-
-```sql
-create policy "job adds objects" on storage.objects for insert to authenticated
-  with check (bucket_id in ('evenings', 'raw') and (select auth.uid()) = '<job user id>');
-create policy "job reads objects" on storage.objects for select to authenticated
-  using (bucket_id in ('evenings', 'raw') and (select auth.uid()) = '<job user id>');
-```
-
-No policy grants UPDATE or DELETE, so the server refuses an overwrite and a delete. The secret key
-bypasses every policy and is never the job's.
+copies a run's evidence to the bucket `raw`. The token is the job user's, from
+`sign_in(url, publishable_key, email, password)`; the buckets, the user and its policies are in
+[Deploying the evening job](deployment.md#2-supabase).
 
 ## Browser tests
 

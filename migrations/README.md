@@ -1,8 +1,8 @@
 # Database migrations
 
 Numbered SQL files applied by `src/swing/infrastructure/migrations.py`; `swing db upgrade`
-(`make db-upgrade`) is its only caller. Nothing applies a migration at import, on connection, when
-Compose starts or from the API.
+(`make db-upgrade`) and the evening job, before each fire's decision, are its callers. Nothing
+applies a migration at import, on connection, when Compose starts or from the API.
 
 - File names are `NNNN_name.sql`, numbered contiguously from `0001`; a gap, a duplicate number,
   another file ending in `.sql` (any spelling of the suffix), an unreadable or non-UTF-8 file or an

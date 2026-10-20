@@ -36,11 +36,13 @@
   storage behaviour comes only with its own issue, never as side work.
 - No live market or LLM calls, broker integration, production jobs or hosted
   agent automation. Broker orders and broker credentials are outside the
-  product. The one exception is the owner's historical fetch,
-  `scripts/fetch_alpaca.py`: it calls only the data hosts, with the key pair of
-  a paper-only Alpaca account set in the owner's shell for that one run. The
-  agent writes and tests it offline against hand-written responses and never
-  runs it.
+  product. The exceptions are the owner's historical fetch,
+  `scripts/fetch_alpaca.py`, which calls only the data hosts with the key pair
+  of a paper-only Alpaca account, and the one production job that runs it,
+  the evening job `scripts/evening_job.py` on Vercel, which the owner deploys
+  with `scripts/deploy_vercel.py`. The agent writes and tests the three
+  offline against hand-written responses and fakes; it never runs the fetch,
+  the job or the deploy, and never calls the deployed job.
 - A job with fixed inputs and outputs (ingestion, report, test) is a versioned
   script, not an agent or MCP tool.
 
@@ -63,8 +65,10 @@
 - Keep secrets out of source, docs, fixtures, command output and issue bodies.
   Any API token stays in the process environment, never in a file the agent
   reads. The Alpaca key pair is set only for the owner's fetch command, in a
-  shell that never starts Claude Code, and never in `.env`
-  ([Fetching real data](docs/development.md#fetching-real-data)).
+  shell that never starts Claude Code, or as a Secret of the Vercel job
+  project, and never in `.env`; the Vercel token only for the owner's deploy
+  command, the same way ([Fetching real data](docs/development.md#fetching-real-data),
+  [Deploying the evening job](docs/deployment.md)).
 - Read-only access does not prevent reading secrets. Never give a hosted agent
   runner a production `.env`, a broker key, a broadly scoped cloud identity or
   the Docker socket. API secrets are used by a trusted external service or
