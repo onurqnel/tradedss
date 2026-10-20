@@ -116,9 +116,12 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   await menu.click();
   await expect(
     page.getByRole("navigation", { name: "Bölümler" }).getByRole("link"),
-  ).toHaveText(["About", "Pricing", "Dashboard", "Login"]);
+  ).toHaveText(["About", "Terms", "Dashboard", "Login"]);
   // About opens its own page, holding the chat, the menu closed
-  await page.getByRole("link", { name: "About" }).click();
+  await page
+    .getByRole("navigation", { name: "Bölümler" })
+    .getByRole("link", { name: "About" })
+    .click();
   await expect(page).toHaveURL(/#\/about$/);
   await expect(log(page)).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
@@ -128,7 +131,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   await menu.click();
   await expect(
     page.getByRole("navigation", { name: "Bölümler" }).getByRole("link"),
-  ).toHaveText(["Home", "Pricing", "Dashboard", "Login"]);
+  ).toHaveText(["Home", "Terms", "Dashboard", "Login"]);
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(heading).toBeVisible();
@@ -180,14 +183,18 @@ test("below the hero the English features stand still until they come into view,
   await page.goto("/");
   const section = features(page);
   await expect(section).toHaveAttribute("lang", "en");
-  // right below the hero, the glass footer right below them
+  // right below the hero; below them the pricing and the contact form, each holding a window's
+  // height until it comes into view, then the glass footer
   const [hero, below, footer] = await Promise.all(
     [page.getByRole("main"), section, page.locator("footer")].map((part) =>
       part.boundingBox(),
     ),
   );
   expect(below!.y).toBeCloseTo(hero!.y + hero!.height, 0);
-  expect(footer!.y).toBeCloseTo(below!.y + below!.height, 0);
+  expect(footer!.y).toBeCloseTo(
+    below!.y + below!.height + 2 * page.viewportSize()!.height,
+    0,
+  );
   // below the fold every line and word in it stands paused at its start
   const states = (part: Locator) =>
     part.evaluate((element) => [
@@ -215,7 +222,7 @@ test("below the hero the English features stand still until they come into view,
   await expectSafeScreen(page, watched);
 });
 
-test("the features sit between the guide lines, two cells, three and one a row from lg and one a row on a phone, ruled across the window with a cross wherever two lines meet, and stand still under reduced motion", async ({
+test("the features sit between the guide lines, two cells, three and two a row from lg and one a row on a phone, the last links to About, ruled across the window above and below them and from guide line to guide line between, with a square wherever two lines meet, and stand still under reduced motion", async ({
   page,
 }) => {
   // under reduced motion nothing is in mid-draw, so every box stands where it stays
@@ -228,7 +235,7 @@ test("the features sit between the guide lines, two cells, three and one a row f
       (element) => element.getAnimations({ subtree: true }).length,
     ),
   ).toBe(0);
-  // each part's place from the section's left edge: the cells' edges and the crosses' centres
+  // each part's place from the section's left edge: the cells' edges and the squares' centres
   // by row, the rules' and the dividers' boxes
   const place = await section.evaluate((element) => {
     const box = (part: Element) => part.getBoundingClientRect();
@@ -240,9 +247,9 @@ test("the features sit between the guide lines, two cells, three and one a row f
         rows.set(Math.round(top), [...(rows.get(Math.round(top)) ?? []), item]);
       return [...rows].sort(([a], [b]) => a - b);
     };
-    const cells = [...element.querySelectorAll("h3")].map((title) =>
-      box(title.parentElement!),
-    );
+    const cells = [
+      ...element.querySelectorAll(":scope > div > div:not([aria-hidden])"),
+    ].map(box);
     const lines = [...element.querySelectorAll("span")]
       .map(box)
       .filter((line) => line.width > 0 && line.height > 0);
@@ -258,13 +265,13 @@ test("the features sit between the guide lines, two cells, three and one a row f
         ]),
       ),
       bottom: Math.max(...cells.map((cell) => cell.bottom)),
-      crosses: byRow(
-        [...element.querySelectorAll("svg:has(> path)")]
+      squares: byRow(
+        [...element.querySelectorAll("div[aria-hidden] > span")]
           .map(box)
-          .filter((cross) => cross.width > 0)
-          .map((cross) => [
-            cross.top + cross.height / 2,
-            cross.left + cross.width / 2 - origin,
+          .filter((square) => square.width > 1 && square.height > 1)
+          .map((square) => [
+            square.top + square.height / 2,
+            square.left + square.width / 2 - origin,
           ]),
       ),
       rules: lines
@@ -283,22 +290,26 @@ test("the features sit between the guide lines, two cells, three and one a row f
   expect(place.guides).toHaveLength(2);
   place.guides.forEach((x, index) => near(x, at([0.2, 0.8][index]!)));
   // the cells by row, each by its left and right edge as fractions of the width: between the
-  // guide lines, from lg two cells (two thirds and one third), then three, then one
+  // guide lines, from lg two cells (one third and two thirds), then three, then two (two thirds
+  // and one third)
   const wide = page.viewportSize()!.width >= 1024;
   const cells = wide
     ? [
         [
-          [0.2, 0.6],
-          [0.6, 0.8],
+          [0.2, 0.4],
+          [0.4, 0.8],
         ],
         [
           [0.2, 0.4],
           [0.4, 0.6],
           [0.6, 0.8],
         ],
-        [[0.2, 0.8]],
+        [
+          [0.2, 0.6],
+          [0.6, 0.8],
+        ],
       ]
-    : Array.from({ length: 6 }, () => [[0.2, 0.8]]);
+    : Array.from({ length: 7 }, () => [[0.2, 0.8]]);
   expect(place.cells.map(([, row]) => row.length)).toEqual(
     cells.map((row) => row.length),
   );
@@ -307,30 +318,31 @@ test("the features sit between the guide lines, two cells, three and one a row f
       edges.forEach((x, e) => near(x, at(cells[r]![c]![e]!))),
     ),
   );
-  // a rule right above each row and right below the last, each across the whole width, and a
-  // cross centred wherever a line meets it: the guide lines on every rule and from lg each
-  // divider's ends
+  // a rule right above each row and right below the last, the first and the last across the
+  // whole width and the ones between from guide line to guide line, and a square centred
+  // wherever a line meets one: the guide lines on every rule and from lg each divider's ends
   const tops = [...place.cells.map(([top]) => top - 1), place.bottom];
   expect(place.rules).toHaveLength(tops.length);
   place.rules.forEach(([left, right, top], index) => {
-    near(left!, 0);
-    near(right!, place.width);
+    const across = index === 0 || index === tops.length - 1;
+    near(left!, across ? 0 : at(0.2));
+    near(right!, across ? place.width : at(0.8));
     near(top!, tops[index]!);
   });
-  const crosses = wide
+  const squares = wide
     ? [
+        [0.2, 0.4, 0.8],
+        [0.2, 0.4, 0.6, 0.8],
+        [0.2, 0.4, 0.6, 0.8],
         [0.2, 0.6, 0.8],
-        [0.2, 0.4, 0.6, 0.8],
-        [0.2, 0.4, 0.6, 0.8],
-        [0.2, 0.8],
       ]
-    : Array.from({ length: 7 }, () => [0.2, 0.8]);
-  expect(place.crosses.map(([, row]) => row.length)).toEqual(
-    crosses.map((row) => row.length),
+    : Array.from({ length: 8 }, () => [0.2, 0.8]);
+  expect(place.squares.map(([, row]) => row.length)).toEqual(
+    squares.map((row) => row.length),
   );
-  place.crosses.forEach(([y, row], r) => {
-    near(y, tops[r]! + 0.5);
-    row.forEach((x, c) => near(x, at(crosses[r]![c]!) + 0.5));
+  place.squares.forEach(([y, row], r) => {
+    near(y, tops[r]!);
+    row.forEach((x, c) => near(x, at(squares[r]![c]!)));
   });
   // from lg a divider runs down the left edge of every cell after a row's first, top to bottom
   const dividers = wide
@@ -342,29 +354,38 @@ test("the features sit between the guide lines, two cells, three and one a row f
   place.dividers.forEach((divider, index) =>
     divider.forEach((value, part) => near(value, dividers[index]![part]!)),
   );
+  // the last cell, without a title, links to About, an arrow ending its text
+  const about = section.getByRole("link");
+  await expect(about).toHaveText(
+    "If you wanna learn more check our About page",
+  );
+  await expect(about).toHaveAttribute("href", "#/about");
+  await expect(about.locator(":scope > span:last-child > svg")).toHaveClass(
+    /lucide-arrow-right/,
+  );
   await expectSafeScreen(page, watched);
 });
 
-test("the About page draws in the hero's lines, says \"Let's get started\" and, once that is gone, the chat rises in", async ({
+test('the About page draws in the hero\'s lines, says "Ask about us" and, once that is gone, the chat rises in', async ({
   page,
 }) => {
   await page.goto("/#/about");
   // an English page holding the hero's guide lines and dots, drawing in as the hero's do when
-  // the app opens; "Let's get started" rises, out of the accessibility tree
+  // the app opens; "Ask about us" rises, out of the accessibility tree
   const about = page.getByRole("main");
   await expect(about).toHaveAttribute("lang", "en");
   await expect(about.locator("line")).toHaveCount(5);
   await expect(about.locator("circle")).toHaveCount(4);
-  // it fills the window, as the hero does, the glass footer a tenth as tall right below it, a
+  // it fills the window, as the hero does, the glass footer 15% as tall right below it, a
   // scroll down
   const [aboutBox, footerBox] = await Promise.all(
     [about, page.locator("footer")].map((part) => part.boundingBox()),
   );
   expect(footerBox!.y).toBeCloseTo(aboutBox!.y + aboutBox!.height, 0);
   expect(footerBox!.y).toBeGreaterThanOrEqual(page.viewportSize()!.height);
-  expect(footerBox!.height).toBeCloseTo(aboutBox!.height / 10, 0);
+  expect(footerBox!.height).toBeCloseTo(aboutBox!.height * 0.15, 0);
   const started = about.locator("p[data-gone]");
-  await expect(started).toHaveText("Let's get started");
+  await expect(started).toHaveText("Ask about us");
   await expect(started).toHaveAttribute("aria-hidden", "true");
 
   // in sync: the text's last word has sunk at its `data-gone`; the chat's first line, hidden
@@ -443,7 +464,7 @@ test("under reduced motion the hero, the About page and its chat stand still: ev
   await page.mouse.click(200, 300);
   await expect(page.locator("body > span")).toHaveCount(0);
   expect(await animated()).toBe(0);
-  // on About, "Let's get started" never shows and the chat is there at once, its answers too
+  // on About, "Ask about us" never shows and the chat is there at once, its answers too
   await page.goto("/#/about");
   await expect(log(page)).toContainText("Welcome to TradeDSS.");
   await expect(page.locator("p[data-gone]")).toBeHidden();

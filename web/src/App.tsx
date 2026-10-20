@@ -1,9 +1,17 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useInView } from "motion/react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import { AuroraBackground } from "@/components/ui/aurora-background";
 
 import { fetchEvenings } from "./api/client";
 import type { Evenings } from "./api/schemas";
+import { Contact } from "./contact";
 import { Features } from "./features";
 import { About, Landing } from "./landing";
 import { useLoad, type Load } from "./load";
@@ -11,6 +19,7 @@ import { Login } from "./login";
 import { column, MenuLayout } from "./menu";
 import { Pricing } from "./pricing";
 import { EveningRules } from "./rules";
+import { Terms } from "./terms";
 import {
   EveningView,
   HistoryView,
@@ -21,12 +30,12 @@ import {
 
 // Hash routes, so the back button works without a router package: `#/evening` the newest
 // evening, `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`,
-// `#/pricing`, `#/login` (Sign up at `#/login?signup`), any other address the landing; the
+// `#/terms`, `#/login` (Sign up at `#/login?signup`), any other address the landing; the
 // instrument table keeps its page in a query (`#/evening?sayfa=2&satir=50`).
 type Route =
   | { view: "landing" }
   | { view: "about" }
-  | { view: "pricing" }
+  | { view: "terms" }
   | { view: "login"; signUp: boolean }
   | { view: "evening"; id: string | null; paging: URLSearchParams }
   | { view: "row"; id: string; instrument: string }
@@ -48,7 +57,7 @@ function parseRoute(hash: string): Route {
     return { view: "login", signUp: false };
   if (view === "history") return { view: "history" };
   if (view === "about") return { view: "about" };
-  if (view === "pricing") return { view: "pricing" };
+  if (view === "terms") return { view: "terms" };
   if (view === "login") return { view: "login", signUp: paging.has("signup") };
   if (view !== "evening") return { view: "landing" };
   if (id && row === "row" && instrument) return { view: "row", id, instrument };
@@ -64,12 +73,24 @@ function useHash() {
   return useSyncExternalStore(subscribe, () => window.location.hash);
 }
 
+// A section below the features mounts once half in view, so its animations start when it is
+// seen; until then it holds a window's height.
+function OnceInView({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useInView(ref, { once: true, amount: 0.5 });
+  return (
+    <div ref={ref} className={seen ? undefined : "min-h-svh"}>
+      {seen && children}
+    </div>
+  );
+}
+
 function View({
   route,
   listing,
   retryListing,
 }: {
-  route: Exclude<Route, { view: "landing" | "about" | "pricing" | "login" }>;
+  route: Exclude<Route, { view: "landing" | "about" | "terms" | "login" }>;
   listing: Load<Evenings>;
   retryListing: () => void;
 }) {
@@ -113,7 +134,7 @@ export function App() {
   const publicPage =
     route.view === "landing" ||
     route.view === "about" ||
-    route.view === "pricing" ||
+    route.view === "terms" ||
     route.view === "login";
   // the listing is the evening views': asked at the first of them and kept, so a public page
   // asks the API for nothing and a return to an evening view asks nothing again
@@ -139,17 +160,23 @@ export function App() {
           // cancels the sheet's pt-14 and pt-9 (`menu.tsx`), so the page fills the window from
           // its top, under the floating header, and the footer is a scroll down
           <div className="-mt-23">
-            {route.view === "landing" ? (
+            {route.view === "about" ? (
+              <About />
+            ) : route.view === "terms" ? (
+              <Terms />
+            ) : route.view === "login" ? (
+              <Login signUp={route.signUp} />
+            ) : (
               <>
                 <Landing />
                 <Features />
+                <OnceInView>
+                  <Pricing />
+                </OnceInView>
+                <OnceInView>
+                  <Contact />
+                </OnceInView>
               </>
-            ) : route.view === "about" ? (
-              <About />
-            ) : route.view === "pricing" ? (
-              <Pricing />
-            ) : (
-              <Login signUp={route.signUp} />
             )}
           </div>
         ) : (
@@ -160,7 +187,7 @@ export function App() {
             <View route={route} listing={listing} retryListing={retryListing} />
           </main>
         )}
-        <footer aria-hidden="true" className="glass mt-auto h-[10svh]" />
+        <footer aria-hidden="true" className="glass mt-auto h-[15svh]" />
       </MenuLayout>
     </div>
   );

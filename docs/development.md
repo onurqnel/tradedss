@@ -177,7 +177,7 @@ Both listen on loopback only and are not production servers. Other ports:
   for a refused set.
 
 Web routes: `#/` the landing (any unknown address too), `#/evening` the newest evening,
-`#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/pricing`,
+`#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/terms`,
 `#/login`; a production build shows the Login page at the evening addresses
 ([public site](current-decisions.md#web-app)). A new component or package enters only by
 [`web/CLAUDE.md`](../web/CLAUDE.md).

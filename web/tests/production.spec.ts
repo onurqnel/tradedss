@@ -27,11 +27,9 @@ const publicPages: [string, (page: Page) => Promise<void>][] = [
       expect(page.getByRole("log", { name: "Conversation" })).toBeVisible(),
   ],
   [
-    "/#/pricing",
+    "/#/terms",
     (page) =>
-      expect(page.getByRole("heading", { level: 1 })).toHaveText(
-        "Pro at every close.",
-      ),
+      expect(page.getByRole("heading", { level: 1 })).toHaveText("Terms"),
   ],
   [
     "/#/login",

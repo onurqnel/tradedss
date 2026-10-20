@@ -1,5 +1,11 @@
 import { useReducedMotion } from "motion/react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 import { EncryptedText } from "@/components/ui/encrypted-text";
 import { cn } from "@/lib/utils";
@@ -108,17 +114,36 @@ export function Words({
   ));
 }
 
-// A word that scrambles now and then and decrypts back. Plain text until the first round, so
-// the opening's words stay as they are; a sentence's words, mounted together, keep in step.
+// One clock for every flickering word, so all the words on the page scramble on the same tick,
+// in one render, whenever each was mounted.
+let flicker = 0;
+const flickerers = new Set<() => void>();
+let flickerTimer: ReturnType<typeof setInterval> | undefined;
+function subscribeFlicker(listener: () => void) {
+  flickerers.add(listener);
+  flickerTimer ??= setInterval(() => {
+    flicker += 1;
+    for (const flickerer of flickerers) flickerer();
+  }, 7000);
+  return () => {
+    flickerers.delete(listener);
+    if (flickerers.size > 0) return;
+    clearInterval(flickerTimer);
+    flickerTimer = undefined;
+  };
+}
+const stayStill = () => () => {};
+
+// A word that scrambles now and then and decrypts back. Plain text until the first tick after
+// it mounts, so the opening's words stay as they are.
 export function Flickering({ word }: { word: string }) {
   const still = useReducedMotion();
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    if (still) return;
-    const timer = setInterval(() => setRound((round) => round + 1), 7000);
-    return () => clearInterval(timer);
-  }, [still]);
-  return round === 0 ? (
+  const round = useSyncExternalStore(
+    still ? stayStill : subscribeFlicker,
+    () => flicker,
+  );
+  const [mounted] = useState(round);
+  return round === mounted ? (
     word
   ) : (
     <EncryptedText
@@ -130,10 +155,10 @@ export function Flickering({ word }: { word: string }) {
   );
 }
 
-// "Let's get started" rises, holds and sinks back; `startedGone` (the text's `data-gone`) is
+// "Ask about us" rises, holds and sinks back; `startedGone` (the text's `data-gone`) is
 // when it is all gone, in ms after the About page opens, for the chat to rise in from.
 const started = {
-  words: "Let's get started".split(" "),
+  words: "Ask about us".split(" "),
   start: 500,
   step: 75,
   hold: 1500,
@@ -225,7 +250,7 @@ function useRipple() {
 
 // The About page, after 21st.dev's "Cinematic Footer" (no URL, author or licence given), with
 // none of its items: no background of its own, so the fixed Aurora shows through as behind the
-// hero. It draws in the hero's lines and dots, "Let's get started" rises and sinks, and then the
+// hero. It draws in the hero's lines and dots, "Ask about us" rises and sinks, and then the
 // chat rises in. It fills the window, as the hero does.
 export function About() {
   useRipple();
@@ -345,9 +370,11 @@ export function Landing() {
             <Words
               start={2200}
               step={50}
-              words={"No orders · no guessed data · decision support, not advice.".split(
-                " ",
-              )}
+              words={"No orders · no guessed data · decision support, not advice."
+                .split(" ")
+                .map((word, index) => (
+                  <Flickering key={index} word={word} />
+                ))}
             />
           </p>
           <div

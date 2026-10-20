@@ -130,7 +130,7 @@ function NavigationItem({
 const pages = [
   [
     ["about", "About"],
-    ["pricing", "Pricing"],
+    ["terms", "Terms"],
   ],
   [
     ["evening", "Dashboard"],

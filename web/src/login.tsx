@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "@/lib/utils";
@@ -109,7 +109,7 @@ const keyRing =
 // (`validity`), but its message follows the browser's language and quotes what was typed. A
 // field fails only by being empty, by not being an email address or, the repeated password, by
 // differing from the new one.
-function wrong(input: HTMLInputElement) {
+function wrong(input: HTMLInputElement | HTMLTextAreaElement) {
   const { valueMissing, typeMismatch } = input.validity;
   if (valueMissing) return input.dataset.missing ?? "";
   if (typeMismatch) return "Enter an email address like name@example.com.";
@@ -127,9 +127,45 @@ function check(form: HTMLFormElement) {
     repeat.setCustomValidity(repeat.value === password.value ? "" : "differs");
   const found: Record<string, string> = {};
   for (const element of form.elements)
-    if (element instanceof HTMLInputElement && !element.validity.valid)
+    if (
+      (element instanceof HTMLInputElement ||
+        element instanceof HTMLTextAreaElement) &&
+      !element.validity.valid
+    )
       found[element.name] = wrong(element);
   return found;
+}
+
+// A form checked by `check` on submit: what is wrong, by field name, and whether the last
+// submit found nothing wrong; `form` goes on the form element. A shown error follows the
+// typing; a new one waits for the next submit.
+export function useCheckedForm() {
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [sent, setSent] = useState(false);
+  const form = {
+    noValidate: true,
+    onInput: (event: FormEvent<HTMLFormElement>) => {
+      const found = check(event.currentTarget);
+      setErrors((shown) =>
+        Object.fromEntries(
+          Object.entries(found).filter(([name]) => name in shown),
+        ),
+      );
+    },
+    onSubmit: (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const found = check(event.currentTarget);
+      // the errors are in the page before the first wanting field takes the focus
+      flushSync(() => {
+        setErrors(found);
+        setSent(Object.keys(found).length === 0);
+      });
+      event.currentTarget
+        .querySelector<HTMLElement>("[aria-invalid='true']")
+        ?.focus();
+    },
+  };
+  return { errors, sent, form };
 }
 
 function Problem({
@@ -311,36 +347,10 @@ function AccountForm({
   offset: number;
   heading: string;
 }) {
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [sent, setSent] = useState(false);
+  const { errors, sent, form: checked } = useCheckedForm();
   const rows = form.fields.length + (detailed ? 2 : 0);
   return (
-    <form
-      noValidate
-      aria-labelledby={heading}
-      // a shown error follows the typing; a new one waits for the next submit
-      onInput={(event) => {
-        const found = check(event.currentTarget);
-        setErrors((shown) =>
-          Object.fromEntries(
-            Object.entries(found).filter(([name]) => name in shown),
-          ),
-        );
-      }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const found = check(event.currentTarget);
-        // the errors are in the page before the first wanting field takes the focus
-        flushSync(() => {
-          setErrors(found);
-          setSent(Object.keys(found).length === 0);
-        });
-        event.currentTarget
-          .querySelector<HTMLElement>("[aria-invalid='true']")
-          ?.focus();
-      }}
-      className="relative"
-    >
+    <form {...checked} aria-labelledby={heading} className="relative">
       {/* a phone stacks the heading over the fields */}
       <Rule place={cn(rule.top, "sm:hidden")} delay={500} />
       {form.fields.map((field, row) => (

@@ -452,7 +452,7 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
 - **Public site.** The listing is fetched once, at the first evening view, and kept, so a public
-  page (the landing, About, Pricing, Login) asks the API for nothing. A production build (`import.meta.env.PROD`)
+  page (the landing, About, Terms, Login) asks the API for nothing. A production build (`import.meta.env.PROD`)
   shows the Login page at an evening address (`#/evening…`, `#/history`), the address kept, since
   those views need a sign-in. The web project `tradedss` serves that build at `tradedss.com`; the
   owner deploys it with `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree alone,

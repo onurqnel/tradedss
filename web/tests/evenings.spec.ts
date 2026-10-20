@@ -1282,7 +1282,7 @@ test("the menu pulls the page down to show its links and folds back, the focus f
   // on the newest evening its Dashboard link reads Home
   await expect(menu.getByRole("link")).toHaveText([
     "About",
-    "Pricing",
+    "Terms",
     "Home",
     "Login",
   ]);
@@ -1325,7 +1325,7 @@ test("the menu pulls the page down to show its links and folds back, the focus f
   await expect.poll(strip).toBe(closed);
 });
 
-test("Pricing and Login in the menu open their pages above the footer, Dashboard the newest evening, the menu closing at once", async ({
+test("Terms and Login in the menu open their pages above the footer, Dashboard the newest evening, the menu closing at once", async ({
   page,
 }) => {
   const { toggle, menu, strip } = menuParts(page);
@@ -1334,13 +1334,11 @@ test("Pricing and Login in the menu open their pages above the footer, Dashboard
   await expect(region(page, "Piyasa kapısı")).toBeVisible();
   const closed = await strip();
   await openMenu(page);
-  await menu.getByRole("link", { name: "Pricing" }).click();
-  await expect(page).toHaveURL(/#\/pricing$/);
+  await menu.getByRole("link", { name: "Terms" }).click();
+  await expect(page).toHaveURL(/#\/terms$/);
   await expect.poll(strip).toBe(closed);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Pro at every close.",
-  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Terms");
   // it fills the window, as the hero does, the glass footer a scroll down
   const footer = page.locator("footer");
   await expect(footer).toHaveCSS("backdrop-filter", /blur/);
@@ -1349,7 +1347,7 @@ test("Pricing and Login in the menu open their pages above the footer, Dashboard
   );
   await expectSafeScreen(page, watched);
 
-  // on Pricing its link reads Home
+  // on Terms its link reads Home
   await openMenu(page);
   await expect(links).toHaveText(["About", "Home", "Dashboard", "Login"]);
   await menu.getByRole("link", { name: "Login" }).click();
@@ -1362,7 +1360,7 @@ test("Pricing and Login in the menu open their pages above the footer, Dashboard
 
   // Dashboard opens the newest evening
   await openMenu(page);
-  await expect(links).toHaveText(["About", "Pricing", "Dashboard", "Home"]);
+  await expect(links).toHaveText(["About", "Terms", "Dashboard", "Home"]);
   await menu.getByRole("link", { name: "Dashboard" }).click();
   await expect(page).toHaveURL(/#\/evening$/);
   await expect.poll(strip).toBe(closed);

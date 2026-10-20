@@ -2,9 +2,9 @@ import { cn } from "@/lib/utils";
 
 import { decoration, Flickering, lines, tagline, Words } from "./landing";
 
-// The pricing page: the two plans side by side in the menu's ruled grid (`menu.tsx`), one
-// feature a row across both plans (a subgrid, so a wrapped line keeps the rows level), Pro
-// marked by the hero's small squares on its four corners.
+// The pricing section below the features: the two plans side by side in the menu's ruled grid
+// (`menu.tsx`), one feature a row across both plans (a subgrid, so a wrapped line keeps the rows
+// level), Pro marked by the hero's small squares on its four corners.
 
 const plans = [
   {
@@ -45,6 +45,10 @@ export const pad = [
 ];
 // the hero's vertical guide lines
 const guides = lines.filter(([x1, , x2]) => x1 === x2);
+
+// The small square that marks where two lines meet, on every section of the landing.
+export const square =
+  "absolute size-0.5 animate-word-appear bg-current/30 motion-reduce:animate-none";
 
 // the left ones centred on the crossings of the lines, the right ones ending on the card's
 // edge, inside its box (`tests/screen.ts`)
@@ -102,9 +106,10 @@ export function Guides() {
 
 export function Pricing() {
   return (
-    <main
+    <section
       lang="en"
-      className="relative isolate flex min-h-svh flex-col justify-center gap-10 pt-32 pb-16"
+      aria-label="Pricing"
+      className="relative isolate flex flex-col gap-10 pb-16"
     >
       <Guides />
       <div className="px-8 text-center">
@@ -115,13 +120,13 @@ export function Pricing() {
             words={[<Flickering key="Pricing" word="Pricing" />]}
           />
         </p>
-        <h1 className="text-2xl leading-tight font-extralight tracking-tight text-balance md:text-4xl">
+        <h2 className="text-2xl leading-tight font-extralight tracking-tight text-balance md:text-4xl">
           <Words
             start={800}
             step={75}
-            words={"Pro at every close.".split(" ")}
+            words={"Pro at every move.".split(" ")}
           />
-        </h1>
+        </h2>
       </div>
 
       <div className="relative">
@@ -143,7 +148,8 @@ export function Pricing() {
                       key={place}
                       aria-hidden="true"
                       className={cn(
-                        "absolute hidden size-2 animate-word-appear bg-current/30 motion-reduce:animate-none sm:block",
+                        square,
+                        "hidden sm:block",
                         place,
                         decoration,
                       )}
@@ -153,12 +159,12 @@ export function Pricing() {
                 </>
               )}
               <div className={cn(pad[index], "py-10 sm:py-16")}>
-                <h2
+                <h3
                   id={`plan-${plan.name}`}
                   className="text-3xl font-medium tracking-tight sm:text-[2.5rem]/12"
                 >
                   <Words start={1400} step={0} words={[plan.name]} />
-                </h2>
+                </h3>
                 <p className={cn(tagline, "mt-3")}>
                   <Words start={1600} step={50} words={plan.note.split(" ")} />
                 </p>
@@ -197,10 +203,7 @@ export function Pricing() {
               </ul>
               <a
                 href="#/login"
-                className={cn(
-                  pad[index],
-                  "relative py-8 text-base font-medium tracking-tight transition sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                )}
+                className="relative px-4 py-8 text-center text-base font-medium tracking-tight transition sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               >
                 <Rule
                   place={rule.top}
@@ -209,13 +212,18 @@ export function Pricing() {
                 <Words
                   start={1700 + plan.features.length * 100}
                   step={75}
-                  words={[...plan.action.split(" "), "→"]}
+                  words={[
+                    ...plan.action
+                      .split(" ")
+                      .map((word) => <Flickering key={word} word={word} />),
+                    "→",
+                  ]}
                 />
               </a>
             </section>
           ))}
         </div>
       </div>
-    </main>
+    </section>
   );
 }
