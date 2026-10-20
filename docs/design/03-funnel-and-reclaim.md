@@ -200,4 +200,7 @@ threshold, window or pivot is ever re-derived from what price did afterwards.
 - Exit and position rules are out of scope, so no strategy P&L or Sharpe is
   reported. Measurable quantities: signal count, price moves 5/10/20 sessions
   later, maximum favourable and adverse excursion, and human review time. The
-  signal bar's close is not a realised entry price.
+  signal bar's close is not a realised entry price. `swing measure` reports
+  the 5/10/20-session moves against the benchmark and the universe mean under
+  a rule fixed before the first real measurement
+  ([Forward measurement](../current-decisions.md#forward-measurement)).

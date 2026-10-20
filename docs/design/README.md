@@ -21,6 +21,7 @@ Design sections are named by file number; code paths without a top-level directo
 | Stage 6, sessions and calendar | 03 "Stage 6: the 30-minute reclaim state machine", "Sessions and bars"; 07 "Stop reference levels"; [Stage 6][s6]; [Contracts][ct]; `fixtures/demo/README.md` "Sessions" | `calculation/{aggregation,reclaim,sessions,session_calendar}.py`; `infrastructure/calendars.py`; `calendars/`; `schemas/calendar.schema.json` |
 | Replay and verify | 02 "Run modes", "Point-in-time rules"; [Replay][rp] | `replay/{record,original,comparison}.py`; `calculation/result.py` |
 | CLI, runs and result persistence | 02 "Decision", "Run modes"; [CLI][cl]; [Storage][st]; `migrations/README.md` | `cli.py`; `runs.py`; `infrastructure/{results,finality,provenance}.py` |
+| Forward measurement | 03 "Calibration and measurement (post-MVP research)"; 02 "Price bases"; [Forward measurement][fm]; [Contracts][ct] | `calculation/forward.py`; `runs.py` (`run_measure`); `reporting/artifacts.py` (`commit_measure_set`) |
 | Reporting and artifacts | 01 "Two corrected strategy statements"; 03 "Evaluation output and ranking"; 04 "Untrusted text and prompt injection"; 07 "Market gate", "Context (zero weight)", "Stop reference levels"; [Reporting][ra] | `reporting/` |
 | HTTP API | [HTTP API][ha] | `api/{app,routes,schemas}.py`; `infrastructure/evenings.py` |
 | Web app | 01 "Terminology"; [Web app][wa] | `web/`; `scripts/make_evening_test_sets.py` |
@@ -38,6 +39,7 @@ Design sections are named by file number; code paths without a top-level directo
 [s6]: ../current-decisions.md#stage-6-sessions-and-calendar
 [rp]: ../current-decisions.md#replay-and-verify
 [cl]: ../current-decisions.md#cli-runs-and-result-persistence
+[fm]: ../current-decisions.md#forward-measurement
 [ra]: ../current-decisions.md#reporting-and-artifacts
 [ha]: ../current-decisions.md#http-api
 [wa]: ../current-decisions.md#web-app

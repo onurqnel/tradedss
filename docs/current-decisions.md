@@ -282,7 +282,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   finality wait on the owner.
 - **Data-quality failures**: design 03's trigger list, a holiday and a wrong session or zone, each
   mapped to a test.
-- **No exits**: no entry, stop, exit or P&L is simulated; exits and stops stay manual.
+- **No exits**: no entry, stop, exit or P&L is simulated; exits and stops stay manual. A forward
+  return from a fixed reference price is a measurement, not a simulated trade
+  ([Forward measurement](#forward-measurement)).
 - **Reference levels**: beside each `leader_reclaim` event, the lowest raw minute low through the
   trigger, `d`'s low frozen at stage 5 and those minutes' VWAP, null without volume.
 
@@ -310,8 +312,8 @@ validation of external values is `contracts.py`, which reads market numbers only
 
 ## CLI, runs and result persistence
 
-- **Commands.** `swing db upgrade | ingest | demo | replay | verify`: exit 2 for usage or a bad
-  `POSTGRES_*` setting, 1 for any other failure, never a traceback.
+- **Commands.** `swing db upgrade | ingest | demo | replay | verify | measure`: exit 2 for usage or
+  a bad `POSTGRES_*` setting, 1 for any other failure, never a traceback.
 - **Runs.** `replay.original.record_original_run` is the original run in one call through the
   replay's own calls: it mints the run id, reads the clock at the start and the finish, and derives
   the setup's identity, output contract and tzdata release; its `RunContext` holds the code revision
@@ -324,10 +326,12 @@ validation of external values is `contracts.py`, which reads market numbers only
   only spawned process, and never makes up a revision. `swing demo` takes the market ids from the
   fixture block.
 - **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`, `replay-v1`,
-  `report-v2`/`-v5` ([Artifact contract](development.md#artifact-contract)). An output directory
-  holds one set of one kind, written only through `commit_demo_set` and `commit_replay_set`, which
-  refuse an incomplete set and a result that does not hash to its record; `verify` reads only
-  canonical bytes that hash to the record; `check_complete_set` validates a set from its members'
+  `report-v2`/`-v5`, `forward-measure-v1`
+  ([Artifact contract](development.md#artifact-contract)). An output directory holds one set of one
+  kind, written only through `commit_demo_set` and `commit_replay_set`, which refuse an incomplete
+  set and a result that does not hash to its record, and `commit_measure_set` (2026-10-19: the
+  measurement keeps the sets' guarantees); `verify` reads only canonical bytes that hash to the
+  record; `check_complete_set` validates a set from its members'
   bytes. A published set holds `set.json` (`set-v1`: the kind and each other member's sha256),
   written at publish and checked by every reader, so a member of another run is refused by name; a
   set `swing demo` writes stays five members, and its output refuses a directory holding `set.json`.
@@ -356,6 +360,36 @@ validation of external values is `contracts.py`, which reads market numbers only
   old-version reader and no frozen set; a re-generation works only while the code still ingests the
   old fetch's format. A published set is never replaced; regenerating published (cloud) evenings is
   a later issue.
+
+## Forward measurement
+
+- **Forward returns** (`calculation/forward.py`). Each stage-5 watchlist row of an original run:
+  the entry is the open of the first session after `d`, the exit the close of the 5th, 10th and
+  20th session after `d`, both total-return, `r = exit / entry − 1`; the same window for the run's
+  benchmark and for every member the universe passed, the row's own stock included, averaged
+  equally. A missing entry or exit bar makes the horizon UNKNOWN, an exit after the later
+  dataset's `cutoff.session_date` pending: both counted, never filled. It reads bars after a run's
+  `as_of` by design and never feeds a run. Every row counts, a stock on consecutive sessions
+  included (2026-10-19: the per-session mean and the lag absorb the overlap).
+- **Series and verdict** (`forward-measure-v1`, fixed before the first measurement on real data; a
+  change is a new version). Each entry session's known excesses are averaged; the session series
+  of `n` values gives the mean and the Newey–West standard error `√(S / n)`,
+  `S = g(0) + 2 Σ (1 − k / (L + 1)) g(k)` over `k = 1 … L`, `L = h − 1` counted in series
+  positions (a pair within `h − 1` sessions is within `h − 1` positions), `g(k)` the lag-`k`
+  autocovariance divided by `n`; fewer than two sessions have no standard error. The verdict reads
+  the 10-session excess against the universe mean; 5, 20 and the benchmark are reported only.
+  Evidence of edge: at least 60 sessions and `mean − 1.645 × SE > 0`; no evidence: at least 60
+  sessions and that bound ≤ 0; insufficient: fewer than 60 sessions, or more than 10 % of the known
+  and UNKNOWN 10-session rows UNKNOWN (2026-10-19: the owner's pre-registered rule).
+- **Command.** `swing measure` reads no database: the run sets under `--runs` (a replay set, two
+  runs of one session, runs of two setups, of another feed than the dataset's or recorded under
+  another calendar than `--calendar` are refused by name), the later dataset's bars as ready at
+  its daily cutoff and the calendar; it writes a `measure` set, `forward.json` and `forward.csv`,
+  refusing an instrument id a spreadsheet would open as a formula or that holds a control
+  character (2026-10-20: the sessions are counted on the calendar the runs recorded; a CSV cell
+  never carries a formula). A real measurement is recorded by its counts, means and verdict only:
+  no symbol, price or row value enters the repository or an issue (2026-10-19: the evening data
+  stays local).
 
 ## HTTP API
 

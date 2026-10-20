@@ -127,8 +127,9 @@ of one kind, written in a temporary directory and swapped in whole. `make report
 127.0.0.1 only.
 
 Exit codes: `db upgrade`, `ingest` and `demo` 0 when done; `replay` 0 only for `reproduced`;
-`verify` 0 for equal results; 2 for a usage error or a missing or malformed `POSTGRES_*` setting
-(named, never its value); 1 for anything else, printed as one `swing: …` line, never a traceback.
+`verify` 0 for equal results; `measure` 0 when it wrote its set; 2 for a usage error or a missing
+or malformed `POSTGRES_*` setting (named, never its value); 1 for anything else, printed as one
+`swing: …` line, never a traceback.
 
 ### Artifact contract
 
@@ -141,6 +142,21 @@ Exit codes: `db upgrade`, `ingest` and `demo` 0 when done; `replay` 0 only for `
 | `report.html` | both | the same report as escaped static HTML: no script, link, image or external asset |
 | `setup.json` | both | the exact bytes of the setup file the run froze or the replay evaluated |
 | `set.json` | published set | `set-v1`: `kind`, `members` (each other member's name and sha256), `set_version`; written by the evening-set store's publish, never by `swing demo` or `swing replay`, whose `--output` refuses a directory holding it |
+| `forward.json` | measure | `forward-measure-v1`: `measure_contract`, `dataset_manifest_hash`, `dataset_as_of` (the cutoff the bars were selected at), `cutoff_session`, `calendar_hash` (the calendar file's sha256), `rule`, `runs` (`result_hash`, `session_date`), `rows` (one per watchlist row and horizon), `statistics` (per horizon and control, with its `series`), `verdict`, `bound`; canonical JSON, so the same inputs write the same bytes |
+| `forward.csv` | measure | one line per row and horizon: the `rows` fields but `result_hash`, an unknown value an empty field |
+
+## Forward returns
+
+```sh
+uv run --frozen --offline swing measure --runs artifacts/owner-evening \
+  --manifest .local/alpaca/<newest fetch>/manifest.json --output artifacts/forward
+```
+
+`swing measure` needs no database. `--runs` names a directory of original run sets, one per
+evening; `--manifest` a later fetch, whose total-return bars carry the windows after each run's
+`d`. It prints each horizon against each control (known, pending and unknown rows, sessions, mean
+excess) and the verdict, `insufficient`, `no_evidence` or `evidence_of_edge`, with its bound
+([rule and what a real measurement records](current-decisions.md#forward-measurement)).
 
 ## The API and the web app
 
