@@ -15,6 +15,14 @@ GIT_OUTPUT_DENY_RULES = (
     "Bash(git log *--output*)",
     "Bash(git show *--output*)",
 )
+# the owner-run scripts and the Vercel CLI: any command line naming them is refused
+OWNER_ONLY_DENY_RULES = (
+    "Bash(*fetch_alpaca*)",
+    "Bash(*deploy_vercel*)",
+    "Bash(vercel *)",
+    "Bash(* vercel *)",
+    "Bash(*vercel)",
+)
 PAYLOAD_PATHS = (
     ("fixtures/demo/manifest.json", "dataset-manifest.schema.json"),
     ("fixtures/demo/text/note-0001.claim.json", "extraction.schema.json"),
@@ -52,6 +60,12 @@ def main() -> None:
         missing_deny = [rule for rule in GIT_OUTPUT_DENY_RULES if rule not in denied]
         if missing_deny:
             raise SystemExit(f"{relative_path}: missing deny rule(s) {missing_deny} (#18)")
+        missing_owner_only = [rule for rule in OWNER_ONLY_DENY_RULES if rule not in denied]
+        if missing_owner_only:
+            raise SystemExit(
+                f"{relative_path}: missing deny rule(s) {missing_owner_only} for the owner-run "
+                "scripts and the Vercel CLI"
+            )
 
     with (root / "pyproject.toml").open("rb") as project_file:
         project = tomllib.load(project_file)

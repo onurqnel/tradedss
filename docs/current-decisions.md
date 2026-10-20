@@ -480,7 +480,9 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   writes `code-identity.json` (the commit and the `uv.lock` hash) and drops the uv pin in the
   export only, then runs `vercel deploy --prod` there, the token taken from `VERCEL_TOKEN`; the
   upload is `.vercelignore`'s allowlist (2026-10-19: the CLI ignores `.gitignore`, so a checkout
-  would upload `.env` and `.local/`; 2026-10-20: Vercel's builder runs uv 0.10.11).
+  would upload `.env` and `.local/`; 2026-10-20: Vercel's builder runs uv 0.10.11). The project
+  settings refuse an agent every command line naming the deploy script or the Vercel CLI, as
+  they do the fetch, and `scripts/check_scaffold.py` checks the rules are there (2026-10-20).
 - **Projects.** Vercel Hobby (300 s on 1 vCPU / 2 GB), the function in the Supabase project's
   region (`iad1` for `us-east-1`). Supabase Free, with the Data API off and new tables not exposed;
   PostgreSQL is reached `verify-full` against the committed Supabase Root 2021 CA. The job
