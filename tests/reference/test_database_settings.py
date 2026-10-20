@@ -6,8 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import psycopg
 import pytest
 
+from swing.infrastructure.database import DatabaseSessionError, connect
 from swing.infrastructure.settings import ConfigurationError, DatabaseSettings
 
 COMPLETE = {
@@ -62,6 +64,40 @@ def test_error_text_for_a_missing_password_names_no_other_value() -> None:
     with pytest.raises(ConfigurationError) as excinfo:
         DatabaseSettings.from_environment({**COMPLETE, "POSTGRES_PASSWORD": ""})
     assert "swing_trade" not in str(excinfo.value)
+
+
+def _parameters(settings: DatabaseSettings, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """The keyword parameters `connect` hands psycopg, which then refuses the connection."""
+    seen: dict[str, object] = {}
+
+    def refused(**parameters: object) -> None:
+        seen.update(parameters)
+        raise psycopg.OperationalError("refused by the test")
+
+    monkeypatch.setattr(psycopg, "connect", refused)
+    with pytest.raises(DatabaseSessionError):
+        connect(settings)
+    return seen
+
+
+def test_a_root_certificate_turns_on_verify_full_against_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment = {**COMPLETE, "POSTGRES_SSLROOTCERT": "certs/hand-root.crt"}
+    parameters = _parameters(DatabaseSettings.from_environment(environment), monkeypatch)
+    assert (parameters["sslmode"], parameters["sslrootcert"]) == (
+        "verify-full",
+        "certs/hand-root.crt",
+    )
+
+
+@pytest.mark.parametrize("environment", [COMPLETE, {**COMPLETE, "POSTGRES_SSLROOTCERT": ""}])
+def test_without_a_root_certificate_no_tls_parameter_is_passed(
+    environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parameters = _parameters(DatabaseSettings.from_environment(environment), monkeypatch)
+    assert "sslmode" not in parameters and "sslrootcert" not in parameters
+    assert parameters["options"] == "-c TimeZone=UTC"
 
 
 ROOT = Path(__file__).resolve().parents[2]

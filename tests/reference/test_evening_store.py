@@ -42,6 +42,7 @@ from swing.infrastructure.supabase import (
     SupabaseEvenings,
     SupabaseStorage,
     publish_run,
+    sign_in,
 )
 from swing.reporting.artifacts import ArtifactError, bound_members, check_complete_set
 
@@ -568,3 +569,107 @@ def test_a_listing_skips_folders_and_foreign_objects_and_refuses_a_malformed_ent
         storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport)
         with pytest.raises(StorageError, match=r"^list evenings/manifests: an entry is malformed$"):
             storage.names("evenings", "manifests")
+
+
+# --- the job user's sign-in, the owner's uploaded inputs and Storage's throttle ----------------
+
+JOB_EMAIL = "job@example.invalid"
+JOB_PASSWORD = "fake-job-password-0005"
+
+
+class _Auth(urllib.request.BaseHandler):
+    """Supabase Auth's password grant: the job user's access token for its email and password
+    sent with the publishable key, else HTTP 400 `invalid_credentials`. Records every request."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        headers = {name.lower(): value for name, value in request.header_items()}
+        data = request.data if isinstance(request.data, bytes) else b""
+        self.requests.append((request.get_method(), request.full_url, headers, data))
+        good = {"email": JOB_EMAIL, "password": JOB_PASSWORD}
+        if headers.get("apikey") == PUBLISHABLE_KEY and json.loads(data) == good:
+            body = {"access_token": JOB_TOKEN, "token_type": "bearer", "expires_in": 3600}
+            return _FakeStorage._reply(200, json.dumps(body).encode())
+        refused = {"code": 400, "error_code": "invalid_credentials", "msg": "Invalid login"}
+        return _FakeStorage._reply(400, json.dumps(refused).encode())
+
+
+def test_the_job_signs_in_with_its_email_and_password_for_an_access_token() -> None:
+    auth = _Auth()
+    assert (
+        sign_in(PROJECT_URL, PUBLISHABLE_KEY, JOB_EMAIL, JOB_PASSWORD, transport=auth) == JOB_TOKEN
+    )
+    [(method, url, headers, data)] = auth.requests
+    assert (method, url) == ("POST", f"{PROJECT_URL}/auth/v1/token?grant_type=password")
+    assert (headers["apikey"], headers["content-type"]) == (PUBLISHABLE_KEY, "application/json")
+    assert json.loads(data) == {"email": JOB_EMAIL, "password": JOB_PASSWORD}
+
+
+def test_a_refused_sign_in_names_the_status_and_no_secret() -> None:
+    wrong = "wrong-password-0006"  # a name, so the traceback's own source line shows no value
+    with pytest.raises(StorageError) as raised:
+        sign_in(PROJECT_URL, PUBLISHABLE_KEY, JOB_EMAIL, wrong, transport=_Auth())
+    assert str(raised.value) == "sign-in of the job user: HTTP 400"
+    for secret in (PUBLISHABLE_KEY, wrong):
+        assert secret not in "".join(traceback.format_exception(raised.value))
+    assert raised.value.__cause__ is None
+
+
+def test_a_sign_in_goes_to_a_project_url_only() -> None:
+    auth = _Auth()
+    with pytest.raises(StorageError, match="must be https://<ref>.supabase.co"):
+        sign_in(
+            "https://collector.example", PUBLISHABLE_KEY, JOB_EMAIL, JOB_PASSWORD, transport=auth
+        )
+    assert auth.requests == []
+
+
+def test_an_object_the_owner_uploaded_reads_back_as_uploaded() -> None:
+    """The dashboard stores a file under its own name and bytes, no gzip: a plain read returns
+    them, and a name no object holds reads as none."""
+    fake = _FakeStorage()
+    fake.objects[("inputs", "config.json")] = _Object(b'{"benchmark": "AF-M"}', "text/json", "1")
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    assert storage.get_plain("inputs", "config.json") == b'{"benchmark": "AF-M"}'
+    assert storage.get_plain("inputs", "note.md") is None
+    assert [url for _, url, _ in fake.requests] == [
+        f"{PROJECT_URL}/storage/v1/object/authenticated/inputs/config.json",
+        f"{PROJECT_URL}/storage/v1/object/authenticated/inputs/note.md",
+    ]
+
+
+class _Throttled(_FakeStorage):
+    """Storage under a burst: the first `slow` requests answer HTTP 429 `SlowDown` with the body a
+    project sends, and every later one is served."""
+
+    def __init__(self, slow: int) -> None:
+        super().__init__()
+        self.slow = slow
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        if self.slow > 0:
+            self.slow -= 1
+            body = {"statusCode": "429", "code": "SlowDown", "message": "reduce the rate"}
+            return self._reply(429, json.dumps(body).encode())
+        return super().https_open(request)
+
+
+def test_a_throttled_request_waits_and_is_sent_again() -> None:
+    waits: list[float] = []
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Throttled(3), sleep=waits.append
+    )
+    assert storage.put_new("raw", "raw/ab/x", b"x") is True
+    assert waits == [0.5, 1.0, 2.0]
+
+
+def test_a_request_still_throttled_after_the_last_wait_fails_naming_the_throttle() -> None:
+    waits: list[float] = []
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Throttled(99), sleep=waits.append
+    )
+    with pytest.raises(StorageError, match=r"^POST raw/raw/ab/x: HTTP 429 SlowDown$"):
+        storage.put_new("raw", "raw/ab/x", b"x")
+    assert waits == [0.5, 1.0, 2.0, 4.0, 8.0]

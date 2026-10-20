@@ -30,7 +30,9 @@ from swing.calculation.contracts import (
 from swing.calculation.session_calendar import (
     SessionCalendar,
     calendar_from_document,
+    final_session,
     market_session,
+    next_session,
     session_windows,
 )
 from swing.calculation.sessions import closed_intervals
@@ -633,3 +635,64 @@ def test_a_calendar_file_that_repeats_a_key_is_refused(tmp_path: Path) -> None:
     path.write_text(repeated, encoding="utf-8")
     with pytest.raises(CalendarFileError, match="repeated key 'holidays'"):
         load_calendar_file(path, schema_dir=SCHEMA_DIR)
+
+
+# --- the session window: the session final by an instant, and the session after a date --------
+
+
+@pytest.fixture(scope="module")
+def two_weeks() -> SessionCalendar:
+    """Two hand-written weeks around the 2027 change to daylight saving (Sunday 2027-03-14): a
+    holiday on Thursday the 11th and a 13:00 close on Friday the 12th. A session is final at 20:15
+    New York time, so 01:15Z the next day under EST (-05:00) and 00:15Z under EDT (-04:00)."""
+    document: dict[str, Any] = {
+        "calendar_version": "hand-window-v1",
+        "title": "Two hand-written weeks",
+        "description": "The session window's reference calendar.",
+        "sources": [{"covers": "2027-03-08 to 2027-03-19", "url": "https://example.invalid/hand"}],
+        "definition": {
+            "exchange": "HAND",
+            "time_zone": NEW_YORK,
+            "coverage": {"start": "2027-03-08", "end": "2027-03-19"},
+            "regular_session": {"open": "09:30", "close": "16:00"},
+            "holidays": [{"date": "2027-03-11", "name": "hand holiday"}],
+            "early_closes": [{"date": "2027-03-12", "close": "13:00", "name": "hand early close"}],
+        },
+        "definition_hash": "",
+    }
+    _rehash(document)
+    return calendar_from_document(document)
+
+
+@pytest.mark.parametrize(
+    ("now", "final"),
+    [
+        (_utc(date(2027, 3, 9), 1, 15), date(2027, 3, 8)),  # Monday 20:15 EST, final at once
+        (_utc(date(2027, 3, 11), 12), date(2027, 3, 10)),  # the holiday's morning
+        (_utc(date(2027, 3, 12), 12), date(2027, 3, 10)),  # Friday 07:00 EST, past the holiday
+        (_utc(date(2027, 3, 13), 1, 15), date(2027, 3, 12)),  # the 13:00 close, final at 20:15
+        (_utc(date(2027, 3, 15), 11), date(2027, 3, 12)),  # Monday 07:00 EDT, after the change
+        (_utc(date(2027, 3, 16), 0, 15), date(2027, 3, 15)),  # Monday 20:15 EDT
+        (_utc(date(2027, 3, 16), 0, 14), date(2027, 3, 12)),  # a minute before it
+    ],
+)
+def test_the_final_session_is_the_last_one_past_20_15_new_york_time(
+    two_weeks: SessionCalendar, now: datetime, final: date
+) -> None:
+    assert final_session(two_weeks, now) == final
+
+
+def test_before_the_first_final_session_of_the_coverage_none_is_guessed(
+    two_weeks: SessionCalendar,
+) -> None:
+    with pytest.raises(ContractError, match="outside the coverage"):
+        final_session(two_weeks, datetime(2027, 3, 9, 1, 14, 59, tzinfo=UTC))
+
+
+def test_the_next_session_skips_a_holiday_and_a_weekend_and_is_never_guessed(
+    two_weeks: SessionCalendar,
+) -> None:
+    assert next_session(two_weeks, date(2027, 3, 10)) == date(2027, 3, 12)
+    assert next_session(two_weeks, date(2027, 3, 12)) == date(2027, 3, 15)
+    with pytest.raises(ContractError, match="outside the coverage"):
+        next_session(two_weeks, date(2027, 3, 19))

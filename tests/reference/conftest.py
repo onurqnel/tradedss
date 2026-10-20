@@ -210,6 +210,17 @@ def _throwaway_database(settings: DatabaseSettings) -> Iterator[DatabaseSettings
             admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
+def fail_a_waiting_lock(settings: DatabaseSettings) -> None:
+    """Every later session of this throwaway database gives up a lock wait after 5 s: a lock
+    that waited instead of refusing would otherwise hang the test that holds it."""
+    with connect(settings, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("ALTER DATABASE {} SET lock_timeout = '5s'").format(
+                sql.Identifier(settings.dbname)
+            )
+        )
+
+
 @pytest.fixture
 def isolated_database(database_settings: DatabaseSettings) -> Iterator[DatabaseSettings]:
     """Create a fresh database for one test and drop it afterwards, sessions included."""

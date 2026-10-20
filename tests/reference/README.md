@@ -18,6 +18,7 @@ in `test_reporting.py`) change only in their own change, after the owner has rev
 | Return, ATR and dollar volume against hand-computed OHLCV examples | `test_daily_features.py`, `test_daily_funnel.py`, `test_fixture_reference_examples.py` |
 | Price bases on split and dividend examples; an unresolved split cannot trigger | `test_daily_funnel.py`, `test_reclaim.py` |
 | Holiday, 13:00 early close, DST and open bars: 13 / 7 / 0 closed 30-minute intervals | `test_session_calendar_v1_contract.py`, `test_sessions.py`, `test_aggregation.py`, `test_reclaim.py` |
+| The evening job's window, from `d`'s 20:15 final instant to the next open, across a holiday, a 13:00 close and both DST changes | `test_session_calendar_v1_contract.py`, `test_evening_job.py` |
 | Appending future data never changes a past result | `test_daily_funnel.py`, `test_mvp_acceptance.py` |
 | A later correction never changes a replay under the old manifest | `test_replay.py`, `test_mvp_acceptance.py` |
 | Identical inputs give identical order, events and result hash | `test_fixture_ingestion.py`, `test_reclaim.py`, `test_replay.py`, `test_cli_demo.py`, `test_mvp_acceptance.py` |

@@ -19,6 +19,7 @@ import sys
 import tomllib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,8 @@ from test_setup_definition import GATED, _with_definition_keys
 import swing.cli
 import swing.reporting.artifacts
 import swing.runs
+from swing.calculation.reasons import StageStatus
+from swing.calculation.types import MarketLegs
 from swing.infrastructure.database import connect
 from swing.infrastructure.settings import REQUIRED_VARIABLES, DatabaseSettings
 from swing.replay.original import ReplayStatus
@@ -340,14 +343,14 @@ def test_a_second_demo_run_keeps_the_one_event_its_first_run_recorded(
 def test_the_commands_take_their_execution_identity_from_the_cli_context(
     sets: _Sets, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """With `swing.cli._context` answering the fixed adapter, a demo and its replay write hand
+    """With `swing.cli.run_context` answering the fixed adapter, a demo and its replay write hand
     execution values. One adapter mints `run-fixed-1` for the demo (clock readings 0 and 1 s) and
     `run-fixed-2` for the replay (2 and 3 s); made dirty, it runs a second demo, `run-fixed-3` (4
     and 5 s), which records the dirty flag it is given. Each demo is stored once, and the module's
     one event stays the one `sets`'s first run recorded."""
     _configure(monkeypatch, sets.settings)
     context = fixed_run_context()
-    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: context)
     assert swing.cli.main(_demo(tmp_path / "demo", sets.raw)) == 0
     record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
     assert record["execution"] == {
@@ -377,7 +380,7 @@ def test_the_commands_take_their_execution_identity_from_the_cli_context(
     }
     assert (replay["code_revision_matches"], replay["dependency_lock_matches"]) == (True, True)
     dirty = replace(context, code_revision_dirty=True)
-    monkeypatch.setattr(swing.cli, "_context", lambda: dirty)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: dirty)
     assert swing.cli.main(_demo(tmp_path / "dirty", sets.raw)) == 0
     record = json.loads((tmp_path / "dirty" / "run.json").read_text(encoding="utf-8"))
     assert record["execution"] == {
@@ -536,7 +539,7 @@ def test_a_gated_run_with_market_ids_names_canonical_output_v2_from_demo_to_veri
     database stores under base_reclaim_v1's definition hash."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
-    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: context)
     setup = tmp_path / "setup.json"
     shipped = json.loads(SETUP.read_text(encoding="utf-8"))
     setup.write_text(json.dumps(_with_definition_keys(shipped, GATED)), encoding="utf-8")
@@ -679,7 +682,7 @@ def test_a_definition_naming_an_index_runs_from_demo_to_verify(
     version."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
-    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: context)
     setup = tmp_path / "setup.json"
     shipped = json.loads(SETUP.read_text(encoding="utf-8"))
     universe = {**shipped["definition"]["universe"], "index_ids": ["IDX-NDX"]}
@@ -795,7 +798,7 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     levels. Its own database: one database per definition."""
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
-    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: context)
     demo = _demo(tmp_path / "demo", tmp_path / "raw", LEADER_RECLAIM_MANIFEST)
     demo[demo.index("--setup") + 1] = str(LEADER_RECLAIM_SETUP)
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
@@ -919,6 +922,35 @@ def test_the_demo_names_every_raw_object_it_stored(
     )
     archived = frozenset(path.name for path in (tmp_path / "raw").glob("*/*"))
     assert (result.stored, archived) == (expected, expected)
+
+
+@pytest.mark.postgres
+def test_the_demo_returns_the_engine_s_session_and_market_gate(
+    isolated_database: DatabaseSettings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The leader_reclaim README's hand values: `d` is 2026-08-13; MKT-IDX closes 649 over its
+    EMA50 624.50 and MKT-VOL 15.50 under 17, so both legs pass and the gate is open; the
+    watchlist is LR-1 and LR-3, and LR-1's reclaim is the run's one event."""
+    _configure(monkeypatch, isolated_database)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    result = swing.runs.run_demo(
+        manifest=LEADER_RECLAIM_MANIFEST,
+        output=tmp_path / "demo",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=LEADER_RECLAIM_SETUP,
+        calendar_path=CALENDAR,
+        settings=isolated_database,
+        context=fixed_run_context(),
+    )
+    assert result.session_date == date(2026, 8, 13)
+    assert result.market is not None
+    assert (result.market.legs, result.market.status, result.market.reason_code) == (
+        MarketLegs(index=StageStatus.PASS, volatility=StageStatus.PASS),
+        StageStatus.PASS,
+        None,
+    )
+    assert (result.candidates, result.events_recorded_here) == (2, 1)
 
 
 # --- verify: differences and missing evidence ------------------------------------------------
@@ -1390,7 +1422,7 @@ def test_replay_prints_its_problems_and_output_escaped(
         )
 
     monkeypatch.setattr(swing.cli, "run_replay", replayed)
-    monkeypatch.setattr(swing.cli, "_context", lambda: None)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: None)
     assert swing.cli.main(_replay(tmp_path / "run.json", output, tmp_path / "raw")) == 1
     out = capsys.readouterr().out
     assert "\x1b" not in out and "\x9b" not in out and "\udcff" not in out

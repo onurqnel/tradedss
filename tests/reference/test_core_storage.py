@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from conftest import MIGRATIONS_DIR, hand_bar_revision
+from conftest import MIGRATIONS_DIR, fail_a_waiting_lock, hand_bar_revision
 from psycopg import Connection, errors
 
 from swing.calculation.contracts import (
@@ -42,6 +42,7 @@ from swing.infrastructure.database import (
     insert_raw_object,
     insert_sector_membership,
     registered_manifest_hash,
+    try_session_lock,
 )
 from swing.infrastructure.migrations import apply_migrations, discover_migrations
 from swing.infrastructure.settings import DatabaseSettings
@@ -230,6 +231,20 @@ def test_the_documented_connection_reads_the_same_settings(
         assert connection.execute("SELECT current_database()").fetchone() == (
             database_settings.dbname,
         )
+
+
+@pytest.mark.postgres
+def test_a_session_lock_is_held_by_one_session_until_it_ends(
+    isolated_database: DatabaseSettings,
+) -> None:
+    """The key is arbitrary; a second session's attempt answers at once instead of waiting."""
+    fail_a_waiting_lock(isolated_database)
+    with connect(isolated_database) as first, connect(isolated_database) as second:
+        assert try_session_lock(first, 4242) is True
+        assert try_session_lock(second, 4242) is False
+        assert try_session_lock(second, 4343) is True
+        first.close()
+        assert try_session_lock(second, 4242) is True
 
 
 def test_a_wrong_password_error_omits_the_password(database_settings: DatabaseSettings) -> None:

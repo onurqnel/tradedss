@@ -17,14 +17,14 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import MIGRATIONS_DIR
+from conftest import MIGRATIONS_DIR, fixed_run_context
 from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
 from test_daily_funnel import _inputs, _missing_benchmark, _switch_definition
@@ -61,7 +61,7 @@ from swing.infrastructure.migrations import (
     apply_migrations,
     discover_migrations,
 )
-from swing.infrastructure.results import persist_run
+from swing.infrastructure.results import persist_run, stored_run_for
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import ingest_dataset, load_manifest
@@ -80,6 +80,7 @@ from swing.replay.record import (
     run_configuration_hash,
     start_run_record,
 )
+from swing.runs import run_demo
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
@@ -149,6 +150,39 @@ def test_a_triple_the_engine_never_produces_is_refused_not_guessed() -> None:
 
 def _migrated(connection: Connection[tuple[Any, ...]]) -> None:
     apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
+
+
+@pytest.mark.postgres
+def test_the_run_for_a_session_is_found_by_its_snapshot_s_session(
+    isolated_database: DatabaseSettings, tmp_path: Path
+) -> None:
+    """The leader_reclaim fixture's run is stored for its `d`, 2026-08-13 (its README), as the
+    first run `fixed_run_context` mints; neither the next session nor another setup has one."""
+    with connect(isolated_database) as connection:
+        _migrated(connection)
+    run_demo(
+        manifest=ROOT / "fixtures" / "leader_reclaim" / "manifest.json",
+        output=tmp_path / "demo",
+        raw_dir=tmp_path / "raw",
+        schema_dir=SCHEMA_DIR,
+        setup_path=ROOT / "setups" / "leader_reclaim_v1.json",
+        calendar_path=CALENDAR_FILE,
+        settings=isolated_database,
+        context=fixed_run_context(),
+    )
+    with connect(isolated_database) as connection:
+        found = stored_run_for(
+            connection, setup_id="leader_reclaim", session_date=date(2026, 8, 13)
+        )
+        assert found == "run-fixed-1"
+        assert (
+            stored_run_for(connection, setup_id="leader_reclaim", session_date=date(2026, 8, 14))
+            is None
+        )
+        assert (
+            stored_run_for(connection, setup_id="base_reclaim_v1", session_date=date(2026, 8, 13))
+            is None
+        )
 
 
 def _hand_run(connection: Connection[tuple[Any, ...]], run_id: str = "run-hand") -> None:

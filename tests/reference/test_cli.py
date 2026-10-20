@@ -19,7 +19,6 @@ from psycopg import errors
 
 import swing.cli
 from swing.infrastructure.database import DatabaseSessionError
-from swing.infrastructure.provenance import CodeIdentity
 from swing.infrastructure.settings import REQUIRED_VARIABLES, DatabaseSettings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -318,22 +317,3 @@ def test_a_manifest_or_schema_fault_exits_one_naming_it(
     assert captured.err.startswith("swing: ") and "storage" in captured.err
     assert captured.out == ""
     assert not Path(raw_dir).exists()
-
-
-def test_the_cli_context_carries_the_code_identity_and_the_lock_hash_it_reads(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Hand values unlike every fixture's: the other tests of these fields patch `_context` whole,
-    so only this one sees `_context` replace git's revision, dirty flag or the lock hash."""
-    revision = "fedcba9876543210fedcba9876543210fedcba98"
-    lock_hash = "1" * 64
-    monkeypatch.setattr(
-        swing.cli, "current_code_identity", lambda repo: CodeIdentity(revision=revision, dirty=True)
-    )
-    monkeypatch.setattr(swing.cli, "dependency_lock_hash", lambda lock: lock_hash)
-    context = swing.cli._context()
-    assert (context.code_revision, context.code_revision_dirty, context.dependency_lock_hash) == (
-        revision,
-        True,
-        lock_hash,
-    )

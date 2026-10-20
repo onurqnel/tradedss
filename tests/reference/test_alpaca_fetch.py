@@ -17,7 +17,7 @@ import socket
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from http import HTTPStatus
 from http.client import HTTPResponse
@@ -489,6 +489,28 @@ def test_the_fetch_names_every_response_it_archived(tmp_path: Path) -> None:
     assert (fetched.stored, archived) == (expected, expected)
 
 
+def test_the_fetch_returns_its_dataset_d_the_next_session_and_its_counts(tmp_path: Path) -> None:
+    """21:00 ET on Tuesday 2025-12-16 is past that session's final instant, so `d` is that day
+    and the next session Wednesday 2025-12-17. The calendar's coverage starts 2025-08-15, which
+    gives 86 sessions up to `d` (counted by hand: 11 in August, 21 in September without Labor Day,
+    23 in October, 19 in November without Thanksgiving, 12 in December); six responses."""
+    transport = _Transport(_replies())
+    fetched = _script().fetch(
+        _input(tmp_path),
+        headers=KEYS,
+        opener=alpaca.data_opener(transport),
+        clock=transport.clock,
+        output_root=tmp_path / "out",
+        raw_dir=tmp_path / "raw",
+    )
+    assert (fetched.dataset, fetched.d, fetched.next_session) == (
+        tmp_path / "out" / VERSION,
+        date(2025, 12, 16),
+        date(2025, 12, 17),
+    )
+    assert (fetched.sessions, fetched.responses) == (86, 6)
+
+
 def _dataset(tmp_path: Path, version: str = VERSION) -> Path:
     return tmp_path / "out" / version
 
@@ -848,7 +870,7 @@ def test_two_fetches_load_in_sequence_and_the_leader_reclaim_run_exits_0(
     versions = [VERSION, "20251217T030000.000000Z"]  # the two fetch instants
     _configure(monkeypatch, isolated_database)
     context = fixed_run_context()
-    monkeypatch.setattr(swing.cli, "_context", lambda: context)
+    monkeypatch.setattr(swing.cli, "run_context", lambda: context)
     raw = tmp_path / "raw"
     assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
     # the owner's database already holds the demo dataset (`make demo`): its rows and source stay
