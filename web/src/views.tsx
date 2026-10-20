@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import {
+  memo,
   useEffect,
   useId,
   useState,
@@ -559,8 +560,14 @@ function Instruments({
               <tr
                 key={row.instrument_id}
                 // a click anywhere on the row opens its page; the stock's link stays for the
-                // keyboard, a screen reader and a new tab
-                onClick={() => {
+                // keyboard, a screen reader and a new tab, and opens it on its own, so a
+                // modified click on it leaves this tab where it is
+                onClick={(event) => {
+                  if (
+                    event.target instanceof Element &&
+                    event.target.closest("a")
+                  )
+                    return;
                   window.location.hash = rowHref(id, row.instrument_id);
                 }}
                 // the hover tints the row with the Aurora's indigo, not a grey over the glass
@@ -606,13 +613,15 @@ function Instruments({
                 })}
               </tr>
             ))}
-            {rows.length > 0 && found.length === 0 && (
+            {found.length === 0 && (
               <tr>
                 <td
                   colSpan={columns.length + 2}
                   className="p-2 text-muted-foreground"
                 >
-                  Aramayla eşleşen stock yok
+                  {rows.length === 0
+                    ? "Bu raporda stock yok"
+                    : "Aramayla eşleşen stock yok"}
                 </td>
               </tr>
             )}
@@ -864,18 +873,26 @@ function funnelSankey(funnel: GateFunnel) {
 // below Tailwind's `sm` it is drawn without them.
 const WIDE = "(min-width: 40rem)";
 
+function subscribeWide(onChange: () => void) {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
 function useWide() {
   return useSyncExternalStore(
-    (onChange) => {
-      const query = window.matchMedia(WIDE);
-      query.addEventListener("change", onChange);
-      return () => query.removeEventListener("change", onChange);
-    },
+    subscribeWide,
     () => window.matchMedia(WIDE).matches,
   );
 }
 
-function FunnelChart({ funnel }: { funnel: GateFunnel }) {
+// memo: a page turn re-renders the evening with the same served funnel, and the chart redraws
+// whenever its data, config or parts are new objects
+const FunnelChart = memo(function FunnelChart({
+  funnel,
+}: {
+  funnel: GateFunnel;
+}) {
   const { data, config } = funnelSankey(funnel);
   const wide = useWide();
   // the step counts, zeros included, and the context stages are no text on screen, so the
@@ -913,7 +930,7 @@ function FunnelChart({ funnel }: { funnel: GateFunnel }) {
       )}
     </Section>
   );
-}
+});
 
 function Candidates({
   id,
