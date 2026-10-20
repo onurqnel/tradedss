@@ -215,12 +215,16 @@ class FixtureRunDefaults:
 @final
 @dataclass(frozen=True, slots=True)
 class LoadedManifest:
+    """A validated manifest; `cutoff_session` is the fixture block's `cutoff.session_date`, the
+    last session the dataset holds final bars for."""
+
     path: Path
     root: Path
     manifest: DatasetManifest
     receipts: Mapping[str, InputReceipt]
     text: TextMetadata
     run_defaults: FixtureRunDefaults
+    cutoff_session: date
 
 
 type Counts = tuple[int, int, int]
@@ -331,6 +335,7 @@ def load_manifest(path: Path, *, schema_dir: Path) -> LoadedManifest:
         receipts=receipts,
         text=text,
         run_defaults=_run_defaults(fixture, path),
+        cutoff_session=_date(fixture["cutoff"]["session_date"]),
     )
 
 
@@ -766,23 +771,48 @@ def _claim_step(text: TextMetadata, validator: Draft202012Validator, note: bytes
     return _step(parse, store)
 
 
+def read_bars(loaded: LoadedManifest) -> tuple[BarRevision, ...]:
+    """Every bar revision of the dataset's bar files, each file checked against the manifest's
+    hash and its receipt first, as ingestion reads them; no database, nothing written."""
+    revisions: list[BarRevision] = []
+    for item in _in_receipt_order(loaded, InputKind.BAR_FILE):
+        receipt = loaded.receipts[item.input_ref]
+        try:
+            revisions.extend(
+                parse_bar_file(
+                    _checked_input(loaded, item.input_ref, item.content_hash),
+                    feed=loaded.manifest.feed,
+                    raw_object_hash=item.content_hash,
+                    received_at=receipt.received_at,
+                    ready_at=receipt.ready_at,
+                )
+            )
+        except _REJECTED_ERRORS as error:
+            raise IngestionError(f"{item.input_ref}: {_error_text(error)}") from error
+    return tuple(revisions)
+
+
 def _read_and_check_inputs(loaded: LoadedManifest) -> dict[str, bytes]:
     """Read every input and compare its sha256 with the manifest before any write."""
-    payloads: dict[str, bytes] = {}
-    for item in loaded.manifest.inputs:
-        path = loaded.root / item.input_ref
-        try:
-            data = path.read_bytes()
-        except OSError as error:
-            raise IngestionError(f"{item.input_ref}: cannot read {path}: {error}") from error
-        actual = sha256_hex(data)
-        if actual != item.content_hash:
-            raise IngestionError(
-                f"{item.input_ref}: the file hashes to {actual}, the manifest records "
-                f"{item.content_hash}; nothing was written"
-            )
-        payloads[item.input_ref] = data
-    return payloads
+    return {
+        item.input_ref: _checked_input(loaded, item.input_ref, item.content_hash)
+        for item in loaded.manifest.inputs
+    }
+
+
+def _checked_input(loaded: LoadedManifest, input_ref: str, content_hash: str) -> bytes:
+    path = loaded.root / input_ref
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        raise IngestionError(f"{input_ref}: cannot read {path}: {error}") from error
+    actual = sha256_hex(data)
+    if actual != content_hash:
+        raise IngestionError(
+            f"{input_ref}: the file hashes to {actual}, the manifest records "
+            f"{content_hash}; nothing was written"
+        )
+    return data
 
 
 def _in_receipt_order(loaded: LoadedManifest, kind: InputKind) -> list[Any]:

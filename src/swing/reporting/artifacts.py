@@ -1,4 +1,4 @@
-"""Artifact sets of `swing demo` and `swing replay`: names, atomic writes, reading.
+"""Artifact sets of `swing demo`, `swing replay` and `swing measure`: names, atomic writes, reading.
 
 An output directory holds one set of one kind and nothing else: a symlink, a file, a directory
 holding another name or a member that is a symlink is refused before any database work, so
@@ -16,7 +16,9 @@ is refused by name; a set `swing demo` writes holds none. No clock, network or d
 """
 
 import contextlib
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -26,7 +28,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Final, final
+from typing import Final, assert_never, final
 
 from swing.calculation.contracts import CanonicalValue, canonical_json_bytes
 from swing.calculation.timebase import canonical_instant_text
@@ -43,6 +45,25 @@ REPORT_HTML: Final = "report.html"
 SETUP_COPY: Final = "setup.json"
 DEMO_FILES: Final = (RUN_RECORD, RESULT, REPORT_JSON, REPORT_HTML, SETUP_COPY)
 REPLAY_FILES: Final = (REPLAY_RECORD, RESULT, REPORT_JSON, REPORT_HTML, SETUP_COPY)
+FORWARD_JSON: Final = "forward.json"
+FORWARD_CSV: Final = "forward.csv"
+MEASURE_FILES: Final = (FORWARD_JSON, FORWARD_CSV)
+_FORWARD_COLUMNS: Final = (
+    "session_date",
+    "rank",
+    "instrument_id",
+    "horizon",
+    "status",
+    "entry_session",
+    "exit_session",
+    "stock_return",
+    "benchmark_return",
+    "benchmark_excess",
+    "universe_mean",
+    "universe_members",
+    "universe_missing",
+    "universe_excess",
+)
 REPLAY_VERSION: Final = "replay-v1"
 SET_MANIFEST: Final = "set.json"
 SET_VERSION: Final = "set-v1"
@@ -75,17 +96,26 @@ class ArtifactError(Exception):
 class ArtifactKind(StrEnum):
     DEMO = "demo"
     REPLAY = "replay"
+    MEASURE = "measure"
 
 
 def artifact_names(kind: ArtifactKind) -> frozenset[str]:
-    return frozenset(DEMO_FILES if kind is ArtifactKind.DEMO else REPLAY_FILES)
+    match kind:
+        case ArtifactKind.DEMO:
+            return frozenset(DEMO_FILES)
+        case ArtifactKind.REPLAY:
+            return frozenset(REPLAY_FILES)
+        case ArtifactKind.MEASURE:
+            return frozenset(MEASURE_FILES)
+        case _:
+            assert_never(kind)
 
 
 def required_names(kind: ArtifactKind) -> frozenset[str]:
-    """The members a complete set of the kind holds: every demo member, and every replay member
-    but `result.json`, which a replay set holds exactly when the replay produced a result."""
+    """The members a complete set of the kind holds: every member, but a replay set's
+    `result.json`, which it holds exactly when the replay produced a result."""
     names = artifact_names(kind)
-    return names if kind is ArtifactKind.DEMO else names - {RESULT}
+    return names - {RESULT} if kind is ArtifactKind.REPLAY else names
 
 
 @final
@@ -299,6 +329,42 @@ def commit_replay_set(
             REPORT_HTML: report_html_bytes(report),
             SETUP_COPY: setup,
         } | result_member
+    except BaseException:
+        discard_output(staged)
+        raise
+    commit_output(staged, files)
+
+
+def commit_measure_set(staged: StagedOutput, document: Mapping[str, CanonicalValue]) -> None:
+    """Write a measure set from its `forward-measure-v1` document: `forward.json` its canonical
+    bytes, `forward.csv` one line per row and horizon, an unknown value an empty field; an
+    instrument id a spreadsheet would open as a formula, or holding a control character, is
+    refused, never rewritten."""
+    try:
+        rows = document["rows"]
+        if not isinstance(rows, list):
+            raise ArtifactError(f"the {FORWARD_JSON} document holds no row list")
+        table = io.StringIO()
+        writer = csv.writer(table, lineterminator="\n")
+        writer.writerow(_FORWARD_COLUMNS)
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ArtifactError(f"a row of the {FORWARD_JSON} document is not an object")
+            identifier = row["instrument_id"]
+            if (
+                not isinstance(identifier, str)
+                or identifier.startswith(("=", "+", "-", "@"))
+                or not identifier.isprintable()
+            ):
+                raise ArtifactError(
+                    f"the instrument id {identifier!r} cannot be a {FORWARD_CSV} cell: a formula "
+                    "prefix or a control character"
+                )
+            writer.writerow("" if row[name] is None else row[name] for name in _FORWARD_COLUMNS)
+        files = {
+            FORWARD_JSON: canonical_json_bytes(dict(document)),
+            FORWARD_CSV: table.getvalue().encode("utf-8"),
+        }
     except BaseException:
         discard_output(staged)
         raise

@@ -1,32 +1,51 @@
-"""The `swing demo`, `swing replay` and `swing verify` commands: orchestration only.
+"""The `swing demo`, `replay`, `verify` and `measure` commands: orchestration only.
 
-Every number comes from `swing.calculation` through the recorded-input path the replay also
-uses. The clock, the run-id minter and the code identity are injected through a `RunContext`,
-so tests fix them and the CLI passes the real ones. An untrusted text the commands print (a run
-id, a directory name, a replay problem, a difference path) passes `printable_text` first.
+Every number comes from `swing.calculation`, a demo's and a replay's through the recorded-input
+path both use. The clock, the run-id minter and the code identity are injected through a
+`RunContext`, so tests fix them and the CLI passes the real ones. An untrusted text the commands
+print (a run id, a directory name, a replay problem, a difference path) passes `printable_text`
+first.
 """
 
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Final, final
 
 from swing.calculation.contracts import ContractError, canonical_json_bytes
+from swing.calculation.forward import (
+    HORIZONS,
+    PRIMARY_HORIZON,
+    Measurement,
+    WatchlistRun,
+    measure,
+    measurement_document,
+    watchlist_run_from_document,
+)
 from swing.calculation.funnel import RunIdentity
-from swing.calculation.numeric import NumericPolicyError
+from swing.calculation.numeric import NumericPolicyError, canonical_numeric_text
 from swing.calculation.result import canonical_result_document
+from swing.calculation.series import select_daily_bars
+from swing.calculation.session_calendar import session_windows
 from swing.calculation.timebase import TimePolicyError, to_utc_instant
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.calendars import load_calendar_file
 from swing.infrastructure.database import connect
+from swing.infrastructure.evenings import LocalEvenings, evening_ids
 from swing.infrastructure.finality import stage6_finality
 from swing.infrastructure.results import persist_run
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
-from swing.ingestion.dataset import DataOnlyFile, LoadedManifest, ingest_dataset, load_manifest
+from swing.ingestion.dataset import (
+    DataOnlyFile,
+    LoadedManifest,
+    ingest_dataset,
+    load_manifest,
+    read_bars,
+)
 from swing.ingestion.text import (
     CLAIM_SCHEMA_FILE_NAME,
     ClaimValidationError,
@@ -47,13 +66,17 @@ from swing.replay.record import (
     RunConfiguration,
     RunRecord,
     load_run_record,
+    run_record_from_bytes,
 )
 from swing.reporting.artifacts import (
+    RUN_RECORD,
     SETUP_COPY,
     ArtifactError,
     ArtifactKind,
     StagedOutput,
+    check_complete_set,
     commit_demo_set,
+    commit_measure_set,
     commit_replay_set,
     discard_output,
     prepare_output,
@@ -467,6 +490,140 @@ def run_verify(left: Path, right: Path) -> VerifyOutcome:
     if len(differences) > MAX_DIFFERENCES:
         lines.append(f"… and {len(differences) - MAX_DIFFERENCES} more")
     return VerifyOutcome(equal=False, lines=tuple(lines))
+
+
+# --- measure -------------------------------------------------------------------------------
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class MeasureResult:
+    output: Path
+    lines: tuple[str, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _MeasuredRun:
+    label: str
+    run: WatchlistRun
+    setup_hash: str
+    feed: str
+    calendar_hash: str
+
+
+def run_measure(
+    *, runs: Path, manifest: Path, output: Path, schema_dir: Path, calendar_path: Path
+) -> MeasureResult:
+    """Each original run set under `runs` measured on the later dataset's total-return bars as
+    ready at its daily cutoff, sessions from the calendar, which must be the one every run
+    recorded; the output is checked first and written whole or not at all. No database."""
+    staged = prepare_output(output, ArtifactKind.MEASURE)
+    try:
+        measured = _measured_runs(runs)
+        loaded = load_manifest(manifest, schema_dir=schema_dir)
+        foreign = [f"{m.label} ({m.feed})" for m in measured if m.feed != loaded.manifest.feed]
+        if foreign:
+            raise CommandError(
+                [
+                    f"runs of a feed other than the dataset's {loaded.manifest.feed}: "
+                    f"{', '.join(foreign)}"
+                ]
+            )
+        calendar_hash = hashlib.sha256(_read(calendar_path, "calendar file")).hexdigest()
+        other_calendar = [m.label for m in measured if m.calendar_hash != calendar_hash]
+        if other_calendar:
+            raise CommandError(
+                [
+                    f"runs recorded under a calendar other than {calendar_path}: "
+                    f"{', '.join(other_calendar)}"
+                ]
+            )
+        calendar = load_calendar_file(calendar_path, schema_dir=schema_dir)
+        ordered = [m.run for m in measured]
+        as_of = loaded.run_defaults.snapshot_as_of
+        measurement = measure(
+            ordered,
+            sessions=session_windows(calendar, ordered[0].session_date, calendar.coverage_end),
+            bars=select_daily_bars(read_bars(loaded), as_of=as_of, feed=loaded.manifest.feed),
+            last_session=loaded.cutoff_session,
+        )
+        document = measurement_document(
+            measurement,
+            runs=ordered,
+            dataset_manifest_hash=loaded.manifest.manifest_hash,
+            dataset_as_of=as_of,
+            cutoff_session=loaded.cutoff_session,
+            calendar_hash=calendar_hash,
+        )
+    except BaseException:
+        discard_output(staged)
+        raise
+    commit_measure_set(staged, document)
+    return MeasureResult(output=output, lines=_measure_lines(len(ordered), measurement))
+
+
+def _measured_runs(root: Path) -> list[_MeasuredRun]:
+    """Every set under `root` as an original run, in session order; a set that is incomplete,
+    a replay, of another setup or of a session another set also holds is refused by name."""
+    store = LocalEvenings(root)
+    measured: list[_MeasuredRun] = []
+    for name in sorted(evening_ids(root)):
+        files = store.read(name)
+        if files is None:
+            raise ArtifactError(f"{name} is not a complete artifact set")
+        side = check_complete_set(files, name)
+        if side.kind is not ArtifactKind.DEMO or side.document is None:
+            raise ArtifactError(f"{name} is a {side.kind.value} set; measure reads original runs")
+        record = run_record_from_bytes(files[RUN_RECORD], f"{name}/{RUN_RECORD}")
+        assert record.result_hash is not None  # side_from_files refuses a record without one
+        run, setup_hash = watchlist_run_from_document(
+            side.document,
+            result_hash=record.result_hash,
+            benchmark_instrument_id=record.configuration.benchmark_instrument_id,
+        )
+        configuration = record.configuration
+        measured.append(
+            _MeasuredRun(name, run, setup_hash, configuration.feed, configuration.calendar_hash)
+        )
+    if not measured:
+        raise CommandError([f"{root} holds no run set"])
+    setups: dict[str, list[str]] = {}
+    sessions: dict[date, list[str]] = {}
+    for m in measured:
+        setups.setdefault(m.setup_hash, []).append(m.label)
+        sessions.setdefault(m.run.session_date, []).append(m.label)
+    if len(setups) > 1:
+        raise CommandError(
+            [
+                f"runs of setup {setup_hash}: {', '.join(labels)}"
+                for setup_hash, labels in sorted(setups.items())
+            ]
+            + ["measure reads the runs of one setup"]
+        )
+    repeated = [
+        f"runs of session {day}: {', '.join(labels)}"
+        for day, labels in sorted(sessions.items())
+        if len(labels) > 1
+    ]
+    if repeated:
+        raise CommandError([*repeated, "measure reads one run per session"])
+    return sorted(measured, key=lambda m: m.run.session_date)
+
+
+def _measure_lines(run_count: int, measurement: Measurement) -> tuple[str, ...]:
+    lines = [f"runs {run_count}, watchlist rows {len(measurement.rows) // len(HORIZONS)}"]
+    for s in measurement.statistics:
+        mean = "-" if s.mean is None else canonical_numeric_text(s.mean)
+        lines.append(
+            f"h={s.horizon} vs {s.control.value}: known {s.known}, pending {s.pending}, "
+            f"unknown {s.unknown}, sessions {s.sessions}, mean {mean}"
+        )
+    bound = "-" if measurement.bound is None else canonical_numeric_text(measurement.bound)
+    lines.append(
+        f"verdict {measurement.verdict.value} (h={PRIMARY_HORIZON} vs the universe, bound {bound})"
+    )
+    return tuple(lines)
 
 
 def _shown(value: ComparedValue) -> str:

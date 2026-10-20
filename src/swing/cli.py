@@ -50,6 +50,7 @@ from swing.runs import (
     CommandError,
     printable_text,
     run_demo,
+    run_measure,
     run_replay,
     run_verify,
 )
@@ -69,8 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="swing",
         description=(
-            "Swing-trade decision support: the database, ingestion and the offline demo "
-            "(demo, replay, verify)."
+            "Swing-trade decision support: the database, ingestion, the offline demo "
+            "(demo, replay, verify) and the forward-return measurement (measure)."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
@@ -134,7 +135,44 @@ def build_parser() -> argparse.ArgumentParser:
         "--right", type=Path, required=True, help="an artifact set (demo or replay)"
     )
     verify.set_defaults(handler=_verify)
+    _measure_parser(commands)
     return parser
+
+
+def _measure_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    measure = commands.add_parser(
+        "measure",
+        help="measure the watchlists' forward returns on a later dataset, without a database",
+        description=(
+            "Read every original run set under --runs and the later dataset's total-return "
+            "bars, and write forward.json and forward.csv: each watchlist row's return 5, 10 "
+            "and 20 sessions after its run's session against the run's benchmark and its "
+            "universe's mean, each horizon's session series with its Newey-West standard error, "
+            "and the verdict of the rule fixed before the first real measurement. Runs of two "
+            "setups, two runs of one session and runs of another feed or calendar are refused "
+            "by name."
+        ),
+    )
+    measure.add_argument(
+        "--runs", type=Path, required=True, help="a directory holding one run set per directory"
+    )
+    measure.add_argument(
+        "--manifest", type=Path, required=True, help="the later dataset's manifest JSON"
+    )
+    measure.add_argument("--output", type=Path, required=True, help="the measure set's directory")
+    measure.add_argument(
+        "--schema-dir",
+        type=Path,
+        default=DEFAULT_SCHEMA_DIR,
+        help="directory of the manifest and calendar schemas (default: ./schemas)",
+    )
+    measure.add_argument(
+        "--calendar",
+        type=Path,
+        default=DEFAULT_CALENDAR,
+        help=f"versioned session calendar file (default: {DEFAULT_CALENDAR})",
+    )
+    measure.set_defaults(handler=_measure)
 
 
 def _raw_dir_argument(parser: argparse.ArgumentParser) -> None:
@@ -343,6 +381,20 @@ def _verify(arguments: argparse.Namespace) -> int:
     for line in outcome.lines:
         print(line)
     return 0 if outcome.equal else 1
+
+
+def _measure(arguments: argparse.Namespace) -> int:
+    result = run_measure(
+        runs=arguments.runs,
+        manifest=arguments.manifest,
+        output=arguments.output,
+        schema_dir=arguments.schema_dir,
+        calendar_path=arguments.calendar,
+    )
+    for line in result.lines:
+        print(line)
+    print(f"artifacts {printable_text(str(result.output))}")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
