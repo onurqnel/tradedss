@@ -476,6 +476,95 @@ test("a click anywhere on a stock's row opens its detail", async ({ page }) => {
   await expectSafeScreen(page, watched);
 });
 
+test("a modified click on a stock's link opens it in a new tab and leaves this one on its page", async ({
+  page,
+}) => {
+  await page.goto("/#/evening?sayfa=1&satir=10");
+  const opened = page.context().waitForEvent("page");
+  await region(page, "Stocks")
+    .getByRole("link", { name: "LR-2", exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  const tab = await opened;
+  await tab.waitForURL(/#\/evening\/4-candidates\/row\/LR-2$/);
+  await expect(page).toHaveURL(/#\/evening\?sayfa=1&satir=10$/);
+  await expect(region(page, "Stocks")).toBeVisible();
+  await expectSafeScreen(page, watched);
+});
+
+test("a report with no stock row says so in the Stocks table", async ({
+  page,
+}) => {
+  // the newest set's report with its etf rows alone, which the table leaves out
+  await page.route("**/api/evenings/4-candidates", async (route) => {
+    const response = await route.fetch();
+    const report = await response.json();
+    report.instruments = report.instruments.filter(
+      (row: { instrument_id: string }) =>
+        ["BENCH", "PROXY-T", "MKT-IDX", "MKT-VOL"].includes(row.instrument_id),
+    );
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/#/evening");
+  const stocks = region(page, "Stocks");
+  await expectLines(stocks, ["Bu raporda stock yok"]);
+  await expect(stocks.getByRole("searchbox")).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+});
+
+test("turning a Stocks page leaves the stage sankey as it is drawn", async ({
+  page,
+}) => {
+  // A redraw resolves the chart's colours through a probe element it adds to its own box, and
+  // a media-query listener added on a page turn is a subscription renewed for nothing: the page
+  // counts both while the twelve stocks of the paging test turn from the first page of ten to
+  // the second. Under reduced motion the sankey has no intro to draw meanwhile.
+  type Counts = { added: number; listeners: number };
+  await page.addInitScript(() => {
+    const counts = window as unknown as Counts;
+    counts.added = 0;
+    counts.listeners = 0;
+    const add = MediaQueryList.prototype.addEventListener;
+    MediaQueryList.prototype.addEventListener = function (
+      this: MediaQueryList,
+      ...args: Parameters<typeof add>
+    ) {
+      counts.listeners += 1;
+      return add.apply(this, args);
+    } as typeof add;
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await copyInstruments(page);
+  await page.goto("/#/evening?sayfa=1&satir=10");
+  const figure = region(page, "Aşamalar").getByRole("figure");
+  await expect(figure.locator("svg path").first()).toBeVisible();
+  const listeners = await page.evaluate(
+    () => (window as unknown as Counts).listeners,
+  );
+  await figure.evaluate((element) => {
+    const counts = window as unknown as Counts;
+    new MutationObserver((records) => {
+      for (const record of records) counts.added += record.addedNodes.length;
+    }).observe(element, { childList: true, subtree: true });
+  });
+  await region(page, "Stocks")
+    .getByRole("link", { name: "Sonraki sayfa" })
+    .click();
+  await expect(page).toHaveURL(/#\/evening\?sayfa=2&satir=10$/);
+  await expectLines(region(page, "Stocks"), ["LR-5-B – LR-X-B"]);
+  // two frames, so an effect the page turn set off has run
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  const counts = await page.evaluate(() => {
+    const { added, listeners } = window as unknown as Counts;
+    return { added, listeners };
+  });
+  expect([counts.added, counts.listeners - listeners]).toEqual([0, 0]);
+});
+
 test("a candidate's detail shows its levels, stages, references and stage 6", async ({
   page,
 }) => {
