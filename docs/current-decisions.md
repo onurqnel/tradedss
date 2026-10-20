@@ -456,8 +456,9 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   shows the Login page at an evening address (`#/evening…`, `#/history`), the address kept, since
   those views need a sign-in. The web project `tradedss` serves that build at `tradedss.com`; the
   owner deploys it with `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree alone,
-  built by `web/vercel.json`, so the project holds no function, cron, variable or secret
-  (2026-10-20: the public site goes live before any sign-in).
+  built by `web/vercel.json`, so the project holds no function, cron, variable or secret, and
+  refuses `--web` with another project or `tradedss` without it (2026-10-20: the public site goes
+  live before any sign-in; a swapped pair would replace one production deployment with the other).
 
 ## Evening job
 

@@ -184,6 +184,21 @@ def test_without_the_token_nothing_is_exported_or_run(
     assert list(record.iterdir()) == []
 
 
+@pytest.mark.parametrize("argv", [["--web", "tradedss-evening"], ["tradedss"]])
+def test_a_target_paired_with_the_other_project_is_refused_before_anything_is_exported(
+    tmp_path: Path, argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """By hand: the site goes to `tradedss` alone and `tradedss` takes the site alone, so a
+    swapped pair can neither leave the job's project without its function and cron nor give
+    them to the site's."""
+    _checkout(tmp_path / "repo", files={"web/vercel.json": '{"framework": "vite"}\n'})
+    environ, record = _fake_vercel(tmp_path)
+    code = deploy_vercel.main(argv, environ=environ, repository=tmp_path / "repo")
+    assert code == 2
+    assert "--web" in capsys.readouterr().err
+    assert list(record.iterdir()) == []
+
+
 def test_the_repository_pyproject_loses_its_uv_pin_and_nothing_else(tmp_path: Path) -> None:
     copy = tmp_path / "pyproject.toml"
     copy.write_bytes((ROOT / "pyproject.toml").read_bytes())

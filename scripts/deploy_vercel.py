@@ -6,8 +6,9 @@ commit and the `uv.lock` hash are written there as `code-identity.json`, the exp
 unchanged), and `vercel deploy --prod` runs in the export: never in the checkout, whose ignored
 `.env` and `.local/` the CLI would upload. That deploys the evening job; with --web the export is
 HEAD's `web/` tree alone, so the public site's project reads `web/vercel.json` and gets none of
-the job's function, cron or files. The token is read by the CLI from VERCEL_TOKEN in this
-process's environment, never passed as an argument.
+the job's function, cron or files. --web is refused with any project but `tradedss`, and
+`tradedss` without --web. The token is read by the CLI from VERCEL_TOKEN in this process's
+environment, never passed as an argument.
 
 Usage: VERCEL_TOKEN=… uv run --frozen --offline python scripts/deploy_vercel.py [--web] PROJECT
 """
@@ -37,6 +38,7 @@ from swing.infrastructure.provenance import (
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 TOKEN_VARIABLE: Final = "VERCEL_TOKEN"
+SITE_PROJECT: Final = "tradedss"
 _UV_PIN: Final = re.compile(r'^\[tool\.uv\]\nrequired-version = "[^"\n]*"\n(?=\n|\Z)', re.MULTILINE)
 
 
@@ -54,6 +56,12 @@ def main(
     parser.add_argument("project", help="the project's name on Vercel")
     parser.add_argument("--web", action="store_true", help="deploy the public site in web/")
     arguments = parser.parse_args(argv)
+    if arguments.web != (arguments.project == SITE_PROJECT):
+        print(
+            f"deploy_vercel: --web goes with {SITE_PROJECT} alone, and {SITE_PROJECT} with --web",
+            file=sys.stderr,
+        )
+        return 2
     if not environ.get(TOKEN_VARIABLE):
         print(f"deploy_vercel: set {TOKEN_VARIABLE} for this command", file=sys.stderr)
         return 2

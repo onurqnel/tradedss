@@ -129,9 +129,9 @@ The web project `tradedss` serves the production build of `web/` at `tradedss.co
    unset VERCEL_TOKEN
    ```
 
-   It deploys HEAD's `web/` tree alone and exits as in step 4. Pair `--web` with `tradedss` only:
-   the job's project given `--web` would lose its function and cron, and `tradedss` without it
-   would get them.
+   It deploys HEAD's `web/` tree alone and exits as in step 4. It refuses `--web` with any other
+   project and `tradedss` without `--web` (exit 2): the job's project given the site would lose
+   its function and cron, and `tradedss` given the job would get them.
 3. Project → Settings → Domains → **Add Domain** `tradedss.com`, and of the choices it offers,
    redirect `www.tradedss.com` to `tradedss.com`. A domain bought through Vercel needs no DNS
    record, and the HTTPS certificate is issued on its own.
