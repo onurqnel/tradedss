@@ -4,6 +4,7 @@ import { AuroraBackground } from "@/components/ui/aurora-background";
 
 import { fetchEvenings } from "./api/client";
 import type { Evenings } from "./api/schemas";
+import { Features } from "./features";
 import { About, Landing } from "./landing";
 import { useLoad, type Load } from "./load";
 import { Login } from "./login";
@@ -126,7 +127,10 @@ export function App() {
           // its top, under the floating header, and the footer is a scroll down
           <div className="-mt-23">
             {route.view === "landing" ? (
-              <Landing />
+              <>
+                <Landing />
+                <Features />
+              </>
             ) : route.view === "about" ? (
               <About />
             ) : route.view === "pricing" ? (

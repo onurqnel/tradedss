@@ -1,10 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { expectSafeScreen, watch, type Watched } from "./screen";
 
-// The landing hero and the About page (`src/landing.tsx`), and the About page's onboarding chat
-// (`src/chat.tsx`). The headline's words are checked to rise in reading order from 0.8 s, so a
-// reworded line keeps the check.
+// The landing hero and the About page (`src/landing.tsx`), the features below the hero
+// (`src/features.tsx`), and the About page's onboarding chat (`src/chat.tsx`). The headline's
+// words are checked to rise in reading order from 0.8 s, so a reworded line keeps the check.
 
 let watched: Watched;
 test.beforeEach(({ page }) => {
@@ -13,6 +13,10 @@ test.beforeEach(({ page }) => {
 
 function hero(page: Page) {
   return page.getByRole("main");
+}
+
+function features(page: Page) {
+  return page.getByRole("region", { name: "Features", exact: true });
 }
 
 function chat(page: Page) {
@@ -164,6 +168,177 @@ test("the hero's words rise one by one, nothing follows the pointer, and a click
   expect(box!.x + box!.width / 2).toBeCloseTo(300, 0);
   expect(box!.y + box!.height / 2).toBeCloseTo(500, 0);
   await expect(dot).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+});
+
+test("below the hero the English features stand still until they come into view, and draw in part by part as they do", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const section = features(page);
+  await expect(section).toHaveAttribute("lang", "en");
+  // right below the hero, the glass footer right below them
+  const [hero, below, footer] = await Promise.all(
+    [page.getByRole("main"), section, page.locator("footer")].map((part) =>
+      part.boundingBox(),
+    ),
+  );
+  expect(below!.y).toBeCloseTo(hero!.y + hero!.height, 0);
+  expect(footer!.y).toBeCloseTo(below!.y + below!.height, 0);
+  // below the fold every line and word in it stands paused at its start
+  const states = (part: Locator) =>
+    part.evaluate((element) => [
+      ...new Set(
+        element
+          .getAnimations({ subtree: true })
+          .map((animation) => animation.playState),
+      ),
+    ]);
+  expect(await states(section)).toEqual(["paused"]);
+  await expectSafeScreen(page, watched);
+
+  // the first cell in view draws in, and a cell still below the window waits
+  const cells = section.getByRole("heading", { level: 3 }).locator("..");
+  await cells.first().scrollIntoViewIfNeeded();
+  await expect.poll(() => states(cells.first())).not.toContain("paused");
+  for (const cell of await cells.all())
+    if ((await cell.boundingBox())!.y >= page.viewportSize()!.height)
+      expect(await states(cell)).toEqual(["paused"]);
+  // scrolled through to the footer, all of it has drawn in, the closing rule below the last
+  // cell too
+  for (const cell of await cells.all()) await cell.scrollIntoViewIfNeeded();
+  await page.locator("footer").scrollIntoViewIfNeeded();
+  await expect.poll(() => states(section)).not.toContain("paused");
+  await expectSafeScreen(page, watched);
+});
+
+test("the features sit between the guide lines, two cells, three and one a row from lg and one a row on a phone, ruled across the window with a cross wherever two lines meet, and stand still under reduced motion", async ({
+  page,
+}) => {
+  // under reduced motion nothing is in mid-draw, so every box stands where it stays
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const section = features(page);
+  await section.scrollIntoViewIfNeeded();
+  expect(
+    await section.evaluate(
+      (element) => element.getAnimations({ subtree: true }).length,
+    ),
+  ).toBe(0);
+  // each part's place from the section's left edge: the cells' edges and the crosses' centres
+  // by row, the rules' and the dividers' boxes
+  const place = await section.evaluate((element) => {
+    const box = (part: Element) => part.getBoundingClientRect();
+    const origin = box(element).left;
+    // items grouped by their rounded top, the rows top to bottom
+    const byRow = <T>(items: [number, T][]) => {
+      const rows = new Map<number, T[]>();
+      for (const [top, item] of items)
+        rows.set(Math.round(top), [...(rows.get(Math.round(top)) ?? []), item]);
+      return [...rows].sort(([a], [b]) => a - b);
+    };
+    const cells = [...element.querySelectorAll("h3")].map((title) =>
+      box(title.parentElement!),
+    );
+    const lines = [...element.querySelectorAll("span")]
+      .map(box)
+      .filter((line) => line.width > 0 && line.height > 0);
+    return {
+      width: box(element).width,
+      guides: [...element.querySelectorAll("line")].map(
+        (line) => box(line).left - origin,
+      ),
+      cells: byRow(
+        cells.map((cell) => [
+          cell.top,
+          [cell.left - origin, cell.right - origin],
+        ]),
+      ),
+      bottom: Math.max(...cells.map((cell) => cell.bottom)),
+      crosses: byRow(
+        [...element.querySelectorAll("svg:has(> path)")]
+          .map(box)
+          .filter((cross) => cross.width > 0)
+          .map((cross) => [
+            cross.top + cross.height / 2,
+            cross.left + cross.width / 2 - origin,
+          ]),
+      ),
+      rules: lines
+        .filter((line) => line.height === 1)
+        .map((line) => [line.left - origin, line.right - origin, line.top]),
+      dividers: lines
+        .filter((line) => line.width === 1)
+        .map((line) => [line.left - origin, line.top, line.bottom]),
+    };
+  });
+  const near = (actual: number, expected: number) =>
+    expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
+  const at = (fraction: number) => fraction * place.width;
+
+  // the hero's vertical guide lines carry on, a fifth of the width in from either side
+  expect(place.guides).toHaveLength(2);
+  place.guides.forEach((x, index) => near(x, at([0.2, 0.8][index]!)));
+  // the cells by row, each by its left and right edge as fractions of the width: between the
+  // guide lines, from lg two cells (two thirds and one third), then three, then one
+  const wide = page.viewportSize()!.width >= 1024;
+  const cells = wide
+    ? [
+        [
+          [0.2, 0.6],
+          [0.6, 0.8],
+        ],
+        [
+          [0.2, 0.4],
+          [0.4, 0.6],
+          [0.6, 0.8],
+        ],
+        [[0.2, 0.8]],
+      ]
+    : Array.from({ length: 6 }, () => [[0.2, 0.8]]);
+  expect(place.cells.map(([, row]) => row.length)).toEqual(
+    cells.map((row) => row.length),
+  );
+  place.cells.forEach(([, row], r) =>
+    row.forEach((edges, c) =>
+      edges.forEach((x, e) => near(x, at(cells[r]![c]![e]!))),
+    ),
+  );
+  // a rule right above each row and right below the last, each across the whole width, and a
+  // cross centred wherever a line meets it: the guide lines on every rule and from lg each
+  // divider's ends
+  const tops = [...place.cells.map(([top]) => top - 1), place.bottom];
+  expect(place.rules).toHaveLength(tops.length);
+  place.rules.forEach(([left, right, top], index) => {
+    near(left!, 0);
+    near(right!, place.width);
+    near(top!, tops[index]!);
+  });
+  const crosses = wide
+    ? [
+        [0.2, 0.6, 0.8],
+        [0.2, 0.4, 0.6, 0.8],
+        [0.2, 0.4, 0.6, 0.8],
+        [0.2, 0.8],
+      ]
+    : Array.from({ length: 7 }, () => [0.2, 0.8]);
+  expect(place.crosses.map(([, row]) => row.length)).toEqual(
+    crosses.map((row) => row.length),
+  );
+  place.crosses.forEach(([y, row], r) => {
+    near(y, tops[r]! + 0.5);
+    row.forEach((x, c) => near(x, at(crosses[r]![c]!) + 0.5));
+  });
+  // from lg a divider runs down the left edge of every cell after a row's first, top to bottom
+  const dividers = wide
+    ? place.cells.flatMap(([top, row], r) =>
+        row.slice(1).map(([left]) => [left!, top, tops[r + 1]!]),
+      )
+    : [];
+  expect(place.dividers).toHaveLength(dividers.length);
+  place.dividers.forEach((divider, index) =>
+    divider.forEach((value, part) => near(value, dividers[index]![part]!)),
+  );
   await expectSafeScreen(page, watched);
 });
 
