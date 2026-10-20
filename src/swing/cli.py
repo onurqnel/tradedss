@@ -10,7 +10,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 import psycopg
@@ -27,13 +27,7 @@ from swing.infrastructure.migrations import (
     apply_migrations,
     discover_migrations,
 )
-from swing.infrastructure.provenance import (
-    ProvenanceError,
-    current_code_identity,
-    default_repository,
-    dependency_lock_hash,
-    mint_run_id,
-)
+from swing.infrastructure.provenance import ProvenanceError, run_context
 from swing.infrastructure.settings import (
     DEFAULT_HOST,
     HOST_VARIABLE,
@@ -43,7 +37,7 @@ from swing.infrastructure.settings import (
 )
 from swing.infrastructure.setups import SetupFileError
 from swing.ingestion.dataset import IngestionError, ingest_dataset, load_manifest
-from swing.replay.original import ReplayStatus, RunContext
+from swing.replay.original import ReplayStatus
 from swing.replay.record import RecordError
 from swing.reporting.artifacts import ArtifactError
 from swing.runs import (
@@ -63,7 +57,6 @@ DEFAULT_SETUP = Path("setups/base_reclaim_v1.json")
 DEFAULT_CALENDAR = Path("calendars/nyse-v1.json")
 RAW_DIR_VARIABLE = "SWING_RAW_DIR"
 ARTIFACT_DIR_VARIABLE = "SWING_ARTIFACT_DIR"
-LOCK_FILE_NAME = "uv.lock"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -293,18 +286,6 @@ def _output(value: Path | None, name: str) -> Path:
     return Path(os.environ.get(ARTIFACT_DIR_VARIABLE) or DEFAULT_ARTIFACT_DIR) / name
 
 
-def _context() -> RunContext:
-    repository = default_repository()
-    identity = current_code_identity(repository)
-    return RunContext(
-        clock=lambda: datetime.now(UTC),
-        mint_run_id=mint_run_id,
-        code_revision=identity.revision,
-        code_revision_dirty=identity.dirty,
-        dependency_lock_hash=dependency_lock_hash(repository / LOCK_FILE_NAME),
-    )
-
-
 def _db_upgrade(arguments: argparse.Namespace) -> int:
     settings = DatabaseSettings.from_environment(os.environ)
     migrations = discover_migrations(arguments.migrations_dir)
@@ -346,7 +327,7 @@ def _demo(arguments: argparse.Namespace) -> int:
         setup_path=arguments.setup,
         calendar_path=arguments.calendar,
         settings=settings,
-        context=_context(),
+        context=run_context(),
         snapshot_as_of=arguments.snapshot_as_of,
         as_of=arguments.as_of,
     )
@@ -367,7 +348,7 @@ def _replay(arguments: argparse.Namespace) -> int:
         raw_dir=_raw_dir(arguments.raw_dir),
         schema_dir=arguments.schema_dir,
         setup_path=arguments.setup,
-        context=_context(),
+        context=run_context(),
     )
     print(f"replay {result.replay_run_id}: {result.status.value}")
     for problem in result.problems:
@@ -397,40 +378,54 @@ def _measure(arguments: argparse.Namespace) -> int:
     return 0
 
 
+# the failures a command reports as exit 1; a missing or malformed setting is its exit 2
+FAILURES = (
+    MigrationError,
+    IngestionError,
+    DatabaseSessionError,
+    RecordError,
+    SetupFileError,
+    CalendarFileError,
+    RawArchiveError,
+    StoredRecordConflict,
+    ContractError,
+    NumericPolicyError,
+    TimePolicyError,
+    ProvenanceError,
+    ArtifactError,
+    CommandError,
+    OSError,
+    UnicodeError,
+    psycopg.Error,
+)
+
+
+def exit_code(error: Exception) -> int | None:
+    """The exit status a command ends with on `error`: 2 for a missing or malformed setting, 1
+    for any other failure it reports, None for an error no command reports (a traceback)."""
+    if isinstance(error, ConfigurationError):
+        return 2
+    return 1 if isinstance(error, FAILURES) else None
+
+
+def failure_text(error: Exception) -> str:
+    """The text a command prints for a failure it reports."""
+    if isinstance(error, psycopg.Error):
+        return f"database error: {type(error).__name__}: {printable_text(str(error))}"
+    return printable_text(str(error))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
     try:
         result: int = arguments.handler(arguments)
-    except ConfigurationError as error:
-        print(f"swing: {printable_text(str(error))}", file=sys.stderr)
-        return 2
-    except (
-        MigrationError,
-        IngestionError,
-        DatabaseSessionError,
-        RecordError,
-        SetupFileError,
-        CalendarFileError,
-        RawArchiveError,
-        StoredRecordConflict,
-        ContractError,
-        NumericPolicyError,
-        TimePolicyError,
-        ProvenanceError,
-        ArtifactError,
-        CommandError,
-        OSError,
-        UnicodeError,
-    ) as error:
-        print(f"swing: {printable_text(str(error))}", file=sys.stderr)
-        return 1
-    except psycopg.Error as error:
-        print(
-            f"swing: database error: {type(error).__name__}: {printable_text(str(error))}",
-            file=sys.stderr,
-        )
-        return 1
+    except Exception as error:
+        code = exit_code(error)
+        if code is None:
+            raise
+        print(f"swing: {failure_text(error)}", file=sys.stderr)
+        return code
     return result
 
 

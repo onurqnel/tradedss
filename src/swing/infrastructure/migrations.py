@@ -1,6 +1,7 @@
 """Explicit psycopg migration runner: numbered SQL files, sha256 checksums, one transaction each.
 
-Nothing here runs at import time or on connection; `swing db upgrade` is the only caller.
+Nothing here runs at import time or on connection; `swing db upgrade` and the evening job, before
+each fire's decision, are the callers.
 Every failure the runner owns is a `MigrationError` naming the file; `main` prints it.
 """
 

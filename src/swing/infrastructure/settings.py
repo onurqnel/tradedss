@@ -7,6 +7,7 @@ from typing import Final, Self, final
 REQUIRED_VARIABLES: Final = ("POSTGRES_PORT", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
 HOST_VARIABLE: Final = "POSTGRES_HOST"
 DEFAULT_HOST: Final = "127.0.0.1"
+ROOT_CERTIFICATE_VARIABLE: Final = "POSTGRES_SSLROOTCERT"
 
 
 class ConfigurationError(ValueError):
@@ -16,13 +17,15 @@ class ConfigurationError(ValueError):
 @final
 @dataclass(frozen=True, slots=True)
 class DatabaseSettings:
-    """Connection parameters for the local Compose database published on loopback."""
+    """Connection parameters: the local Compose database on loopback, or, with a root
+    certificate, a server verified against it (TLS `verify-full`), such as Supabase's pooler."""
 
     host: str
     port: int
     dbname: str
     user: str
     password: str = field(repr=False)
+    sslrootcert: str | None = None
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> Self:
@@ -44,4 +47,5 @@ class DatabaseSettings:
             dbname=values["POSTGRES_DB"],
             user=values["POSTGRES_USER"],
             password=values["POSTGRES_PASSWORD"],
+            sslrootcert=environ.get(ROOT_CERTIFICATE_VARIABLE) or None,
         )

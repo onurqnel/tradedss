@@ -1,4 +1,5 @@
-"""The versioned session calendar: a local date's session kind and UTC bounds.
+"""The versioned session calendar: a local date's session kind and UTC bounds, the session whose
+daily bar is final by an instant, and the session after a date.
 
 `calendars/<exchange>-<version>.json` is schema-checked at the I/O boundary
 (`swing.infrastructure.calendars`); both that boundary and a replay read the bytes with
@@ -18,7 +19,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Final, final
 from zoneinfo import ZoneInfo
 
@@ -34,10 +35,14 @@ from swing.calculation.timebase import (
     TimePolicyError,
     local_instant,
     packaged_zone,
+    to_utc_instant,
     tzdata_version,
 )
 from swing.calculation.types import MarketSession, SessionKind, SessionWindow
 
+# a session's daily bar is final at 20:15 local time, after an early close too: it holds the trades
+# to the 20:00 extended close, and the free plan delays them 15 minutes
+FINAL_AFTER: Final = time(20, 15)
 _TOP_KEYS: Final = frozenset(
     {"calendar_version", "title", "description", "sources", "definition", "definition_hash"}
 )
@@ -190,6 +195,27 @@ def session_windows(calendar: SessionCalendar, start: date, end: date) -> tuple[
         if session is not None and session.open_at is not None and session.close_at is not None:
             windows.append(SessionWindow(day, session.open_at, session.close_at))
     return tuple(windows)
+
+
+def final_session(calendar: SessionCalendar, now: datetime) -> date:
+    """`d`: the last session whose daily bar is final at `now` (`FINAL_AFTER` on its date)."""
+    zone = packaged_zone(calendar.time_zone)
+    day = to_utc_instant(now).astimezone(zone).date()
+    while True:
+        session = market_session(calendar, day)
+        if session is not None and session.open_at is not None:
+            if local_instant(day, FINAL_AFTER, zone) <= now:
+                return day
+        day -= timedelta(days=1)
+
+
+def next_session(calendar: SessionCalendar, day: date) -> date:
+    """The first trading session after `day`; a date past the coverage is a `ContractError`."""
+    while True:
+        day += timedelta(days=1)
+        session = market_session(calendar, day)
+        if session is not None and session.open_at is not None:
+            return day
 
 
 def _session(

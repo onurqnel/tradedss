@@ -31,6 +31,7 @@ from swing.calculation.result import canonical_result_document
 from swing.calculation.series import select_daily_bars
 from swing.calculation.session_calendar import session_windows
 from swing.calculation.timebase import TimePolicyError, to_utc_instant
+from swing.calculation.types import MarketGate
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.calendars import load_calendar_file
 from swing.infrastructure.database import connect
@@ -116,6 +117,9 @@ class DemoResult:
     events_recorded_before: int
     # every raw object the run stored or found already stored: the publish copies these
     stored: frozenset[str]
+    # the engine's `d` and its market gate as the snapshot carries them, None without a gate
+    session_date: date
+    market: MarketGate | None
 
 
 @final
@@ -283,6 +287,8 @@ def _demo(
         events_recorded_here=sum(1 for event in stored.events if event.recorded_here),
         events_recorded_before=sum(1 for event in stored.events if not event.recorded_here),
         stored=archive.stored,
+        session_date=result.snapshot.session_date,
+        market=result.snapshot.market,
     )
 
 

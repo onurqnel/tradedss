@@ -38,12 +38,18 @@ class DatabaseSessionError(Exception):
 
 
 def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connection[tuple[Any, ...]]:
-    """Open a loopback connection with the session time zone fixed to UTC.
+    """Open a connection with the session time zone fixed to UTC, the server verified against
+    the settings' root certificate when they name one (libpq's default never checks it).
 
     A failed connection is a `DatabaseSessionError` with psycopg's message and no chained
     cause: psycopg's own frames carry the connection parameters, password included, and
     a traceback printer must never see them.
     """
+    tls: dict[str, Any] = (
+        {}
+        if settings.sslrootcert is None
+        else {"sslmode": "verify-full", "sslrootcert": settings.sslrootcert}
+    )
     try:
         connection = psycopg.connect(
             host=settings.host,
@@ -53,6 +59,7 @@ def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connecti
             password=settings.password,
             options="-c TimeZone=UTC",
             autocommit=autocommit,
+            **tls,
         )
     except psycopg.OperationalError as error:
         raise DatabaseSessionError(f"database connection failed: {error}") from None
@@ -60,6 +67,14 @@ def connect(settings: DatabaseSettings, *, autocommit: bool = False) -> Connecti
         connection.close()
         raise DatabaseSessionError("the database session did not accept TimeZone=UTC")
     return connection
+
+
+def try_session_lock(connection: Connection[tuple[Any, ...]], key: int) -> bool:
+    """Take the session advisory lock `key` without waiting: True when this session holds it
+    now, until the session ends; False when another session holds it."""
+    with connection.transaction():
+        row = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()
+    return row is not None and row[0] is True
 
 
 class StoredRecordConflict(Exception):

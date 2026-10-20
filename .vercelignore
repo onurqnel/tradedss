@@ -1,0 +1,17 @@
+# The deploy uploads an allowlist: every top-level entry is dropped, then what the function and
+# its build read are allowed back.
+/*
+!app.py
+!vercel.json
+!pyproject.toml
+!uv.lock
+!README.md
+!.python-version
+!code-identity.json
+!src
+!scripts
+!schemas
+!calendars
+!setups
+!migrations
+!certs

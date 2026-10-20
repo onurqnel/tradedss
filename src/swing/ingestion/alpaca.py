@@ -15,7 +15,7 @@ import re
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from decimal import Decimal
 from fractions import Fraction
 from typing import Final, final
@@ -28,14 +28,7 @@ from swing.calculation.numeric import (
     quantize_contract_value,
     to_policy_decimal,
 )
-from swing.calculation.session_calendar import SessionCalendar, market_session
-from swing.calculation.timebase import (
-    TimePolicyError,
-    local_instant,
-    packaged_zone,
-    parse_instant_text,
-    to_utc_instant,
-)
+from swing.calculation.timebase import TimePolicyError, parse_instant_text, to_utc_instant
 from swing.calculation.types import CorporateActionType, PriceBasis, SessionWindow, Timeframe
 from swing.ingestion.market_data import BarFileError, BarRow, instant_text, parse_calendar_date
 
@@ -58,10 +51,9 @@ _ACTION_KINDS: Final = (
 )
 _CBOE_DATE: Final = re.compile(r"([0-9]{2})/([0-9]{2})/([0-9]{4})")
 _CBOE_PRICE: Final = re.compile(r"(0|[1-9][0-9]*)(\.[0-9]+)?")
-# a daily bar holds the trades to the 20:00 ET extended close and is final 15 minutes later, the
-# free plan's delay: a request ends at the close, which is then at least 15 minutes old
+# a daily bar holds the trades to the 20:00 ET extended close and is final at
+# `session_calendar.FINAL_AFTER`: a request ends at the close
 EXTENDED_CLOSE: Final = time(20, 0)
-FINAL_AFTER: Final = time(20, 15)
 TIMEOUT_SECONDS: Final = 60
 _ERROR_TEXT_LIMIT: Final = 300
 
@@ -211,26 +203,6 @@ def document(response: Response) -> Mapping[str, object]:
     if not isinstance(value, dict):
         raise FetchError(f"{response.url}: the body is not a JSON object")
     return value
-
-
-def final_session(calendar: SessionCalendar, now: datetime) -> date:
-    """`d`: the last session whose daily bar is final at `now` (20:15 ET on its date)."""
-    zone = packaged_zone(calendar.time_zone)
-    day = to_utc_instant(now).astimezone(zone).date()
-    while True:
-        session = market_session(calendar, day)
-        if session is not None and session.open_at is not None:
-            if local_instant(day, FINAL_AFTER, zone) <= now:
-                return day
-        day -= timedelta(days=1)
-
-
-def next_session(calendar: SessionCalendar, day: date) -> date:
-    while True:
-        day += timedelta(days=1)
-        session = market_session(calendar, day)
-        if session is not None and session.open_at is not None:
-            return day
 
 
 # --- conversions: provider records to the bar grammar's typed rows --------------------------

@@ -28,7 +28,13 @@ from typing import Any, Final, final
 from zoneinfo import ZoneInfo
 
 from swing.calculation.contracts import ContractError, make_source_record, sha256_hex
-from swing.calculation.session_calendar import SessionCalendar, market_session, session_windows
+from swing.calculation.session_calendar import (
+    SessionCalendar,
+    final_session,
+    market_session,
+    next_session,
+    session_windows,
+)
 from swing.calculation.timebase import TimePolicyError, local_instant, packaged_zone, to_utc_instant
 from swing.calculation.types import IdentifierHistory, InputKind, PriceBasis, SectorMembership
 from swing.cli import DEFAULT_RAW_DIR, RAW_DIR_VARIABLE
@@ -76,6 +82,7 @@ REFERENCE_FILES: Final = {
     "sector_membership.csv": InputKind.SECTOR_MEMBERSHIP_FILE,
     "index_membership.csv": InputKind.INDEX_MEMBERSHIP_FILE,
 }
+INPUT_FILES: Final = (*REFERENCE_FILES, "note.md", "claim.json", "config.json")
 # Alpaca's `adjustment` per price basis; `split,dividend` is total return, matched by the owner's
 # hand check of 332 dividend factors
 ADJUSTMENTS: Final = {
@@ -102,7 +109,8 @@ OWNER_NOTES: Final = make_source_record(
     "transmission while no model is called (design 04, step 1).",
     rights_decided_at=datetime(2026, 10, 16, tzinfo=UTC),
 )
-_FAILURES: Final = (
+# what the fetch reports as its exit 1, nothing written; a missing key variable is its exit 2
+FAILURES: Final = (
     alpaca.FetchError,
     BarFileError,
     CalendarFileError,
@@ -119,8 +127,14 @@ _FAILURES: Final = (
 @final
 @dataclass(frozen=True, slots=True)
 class Fetched:
-    """The summary lines and every hash the fetch archived."""
+    """What the fetch wrote: the dataset directory, its session `d` and the session after it,
+    its session and response counts, the summary lines and every hash it archived."""
 
+    dataset: Path
+    d: date
+    next_session: date
+    sessions: int
+    responses: int
     lines: tuple[str, ...]
     stored: frozenset[str]
 
@@ -140,10 +154,7 @@ def main(
     if missing:
         print(f"fetch_alpaca: set {' and '.join(missing)} for this command", file=sys.stderr)
         return 2
-    headers = {
-        "APCA-API-KEY-ID": environ["APCA_API_KEY_ID"],
-        "APCA-API-SECRET-KEY": environ["APCA_API_SECRET_KEY"],
-    }
+    headers = key_headers(environ)
     try:
         fetched = fetch(
             arguments.input,
@@ -153,13 +164,21 @@ def main(
             output_root=output_root,
             raw_dir=Path(environ.get(RAW_DIR_VARIABLE) or DEFAULT_RAW_DIR),
         )
-    except _FAILURES as error:
+    except FAILURES as error:
         text = printable_text(f"{type(error).__name__}: {error}")
         print(f"fetch_alpaca: {text}; no dataset was written", file=sys.stderr)
         return 1
     for line in fetched.lines:
         print(printable_text(line))
     return 0
+
+
+def key_headers(environ: Mapping[str, str]) -> dict[str, str]:
+    """The key pair as Alpaca's request headers."""
+    return {
+        "APCA-API-KEY-ID": environ["APCA_API_KEY_ID"],
+        "APCA-API-SECRET-KEY": environ["APCA_API_SECRET_KEY"],
+    }
 
 
 def fetch(
@@ -174,8 +193,7 @@ def fetch(
     """Check the owner's files, fetch, convert, write the dataset and archive the responses; the
     summary lines and the archived hashes."""
     started = to_utc_instant(clock())
-    names = (*REFERENCE_FILES, "note.md", "claim.json", "config.json")
-    owner = {name: (input_dir / name).read_bytes() for name in names}
+    owner = {name: (input_dir / name).read_bytes() for name in INPUT_FILES}
     read_at = to_utc_instant(clock())
     instruments = parse_instrument_file(owner["instruments.csv"])
     config = _config(owner["config.json"], {row.instrument_id for row in instruments})
@@ -193,8 +211,8 @@ def fetch(
     )
     calendar = load_calendar_file(CALENDAR, schema_dir=SCHEMA_DIR)
     zone = packaged_zone(calendar.time_zone)
-    d = alpaca.final_session(calendar, started)
-    next_day = alpaca.next_session(calendar, d)
+    d = final_session(calendar, started)
+    next_day = next_session(calendar, d)
     windows = session_windows(calendar, calendar.coverage_start, d)
     sessions = {window.session_date: window for window in windows}
     volatility = str(config["volatility"])
@@ -373,7 +391,7 @@ def fetch(
         shutil.rmtree(target, ignore_errors=True)
         raise
     lines = _summary(target, content, files, len(windows), outside, symbols, volatility)
-    return Fetched(tuple(lines), archive.stored)
+    return Fetched(target, d, next_day, len(windows), len(responses), tuple(lines), archive.stored)
 
 
 def _config(data: bytes, instrument_ids: set[str]) -> dict[str, Any]:

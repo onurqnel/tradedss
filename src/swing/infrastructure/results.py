@@ -1,4 +1,5 @@
-"""Write adapter for the results of one calculation run: one transaction per run.
+"""Write adapter for the results of one calculation run, one transaction per run, and the read
+that finds a stored run by its session.
 
 `persist_run` stores what an original run produced, all or nothing; values and thresholds live
 in the stored canonical document, so no `feature_value` row is written. The run arrives checked
@@ -15,7 +16,7 @@ same key. Every instant passes `to_utc_instant` before it is bound.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, final
 
 from psycopg import Connection
@@ -191,6 +192,22 @@ def persist_run(connection: Connection[tuple[Any, ...]], *, attached: AttachedRu
                 f"the stored result document of run {run_id} does not re-hash to {result_hash}"
             )
     return StoredRun(calculation_run_id=run_id, finality=finality, events=events)
+
+
+def stored_run_for(
+    connection: Connection[tuple[Any, ...]], *, setup_id: str, session_date: date
+) -> str | None:
+    """The first stored run of `setup_id` whose result's snapshot is on `session_date`, the
+    engine's own `d` in the stored canonical document; None when no run is stored for it."""
+    with connection.transaction():
+        row = connection.execute(
+            "SELECT r.calculation_run_id FROM calculation_run r "
+            "JOIN calculation_result c ON c.calculation_run_id = r.calculation_run_id "
+            "WHERE r.setup_id = %s AND c.result_document #>> '{snapshot,session_date}' = %s "
+            "ORDER BY r.started_at, r.calculation_run_id LIMIT 1",
+            (setup_id, session_date.isoformat()),
+        ).fetchone()
+    return None if row is None else str(row[0])
 
 
 def _insert_run(

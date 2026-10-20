@@ -1,25 +1,28 @@
-"""Supabase Storage through its REST API: the evening-set store's second adapter, and the
-publish of a run's evidence to the `raw` bucket.
+"""Supabase Storage through its REST API: the evening-set store's second adapter, the publish of
+a run's evidence to the `raw` bucket, and the job user's sign-in.
 
 Standard library only; a redirect is an error and no proxy is used. The project URL is
 `https://<ref>.supabase.co` and nothing else; the publishable key (`apikey`) and the bearer
-token are added unredirected. The token is the job user's access token: a Supabase Auth user
-whose policies allow INSERT and SELECT on the buckets `evenings` and `raw` and nothing else,
-signed in by the runner. Every object is gzip, level 9 with mtime 0, stored under its name plus
-`.gz` and gunzipped on read; every hash names the uncompressed bytes. No upload asks to
+token are added unredirected. The token is the job user's access token from Auth's password
+grant: a Supabase Auth user whose policies allow INSERT and SELECT on the buckets `evenings` and
+`raw` and SELECT on `inputs`, nothing else. Every object the adapter writes is gzip, level 9 with
+mtime 0, stored under its name plus `.gz` and gunzipped on read; every hash names the
+uncompressed bytes. A file the owner uploaded in the dashboard is read as it is. No upload asks to
 overwrite: the server refuses a second POST to a name, race-free (HTTP 400, code
 KeyAlreadyExists; storage v1.83.5), and the adapter then compares the stored bytes, equal bytes
-being already there. No text a server sends is repeated but its short error code, the key and
-the token are cut from every text the adapter raises, and no error chains its cause.
+being already there. A request Storage throttles (HTTP 429) is sent again after each of
+`THROTTLE_WAITS`, then fails. No text a server sends is repeated but its short error code, the key
+and the token are cut from every text the adapter raises, and no error chains its cause.
 """
 
 import gzip
 import http.client
 import json
 import re
+import time
 import urllib.request
 import zlib
-from collections.abc import Hashable, Iterable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
@@ -34,12 +37,43 @@ EVENINGS_BUCKET: Final = "evenings"
 RAW_BUCKET: Final = "raw"
 TIMEOUT_SECONDS: Final = 60
 LIST_LIMIT: Final = 1000
+# Storage answers a burst of uploads with HTTP 429: the seconds before each repeat of a request
+THROTTLE_WAITS: Final = (0.5, 1.0, 2.0, 4.0, 8.0)
 _PROJECT_HOST: Final = re.compile(r"[a-z0-9]+\.supabase\.co")
 _ERROR_CODE: Final = re.compile(r"[A-Za-z]{1,64}")
 
 
 class StorageError(Exception):
     """A request failed or an answer is not one Storage gives; the text holds no key or token."""
+
+
+def sign_in(
+    url: str,
+    apikey: str,
+    email: str,
+    password: str,
+    *,
+    transport: urllib.request.BaseHandler | None = None,
+) -> str:
+    """The job user's access token from Auth's password grant; an error names the status only."""
+    request = urllib.request.Request(
+        f"https://{_project_host(url)}/auth/v1/token?grant_type=password",
+        data=json.dumps({"email": email, "password": password}).encode("utf-8"),
+        method="POST",
+    )
+    request.add_unredirected_header("apikey", apikey)
+    request.add_unredirected_header("Content-Type", "application/json")
+    try:
+        with _opener(transport).open(request, timeout=TIMEOUT_SECONDS) as reply:
+            document = json.loads(reply.read())
+    except HTTPError as error:
+        raise StorageError(f"sign-in of the job user: HTTP {error.code}") from None
+    except (URLError, OSError, http.client.HTTPException, ValueError) as error:
+        raise StorageError(f"sign-in of the job user: {type(error).__name__}") from None
+    token = document.get("access_token") if isinstance(document, dict) else None
+    if not isinstance(token, str) or not token:
+        raise StorageError("sign-in of the job user: the answer holds no access token")
+    return token
 
 
 @final
@@ -53,26 +87,16 @@ class SupabaseStorage:
         token: str,
         *,
         transport: urllib.request.BaseHandler | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        parts = urlsplit(url)
-        if (
-            parts.scheme != "https"
-            or parts.hostname is None
-            or _PROJECT_HOST.fullmatch(parts.hostname) is None
-            or parts.username is not None
-            or parts.password is not None
-            or parts.port is not None
-            or parts.path not in ("", "/")
-            or parts.query
-            or parts.fragment
-        ):
-            raise StorageError("the project URL must be https://<ref>.supabase.co and nothing else")
+        host = _project_host(url)
         if not apikey or not token:
             raise StorageError("Storage needs both the publishable key and a bearer token")
-        self._base = f"https://{parts.hostname}/storage/v1"
+        self._base = f"https://{host}/storage/v1"
         self._secrets = (apikey, token)
         self._headers = (("apikey", apikey), ("Authorization", f"Bearer {token}"))
         self._opener = _opener(transport)
+        self._sleep = sleep
 
     def put_new(self, bucket: str, key: str, data: bytes) -> bool:
         """Store `data` under `key` unless the name holds an object: True when stored, False when
@@ -97,6 +121,16 @@ class SupabaseStorage:
                 return gzip.decompress(body)
             except OSError, EOFError, zlib.error:
                 raise self._error(f"{bucket}/{key} is not a gzip object") from None
+        if code == "NoSuchKey":
+            return None
+        raise self._failed("GET", bucket, key, status, code)
+
+    def get_plain(self, bucket: str, key: str) -> bytes | None:
+        """The bytes of an object stored as they are under `key`, such as a file the owner
+        uploaded in the dashboard; None when the name holds no object."""
+        status, code, body = self._call("GET", f"/object/authenticated/{bucket}/{quote(key)}")
+        if status == 200:
+            return body
         if code == "NoSuchKey":
             return None
         raise self._failed("GET", bucket, key, status, code)
@@ -137,7 +171,19 @@ class SupabaseStorage:
     def _call(
         self, method: str, path: str, data: bytes | None = None, subtype: str | None = None
     ) -> tuple[int, str, bytes]:
-        """The answer's HTTP status, the code an error names (else ""), and a success's body."""
+        """The answer's HTTP status, the code an error names (else ""), and a success's body; a
+        throttled request is sent again after each wait, its last answer returned."""
+        waits = iter(THROTTLE_WAITS)
+        while True:
+            status, code, body = self._send(method, path, data, subtype)
+            wait = next(waits, None) if status == 429 else None
+            if wait is None:
+                return status, code, body
+            self._sleep(wait)
+
+    def _send(
+        self, method: str, path: str, data: bytes | None, subtype: str | None
+    ) -> tuple[int, str, bytes]:
         request = urllib.request.Request(f"{self._base}{path}", data=data, method=method)
         for name, value in self._headers:
             request.add_unredirected_header(name, value)
@@ -247,6 +293,25 @@ def _segment(document: object, field: str) -> str:
     if not isinstance(value, str) or not is_plain_name(value):
         raise StorageError(f"the dataset manifest's {field} cannot name a key segment")
     return value
+
+
+def _project_host(url: str) -> str:
+    """The host of a project URL, `<ref>.supabase.co`; any other URL is refused before a request
+    exists, so the key never reaches another host."""
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "https"
+        or parts.hostname is None
+        or _PROJECT_HOST.fullmatch(parts.hostname) is None
+        or parts.username is not None
+        or parts.password is not None
+        or parts.port is not None
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+    ):
+        raise StorageError("the project URL must be https://<ref>.supabase.co and nothing else")
+    return parts.hostname
 
 
 def _opener(transport: urllib.request.BaseHandler | None) -> urllib.request.OpenerDirector:
