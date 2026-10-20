@@ -1,4 +1,4 @@
-# Deploying the evening job
+# Deploying to Vercel
 
 The evening job runs on Vercel and keeps its runs and files in Supabase
 ([decisions](current-decisions.md#evening-job)). Do every step in a shell that never starts Claude
@@ -113,3 +113,28 @@ From the function log of the first scheduled fire, record on the issue:
 - the minute the cron fired, the log line's time;
 - `fetch=` and `demo=`, the two exit codes;
 - `candidates=`, `events=` and `market=`, the counts and the gate state.
+
+## 9. The public site
+
+The web project `tradedss` serves the production build of `web/` at `tradedss.com`
+([decisions](current-decisions.md#web-app)).
+
+1. Create the project once, with its own token made as in step 3: `vercel project create tradedss`.
+   Leave its Root Directory empty; `web/vercel.json` sets the build whatever preset it starts with.
+2. From a clean checkout of the commit to deploy:
+
+   ```sh
+   read -rs VERCEL_TOKEN
+   VERCEL_TOKEN=$VERCEL_TOKEN uv run --frozen --offline python scripts/deploy_vercel.py --web tradedss
+   unset VERCEL_TOKEN
+   ```
+
+   It deploys HEAD's `web/` tree alone and exits as in step 4. Pair `--web` with `tradedss` only:
+   the job's project given `--web` would lose its function and cron, and `tradedss` without it
+   would get them.
+3. Project → Settings → Domains → **Add Domain** `tradedss.com`, and of the choices it offers,
+   redirect `www.tradedss.com` to `tradedss.com`. A domain bought through Vercel needs no DNS
+   record, and the HTTPS certificate is issued on its own.
+4. Record on the issue: `https://tradedss.com` serves the landing over HTTPS and About, Pricing and
+   Login open; the deployment holds no function and Settings → Cron Jobs lists none; the job
+   project's next fire is unaffected.

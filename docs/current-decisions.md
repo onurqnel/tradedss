@@ -19,10 +19,10 @@ purpose, with what it waits on.
 | FastAPI, Pydantic and Uvicorn | The HTTP layer under `src/swing/api/`. |
 | React/TypeScript, Vite, Zod, Oxlint and Prettier | `web/`, a separate npm package; relative `/api` through the development proxy; no numeric code. |
 | Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, dark by `prefers-color-scheme`, root font 112.5 %, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
-| Playwright | Desktop and mobile against the real local API and proxy; `make web-test` stays outside CI. |
+| Playwright | Desktop and mobile against the real local API and proxy, and against the production build under `vite preview`; `make web-test` stays outside CI. |
 | Local raw files | Parquet and DuckDB wait for real data volume; a run's archive is local while it runs, its cloud copy the `raw` bucket. |
 | Supabase Storage over REST, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence; no SDK. |
-| Vercel Hobby and Supabase Free | The [evening job](#evening-job): one Python function and its daily cron in Vercel's job project; PostgreSQL 17 and Storage in Supabase. |
+| Vercel Hobby and Supabase Free | The [evening job](#evening-job): one Python function and its daily cron in Vercel's job project; the public site, the static build of `web/`, in its web project ([Web app](#web-app)); PostgreSQL 17 and Storage in Supabase. |
 | Loopback static server | The legacy `make dev` serves the report placeholder; it proves nothing. |
 
 Every module under `src/swing/` holds working code; a package `__init__.py` holds a docstring only.
@@ -451,6 +451,13 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   page stays.
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
+- **Public site.** The listing is fetched only on an evening view, so a public page (the landing,
+  About, Pricing, Login) asks the API for nothing. A production build (`import.meta.env.PROD`)
+  shows the Login page at an evening address (`#/evening…`, `#/history`), the address kept, since
+  those views need a sign-in. The web project `tradedss` serves that build at `tradedss.com`; the
+  owner deploys it with `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree alone,
+  built by `web/vercel.json`, so the project holds no function, cron, variable or secret
+  (2026-10-20: the public site goes live before any sign-in).
 
 ## Evening job
 

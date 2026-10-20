@@ -12,7 +12,7 @@ dependencies. Every closed row keeps one line in the list below the table.
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
 | M7-02 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on Vercel | open | #59 |
-| M7-03 | [#60](https://github.com/onurqnel/swing-trade/issues/60) the owner's and Fuat's login to the evening views on Vercel | open | #59, #51 |
+| M7-03 | [#60](https://github.com/onurqnel/swing-trade/issues/60) the public site live on tradedss.com from a second Vercel project | open | #59, #51 |
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
 | M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 

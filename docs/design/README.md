@@ -24,7 +24,7 @@ Design sections are named by file number; code paths without a top-level directo
 | Forward measurement | 03 "Calibration and measurement (post-MVP research)"; 02 "Price bases"; [Forward measurement][fm]; [Contracts][ct] | `calculation/forward.py`; `runs.py` (`run_measure`); `reporting/artifacts.py` (`commit_measure_set`) |
 | Reporting and artifacts | 01 "Two corrected strategy statements"; 03 "Evaluation output and ranking"; 04 "Untrusted text and prompt injection"; 07 "Market gate", "Context (zero weight)", "Stop reference levels"; [Reporting][ra] | `reporting/` |
 | HTTP API | [HTTP API][ha] | `api/{app,routes,schemas}.py`; `infrastructure/evenings.py` |
-| Web app | 01 "Terminology"; [Web app][wa] | `web/`; `scripts/make_evening_test_sets.py` |
+| Web app | 01 "Terminology"; [Web app][wa]; `docs/deployment.md` "The public site" | `web/`; `scripts/make_evening_test_sets.py`; `scripts/deploy_vercel.py` (`--web`) |
 | Evening job (Vercel) | [Evening job][ej]; [Storage][st]; [CLI][cl]; [Stage 6][s6]; [Deferred][def]; `docs/deployment.md` | `scripts/{evening_job,deploy_vercel}.py`; `app.py`; `vercel.json`; `.vercelignore`; `certs/` |
 | Agent tooling, docs, CI and checks | 06 "Work order"; [Agent tooling][at]; [Local infrastructure][li]; [Deferred][def] | `CLAUDE.md`; `.claude/`; `scripts/check_scaffold.py`; `Makefile`; `.github/workflows/ci.yml`; `pyproject.toml` |
 
