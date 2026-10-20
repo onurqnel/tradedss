@@ -42,6 +42,10 @@ function parseRoute(hash: string): Route {
     return { view: "landing" };
   }
   const [view, id, row, instrument] = parts;
+  // The evening views need a sign-in, which the production site does not offer: a production
+  // build shows the Login page at their addresses.
+  if (import.meta.env.PROD && (view === "evening" || view === "history"))
+    return { view: "login", signUp: false };
   if (view === "history") return { view: "history" };
   if (view === "about") return { view: "about" };
   if (view === "pricing") return { view: "pricing" };
@@ -106,7 +110,16 @@ function View({
 export function App() {
   const hash = useHash();
   const route = parseRoute(hash);
-  const [listing, retryListing] = useLoad(fetchEvenings, "evenings");
+  const publicPage =
+    route.view === "landing" ||
+    route.view === "about" ||
+    route.view === "pricing" ||
+    route.view === "login";
+  // the listing is the evening views' alone: a public page asks the API for nothing
+  const [listing, retryListing] = useLoad(
+    fetchEvenings,
+    publicPage ? null : "evenings",
+  );
 
   // a new view starts at the top; turning a table page does not, and "", "#" and "#/" are
   // one view, as in `parseRoute`
@@ -119,10 +132,7 @@ export function App() {
     <div className="min-h-svh">
       <AuroraBackground />
       <MenuLayout path={path}>
-        {route.view === "landing" ||
-        route.view === "about" ||
-        route.view === "pricing" ||
-        route.view === "login" ? (
+        {publicPage ? (
           // cancels the sheet's pt-14 and pt-9 (`menu.tsx`), so the page fills the window from
           // its top, under the floating header, and the footer is a scroll down
           <div className="-mt-23">

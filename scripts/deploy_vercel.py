@@ -1,13 +1,15 @@
-"""The owner's deploy of the evening job to Vercel, from a shell that never starts Claude Code.
+"""The owner's deploy to Vercel, from a shell that never starts Claude Code.
 
 A dirty checkout is refused. HEAD is exported with `git archive` into a temporary directory, the
 commit and the `uv.lock` hash are written there as `code-identity.json`, the export's
 `pyproject.toml` loses `[tool.uv] required-version` (Vercel's builder runs another uv; the lock is
 unchanged), and `vercel deploy --prod` runs in the export: never in the checkout, whose ignored
-`.env` and `.local/` the CLI would upload. The token is read by the CLI from VERCEL_TOKEN in this
+`.env` and `.local/` the CLI would upload. That deploys the evening job; with --web the export is
+HEAD's `web/` tree alone, so the public site's project reads `web/vercel.json` and gets none of
+the job's function, cron or files. The token is read by the CLI from VERCEL_TOKEN in this
 process's environment, never passed as an argument.
 
-Usage: VERCEL_TOKEN=… uv run --frozen --offline python scripts/deploy_vercel.py PROJECT
+Usage: VERCEL_TOKEN=… uv run --frozen --offline python scripts/deploy_vercel.py [--web] PROJECT
 """
 
 import argparse
@@ -49,34 +51,36 @@ def main(
     repository: Path = ROOT,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("project", help="the job project's name on Vercel")
+    parser.add_argument("project", help="the project's name on Vercel")
+    parser.add_argument("--web", action="store_true", help="deploy the public site in web/")
     arguments = parser.parse_args(argv)
     if not environ.get(TOKEN_VARIABLE):
         print(f"deploy_vercel: set {TOKEN_VARIABLE} for this command", file=sys.stderr)
         return 2
     try:
-        return deploy(arguments.project, repository=repository, environ=environ)
+        return deploy(arguments.project, repository=repository, environ=environ, web=arguments.web)
     except (DeployError, ProvenanceError, OSError, subprocess.CalledProcessError) as error:
         print(f"deploy_vercel: {error}; nothing was deployed", file=sys.stderr)
         return 1
 
 
-def deploy(project: str, *, repository: Path, environ: Mapping[str, str]) -> int:
-    """Export HEAD, bake its identity, deploy the export; the CLI's exit status."""
+def deploy(project: str, *, repository: Path, environ: Mapping[str, str], web: bool = False) -> int:
+    """Export HEAD (the job's, or `web/`'s tree), deploy the export; the CLI's exit status."""
     with tempfile.TemporaryDirectory(prefix="swing-deploy-") as work:
         bundle = Path(work) / "bundle"
-        export(repository, bundle)
+        export(repository, bundle, web=web)
         command = ["vercel", "deploy", "--prod", "--non-interactive", "--project", project]
         return subprocess.run(command, cwd=bundle, env=dict(environ), check=False).returncode
 
 
-def export(repository: Path, target: Path) -> None:
-    """HEAD of a clean checkout under `target`, its identity baked and the uv pin dropped."""
+def export(repository: Path, target: Path, *, web: bool = False) -> None:
+    """HEAD of a clean checkout under `target`, its identity baked and the uv pin dropped; with
+    `web`, HEAD's `web/` tree alone, as it is."""
     identity, _ = code_identity(repository)
     if identity.dirty:
         raise DeployError(f"{repository} is dirty: commit or stash first, a deploy is one commit")
     archive = subprocess.run(
-        ["git", "-C", str(repository), "archive", "--format=tar", "HEAD"],
+        ["git", "-C", str(repository), "archive", "--format=tar", "HEAD:web" if web else "HEAD"],
         env=git_environment(),
         capture_output=True,
         check=True,
@@ -84,6 +88,8 @@ def export(repository: Path, target: Path) -> None:
     target.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(target, filter="data")
+    if web:
+        return
     drop_uv_pin(target / "pyproject.toml")
     baked = {
         "code_revision": identity.revision,
