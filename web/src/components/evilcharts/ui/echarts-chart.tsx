@@ -1,6 +1,6 @@
 // Source: https://evilcharts.com/r/echarts-chart.json (the registry dependency of
-// https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named on 2026-10-17
-// for #54), by Legion Dev (github.com/legions-developer/evilcharts), MIT licence. Added with
+// https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named), by Legion Dev
+// (github.com/legions-developer/evilcharts), MIT licence. Added with
 // shadcn@4.21.4; changed here only where the repo's strict TypeScript options
 // (noUncheckedIndexedAccess, exactOptionalPropertyTypes) refuse an index or an optional value.
 import { CanvasRenderer, SVGRenderer } from "echarts/renderers";

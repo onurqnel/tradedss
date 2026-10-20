@@ -1,11 +1,11 @@
 "use client";
 
-// Source: https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named on
-// 2026-10-17 for #54; by Legion Dev (github.com/legions-developer/evilcharts), MIT licence.
+// Source: https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named; by
+// Legion Dev (github.com/legions-developer/evilcharts), MIT licence.
 // Added with shadcn@4.21.4. Changed here: the color CSS is the <style> element's text, not
 // raw HTML (`react/no-danger`), and the strict TypeScript options' index and optional-value
-// fixes. The default value format (`toLocaleString`) and the HTML tooltip stay, unused by #54,
-// whose labels format with `String` and which composes no <Tooltip>.
+// fixes. The default value format (`toLocaleString`) and the HTML tooltip stay, unused by the
+// gate funnel, whose labels format with `String` and which composes no <Tooltip>.
 
 import {
   resolveTooltipPosition,

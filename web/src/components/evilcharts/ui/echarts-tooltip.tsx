@@ -1,8 +1,8 @@
 // Source: https://evilcharts.com/r/echarts-tooltip.json (the registry dependency of
-// https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named on 2026-10-17
-// for #54), by Legion Dev (github.com/legions-developer/evilcharts), MIT licence. Added with
+// https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named), by Legion Dev
+// (github.com/legions-developer/evilcharts), MIT licence. Added with
 // shadcn@4.21.4; changed here only where exactOptionalPropertyTypes refuses an undefined
-// `position`. The sankey of #54 shows no tooltip.
+// `position`. The gate funnel's sankey shows no tooltip.
 import {
   indicatorBackground,
   type ResolvedColors,
