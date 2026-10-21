@@ -3,14 +3,23 @@ import { expect, test, type Page } from "@playwright/test";
 import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
 
 // The production build, as the web project serves it (`vite build`, then `vite preview`, in
-// `playwright.config.ts`): each public page loads and asks the API for nothing, and each
-// evening address shows the Login page, the evening views needing a sign-in.
+// `playwright.config.ts`): the document is titled TradeDSS and declared English; each public page
+// loads and asks the API for nothing; each evening address shows the Login page, the evening
+// views needing a sign-in.
 
 test.use({ baseURL: "http://127.0.0.1:15174" });
 
 let watched: Watched;
 test.beforeEach(({ page }) => {
   watched = watch(page);
+});
+
+test("the document is titled TradeDSS and declared English", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page).toHaveTitle("TradeDSS");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
 
 const publicPages: [string, (page: Page) => Promise<void>][] = [

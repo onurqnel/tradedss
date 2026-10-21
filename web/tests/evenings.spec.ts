@@ -81,6 +81,8 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   page,
 }) => {
   await page.goto("/#/evening");
+  // the evening views are Turkish in an English document
+  await expect(page.getByRole("main")).toHaveAttribute("lang", "tr");
   // the evening view shows no evening information (set, cutoffs, run, data, setup); the row's
   // Kaynaklar keeps it
   await expect(region(page, "Akşam bilgisi")).toHaveCount(0);

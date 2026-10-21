@@ -181,6 +181,7 @@ export function App() {
           </div>
         ) : (
           <main
+            lang="tr"
             className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
           >
             {route.view === "evening" && <EveningRules />}

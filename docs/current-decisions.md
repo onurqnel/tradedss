@@ -435,7 +435,9 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   counts as served), except the fixed words, each excused once: the table's page sizes 10, 20, 50
   and 100 and the rules panel's digit words.
 - Evening labels are Turkish per code, digit-free, beside the report's sentence; the landing and the
-  chat are English and digit-free.
+  chat are English and digit-free. `web/index.html` titles the document `TradeDSS` and declares it
+  `lang="en"`; the evening views' `<main>` carries `lang="tr"` (2026-10-21: production serves only
+  the English public pages, under the brand's name).
 - `react/no-danger` fails `make web-check`: no raw HTML, no external asset.
 - Every package added to `web/` is pinned exactly at its newest version at least 7 days old
   (`npm_config_before`), shadcn CLI installs included. The vendored files under
