@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from swing.calculation.contracts import ContractError, make_source_record, sha256_hex
 from swing.calculation.session_calendar import (
     SessionCalendar,
+    closed_not_final,
     final_session,
     market_session,
     next_session,
@@ -213,6 +214,12 @@ def fetch(
     zone = packaged_zone(calendar.time_zone)
     d = final_session(calendar, started)
     next_day = next_session(calendar, d)
+    final_at = closed_not_final(calendar, started)
+    if final_at is not None:
+        raise alpaca.FetchError(
+            f"{next_day} closed, but its bar is final only at {instant_text(final_at)}; fetched "
+            f"now, the dataset would end at {d}, the session before the one a run scans"
+        )
     windows = session_windows(calendar, calendar.coverage_start, d)
     sessions = {window.session_date: window for window in windows}
     volatility = str(config["volatility"])

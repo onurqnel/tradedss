@@ -548,6 +548,57 @@ def test_a_fetch_at_15_00_et_on_d_writes_no_bar_for_d(tmp_path: Path) -> None:
     assert (cutoff["session_date"], cutoff["next_session_date"]) == ("2025-12-15", "2025-12-16")
 
 
+@pytest.mark.parametrize(
+    ("start", "final_at"),
+    [
+        # 19:17 EDT on Tuesday 2026-10-20: Tuesday closed at 16:00 EDT, its bar is final at 20:15
+        # EDT, 00:15Z; until then `d` is Monday while a run scans Tuesday
+        (datetime(2026, 10, 20, 23, 17, 3, tzinfo=UTC), "2026-10-21T00:15:00Z"),
+        # 14:00 EST on Friday 2026-11-27, the early close: closed at 13:00 EST, final at 20:15
+        # EST, 01:15Z; until then `d` is Wednesday, before Thanksgiving
+        (datetime(2026, 11, 27, 19, 0, tzinfo=UTC), "2026-11-28T01:15:00Z"),
+    ],
+    ids=["after-the-close", "after-an-early-close"],
+)
+def test_a_fetch_from_a_sessions_close_to_its_final_instant_is_refused_before_any_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], start: datetime, final_at: str
+) -> None:
+    """Between a session's close and the instant its bar is final, the fetch makes no request,
+    writes and archives nothing, exits 1 and names that instant."""
+    transport = _Transport(_replies(start), start=start)
+    assert _run(tmp_path, transport) == 1
+    assert final_at in capsys.readouterr().err
+    assert transport.requests == []
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
+@pytest.mark.parametrize(
+    ("start", "d", "next_day"),
+    [
+        # 20:15 EDT on Tuesday 2026-10-20, the instant its bar is final: Tuesday is `d`
+        (datetime(2026, 10, 21, 0, 15, tzinfo=UTC), date(2026, 10, 20), date(2026, 10, 21)),
+        # 15:59:59 EDT, a second before Tuesday's close: Monday's bar is the last final one
+        (datetime(2026, 10, 20, 19, 59, 59, tzinfo=UTC), date(2026, 10, 19), date(2026, 10, 20)),
+    ],
+    ids=["at-the-final-instant", "before-the-close"],
+)
+def test_a_fetch_before_a_sessions_close_or_from_its_final_instant_fetches_d(
+    tmp_path: Path, start: datetime, d: date, next_day: date
+) -> None:
+    """Outside that window the fetch runs: from a bar's final instant on, and up to the next
+    session's close."""
+    transport = _Transport(_replies(start), start=start)
+    fetched = _script().fetch(
+        _input(tmp_path),
+        headers=KEYS,
+        opener=alpaca.data_opener(transport),
+        clock=transport.clock,
+        output_root=tmp_path / "out",
+        raw_dir=tmp_path / "raw",
+    )
+    assert (fetched.d, fetched.next_session) == (d, next_day)
+
+
 AF_1_SPLIT = BAR_HEADER + (
     # 33.666666666666664 -> 33.66666667 and 33.083333333333336 -> 33.08333333, half-even at the
     # eighth decimal; 33.583333333333336 -> 33.58333333

@@ -270,9 +270,11 @@ validation of external values is `contracts.py`, which reads market numbers only
   `ContractError`, never guessed. Zone data comes from the locked `tzdata` package
   (`timebase.packaged_zone`, never `TZPATH`), the one file read inside `calculation/`;
   `timebase.local_instant` is the one wall-clock entry. `session_calendar.final_session` (the last
-  session whose daily bar is final by an instant: 20:15 local, after an early close too) and
-  `next_session` are the session window of the fetch and the evening job (2026-10-20: out of the
-  network module).
+  session whose daily bar is final by an instant: 20:15 local, after an early close too),
+  `next_session` and `closed_not_final` (the final instant of a session closed but not yet final)
+  are the session window of the fetch and the evening job; the fetch refuses that window as the job
+  skips it (2026-10-20: out of the network module; 2026-10-21: inside it the fetch's `d` is the
+  session before the run's cutoff session, so the dataset lacks every bar the run reads).
 - **Bars.** Intervals come from a `SessionWindow`: 13 for a regular session, 7 for a 13:00 early
   close, none for a holiday, which has no window; a span that is not a whole number of them is a
   `ContractError`. A 30-minute bar exists only when every minute has a closed revision and the

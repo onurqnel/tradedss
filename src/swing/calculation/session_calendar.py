@@ -1,5 +1,5 @@
 """The versioned session calendar: a local date's session kind and UTC bounds, the session whose
-daily bar is final by an instant, and the session after a date.
+daily bar is final by an instant, a closed session's final instant, and the session after a date.
 
 `calendars/<exchange>-<version>.json` is schema-checked at the I/O boundary
 (`swing.infrastructure.calendars`); both that boundary and a replay read the bytes with
@@ -207,6 +207,16 @@ def final_session(calendar: SessionCalendar, now: datetime) -> date:
             if local_instant(day, FINAL_AFTER, zone) <= now:
                 return day
         day -= timedelta(days=1)
+
+
+def closed_not_final(calendar: SessionCalendar, now: datetime) -> datetime | None:
+    """The instant the session after `d` becomes final when it has closed by `now`, else `None`:
+    from that close to that instant a run scans the closed session, whose bar is not final yet."""
+    after = next_session(calendar, final_session(calendar, now))
+    (window,) = session_windows(calendar, after, after)
+    if window.close_at <= now:
+        return local_instant(after, FINAL_AFTER, packaged_zone(calendar.time_zone))
+    return None
 
 
 def next_session(calendar: SessionCalendar, day: date) -> date:

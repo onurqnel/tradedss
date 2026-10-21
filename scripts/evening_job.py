@@ -26,13 +26,13 @@ from fetch_alpaca import Fetched
 
 from swing.calculation.reasons import StageStatus
 from swing.calculation.session_calendar import (
-    FINAL_AFTER,
     SessionCalendar,
+    closed_not_final,
     final_session,
     market_session,
     next_session,
 )
-from swing.calculation.timebase import canonical_instant_text, local_instant, packaged_zone
+from swing.calculation.timebase import canonical_instant_text
 from swing.cli import exit_code, failure_text
 from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.calendars import load_calendar_file
@@ -105,16 +105,16 @@ def decide(calendar: SessionCalendar, now: datetime, *, done: Callable[[date], b
     run for a session is stored."""
     d = final_session(calendar, now)
     after = next_session(calendar, d)
-    session = market_session(calendar, after)
-    assert session is not None and session.open_at is not None and session.close_at is not None
-    if session.open_at <= now:
-        if now < session.close_at:
-            return Skip(
-                f"{after} opened at {canonical_instant_text(session.open_at)}: the run for {d} "
-                "was due before it"
-            )
-        final_at = local_instant(after, FINAL_AFTER, packaged_zone(calendar.time_zone))
+    final_at = closed_not_final(calendar, now)
+    if final_at is not None:
         return Skip(f"{after} closed, but it is final only at {canonical_instant_text(final_at)}")
+    session = market_session(calendar, after)
+    assert session is not None and session.open_at is not None
+    if session.open_at <= now:
+        return Skip(
+            f"{after} opened at {canonical_instant_text(session.open_at)}: the run for {d} "
+            "was due before it"
+        )
     if done(d):
         return Skip(f"a run for {d} exists")
     return Run(d, after)
