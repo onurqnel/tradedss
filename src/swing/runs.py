@@ -9,7 +9,7 @@ first.
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -36,7 +36,7 @@ from swing.infrastructure.archive import RawArchive, RawArchiveError
 from swing.infrastructure.calendars import load_calendar_file
 from swing.infrastructure.database import connect
 from swing.infrastructure.evenings import LocalEvenings, evening_ids
-from swing.infrastructure.finality import stage6_finality
+from swing.infrastructure.finality import derived_finality
 from swing.infrastructure.results import persist_run
 from swing.infrastructure.settings import DatabaseSettings
 from swing.infrastructure.setups import load_setup_file
@@ -426,19 +426,9 @@ def run_replay(
             dependency_lock_hash=context.dependency_lock_hash,
         )
         result = outcome.result
-        finality: Mapping[str, bool] = (
-            {}
-            if result is None or result.reclaim is None
-            else {
-                evaluation.instrument_id: stage6_finality(
-                    evaluation.state, evaluation.status, evaluation.reason_code
-                )
-                for evaluation in result.reclaim.evaluations
-            }
-        )
         provenance = Provenance(
             raw_inputs={} if outcome.inputs is None else _raw_inputs(record, outcome.inputs),
-            finality=finality,
+            finality={} if result is None else derived_finality(result.reclaim),
             finality_stored=False,
             events={},
         )

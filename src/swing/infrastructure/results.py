@@ -33,7 +33,7 @@ from swing.calculation.result import canonical_result_document
 from swing.calculation.timebase import to_optional_utc_instant, to_utc_instant
 from swing.calculation.types import SignalEvent
 from swing.infrastructure.database import StoredRecordConflict, ensure_setup_version
-from swing.infrastructure.finality import stage6_finality
+from swing.infrastructure.finality import derived_finality
 from swing.replay.original import AttachedRun
 from swing.replay.record import RunRecord, run_record_document
 
@@ -70,16 +70,7 @@ def persist_run(connection: Connection[tuple[Any, ...]], *, attached: AttachedRu
     run_id = record.execution.calculation_run_id
     snapshot = result.snapshot
     reclaim = result.reclaim
-    finality = (
-        {}
-        if reclaim is None
-        else {
-            evaluation.instrument_id: stage6_finality(
-                evaluation.state, evaluation.status, evaluation.reason_code
-            )
-            for evaluation in reclaim.evaluations
-        }
-    )
+    finality = derived_finality(reclaim)
     instance_of = {row.instrument_id: row.setup_instance for row in snapshot.watchlist}
     with connection.transaction():
         ensure_setup_version(

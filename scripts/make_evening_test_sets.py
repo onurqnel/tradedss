@@ -38,7 +38,7 @@ from swing.calculation.contracts import canonical_json_bytes
 from swing.calculation.result import canonical_result_document
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.calendars import load_calendar_file
-from swing.infrastructure.finality import stage6_finality
+from swing.infrastructure.finality import derived_finality
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import load_manifest
 from swing.replay.original import AttachedRun, RecordedInputs, RunContext, record_original_run
@@ -116,17 +116,13 @@ def _original_run(
 
 def _write_set(run: tuple[AttachedRun, RecordedInputs], target: Path) -> None:
     attached, inputs = run
-    reclaim = attached.result.reclaim
     report = build_original_report(
         record=attached.record,
         result=attached.result,
         setup=attached.setup,
         provenance=Provenance(
             raw_inputs=_raw_inputs(attached.record, inputs),
-            finality={
-                e.instrument_id: stage6_finality(e.state, e.status, e.reason_code)
-                for e in (() if reclaim is None else reclaim.evaluations)
-            },
+            finality=derived_finality(attached.result.reclaim),
             finality_stored=False,
             events={},
         ),

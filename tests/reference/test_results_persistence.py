@@ -48,14 +48,16 @@ from swing.calculation.types import (
     InputKind,
     PriceBasis,
     QualityStatus,
+    ReclaimEvaluation,
     ReclaimInputs,
+    ReclaimSnapshot,
     RunMode,
     SessionKind,
     Timeframe,
 )
 from swing.infrastructure.archive import RawArchive
 from swing.infrastructure.database import StoredRecordConflict, connect, ensure_setup_version
-from swing.infrastructure.finality import stage6_finality
+from swing.infrastructure.finality import derived_finality, stage6_finality
 from swing.infrastructure.migrations import (
     MigrationApplyError,
     apply_migrations,
@@ -143,6 +145,46 @@ def test_a_triple_the_engine_never_produces_is_refused_not_guessed() -> None:
         stage6_finality(ReclaimState.EXPIRED, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING)
     with pytest.raises(ContractError):
         stage6_finality(ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.BARS_MISSING)
+
+
+def _hand_evaluation(
+    instrument_id: str, state: ReclaimState, status: StageStatus, reason: ReasonCode | None
+) -> ReclaimEvaluation:
+    """A row whose id and (state, status, reason) are all the finality reads; the rest is filler."""
+    return ReclaimEvaluation(
+        instrument_id=instrument_id,
+        rank=1,
+        state=state,
+        status=status,
+        reason_code=reason,
+        missing=(),
+        intervals_expected=13,
+        intervals_available=0,
+        bars=(),
+        events=(),
+    )
+
+
+def test_a_snapshot_finality_is_keyed_by_instrument_and_empty_without_one() -> None:
+    at = datetime(2026, 9, 9, 20, 0, tzinfo=UTC)
+    snapshot = ReclaimSnapshot(
+        as_of=at,
+        session_date=date(2026, 9, 9),
+        calculation_run_id="run-hand",
+        created_at=at,
+        feed="fixture",
+        price_basis=PriceBasis.RAW,
+        timeframe=Timeframe.THIRTY_MINUTE,
+        evaluations=(
+            _hand_evaluation("A", ReclaimState.RECLAIMED, StageStatus.PASS, None),
+            _hand_evaluation(
+                "B", ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING
+            ),
+        ),
+        events=(),
+    )
+    assert derived_finality(snapshot) == {"A": True, "B": False}
+    assert derived_finality(None) == {}
 
 
 # --- the 0005 schema rules, on hand-written rows ---------------------------------------------

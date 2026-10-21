@@ -16,6 +16,7 @@ from typing import Final
 
 from swing.calculation.contracts import ContractError
 from swing.calculation.reasons import ReasonCode, ReclaimState, StageStatus
+from swing.calculation.types import ReclaimSnapshot
 
 _FINALITY: Final[Mapping[tuple[ReclaimState, StageStatus, ReasonCode | None], bool]] = {
     (ReclaimState.RECLAIMED, StageStatus.PASS, None): True,
@@ -42,3 +43,16 @@ def stage6_finality(state: ReclaimState, status: StageStatus, reason: ReasonCode
             "finality is an owner decision, not a default"
         )
     return finality
+
+
+def derived_finality(reclaim: ReclaimSnapshot | None) -> Mapping[str, bool]:
+    """Each evaluated instrument's stage-6 finality, keyed by instrument id; empty without a
+    reclaim snapshot."""
+    if reclaim is None:
+        return {}
+    return {
+        evaluation.instrument_id: stage6_finality(
+            evaluation.state, evaluation.status, evaluation.reason_code
+        )
+        for evaluation in reclaim.evaluations
+    }

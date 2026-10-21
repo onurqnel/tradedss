@@ -29,7 +29,7 @@ from swing.calculation.contracts import canonical_json_bytes
 from swing.calculation.result import canonical_result_document
 from swing.calculation.timebase import canonical_instant_text, parse_instant_text
 from swing.infrastructure.archive import RawArchive
-from swing.infrastructure.finality import stage6_finality
+from swing.infrastructure.finality import derived_finality
 from swing.infrastructure.setups import load_setup_file
 from swing.ingestion.dataset import load_manifest
 from swing.replay.original import AttachedRun, record_original_run
@@ -428,17 +428,13 @@ def test_stage_6_reclaims_lr_1_once_and_lets_lr_3_expire(result: dict[str, Any])
 def _report_document(attached: AttachedRun) -> dict[str, Any]:
     """The run's report.json through the report builder with no stored event view and the
     stage-6 finality derived as `swing replay` derives it."""
-    reclaim = attached.result.reclaim
     report = build_original_report(
         record=attached.record,
         result=attached.result,
         setup=attached.setup,
         provenance=Provenance(
             raw_inputs={},
-            finality={
-                e.instrument_id: stage6_finality(e.state, e.status, e.reason_code)
-                for e in (() if reclaim is None else reclaim.evaluations)
-            },
+            finality=derived_finality(attached.result.reclaim),
             finality_stored=False,
             events={},
         ),
