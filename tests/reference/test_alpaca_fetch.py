@@ -519,21 +519,29 @@ def _text(tmp_path: Path, ref: str, version: str = VERSION) -> str:
     return (_dataset(tmp_path, version) / ref).read_text(encoding="utf-8")
 
 
-def test_a_fetch_at_19_00_et_on_d_writes_no_bar_for_d(tmp_path: Path) -> None:
-    """At 19:00 ET on 2025-12-16 that session's bar is not final (20:15 ET), so the fetch ends at
-    2025-12-15: its requests end at that session's extended close, 2025-12-16T01:00Z, and AFQ's
-    2025-12-16 bar, sent anyway, is left out on every basis (three bars), as is Cboe's 2025-12-16
-    row. The cutoff names 2025-12-15 and the next session 2025-12-16."""
-    start = datetime(2025, 12, 17, 0, 0, tzinfo=UTC)  # 19:00 ET on 2025-12-16 (EST)
+def test_a_fetch_at_15_00_et_on_d_writes_no_bar_for_d(tmp_path: Path) -> None:
+    """At 15:00 ET on 2025-12-16, before its 16:00 close, that session's bar is not final (20:15
+    ET), so the fetch ends at 2025-12-15: its requests end at that session's extended close,
+    2025-12-16T01:00Z, and AFQ's 2025-12-16 bar, sent anyway, is left out on every basis (three
+    bars), as is Cboe's 2025-12-16 row. The cutoff names 2025-12-15 and the next session
+    2025-12-16."""
+    start = datetime(2025, 12, 16, 20, 0, tzinfo=UTC)  # 15:00 ET on 2025-12-16 (EST)
+    # the owner's claim received before this fetch, as a fetch requires of its text
+    claim = {
+        **CLAIM,
+        "published_at": "2025-12-16T14:30:00-05:00",
+        "received_at": "2025-12-16T14:31:00-05:00",
+    }
+    (_input(tmp_path) / "claim.json").write_text(json.dumps(claim), encoding="utf-8")
     transport = _Transport(_replies(start), start=start)
-    version = "20251217T000000.000000Z"
+    version = "20251216T200000.000000Z"
     assert _run(tmp_path, transport) == 0
     assert {_query(url).get("end") for url, _ in transport.requests if "/v2/" in url} == {
         "2025-12-16T01:00:00Z"
     }
     assert _text(tmp_path, "bars/daily/AF-Q.raw.csv", version) == BAR_HEADER + (
         "AF-Q,1d,raw,2025-12-15T14:30:00Z,2025-12-15T21:00:00Z,600,605,598,604,50000,true,,"
-        "2025-12-17T00:00:02Z,2025-12-17T00:00:02Z\n"
+        "2025-12-16T20:00:02Z,2025-12-16T20:00:02Z\n"
     )
     assert "2025-12-16T14:30:00Z" not in _text(tmp_path, "bars/daily/AF-V.raw.csv", version)
     cutoff = json.loads(_text(tmp_path, "manifest.json", version))["fixture"]["cutoff"]
