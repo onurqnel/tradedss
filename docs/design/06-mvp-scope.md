@@ -12,7 +12,6 @@ dependencies. Every closed row keeps one line in the list below the table.
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
 | M7-02 | [#51](https://github.com/onurqnel/swing-trade/issues/51) the evening scan unattended on Vercel | open | #59 |
-| M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
 | M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 | M5-09 | [#61](https://github.com/onurqnel/swing-trade/issues/61) the public site's page title and language | open | – |
 | M4-04 | [#62](https://github.com/onurqnel/swing-trade/issues/62) the owner's fetch refuses the window from a session's close to its 20:15 finality | open | – |
@@ -27,7 +26,7 @@ M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
 M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
 M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43, M5-01 #45, M4-02 #46,
 M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55,
-M5-06 #56, M5-07 #57, M7-01 #59, M6-01 #50, M7-03 #60.
+M5-06 #56, M5-07 #57, M7-01 #59, M6-01 #50, M7-03 #60, M2-24 #53.
 Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5.
 
 ## Open decisions
