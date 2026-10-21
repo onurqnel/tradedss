@@ -135,6 +135,8 @@ The web project `tradedss` serves the production build of `web/` at `tradedss.co
 3. Project → Settings → Domains → **Add Domain** `tradedss.com`, and of the choices it offers,
    redirect `www.tradedss.com` to `tradedss.com`. A domain bought through Vercel needs no DNS
    record, and the HTTPS certificate is issued on its own.
-4. Record on the issue: `https://tradedss.com` serves the landing over HTTPS and About, Terms and
+4. Project → Analytics → **Enable**, and Project → Speed Insights → **Enable**; the next deploy
+   serves both scripts that `web/index.html` loads.
+5. Record on the issue: `https://tradedss.com` serves the landing over HTTPS and About, Terms and
    Login open; the deployment holds no function and Settings → Cron Jobs lists none; the job
    project's next fire is unaffected.

@@ -459,6 +459,10 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   built by `web/vercel.json`, so the project holds no function, cron, variable or secret, and
   refuses `--web` with another project or `tradedss` without it (2026-10-20: the public site goes
   live before any sign-in; a swapped pair would replace one production deployment with the other).
+- **Analytics.** The public site loads Vercel Web Analytics and Speed Insights by two `defer`
+  script tags in `web/index.html`, which the web project serves from its own origin (`/_vercel/…`);
+  no package, since the packages' development mode loads from another host (2026-10-20: the owner
+  enabled both on `tradedss`).
 
 ## Evening job
 
