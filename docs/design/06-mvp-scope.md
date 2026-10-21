@@ -15,6 +15,7 @@ dependencies. Every closed row keeps one line in the list below the table.
 | M2-24 | [#53](https://github.com/onurqnel/swing-trade/issues/53) the stage-6 finality derived from a snapshot in one place | open | – |
 | M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 | M5-09 | [#61](https://github.com/onurqnel/swing-trade/issues/61) the public site's page title and language | open | – |
+| M4-04 | [#62](https://github.com/onurqnel/swing-trade/issues/62) the owner's fetch refuses the window from a session's close to its 20:15 finality | open | – |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
 market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase.
