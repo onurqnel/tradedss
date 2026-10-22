@@ -79,6 +79,8 @@ export async function expectSafeScreen(page: Page, watched: Watched) {
       .filter((element) => !(element instanceof SVGElement))
       // text for screen readers only, clipped to nothing on purpose (the chat's answers)
       .filter((element) => !element.classList.contains("sr-only"))
+      // a text field scrolls its own value: a long address or password is not cut
+      .filter((element) => !(element instanceof HTMLInputElement))
       .filter(
         (element) =>
           element.scrollWidth > element.clientWidth + 1 &&

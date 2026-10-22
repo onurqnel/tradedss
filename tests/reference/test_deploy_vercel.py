@@ -117,14 +117,23 @@ def test_a_clean_checkout_deploys_an_export_of_head_with_its_identity_baked(tmp_
     assert exported != tmp_path / "repo" and not exported.exists()
 
 
-def test_the_site_deploys_an_export_of_head_s_web_tree_alone(tmp_path: Path) -> None:
+def test_the_site_deploys_head_s_web_tree_with_the_api_function_and_its_python(
+    tmp_path: Path,
+) -> None:
     """By hand: `--web` sends web/'s tracked files at the export's root, the site's own
-    `vercel.json` among them; nothing of the job (its `app.py`, its `vercel.json`, a baked
-    identity) and no ignored file."""
+    `vercel.json` among them, beside the API's function `api/index.py` and the Python project
+    Vercel installs for it (`src/`, `pyproject.toml` without its uv pin, `uv.lock`, `README.md`,
+    `.python-version`); nothing of the job (its `app.py`, `scripts/`, its `vercel.json` and cron,
+    a baked identity) and no ignored file."""
     _checkout(
         tmp_path / "repo",
         files={
             "vercel.json": '{"crons": []}\n',
+            "scripts/evening_job.py": "app = None\n",
+            "api/index.py": "app = None\n",
+            "src/swing/__init__.py": '"""x"""\n',
+            "README.md": "# x\n",
+            ".python-version": "3.14\n",
             "web/vercel.json": '{"framework": "vite"}\n',
             "web/src/main.tsx": "export {};\n",
         },
@@ -137,22 +146,37 @@ def test_the_site_deploys_an_export_of_head_s_web_tree_alone(tmp_path: Path) -> 
     assert argv == ["deploy", "--prod", "--non-interactive", "--project", "tradedss"]
     assert (record / "token").read_text(encoding="utf-8") == "found\n"
     assert (record / "files").read_text(encoding="utf-8").splitlines() == [
+        "./.python-version",
+        "./README.md",
+        "./api/index.py",
+        "./pyproject.toml",
         "./src/main.tsx",
+        "./src/swing/__init__.py",
+        "./uv.lock",
         "./vercel.json",
     ]
     assert (record / "vercel.json").read_text(encoding="utf-8") == '{"framework": "vite"}\n'
+    assert tomllib.loads((record / "pyproject.toml").read_text(encoding="utf-8")) == {
+        "project": {"name": "x", "version": "0"},
+        "tool": {"ruff": {"line-length": 100}},
+    }
+    assert not (record / "code-identity.json").exists()
     exported = Path((record / "cwd").read_text(encoding="utf-8").strip())
     assert exported != tmp_path / "repo" / "web" and not exported.exists()
 
 
-def test_the_site_project_builds_the_static_vite_app_and_nothing_else() -> None:
+def test_the_site_project_builds_the_vite_app_and_sends_api_paths_to_its_function() -> None:
     """By hand: Vite's preset, the lockfile's exact install, the type-checked build and its
-    `dist`, whatever preset the project was created with; no function, cron or region."""
+    `dist`, whatever preset the project was created with; the function in `iad1`, Supabase's
+    `us-east-1`, and every `/api/...` path rewritten to it (an unnamed group, so no path
+    parameter joins the query); no cron."""
     assert json.loads((ROOT / "web" / "vercel.json").read_text(encoding="utf-8")) == {
         "framework": "vite",
         "installCommand": "npm ci",
         "buildCommand": "npm run build",
         "outputDirectory": "dist",
+        "regions": ["iad1"],
+        "rewrites": [{"source": "/api/(.*)", "destination": "/api/index"}],
     }
 
 
