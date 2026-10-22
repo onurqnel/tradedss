@@ -40,11 +40,20 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      // The production build, as the web project serves it (`tests/production.spec.ts`).
+      // The production build, as the web project serves it (`tests/production.spec.ts`),
+      // asking the production API below.
       command:
         "node_modules/.bin/vite build && exec node_modules/.bin/vite preview --port 15174",
       url: "http://127.0.0.1:15174",
-      env: { SWING_API_PROXY_TARGET: "http://127.0.0.1:18001" },
+      env: { SWING_API_PROXY_TARGET: "http://127.0.0.1:18002" },
+      reuseExistingServer: false,
+    },
+    {
+      // The production app over the reference tests' fake Supabase, holding the same four
+      // sets; without a session it answers 401, its health included.
+      command: ".venv/bin/python scripts/serve_production_test_api.py 18002",
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      url: "http://127.0.0.1:18002/api/health",
       reuseExistingServer: false,
     },
   ],

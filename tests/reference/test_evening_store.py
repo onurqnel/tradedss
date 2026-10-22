@@ -196,10 +196,12 @@ class _FakeStorage(urllib.request.BaseHandler):
     """Storage as its server code answers (tag v1.83.5): a POST stores a new object and is
     refused, HTTP 400 with the code KeyAlreadyExists, for a name that holds one; a GET of a
     missing object is HTTP 400 with NoSuchKey; a list answers one level below a prefix, in name
-    order, a folder with id null; a request without the key and the token is HTTP 400 with
-    AccessDenied. Every request is recorded with its headers."""
+    order, a folder with id null; a request without the key and the token (the job's, unless
+    another is given) is HTTP 400 with AccessDenied. Every request is recorded with its
+    headers."""
 
-    def __init__(self) -> None:
+    def __init__(self, token: str = JOB_TOKEN) -> None:
+        self.token = token
         self.objects: dict[tuple[str, str], _Object] = {}
         self.requests: list[tuple[str, str, dict[str, str]]] = []
         self._ids = itertools.count(1)
@@ -209,7 +211,7 @@ class _FakeStorage(urllib.request.BaseHandler):
         headers = {name.lower(): value for name, value in request.header_items()}
         self.requests.append((method, url, headers))
         if headers.get("apikey") != PUBLISHABLE_KEY or (
-            headers.get("authorization") != f"Bearer {JOB_TOKEN}"
+            headers.get("authorization") != f"Bearer {self.token}"
         ):
             return self._error("403", "AccessDenied", "invalid signature")
         path = unquote(urlsplit(url).path)
