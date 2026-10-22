@@ -23,6 +23,7 @@ import time
 import urllib.request
 import zlib
 from collections.abc import Callable, Hashable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, final
@@ -39,6 +40,9 @@ TIMEOUT_SECONDS: Final = 60
 LIST_LIMIT: Final = 1000
 # Storage answers a burst of uploads with HTTP 429: the seconds before each repeat of a request
 THROTTLE_WAITS: Final = (0.5, 1.0, 2.0, 4.0, 8.0)
+# a run's evidence is some 700 objects and an upload takes about 0.2 s; more at once would press
+# Storage's database, and Storage answers HTTP 429 when the database has no connection to spare
+IN_FLIGHT: Final = 8
 _PROJECT_HOST: Final = re.compile(r"[a-z0-9]+\.supabase\.co")
 _ERROR_CODE: Final = re.compile(r"[A-Za-z]{1,64}")
 
@@ -78,7 +82,8 @@ def sign_in(
 
 @final
 class SupabaseStorage:
-    """One project's Storage, through one key and one bearer token."""
+    """One project's Storage, through one key and one bearer token. Threads may share it: a
+    request keeps its state to itself, and the opener's handlers keep none."""
 
     def __init__(
         self,
@@ -263,12 +268,13 @@ class Published:
 def publish_run(
     storage: SupabaseStorage, *, dataset: Path, archive: RawArchive, stored: Iterable[str]
 ) -> Published:
-    """A run's evidence in the `raw` bucket, write-once: each object the run stored, read back
-    through the archive's re-hash, as `raw/<hh>/<sha256>`, and no other object of the archive;
-    then every file of the dataset directory under `datasets/<dataset_version>/`, in name order
-    with its manifest.json last, so a dataset whose manifest is there is whole. An object already
-    there with equal bytes is counted, never stored again; one holding other bytes stops the
-    publish."""
+    """A run's evidence in the `raw` bucket, write-once, `IN_FLIGHT` uploads at a time: each
+    object the run stored, read back through the archive's re-hash, as `raw/<hh>/<sha256>` (no
+    other object of the archive), and every file of the dataset directory under
+    `datasets/<dataset_version>/`. The dataset's manifest.json goes alone once every other object
+    has answered, so a dataset whose manifest is there is whole. An object already there with
+    equal bytes is counted, never stored again; one holding other bytes, or any failed upload,
+    stops the publish before the manifest."""
     document = json.loads((dataset / "manifest.json").read_bytes())
     prefix = f"datasets/{_segment(document, 'dataset_version')}"
     objects = [
@@ -283,7 +289,10 @@ def publish_run(
             files.append(path.relative_to(dataset).as_posix())
     files.sort(key=lambda name: name == "manifest.json")  # stable: name order, the manifest last
     objects += [(f"{prefix}/{name}", (dataset / name).read_bytes()) for name in files]
-    created = sum(storage.put_new(RAW_BUCKET, key, data) for key, data in objects)
+    *others, manifest = objects
+    with ThreadPoolExecutor(max_workers=IN_FLIGHT) as pool:
+        created = sum(pool.map(lambda item: storage.put_new(RAW_BUCKET, *item), others))
+    created += storage.put_new(RAW_BUCKET, *manifest)
     return Published(created=created, existing=len(objects) - created)
 
 
