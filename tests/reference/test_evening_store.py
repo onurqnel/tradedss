@@ -14,6 +14,8 @@ import io
 import itertools
 import json
 import re
+import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -542,6 +544,97 @@ def test_an_object_holding_other_bytes_is_refused_and_kept(tmp_path: Path) -> No
     with pytest.raises(StorageError, match=rf"^raw/{key} holds other bytes; an object is never"):
         publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
     assert gzip.decompress(fake.objects[("raw", f"{key}.gz")].data) == b"abd"
+
+
+class _Concurrent(_FakeStorage):
+    """Storage answering requests side by side, each after 5 ms, and an upload of `failing`
+    with HTTP 500. Each request is held until `hold_until` requests have been in flight at once,
+    and fails when that never happens within 5 s. The peak in flight at once is recorded, and
+    each request's start and answer under the object it names (`<bucket>/<name>`)."""
+
+    def __init__(self, hold_until: int = 1, failing: str = "") -> None:
+        super().__init__()
+        self.lock = threading.Lock()
+        self.released = threading.Event()
+        self.hold_until = hold_until
+        self.failing = failing
+        self.in_flight = 0
+        self.peak = 0
+        self.log: list[tuple[str, str]] = []
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        path = unquote(urlsplit(request.full_url).path).removeprefix("/storage/v1/object/")
+        name = path.removeprefix("authenticated/")
+        with self.lock:
+            self.in_flight += 1
+            self.peak = max(self.peak, self.in_flight)
+            self.log.append(("start", name))
+            if self.in_flight >= self.hold_until:
+                self.released.set()
+        try:
+            if not self.released.wait(timeout=5):
+                raise AssertionError(f"{self.hold_until} requests were never in flight at once")
+            time.sleep(0.005)
+            if request.get_method() == "POST" and name == self.failing:
+                body = {"statusCode": "500", "code": "InternalError", "message": "x"}
+                return self._reply(500, json.dumps(body).encode())
+            return super().https_open(request)
+        finally:
+            with self.lock:
+                self.in_flight -= 1
+                self.log.append(("answer", name))
+
+
+def test_the_evidence_goes_eight_requests_at_a_time(tmp_path: Path) -> None:
+    """Eight uploads are in flight at once, never more."""
+    archive = RawArchive(tmp_path / "raw")
+    for data in (b"abc", b""):
+        archive.store(data)
+    fake = _Concurrent(hold_until=8)
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    published = publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
+    assert (published, fake.peak) == (Published(created=44, existing=0), 8)
+
+
+def test_the_dataset_manifest_goes_alone_once_every_other_object_has_answered(
+    tmp_path: Path,
+) -> None:
+    """manifest.json starts only after the other 42 objects (the run's one and the dataset's
+    other 41 files) have answered: stored on a first publish, KeyAlreadyExists and then equal
+    bytes on a second; nothing else is sent beside it."""
+    archive = RawArchive(tmp_path / "raw")
+    archive.store(b"abc")
+    fake = _Concurrent()
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    manifest = "raw/datasets/1/manifest.json.gz"
+    for expected in (Published(created=43, existing=0), Published(created=0, existing=43)):
+        fake.log.clear()
+        assert publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored) == (
+            expected
+        )
+        start = fake.log.index(("start", manifest))
+        assert {name for _, name in fake.log[start:]} == {manifest}
+        assert len({name for event, name in fake.log[:start] if event == "answer"}) == 42
+
+
+@pytest.mark.parametrize(
+    "failing",
+    [f"raw/ba/{_sha256(b'abc')}", "datasets/1/text/note-0001.md"],
+    ids=["the-run-s-object", "the-dataset-s-last-file-before-its-manifest"],
+)
+def test_a_failed_object_stops_the_publish_with_its_error_and_no_manifest(
+    failing: str, tmp_path: Path
+) -> None:
+    """An object Storage answers with HTTP 500 fails the publish with the error a single upload
+    raises, naming the object, the status and Storage's code, and manifest.json is never sent."""
+    archive = RawArchive(tmp_path / "raw")
+    archive.store(b"abc")
+    fake = _Concurrent(failing=f"raw/{failing}.gz")
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    with pytest.raises(StorageError) as raised:
+        publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
+    assert str(raised.value) == f"POST raw/{failing}: HTTP 500 InternalError"
+    assert ("start", "raw/datasets/1/manifest.json.gz") not in fake.log
 
 
 class _Listing(urllib.request.BaseHandler):
