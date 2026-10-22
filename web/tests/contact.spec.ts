@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
+import {
+  apiRequests,
+  expectSafeScreen,
+  gutter,
+  watch,
+  type Watched,
+} from "./screen";
 
 // The contact form below the pricing (`src/contact.tsx`).
 
@@ -85,21 +91,22 @@ test("below the pricing, the English contact form stands a field a row between t
   const near = (actual: number, expected: number, slack = 1) =>
     expect(Math.abs(actual - expected)).toBeLessThanOrEqual(slack);
   const pixel = 1 / place.width;
+  const g = gutter(place.width) / place.width;
 
   // a field a row, then the send row; a rule right above each and right below the last, the
   // first across the window and the rest from one guide line to the other
   expect(place.rows).toHaveLength(4);
   expect(place.rules).toHaveLength(5);
   place.rules.forEach(({ from, to, top }, index) => {
-    near(from, index === 0 ? 0 : 0.2, pixel);
-    near(to, index === 0 ? 1 : 0.8, pixel);
+    near(from, index === 0 ? 0 : g, pixel);
+    near(to, index === 0 ? 1 : 1 - g, pixel);
     near(top, index < 4 ? place.rows[index]![0]! - 1 : place.rows[3]![1]!);
   });
-  // the hero's vertical guide lines carry on, a fifth of the width in from either side, and
-  // end on the last rule
+  // the hero's vertical guide lines carry on, a gutter in from either side, and end on the last
+  // rule
   expect(place.guides).toHaveLength(2);
   place.guides.forEach(([x, bottom], index) => {
-    near(x!, [0.2, 0.8][index]!, pixel);
+    near(x!, [g, 1 - g][index]!, pixel);
     near(bottom!, place.rules[4]!.top + 1);
   });
   // between the guide lines; from lg the labels end and the boxes start a fifth of the way in,
@@ -107,14 +114,14 @@ test("below the pricing, the English contact form stands a field a row between t
   const wide = page.viewportSize()!.width >= 1024;
   const field = wide
     ? [
-        [0.2, 0.4],
-        [0.4, 0.8],
+        [g, 0.4],
+        [0.4, 1 - g],
       ]
     : [
-        [0.2, 0.8],
-        [0.2, 0.8],
+        [g, 1 - g],
+        [g, 1 - g],
       ];
-  const edges = [...field, ...field, ...field, [0.2, 0.8]];
+  const edges = [...field, ...field, ...field, [g, 1 - g]];
   expect(place.edges).toHaveLength(edges.length);
   place.edges.forEach((part, index) =>
     part.forEach((x, side) => near(x, edges[index]![side]!, pixel)),
@@ -122,8 +129,8 @@ test("below the pricing, the English contact form stands a field a row between t
   // a square centred where a line meets a rule: the guide lines on every rule, and from lg the
   // divider on the rules it runs between
   const squares = wide
-    ? [...Array.from({ length: 4 }, () => [0.2, 0.4, 0.8]), [0.2, 0.8]]
-    : Array.from({ length: 5 }, () => [0.2, 0.8]);
+    ? [...Array.from({ length: 4 }, () => [g, 0.4, 1 - g]), [g, 1 - g]]
+    : Array.from({ length: 5 }, () => [g, 1 - g]);
   expect(place.rules.map((rule) => rule.squares.length)).toEqual(
     squares.map((row) => row.length),
   );

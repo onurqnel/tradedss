@@ -211,14 +211,14 @@ export function Chat({ start }: { start: number }) {
   );
 
   return (
-    // two rows between the outer guide lines from md up: the conversation and the suggestions,
+    // two rows between the dots' columns from md up: the conversation and the suggestions,
     // then the question box centred on the rows' boundary, which is the page's middle until the
-    // first question and the lower guide line after it
+    // first question and the lower dots' row after it
     <section
       lang="en"
       aria-label="Chat"
       className={cn(
-        "absolute inset-0 grid px-4 transition-[grid-template-rows] duration-250 motion-reduce:transition-none md:inset-x-[20%] md:px-0",
+        "absolute inset-0 grid px-4 transition-[grid-template-rows] duration-250 motion-reduce:transition-none md:inset-x-(--gutter) md:px-0",
         turns.length === 1
           ? "grid-rows-[minmax(0,1fr)_minmax(0,1fr)]"
           : "grid-rows-[minmax(0,9fr)_minmax(0,1fr)]",
@@ -244,7 +244,7 @@ export function Chat({ start }: { start: number }) {
                 </p>
               )}
               {index === 0 ? (
-                // the page's top to its upper guide line, the opening at its foot
+                // the page's top to its upper dots' row, the opening at its foot
                 <div className="flex min-h-[20svh] shrink-0 flex-col justify-end pb-3">
                   <Says lines={answers[turn.id].says} start={start} />
                 </div>

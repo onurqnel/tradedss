@@ -17,32 +17,55 @@ import { Chat } from "./chat";
 // Both are English, so their capitals are English ("DECISION", not "DECİSİON"), and their text
 // holds no digit (`tests/screen.ts`).
 
-// The guide lines (x1, y1, x2, y2) and the dots pulsing where they cross (cx, cy, r, delay in ms).
-export const lines = [
-  ["0", "20%", "100%", "20%"],
-  ["0", "80%", "100%", "80%"],
-  ["20%", "0", "20%", "100%"],
-  ["80%", "0", "80%", "100%"],
-] as const;
+// The guide lines across the hero, a fifth of the way down and up it, and the dots pulsing where
+// the vertical ones cross them (0 the left line, 1 the right; cy, delay in ms).
+const across = ["20%", "80%"];
 const crossings = [
-  ["20%", "20%", 2, 1500],
-  ["80%", "20%", 2, 1600],
-  ["20%", "80%", 2, 1700],
-  ["80%", "80%", 2, 1800],
+  [0, "20%", 1500],
+  [1, "20%", 1600],
+  [0, "80%", 1700],
+  [1, "80%", 1800],
 ] as const;
-// The About page's: the upper line open between the vertical ones, over the chat's opening, and
-// the lower one further down, where the question box sits once asked (`chat.tsx`).
-const aboutLines = [
-  ["0", "20%", "20%", "20%"],
-  ["0", "90%", "100%", "90%"],
-  ...lines.slice(2),
-  ["80%", "20%", "100%", "20%"],
-] as const;
+// The About page's, without the hero's lines: the lower two further down, where the question
+// box sits once asked (`chat.tsx`).
 const aboutCrossings = [
   ...crossings.slice(0, 2),
-  ["20%", "90%", 2, 1700],
-  ["80%", "90%", 2, 1800],
+  [0, "90%", 1700],
+  [1, "90%", 1800],
 ] as const;
+// The box between the vertical guide lines, `--gutter` in from either side (`styles.css`): an
+// SVG in it draws them on its edges, unclipped.
+export const betweenGuides =
+  "absolute inset-y-0 left-(--gutter) h-full w-[calc(100%-2*var(--gutter))] overflow-visible";
+
+// A guide line, drawing itself in `delay` ms after the page opens.
+export function GuideLine({
+  x1,
+  y1,
+  x2,
+  y2,
+  delay,
+}: {
+  x1: string;
+  y1: string;
+  x2: string;
+  y2: string;
+  delay: number;
+}) {
+  return (
+    <line
+      x1={x1}
+      y1={y1}
+      x2={x2}
+      y2={y2}
+      stroke="currentColor"
+      pathLength={1}
+      strokeDasharray={1}
+      className="animate-grid-draw stroke-border opacity-(--guide) motion-reduce:animate-none dark:stroke-current"
+      style={{ animationDelay: `${delay}ms` }}
+    />
+  );
+}
 const corners = [
   "top-8 left-8",
   "top-8 right-8",
@@ -187,39 +210,51 @@ const startedGone =
   2 * rise +
   started.hold;
 
+// The guide lines unless not `lined`, the lines across first, and the dots.
 function Decoration({
-  guides = lines,
+  lined = true,
   dots = crossings,
 }: {
-  guides?: readonly (readonly [string, string, string, string])[];
-  dots?: readonly (readonly [string, string, number, number])[];
+  lined?: boolean;
+  dots?: readonly (readonly [0 | 1, string, number])[];
 }) {
   return (
     <div
       aria-hidden="true"
       className={cn("pointer-events-none absolute inset-0", decoration)}
     >
-      <svg className="absolute inset-0 size-full">
-        {guides.map(([x1, y1, x2, y2], index) => (
-          <line
-            key={index}
-            x1={x1}
-            y1={y1}
-            x2={x2}
-            y2={y2}
-            stroke="currentColor"
-            pathLength={1}
-            strokeDasharray={1}
-            className="animate-grid-draw stroke-border opacity-(--guide) motion-reduce:animate-none dark:stroke-current"
-            style={{ animationDelay: `${250 + index * 250}ms` }}
-          />
-        ))}
-        {dots.map(([cx, cy, r, delay]) => (
+      {lined && (
+        <svg className="absolute inset-0 size-full">
+          {across.map((y, index) => (
+            <GuideLine
+              key={y}
+              x1="0"
+              y1={y}
+              x2="100%"
+              y2={y}
+              delay={250 + index * 250}
+            />
+          ))}
+        </svg>
+      )}
+      <svg className={betweenGuides}>
+        {lined &&
+          ["0", "100%"].map((x, index) => (
+            <GuideLine
+              key={x}
+              x1={x}
+              y1="0"
+              x2={x}
+              y2="100%"
+              delay={750 + index * 250}
+            />
+          ))}
+        {dots.map(([side, cy, delay]) => (
           <circle
             key={delay}
-            cx={cx}
+            cx={side === 0 ? "0" : "100%"}
             cy={cy}
-            r={r}
+            r={2}
             className="origin-center transform-fill animate-pulse-glow fill-current opacity-20 motion-reduce:animate-none"
             style={{ animationDelay: `${delay}ms` }}
           />
@@ -268,13 +303,13 @@ function useRipple() {
 
 // The About page, after 21st.dev's "Cinematic Footer" (no URL, author or licence given), with
 // none of its items: no background of its own, so the fixed Aurora shows through as behind the
-// hero. It draws in the hero's lines and dots, "Ask about us" rises and sinks, and then the
+// hero. It shows the hero's dots but not its lines, "Ask about us" rises and sinks, and then the
 // chat rises in. It fills the window, as the hero does.
 export function About() {
   useRipple();
   return (
     <main lang="en" className="relative h-svh">
-      <Decoration guides={aboutLines} dots={aboutCrossings} />
+      <Decoration lined={false} dots={aboutCrossings} />
       <p
         aria-hidden="true"
         data-gone={startedGone}
@@ -292,11 +327,12 @@ export function Landing() {
   return (
     // A window tall at every size. Its type and spacing are px of the reference, 1037 of them to
     // its height as in the reference, but never more than 1.12 times the reference's share of
-    // its width (2048 to it): the most at which the headline's two lines still fit between the
-    // guide lines.
+    // the width between the guide lines (1228.8 of its 2048 px): the most at which the
+    // headline's two lines still fit between them. That width is three fifths of the window's,
+    // on a phone the window's less the two 1rem gutters (`--gutter`).
     <main
       lang="en"
-      className="relative h-svh @container-size [--u:min(100cqh/1037,1.12*100cqw/2048)]"
+      className="relative h-svh @container-size [--u:min(100cqh/1037,1.12*100cqw/2048)] max-sm:[--u:min(100cqh/1037,1.12*(100cqw-2rem)/1228.8)]"
     >
       <Decoration />
 
@@ -306,7 +342,7 @@ export function Landing() {
         className={cn(
           tagline,
           heroSpacing,
-          "absolute inset-x-[20%] bottom-[80%] px-2 pb-3 text-center font-semibold",
+          "absolute inset-x-(--gutter) bottom-[80%] px-2 pb-3 text-center font-semibold",
         )}
       >
         <Words
@@ -321,7 +357,7 @@ export function Landing() {
       <div
         className={cn(
           heroSpacing,
-          "absolute inset-x-[20%] top-[25.7%] flex flex-col items-center px-2 text-center [@container(width<=500px)]:bottom-[20%]",
+          "absolute inset-x-(--gutter) top-[25.7%] flex flex-col items-center px-2 text-center [@container(width<=500px)]:bottom-[20%]",
         )}
       >
         {/* each part keeps at least its share of the window's height in the reference, its
@@ -397,9 +433,10 @@ export function Landing() {
             </div>
             <a
               href="#/evening"
+              // on a phone the reference's px would leave both links at the type's 0.75rem floor
               className={cn(
                 fluidType,
-                "block px-6 py-2 leading-(--text-lg--line-height) font-light tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring [--fs:20.25]",
+                "block px-6 py-2 leading-(--text-lg--line-height) font-light tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring max-sm:text-base [--fs:20.25]",
               )}
             >
               Get started
@@ -410,7 +447,7 @@ export function Landing() {
             href="#/about"
             className={cn(
               fluidType,
-              "px-4 py-2 font-light tracking-tight text-muted-foreground transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [--fs:18]",
+              "px-4 py-2 font-light tracking-tight text-muted-foreground transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-sm:text-sm [--fs:18]",
             )}
           >
             Learn more

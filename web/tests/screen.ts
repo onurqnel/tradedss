@@ -1,5 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 
+// How far in from either side of a page `width` px wide the vertical guide lines stand
+// (`--gutter`, `src/styles.css`): 16 px on a phone, under 640 px, and a fifth of the width from
+// there up.
+export const gutter = (width: number) => (width < 640 ? 16 : width / 5);
+
 // What a test's page has done so far: every request and WebSocket it opened, the document
 // included, and the body of every evening response it received, real or routed. The bodies
 // are the served data the screen may show.

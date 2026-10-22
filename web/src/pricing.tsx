@@ -1,11 +1,12 @@
 import { cn } from "@/lib/utils";
 
 import {
+  betweenGuides,
   decoration,
   Flickering,
   fluidTypeFromLg,
   gridSection,
-  lines,
+  GuideLine,
   tagline,
   Words,
 } from "./landing";
@@ -48,8 +49,6 @@ const plans = [
 // a column's text in this grid and the Account page's: from lg each column's starts as far in
 // from the line on its left as the other's
 export const inset = "px-4 sm:px-8 lg:pl-16";
-// the hero's vertical guide lines
-const guides = lines.filter(([x1, , x2]) => x1 === x2);
 
 // The small square that marks where two lines meet, on every section of the landing.
 export const square =
@@ -82,27 +81,21 @@ export function Rule({ place, delay }: { place: string; delay: number }) {
   );
 }
 
+// the hero's vertical guide lines, down the section
 export function Guides() {
   return (
     <svg
       aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute inset-0 -z-10 size-full",
-        decoration,
-      )}
+      className={cn("pointer-events-none -z-10", betweenGuides, decoration)}
     >
-      {guides.map(([x1, y1, x2, y2], index) => (
-        <line
-          key={index}
-          x1={x1}
-          y1={y1}
-          x2={x2}
-          y2={y2}
-          stroke="currentColor"
-          pathLength={1}
-          strokeDasharray={1}
-          className="animate-grid-draw stroke-border opacity-(--guide) motion-reduce:animate-none dark:stroke-current"
-          style={{ animationDelay: `${250 + index * 250}ms` }}
+      {["0", "100%"].map((x, index) => (
+        <GuideLine
+          key={x}
+          x1={x}
+          y1="0"
+          x2={x}
+          y2="100%"
+          delay={250 + index * 250}
         />
       ))}
     </svg>
@@ -117,7 +110,7 @@ export function Pricing() {
       className={cn("relative isolate flex flex-col gap-10 pb-16", gridSection)}
     >
       <Guides />
-      <div className="mx-[20%] px-4 text-center">
+      <div className="mx-(--gutter) px-4 text-center">
         <p
           className={cn(
             tagline,
@@ -148,12 +141,15 @@ export function Pricing() {
       <div className="relative">
         <Rule place={rule.top} delay={250} />
         <Rule place={rule.bottom} delay={1500} />
-        <div className="mx-[20%] grid lg:grid-cols-2">
+        <div className="mx-(--gutter) grid lg:grid-cols-2">
           {plans.map((plan, index) => (
             <section
               key={plan.name}
               aria-labelledby={`plan-${plan.name}`}
-              className="relative row-span-8 grid grid-rows-subgrid"
+              // on a phone a block in the middle of the cell, at least 2rem in from either side:
+              // the heading over the bullets and the features beside them, each row's in the
+              // columns all rows share (a subgrid), so the widest feature sets the block's width
+              className="relative row-span-8 grid grid-rows-subgrid max-sm:grid-cols-[minmax(1.25rem,1fr)_auto_auto_minmax(1.25rem,1fr)] max-sm:gap-x-3"
             >
               {index === 1 && (
                 <>
@@ -174,7 +170,12 @@ export function Pricing() {
                   ))}
                 </>
               )}
-              <div className={cn(inset, "py-10 sm:py-16")}>
+              <div
+                className={cn(
+                  inset,
+                  "py-10 max-sm:col-[2/4] max-sm:px-0 sm:py-16",
+                )}
+              >
                 <h3
                   id={`plan-${plan.name}`}
                   className={cn(
@@ -190,14 +191,14 @@ export function Pricing() {
                   <Words start={1600} step={50} words={plan.note.split(" ")} />
                 </p>
               </div>
-              <ul className="row-span-6 grid grid-rows-subgrid">
+              <ul className="row-span-6 grid grid-rows-subgrid max-sm:col-span-full max-sm:grid-cols-subgrid">
                 {plan.features.map(([text, included], row) => (
                   <li
                     key={text}
                     className={cn(
                       inset,
                       fluidTypeFromLg,
-                      "relative flex items-center gap-3 py-4 text-xs sm:gap-4 sm:text-sm [--fs:15.75]",
+                      "relative flex items-center gap-3 py-4 text-xs max-sm:col-span-full max-sm:grid max-sm:grid-cols-subgrid max-sm:px-0 sm:gap-4 sm:text-sm [--fs:15.75]",
                       !included && "text-muted-foreground/60",
                     )}
                   >
@@ -205,7 +206,7 @@ export function Pricing() {
                     <span
                       aria-hidden="true"
                       className={cn(
-                        "size-1.5 shrink-0 animate-word-appear motion-reduce:animate-none",
+                        "size-1.5 shrink-0 animate-word-appear motion-reduce:animate-none max-sm:col-start-2",
                         decoration,
                         included ? "bg-current" : "border border-current",
                       )}
@@ -226,7 +227,7 @@ export function Pricing() {
                 href="#/login"
                 className={cn(
                   fluidTypeFromLg,
-                  "relative px-4 py-8 text-center text-base font-medium tracking-tight transition sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [--fs:22.5]",
+                  "relative px-4 py-8 text-center text-base font-medium tracking-tight transition max-sm:col-span-full sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [--fs:22.5]",
                 )}
               >
                 <Rule

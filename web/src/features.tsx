@@ -23,9 +23,9 @@ import { Guides, rule, Rule, square } from "./pricing";
 
 // The rows of the grid from lg: its columns are the gutters outside the guide lines and three
 // between them. A wide cell spans the columns `wide` names, its text set larger. `meets` lists
-// where a divider meets the rule above the row there, in % of the width; the guide lines meet
-// every rule at 20 and 80. Below lg the cells stack between the guide lines. A cell with `href`
-// links there, all of it.
+// where a divider meets the rule above the row there, in % of the width, the guide lines at 20
+// and 80 from lg; they meet every rule. Below lg the cells stack between the guide lines. A
+// cell with `href` links there, all of it.
 const rows: {
   meets: number[];
   cells: { title?: string; text: string; wide?: string; href?: string }[];
@@ -108,17 +108,21 @@ function RowRule({
       aria-hidden="true"
       className={cn("relative col-span-full h-px", paused, className)}
     >
-      <Rule place={cn(rule.top, inner && "inset-x-[20%]")} delay={0} />
-      {[20, ...meets, 80].map((x) => (
+      <Rule place={cn(rule.top, inner && "inset-x-(--gutter)")} delay={0} />
+      {[
+        "var(--gutter)",
+        ...meets.map((x) => `${x}%`),
+        "calc(100% - var(--gutter))",
+      ].map((left, index) => (
         <span
-          key={x}
+          key={left}
           className={cn(
             square,
             "top-0 -translate-1/2",
             decoration,
-            meets.includes(x) && "max-lg:hidden",
+            index > 0 && index <= meets.length && "max-lg:hidden",
           )}
-          style={{ left: `${x}%`, animationDelay: "500ms" }}
+          style={{ left, animationDelay: "500ms" }}
         />
       ))}
     </div>
@@ -215,7 +219,11 @@ export function Features() {
     <section
       lang="en"
       aria-labelledby="features"
-      className={cn("relative isolate pt-24 pb-32", gridSection, paused)}
+      className={cn(
+        "relative isolate pt-8 pb-32 sm:pt-24",
+        gridSection,
+        paused,
+      )}
     >
       <Guides />
       <h2
@@ -233,7 +241,7 @@ export function Features() {
           words={[<Flickering key="Features" word="Features" />]}
         />
       </h2>
-      <div className="grid grid-cols-[20%_1fr_20%] lg:grid-cols-[20%_repeat(3,1fr)_20%]">
+      <div className="grid grid-cols-[var(--gutter)_1fr_var(--gutter)] lg:grid-cols-[var(--gutter)_repeat(3,1fr)_var(--gutter)]">
         {rows.map(({ meets, cells }, row) => (
           <Fragment key={row}>
             <RowRule meets={meets} inner={row > 0} />

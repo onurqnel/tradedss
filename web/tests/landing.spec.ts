@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
+import {
+  apiRequests,
+  expectSafeScreen,
+  gutter,
+  watch,
+  type Watched,
+} from "./screen";
 
 // The landing hero and the About page (`src/landing.tsx`), the features below the hero
 // (`src/features.tsx`), the About page's onboarding chat (`src/chat.tsx`), and the grid the main
@@ -294,10 +300,11 @@ test("the features sit between the guide lines, two cells, three and two a row f
   const near = (actual: number, expected: number) =>
     expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1);
   const at = (fraction: number) => fraction * place.width;
+  const g = gutter(place.width) / place.width;
 
-  // the hero's vertical guide lines carry on, a fifth of the width in from either side
+  // the hero's vertical guide lines carry on, a gutter in from either side
   expect(place.guides).toHaveLength(2);
-  place.guides.forEach((x, index) => near(x, at([0.2, 0.8][index]!)));
+  place.guides.forEach((x, index) => near(x, at([g, 1 - g][index]!)));
   // the cells by row, each by its left and right edge as fractions of the width: between the
   // guide lines, from lg two cells (one third and two thirds), then three, then two (two thirds
   // and one third)
@@ -305,20 +312,20 @@ test("the features sit between the guide lines, two cells, three and two a row f
   const cells = wide
     ? [
         [
-          [0.2, 0.4],
-          [0.4, 0.8],
+          [g, 0.4],
+          [0.4, 1 - g],
         ],
         [
-          [0.2, 0.4],
+          [g, 0.4],
           [0.4, 0.6],
-          [0.6, 0.8],
+          [0.6, 1 - g],
         ],
         [
-          [0.2, 0.6],
-          [0.6, 0.8],
+          [g, 0.6],
+          [0.6, 1 - g],
         ],
       ]
-    : Array.from({ length: 7 }, () => [[0.2, 0.8]]);
+    : Array.from({ length: 7 }, () => [[g, 1 - g]]);
   expect(place.cells.map(([, row]) => row.length)).toEqual(
     cells.map((row) => row.length),
   );
@@ -334,18 +341,18 @@ test("the features sit between the guide lines, two cells, three and two a row f
   expect(place.rules).toHaveLength(tops.length);
   place.rules.forEach(([left, right, top], index) => {
     const across = index === 0 || index === tops.length - 1;
-    near(left!, across ? 0 : at(0.2));
-    near(right!, across ? place.width : at(0.8));
+    near(left!, across ? 0 : at(g));
+    near(right!, across ? place.width : at(1 - g));
     near(top!, tops[index]!);
   });
   const squares = wide
     ? [
-        [0.2, 0.4, 0.8],
-        [0.2, 0.4, 0.6, 0.8],
-        [0.2, 0.4, 0.6, 0.8],
-        [0.2, 0.6, 0.8],
+        [g, 0.4, 1 - g],
+        [g, 0.4, 0.6, 1 - g],
+        [g, 0.4, 0.6, 1 - g],
+        [g, 0.6, 1 - g],
       ]
-    : Array.from({ length: 8 }, () => [0.2, 0.8]);
+    : Array.from({ length: 8 }, () => [g, 1 - g]);
   expect(place.squares.map(([, row]) => row.length)).toEqual(
     squares.map((row) => row.length),
   );
@@ -375,15 +382,62 @@ test("the features sit between the guide lines, two cells, three and two a row f
   await expectSafeScreen(page, watched);
 });
 
-test('the About page draws in the hero\'s lines, says "Ask about us" and, once that is gone, the chat rises in', async ({
+test("on a phone each plan's heading and features stand as one block in the middle of its cell, at least 2rem in from either side, the bullets and the heading on one left edge", async ({
+  page,
+}) => {
+  test.skip(test.info().project.name === "desktop", "a phone's layout");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  // the pricing mounts once half in view
+  const pricing = page.getByRole("region", { name: "Pricing", exact: true });
+  await expect(async () => {
+    await page.evaluate(() => window.scrollBy(0, innerHeight / 2));
+    await expect(pricing).toBeAttached({ timeout: 100 });
+  }).toPass();
+  for (const width of [320, 375, 440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const plans = await pricing.locator("section").evaluateAll((plans) =>
+      plans.map((plan) => {
+        const box = (element: Element) => element.getBoundingClientRect();
+        return {
+          cell: box(plan),
+          heading: box(plan.querySelector("h3")!).left,
+          bullets: [
+            ...plan.querySelectorAll("li > span[aria-hidden]:not(.bg-border)"),
+          ].map((bullet) => box(bullet).left),
+          // a feature's text fills the column the widest one sets
+          right: Math.max(
+            ...[...plan.querySelectorAll("li > span:not([aria-hidden])")].map(
+              (text) => box(text).right,
+            ),
+          ),
+        };
+      }),
+    );
+    expect(plans).toHaveLength(2);
+    for (const { cell, heading, bullets, right } of plans) {
+      expect(bullets).toHaveLength(6);
+      for (const left of bullets)
+        expect(Math.abs(left - bullets[0]!)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(heading - bullets[0]!)).toBeLessThanOrEqual(0.5);
+      const [before, after] = [bullets[0]! - cell.left, cell.right - right];
+      expect(Math.abs(before - after), `${width} px`).toBeLessThanOrEqual(1);
+      expect(Math.min(before, after), `${width} px`).toBeGreaterThanOrEqual(
+        31.5,
+      );
+    }
+  }
+});
+
+test('the About page shows the hero\'s dots but no guide line, says "Ask about us" and, once that is gone, the chat rises in', async ({
   page,
 }) => {
   await page.goto("/#/about");
-  // an English page holding the hero's guide lines and dots, drawing in as the hero's do when
-  // the app opens; "Ask about us" rises, out of the accessibility tree
+  // an English page holding the hero's dots and none of its guide lines; "Ask about us" rises,
+  // out of the accessibility tree
   const about = page.getByRole("main");
   await expect(about).toHaveAttribute("lang", "en");
-  await expect(about.locator("line")).toHaveCount(5);
+  await expect(about.locator("line")).toHaveCount(0);
   await expect(about.locator("circle")).toHaveCount(4);
   // it fills the window, as the hero does, the glass footer 10% as tall right below it, a
   // scroll down
@@ -527,7 +581,7 @@ test("the chat greets in English with two questions to pick and the way to the n
   await expectSafeScreen(page, watched);
 });
 
-test("the chat's opening ends just above the upper guide line, its suggestions stand over a narrower question box centred midway between the guide lines, and from the md width up it spans the outer guide lines", async ({
+test("the chat's opening ends just above the upper dots, its suggestions stand over a narrower question box centred midway between the dots, and from the md width up it spans the dots' columns", async ({
   page,
 }) => {
   // under reduced motion nothing is in mid-rise, so every box stands where it stays
@@ -535,9 +589,13 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
   await openChat(page);
   const measure = () =>
     page.evaluate(() => {
-      const lines = document.querySelectorAll("main line");
       const box = (element: Element | null | undefined) =>
         element!.getBoundingClientRect();
+      // the dots' centres: upper left, upper right, lower left, lower right
+      const dots = [...document.querySelectorAll("main circle")].map((dot) => {
+        const { left, top, width, height } = box(dot);
+        return [left + width / 2, top + height / 2] as const;
+      });
       const chips = document.querySelectorAll("section fieldset > *");
       // each row of suggestions as its leftmost and rightmost edge
       const rows = new Map<number, [number, number]>();
@@ -547,14 +605,14 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
         rows.set(Math.round(top), [Math.min(from, left), Math.max(to, right)]);
       }
       return {
-        upper: box(lines[0]).top,
+        upper: dots[0]![1],
         middle:
           box(document.querySelector("main")).top +
           box(document.querySelector("main")).height / 2,
-        lower: box(lines[1]).top,
-        left: box(lines[2]).left,
-        centre: (box(lines[2]).left + box(lines[3]).left) / 2,
-        right: box(lines[3]).left,
+        lower: dots[2]![1],
+        left: dots[0]![0],
+        centre: (dots[0]![0] + dots[1]![0]) / 2,
+        right: dots[1]![0],
         opening: box(
           [...document.querySelectorAll("[role=log] > :first-child p")].at(-1),
         ),
@@ -585,8 +643,8 @@ test("the chat's opening ends just above the upper guide line, its suggestions s
   }
   await expectSafeScreen(page, watched);
 
-  // after the visitor's first question the box moves down to centre on the lower guide line,
-  // midway between the vertical ones, the suggestions just above it
+  // after the visitor's first question the box moves down to centre on the lower dots, midway
+  // between them, the suggestions just above it
   await suggestions(page)
     .getByRole("button", { name: "How does it work?" })
     .click();
@@ -607,13 +665,13 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
   page,
 }) => {
   await openChat(page);
-  // the page's height, the window's scroll and the page's lower guide line, which a growing
+  // the page's height, the window's scroll and the place of its dots' box, which a growing
   // conversation must leave as they are
   const background = () =>
     page.evaluate(() => [
       document.documentElement.scrollHeight,
       window.scrollY,
-      document.querySelectorAll("main line")[1]!.getBoundingClientRect().top,
+      document.querySelector("main svg")!.getBoundingClientRect().top,
     ]);
   const before = await background();
   await suggestions(page)
@@ -633,7 +691,7 @@ test("a suggestion asks its question, the answer brings the next suggestions, th
     name: "What is a setup?",
   });
   await expect(setup).toBeFocused();
-  // the rows' slide to the lower guide line ends before the next click: a click on a moving
+  // the rows' slide to the lower dots ends before the next click: a click on a moving
   // suggestion makes Playwright retry it, scrolled to the window's middle, which moves the page
   // as no visitor's click would
   await expect

@@ -494,7 +494,7 @@ export function Login({
       className="relative isolate flex min-h-svh flex-col justify-center gap-10 pt-32 pb-16"
     >
       <Guides />
-      <div className="mx-[20%] px-4 text-center">
+      <div className="mx-(--gutter) px-4 text-center">
         <p className={cn(tagline, "mb-6 font-semibold")}>
           <Words
             start={0}
@@ -514,7 +514,7 @@ export function Login({
       <div className="relative">
         <Rule place={rule.top} delay={250} />
         <Rule place={rule.bottom} delay={1150} />
-        <div className="relative mx-[20%] grid lg:grid-cols-2">
+        <div className="relative mx-(--gutter) grid lg:grid-cols-2">
           <Rule place={cn(rule.left, "left-1/2 max-lg:hidden")} delay={500} />
           {squares.map((place, corner) => (
             <span

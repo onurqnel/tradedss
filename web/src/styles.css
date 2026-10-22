@@ -193,6 +193,12 @@
   /* the guide lines' strength: on the light ground they are the --border grey at full, on the
      dark one the pale blue at 15% */
   --guide: 100%;
+  /* the vertical guide lines' distance in from either side: a fifth of the width, on a phone the
+     page column's padding (`menu.tsx`) */
+  --gutter: 20%;
+  @media (width < 40rem) {
+    --gutter: 1rem;
+  }
 }
 
 .dark {

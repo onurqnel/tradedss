@@ -45,7 +45,7 @@ const notice = "Messages are not open yet. Nothing was sent.";
 const drawn = (index: number) => (index === 0 ? 250 : 750 + index * 100);
 
 // A rule between the guide lines, the first across the window, lit beside the field in use; its
-// squares are placed in % of the window.
+// squares on the guide lines and, from lg, on the divider at 40% of the window.
 function Line({
   index,
   divided,
@@ -63,22 +63,26 @@ function Line({
       <Rule
         place={cn(
           rule.top,
-          index > 0 && "inset-x-[20%]",
+          index > 0 && "inset-x-(--gutter)",
           "transition-colors duration-500 motion-reduce:transition-none",
           lit && "bg-current/50",
         )}
         delay={drawn(index)}
       />
-      {(divided ? [20, 40, 80] : [20, 80]).map((x) => (
+      {[
+        "var(--gutter)",
+        ...(divided ? ["40%"] : []),
+        "calc(100% - var(--gutter))",
+      ].map((left) => (
         <span
-          key={x}
+          key={left}
           className={cn(
             square,
             "top-0 -translate-1/2 transition-[rotate,background-color] duration-500 motion-reduce:transition-none",
             lit && "rotate-90 bg-current",
-            x === 40 && "max-lg:hidden",
+            left === "40%" && "max-lg:hidden",
           )}
-          style={{ left: `${x}%`, animationDelay: `${drawn(index) + 500}ms` }}
+          style={{ left, animationDelay: `${drawn(index) + 500}ms` }}
         />
       ))}
     </div>
@@ -115,7 +119,7 @@ function Field({
     "aria-describedby": error === undefined ? undefined : `${id}-error`,
     className: cn(
       fluidTypeFromLg,
-      "block w-full animate-word-appear px-4 pt-3 pb-6 text-base font-light outline-none motion-reduce:animate-none sm:px-8 sm:text-lg lg:py-8 [--fs:20.25]",
+      "block w-full animate-word-appear px-8 pt-3 pb-6 text-base font-light outline-none motion-reduce:animate-none sm:text-lg lg:py-8 [--fs:20.25]",
     ),
     style: { animationDelay: `${1350 + row * 100}ms` },
   };
@@ -126,7 +130,7 @@ function Field({
         className={cn(
           tagline,
           fluidTypeFromLg,
-          "px-4 pt-6 sm:px-8 lg:py-8 lg:leading-7 [--fs:15.75]",
+          "px-8 pt-6 lg:py-8 lg:leading-7 [--fs:15.75]",
         )}
       >
         <Words start={1300 + row * 100} step={0} words={[field.label]} />
@@ -145,7 +149,7 @@ function Field({
             id={`${id}-error`}
             className={cn(
               fluidTypeFromLg,
-              "flex items-center gap-3 px-4 pt-3 text-xs sm:px-8 sm:text-sm lg:pt-8 [--fs:15.75]",
+              "flex items-center gap-3 px-8 pt-3 text-xs sm:text-sm lg:pt-8 [--fs:15.75]",
             )}
           >
             <span
@@ -200,7 +204,7 @@ export function Contact() {
       )}
     >
       <Guides />
-      <div className="mx-[20%] px-4 text-center">
+      <div className="mx-(--gutter) px-4 text-center">
         <p
           className={cn(
             tagline,
@@ -232,7 +236,7 @@ export function Contact() {
       <form
         {...form}
         aria-labelledby={heading}
-        className="grid grid-cols-[20%_1fr_20%] lg:grid-cols-[20%_1fr_2fr_20%]"
+        className="grid grid-cols-[var(--gutter)_1fr_var(--gutter)] lg:grid-cols-[var(--gutter)_1fr_2fr_var(--gutter)]"
       >
         {fields.flatMap((field, row) => [
           <Line key={row} index={row} divided lit={lit(row)} />,
@@ -252,7 +256,7 @@ export function Contact() {
             type="submit"
             className={cn(
               fluidTypeFromLg,
-              "relative w-full cursor-pointer px-4 py-8 text-center text-base font-medium tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-8 sm:text-xl [--fs:22.5]",
+              "relative w-full cursor-pointer p-8 text-center text-base font-medium tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:text-xl [--fs:22.5]",
             )}
           >
             <Words
@@ -267,7 +271,7 @@ export function Contact() {
             className={cn(
               tagline,
               fluidTypeFromLg,
-              "block px-4 text-center sm:px-8 [--fs:15.75]",
+              "block px-8 text-center [--fs:15.75]",
               sent && "pb-8",
             )}
           >
