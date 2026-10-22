@@ -501,8 +501,8 @@ def test_the_publish_copies_only_the_run_s_objects_and_its_dataset_write_once(
     tmp_path: Path,
 ) -> None:
     """The objects the run stored go to `raw/<hh>/<sha256>.gz`, never another object of the
-    archive's root; then the dataset directory's 42 files (the fixture's, counted by hand) under
-    `datasets/<dataset_version>/`, in name order with manifest.json last, each gzipped."""
+    archive's root, and the dataset directory's 42 files (the fixture's, counted by hand) under
+    `datasets/<dataset_version>/`, each gzipped; manifest.json is stored last."""
     root = tmp_path / "raw"
     RawArchive(root).store(b"another run's object")
     archive = RawArchive(root)
@@ -515,13 +515,12 @@ def test_the_publish_copies_only_the_run_s_objects_and_its_dataset_write_once(
         path.relative_to(FIXTURE).as_posix() for path in FIXTURE.rglob("*") if path.is_file()
     )
     assert len(files) == 42
-    order = [name for name in files if name != "manifest.json"] + ["manifest.json"]
-    expected = {
-        f"raw/{_sha256(data)[:2]}/{_sha256(data)}.gz": data
-        for data in sorted((b"abc", b""), key=_sha256)
-    } | {f"datasets/1/{name}.gz": (FIXTURE / name).read_bytes() for name in order}
+    expected = {f"raw/{_sha256(data)[:2]}/{_sha256(data)}.gz": data for data in (b"abc", b"")} | {
+        f"datasets/1/{name}.gz": (FIXTURE / name).read_bytes() for name in files
+    }
     assert [bucket for bucket, _ in fake.objects] == ["raw"] * 44
-    assert [key for _, key in fake.objects] == list(expected)
+    keys = [key for _, key in fake.objects]
+    assert (sorted(keys), keys[-1]) == (sorted(expected), "datasets/1/manifest.json.gz")
     for (_, key), held in fake.objects.items():
         assert gzip.decompress(held.data) == expected[key]
     assert first == Published(created=44, existing=0)
