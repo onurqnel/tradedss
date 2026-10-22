@@ -13,9 +13,14 @@ dependencies. Every closed row keeps one line in the list below the table.
 |---|---|---|---|
 | M7-04 | [#63](https://github.com/onurqnel/swing-trade/issues/63) the evening job's evidence upload well inside the function's 300 s | open | – |
 | M7-05 | [#64](https://github.com/onurqnel/swing-trade/issues/64) the evening views on tradedss.com behind a login the browser remembers | open | – |
+| M8-01 | [#65](https://github.com/onurqnel/swing-trade/issues/65) the evening-set store, the Supabase Storage adapter and the evidence publish of #59 and #63 | open | – |
+| M8-02 | [#66](https://github.com/onurqnel/swing-trade/issues/66) the Alpaca fetch and its ingestion module of #44 | open | – |
+| M8-03 | [#67](https://github.com/onurqnel/swing-trade/issues/67) the gate funnel counts and the market gate in the snapshot: the engine and report halves of #54, #57 and #58 | open | – |
+| M8-04 | [#68](https://github.com/onurqnel/swing-trade/issues/68) the stage-6 finality derivation of #53: derived_finality and its four callers | open | – |
+| M8-05 | [#69](https://github.com/onurqnel/swing-trade/issues/69) the session window rule closed_not_final and its two callers of #62 | open | – |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
-market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase.
+market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase, M8 Code review.
 
 Closed rows, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
