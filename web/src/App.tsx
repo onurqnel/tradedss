@@ -20,6 +20,7 @@ import { Login } from "./login";
 import { column, MenuLayout, pages } from "./menu";
 import { Pricing } from "./pricing";
 import { EveningRules } from "./rules";
+import { DashboardSkeleton, SignInSkeleton } from "./skeleton";
 import { Terms } from "./terms";
 import {
   EveningView,
@@ -166,7 +167,12 @@ export function App() {
   const signedOut = useSyncExternalStore(session.subscribe, session.signedOut);
   const login =
     route.view === "login" ||
-    (import.meta.env.PROD && signedOut && !publicPage);
+    (import.meta.env.PROD && signedOut === true && !publicPage);
+  // until the API first answers, the evening views load out of sight, so a browser without a
+  // session never sees them before the Login page; a skeleton of the page this browser last had
+  // stands in for them
+  const unanswered =
+    import.meta.env.PROD && signedOut === null && listing.state === "loading";
   function signedIn() {
     retryListing();
     if (route.view === "login") window.location.replace("#/evening");
@@ -211,14 +217,23 @@ export function App() {
             )}
           </div>
         ) : (
-          <main
-            lang="tr"
-            className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
-          >
-            {import.meta.env.PROD && <LogOut />}
-            {route.view === "evening" && <EveningRules />}
-            <View route={route} listing={listing} retryListing={retryListing} />
-          </main>
+          <>
+            {unanswered &&
+              (session.hinted() ? <DashboardSkeleton /> : <SignInSkeleton />)}
+            <main
+              hidden={unanswered}
+              lang="tr"
+              className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
+            >
+              {import.meta.env.PROD && <LogOut />}
+              {route.view === "evening" && <EveningRules />}
+              <View
+                route={route}
+                listing={listing}
+                retryListing={retryListing}
+              />
+            </main>
+          </>
         )}
         <footer className="glass mt-auto flex h-[10svh] items-center">
           <div

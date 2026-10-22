@@ -8,12 +8,24 @@ import {
 
 // Whether the API last said this browser holds no session (HTTP 401, which the production
 // site answers without a sign-in); the evening views give way to the Login page while it does.
-let signedOut = false;
+// null until the API first answers.
+let signedOut: boolean | null = null;
 const listeners = new Set<() => void>();
+
+// Whether the API's last answer in this browser found a session: not a secret, only the guess a
+// production build's skeleton goes by until the API first answers, as page code cannot read the
+// HttpOnly session cookie.
+const hint = "signed-in";
 
 function setSignedOut(value: boolean) {
   if (signedOut === value) return;
   signedOut = value;
+  try {
+    if (value) localStorage.removeItem(hint);
+    else localStorage.setItem(hint, "1");
+  } catch {
+    // a private window keeps no guess: the sign-in skeleton
+  }
   for (const listener of listeners) listener();
 }
 
@@ -25,6 +37,13 @@ export const session = {
     };
   },
   signedOut: () => signedOut,
+  hinted() {
+    try {
+      return localStorage.getItem(hint) !== null;
+    } catch {
+      return false;
+    }
+  },
 };
 
 // A listing re-checks every set it names, so the data requests allow ten seconds.
@@ -39,6 +58,8 @@ async function fetchData(path: string, signal: AbortSignal) {
     setSignedOut(true);
     throw new Error("No session.");
   }
+  // only a first answer: a late one after a Log out must not reopen the evening views
+  if (signedOut === null) setSignedOut(false);
   return response;
 }
 

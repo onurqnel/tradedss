@@ -481,7 +481,11 @@ token is good).
 - **Public site.** The listing is fetched once, at the first evening view, and kept, so the
   landing, About and Terms ask the API for nothing. In a production build (`import.meta.env.PROD`)
   the evening views ask the API as in development: a 401 puts the Login page at the address, kept,
-  until a sign-in loads the view, and a Log out control sits above them; the Login page at
+  until a sign-in loads the view, and a Log out control sits above them; until the API's first
+  answer they load out of sight behind a skeleton, theirs if the browser's last answer found a
+  session (a non-secret `localStorage` hint, removed by Log out and any 401), else the Login
+  page's (2026-10-22: a browser without a session saw them flash before the Login page, and the
+  owner asked for skeletons); the Login page at
   `#/login` asks `GET /api/session` once and sends a signed-in browser on to `#/evening`; its forms
   send the email and the password alone, each outcome its own English message. A development build
   keeps a Login page that sends nothing (2026-10-22: the local app has no sign-in). The web project

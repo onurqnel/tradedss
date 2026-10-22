@@ -119,6 +119,110 @@ for (const address of [
   });
 }
 
+// Opens #/evening by Get started, its listing request held until the returned function runs.
+async function getStartedHeld(page: Page) {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route("**/api/evenings", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/");
+  const asked = page.waitForRequest("**/api/evenings");
+  await page.getByRole("link", { name: "Get started" }).click();
+  await asked;
+  return answer;
+}
+
+const signInSkeleton = "Loading sign-in";
+const dashboardSkeleton = "Loading your evenings";
+
+// The skeleton whose screen-reader words these are is on screen, busy, and neither the Login
+// page nor an evening view is.
+async function expectSkeleton(page: Page, words: string) {
+  const skeleton = page.getByRole("status").filter({ hasText: words });
+  await expect(skeleton).toBeVisible();
+  await expect(skeleton).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByText(words)).toHaveClass(/\bsr-only\b/);
+  await expect(page.locator("main")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
+  await expect(page.getByLabel("Password")).toHaveCount(0);
+}
+
+test("Get started without a session shows the sign-in skeleton and no evening view until the API answers, then the form", async ({
+  page,
+}) => {
+  const answer = await getStartedHeld(page);
+  await expectSkeleton(page, signInSkeleton);
+  await expectSafeScreen(page, watched);
+  answer();
+  await expectSignInForm(page);
+  await expect(
+    page.getByRole("status").filter({ hasText: signInSkeleton }),
+  ).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+});
+
+test("a signed-in browser shows the dashboard skeleton until the API answers, then the evenings", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  const other = await context.newPage();
+  const seen = watch(other);
+  const answer = await getStartedHeld(other);
+  await expectSkeleton(other, dashboardSkeleton);
+  await expectSafeScreen(other, seen);
+  answer();
+  await expect(candidates(other)).toBeVisible();
+  await expect(
+    other.getByRole("status").filter({ hasText: dashboardSkeleton }),
+  ).toHaveCount(0);
+  await expectSafeScreen(other, seen);
+});
+
+test("a browser whose session has gone shows the dashboard skeleton, then the form, and the sign-in skeleton next time", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  await context.clearCookies();
+  const other = await context.newPage();
+  const answer = await getStartedHeld(other);
+  await expectSkeleton(other, dashboardSkeleton);
+  answer();
+  await expectSignInForm(other);
+  const next = await context.newPage();
+  const seen = watch(next);
+  const release = await getStartedHeld(next);
+  await expectSkeleton(next, signInSkeleton);
+  release();
+  await expectSignInForm(next);
+  await expectSafeScreen(next, seen);
+});
+
+test("after Log out the next Get started shows the sign-in skeleton", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expectSignInForm(page);
+  const other = await context.newPage();
+  const answer = await getStartedHeld(other);
+  await expectSkeleton(other, signInSkeleton);
+  answer();
+  await expectSignInForm(other);
+});
+
 test("a sign-in loads the evening list, and a new page of the same browser opens #/evening and #/login straight into it", async ({
   page,
   context,
