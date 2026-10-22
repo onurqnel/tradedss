@@ -274,21 +274,45 @@ test("a wrong password says so, and the evenings stay closed", async ({
   await expectSafeScreen(page, watched);
 });
 
-test("a closed sign-up says so; an open one says the account was created and starts no session", async ({
+test("a closed sign-up says so; an open one opens Sign in in its place, with its address and a notice, and starts no session", async ({
   page,
 }) => {
+  await page.goto("/");
   await page.goto("/#/login?signup");
   await signUp(page, "closed@example.invalid");
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Sign up");
   await expect(outcome(page)).toHaveText("Sign-up is closed.");
   await expectSafeScreen(page, watched);
   await signUp(page, "new@example.invalid");
-  await expect(outcome(page)).toHaveText(
-    "Account created. Sign in to open your evenings.",
+  await expectSignInForm(page);
+  expect(new URL(page.url()).hash).toBe("#/login");
+  await expect(outcome(page)).toHaveText("Sign-up successful.");
+  await expect(page.getByLabel("Email")).toHaveValue("new@example.invalid");
+  await expect(page.getByLabel("Password")).toHaveValue("");
+  await expect(page.getByLabel("Password")).toBeFocused();
+  // the notice describes the focused field; Chromium describes it by the status's text, while
+  // Playwright's own description of an output is its label, so the reference is checked here
+  await expect(page.getByLabel("Password")).toHaveAttribute(
+    "aria-describedby",
+    (await outcome(page).getAttribute("id"))!,
   );
   expect(await page.context().cookies()).toEqual([]);
-  await page.evaluate(() => {
-    location.hash = "#/evening";
-  });
+  await expectSafeScreen(page, watched);
+  await page.getByRole("button", { name: "Sign in →" }).click();
+  await expect(outcome(page)).toHaveText("");
+  await page.getByRole("link", { name: "No account yet? Sign up →" }).click();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Sign up");
+  await expect(outcome(page)).toHaveText("");
+  await expectSafeScreen(page, watched);
+  // Back from the link's Sign up form reaches the Sign in form, which took the sign-up's place
+  // in the history, then the landing
+  await page.goBack();
   await expectSignInForm(page);
+  await expect(outcome(page)).toHaveText("");
+  await expect(page.getByLabel("Email")).toHaveValue("");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Every market close, stocks checked against your rules",
+  );
   await expectSafeScreen(page, watched);
 });

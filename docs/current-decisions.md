@@ -487,7 +487,11 @@ token is good).
   page's (2026-10-22: a browser without a session saw them flash before the Login page, and the
   owner asked for skeletons); the Login page at
   `#/login` asks `GET /api/session` once and sends a signed-in browser on to `#/evening`; its forms
-  send the email and the password alone, each outcome its own English message. A development build
+  send the email and the password alone, each refusal its own English message; a sign-up the API
+  accepts replaces the address with `#/login`, whose Sign in form holds that email, focuses
+  Password and says "Sign-up successful." until its next submit or a switch to Sign up
+  (2026-10-22: a new account's next step is signing in, and Back must not reopen an emptied Sign
+  up form). A development build
   keeps a Login page that sends nothing (2026-10-22: the local app has no sign-in). The web project
   `tradedss` serves that build and the API's function at `tradedss.com`; the owner deploys it with
   `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree beside `api/index.py`, `src/`,

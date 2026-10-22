@@ -2,6 +2,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -17,8 +18,9 @@ import { Guides, inset, rule, Rule } from "./pricing";
 // The sign-in page: one form at a time in the pricing page's ruled grid (`pricing.tsx`), from lg
 // its heading left of the divider and its fields right of it, the heading's corners marked by
 // the small squares, and below lg the heading over the fields between the guide lines. Sign up takes Sign in's place at `#/login?signup`. A production build sends a
-// valid submit's email and password, and nothing else typed, to the API and says how it went; a
-// development build has no sign-in, so a valid submit says so and sends nothing.
+// valid submit's email and password, and nothing else typed, to the API and says how it went, an
+// accepted sign-up on the Sign in form that takes its place; a development build has no sign-in,
+// so a valid submit says so and sends nothing.
 
 type FieldSpec = {
   name: string;
@@ -36,16 +38,15 @@ type FormSpec = {
   fields: FieldSpec[];
   // what a valid submit says in a development build
   notice: string;
-  // in a production build: the request a valid submit makes, what its success says (Sign in's
-  // says nothing, the browser going on to the evening views), what each code Supabase may refuse
+  // in a production build: the request a valid submit makes, what each code Supabase may refuse
   // it with says, and any other failure
   send: (email: string, password: string) => Promise<string | null>;
-  done?: string;
   messages: Record<string, string>;
   failed: string;
 };
 
 const tooMany = "Too many tries. Wait a few minutes, then try again.";
+const signedUp = "Sign-up successful.";
 
 const email: FieldSpec = {
   name: "email",
@@ -108,7 +109,6 @@ const signUpForm: FormSpec = {
   ],
   notice: "Sign-up is not open yet. Nothing was sent.",
   send: createAccount,
-  done: "Account created. Sign in to open your evenings.",
   messages: {
     signup_disabled: "Sign-up is closed.",
     user_already_exists: "An account with this email exists. Sign in instead.",
@@ -173,10 +173,14 @@ function check(form: HTMLFormElement) {
 
 // A form checked by `check` on submit: what is wrong, by field name, and whether the last
 // submit found nothing wrong, which `onValid` then gets; `form` goes on the form element. A
-// shown error follows the typing; a new one waits for the next submit.
-export function useCheckedForm(onValid?: (form: HTMLFormElement) => void) {
+// shown error follows the typing; a new one waits for the next submit. A form that opens with a
+// notice counts as sent until its first submit (`sentAtFirst`).
+export function useCheckedForm(
+  onValid?: (form: HTMLFormElement) => void,
+  sentAtFirst = false,
+) {
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(sentAtFirst);
   const form = {
     noValidate: true,
     onInput: (event: FormEvent<HTMLFormElement>) => {
@@ -231,21 +235,32 @@ function Problem({
   );
 }
 
-// A field's row: its label, what is wrong once a submit has found it wanting, and its input.
-// The label and the input carry the column's padding, so a click in the row's margin reaches
-// the input too. The first row's line is the grid's own.
+// A field's row: its label, what is wrong once a submit has found it wanting, and its input,
+// holding `value` at first. The label and the input carry the column's padding, so a click in
+// the row's margin reaches the input too. The first row's line is the grid's own. Given
+// `status`, the id of the form's status region, the input takes the focus and the region
+// describes it: a region inserted already holding its notice may go unannounced, a focused
+// field's description is read.
 function Field({
   field,
   row,
   offset,
   error,
+  value,
+  status,
 }: {
   field: FieldSpec;
   row: number;
   offset: number;
   error: string | undefined;
+  value: string | undefined;
+  status: string | undefined;
 }) {
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (status !== undefined) input.current?.focus();
+  }, [status]);
   return (
     <div className={cn(band, ring)}>
       {row > 0 && <Rule place={rule.top} delay={750 + row * 100 - offset} />}
@@ -262,6 +277,7 @@ function Field({
         </Problem>
       )}
       <input
+        ref={input}
         id={id}
         name={field.name}
         type={field.type}
@@ -269,8 +285,9 @@ function Field({
         autoComplete={field.autoComplete}
         data-missing={field.missing}
         placeholder={field.type === "email" ? "name@example.com" : undefined}
+        defaultValue={value}
         aria-invalid={error !== undefined}
-        aria-describedby={error === undefined ? undefined : `${id}-error`}
+        aria-describedby={error === undefined ? status : `${id}-error`}
         className={cn(
           inset,
           "block w-full animate-word-appear pt-3 pb-6 text-base font-light outline-none motion-reduce:animate-none sm:text-lg",
@@ -380,26 +397,29 @@ function AccountForm({
   detailed,
   offset,
   heading,
-  onSignedIn,
+  joined,
+  onDone,
 }: {
   form: FormSpec;
   detailed: boolean;
   offset: number;
   heading: string;
-  onSignedIn: () => void;
+  // the address a sign-up just created, on the Sign in form that takes its place
+  joined: string | undefined;
+  // what a valid submit the API accepts leads to, given its email (a production build)
+  onDone: (email: string) => void;
 }) {
-  // what the API's answer to the last valid submit says (a production build)
-  const [answer, setAnswer] = useState<string | null>(null);
+  const status = useId();
+  // what the API's answer to the last valid submit says (a production build); a form a sign-up
+  // opened starts with its notice
+  const [answer, setAnswer] = useState(joined === undefined ? null : signedUp);
   async function send(element: HTMLFormElement) {
     setAnswer(null);
     const data = new FormData(element);
-    const code = await form.send(
-      String(data.get("email")),
-      String(data.get("password")),
-    );
-    if (code !== null) setAnswer(form.messages[code] ?? form.failed);
-    else if (form.done === undefined) onSignedIn();
-    else setAnswer(form.done);
+    const email = String(data.get("email"));
+    const code = await form.send(email, String(data.get("password")));
+    if (code === null) onDone(email);
+    else setAnswer(form.messages[code] ?? form.failed);
   }
   const {
     errors,
@@ -407,6 +427,7 @@ function AccountForm({
     form: checked,
   } = useCheckedForm(
     import.meta.env.PROD ? (element) => void send(element) : undefined,
+    joined !== undefined,
   );
   const notice = import.meta.env.PROD ? answer : form.notice;
   const rows = form.fields.length + (detailed ? 2 : 0);
@@ -421,6 +442,12 @@ function AccountForm({
           row={row}
           offset={offset}
           error={errors[field.name]}
+          value={field.name === "email" ? joined : undefined}
+          status={
+            joined !== undefined && field.name === "password"
+              ? status
+              : undefined
+          }
         />
       ))}
       {detailed && <Plan row={form.fields.length} offset={offset} />}
@@ -446,8 +473,11 @@ function AccountForm({
         />
       </button>
       {/* a status region, always in the page, so a screen reader announces the notice when
-          it appears */}
-      <output className={cn(inset, tagline, "block", sent && notice && "pb-8")}>
+          it appears; a notice the form opens with describes the focused field instead */}
+      <output
+        id={status}
+        className={cn(inset, tagline, "block", sent && notice && "pb-8")}
+      >
         {sent && notice && (
           <Words key={notice} start={0} step={50} words={notice.split(" ")} />
         )}
@@ -477,13 +507,16 @@ export function Login({
     return () => controller.abort();
   }, [askSession]);
   const heading = useId();
-  // after a switch the form's words come in at once, not after the page's lines (state
-  // adjusted while rendering)
+  // after a switch the form's words come in at once, not after the page's lines, and a switch to
+  // Sign up drops the address an accepted sign-up left for Sign in (state adjusted while
+  // rendering)
   const [shown, setShown] = useState(signUp);
   const [switched, setSwitched] = useState(false);
+  const [joined, setJoined] = useState<string>();
   if (shown !== signUp) {
     setShown(signUp);
     setSwitched(true);
+    if (signUp) setJoined(undefined);
   }
   const offset = switched ? 1000 : 0;
   const form = signUp ? signUpForm : signInForm;
@@ -567,7 +600,18 @@ export function Login({
             detailed={signUp}
             offset={offset}
             heading={heading}
-            onSignedIn={onSignedIn}
+            // none on the Sign up form in the render before the hash switches
+            joined={signUp ? undefined : joined}
+            onDone={
+              signUp
+                ? (email) => {
+                    setJoined(email);
+                    // in the Sign up form's place in the history, so Back does not reopen it
+                    // emptied
+                    window.location.replace("#/login");
+                  }
+                : onSignedIn
+            }
           />
         </div>
       </div>
