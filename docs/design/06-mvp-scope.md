@@ -12,6 +12,7 @@ dependencies. Every closed row keeps one line in the list below the table.
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
 | M7-04 | [#63](https://github.com/onurqnel/swing-trade/issues/63) the evening job's evidence upload well inside the function's 300 s | open | – |
+| M7-05 | [#64](https://github.com/onurqnel/swing-trade/issues/64) the evening views on tradedss.com behind a login the browser remembers | open | – |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
 market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase.
