@@ -73,11 +73,14 @@
 
 /* grid-draw's dash runs 1 to 0: a guide line has `pathLength` 1 (`landing.tsx`). */
 @theme {
-  --animate-word-appear: word-appear 0.4s ease-out both;
+  /* fills only backwards: a fill held after the end keeps `filter` and `transform` on the word,
+     and iOS WebKit then keeps it on its own layer, drawn at a low resolution (fuzzy text) */
+  --animate-word-appear: word-appear 0.4s ease-out backwards;
   /* rising, then sinking back by the same keyframes run backwards; the second fills only
      forwards, so it leaves the word hidden before the first runs */
   --animate-word-appear-sink:
-    word-appear 0.4s ease-out both, word-appear 0.4s ease-out reverse forwards;
+    word-appear 0.4s ease-out backwards,
+    word-appear 0.4s ease-out reverse forwards;
   --animate-grid-draw: grid-draw 1s ease-out both;
   /* the pricing grid's lines, drawn in as the guide lines are */
   --animate-draw-x: draw-x 1s ease-out both;
