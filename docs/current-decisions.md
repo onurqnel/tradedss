@@ -148,8 +148,11 @@ validation of external values is `contracts.py`, which reads market numbers only
 - **Raw archive.** `SWING_RAW_DIR/<hh>/<sha256>`, written once and re-hashed on store and on read; a
   mismatch is an error, never a replacement. An archive names every hash it stored
   (`RawArchive.stored`); a run works in a local directory, and `publish_run` then copies exactly
-  those objects, write-once, to the `raw` bucket as `raw/<hh>/<sha256>`, then the dataset directory
-  under `datasets/<dataset_version>/`, its manifest.json last. Replay reads a local archive.
+  those objects, write-once, to the `raw` bucket as `raw/<hh>/<sha256>`, and the dataset directory
+  under `datasets/<dataset_version>/`, eight uploads in flight at once; the dataset's
+  manifest.json goes alone once every other object has answered, and a failed upload stops the
+  publish before it (2026-10-22: one at a time, a fire's some 700 uploads took about 0.2 s each).
+  Replay reads a local archive.
 - **Evening-set store.** `EveningStore` lists sets newest first with a change token, reads a set's
   members as bytes and publishes a set. `LocalEvenings` is the evening root (token: the lstat
   signature); `SupabaseEvenings` is the `evenings` bucket: `sets/<name>/<member>` and the manifest
@@ -484,7 +487,10 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   call is handed only its own secret: the fetch the key pair as headers, the demo the database
   settings, the sign-in the job user's password. A failed step ends the evening; an upload that
   fails after the run is stored leaves the evening failed, with no re-run (2026-10-20: the set goes
-  first, so it stays visible).
+  first, so it stays visible; 2026-10-22: a later fire has no bytes to send, the evidence lived in
+  the failed fire's temporary directory). A fire's target is under 150 s, half the function's
+  limit, its evidence uploaded in under 55 s (2026-10-22: a fire took 245 s, and a Storage a
+  third slower would end one mid-upload).
 - **Status line.** One line per fire, from the typed results only: `evening d=<d>
   fetch=<exit> demo=<exit> publish=ok|failed candidates=<n> events=<n> market=open|closed|UNKNOWN`,
   `-` for what was not reached (`market=-` without a gate); `evening skip: <reason>`; or `evening
@@ -504,7 +510,6 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   PostgreSQL is reached `verify-full` against the committed Supabase Root 2021 CA. The job
   project's Secrets: the key pair, `POSTGRES_PASSWORD`, the job user's password and `CRON_SECRET`
   (2026-10-20).
-- **Open:** the parallel upload of the evidence waits for its measurement on the spike.
 
 ## Agent tooling, docs, CI and checks
 
