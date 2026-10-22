@@ -11,6 +11,7 @@ dependencies. Every closed row keeps one line in the list below the table.
 
 | ID | Issue | Status | Blocked by |
 |---|---|---|---|
+| M7-04 | [#63](https://github.com/onurqnel/swing-trade/issues/63) the evening job's evidence upload well inside the function's 300 s | open | – |
 | M5-08 | [#58](https://github.com/onurqnel/swing-trade/issues/58) the funnel's Evren count without the type-excluded rows, and a never-reached cell's own word | open | – |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
