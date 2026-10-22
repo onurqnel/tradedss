@@ -1,18 +1,19 @@
 """Supabase Storage through its REST API: the evening-set store's second adapter, the publish of
-a run's evidence to the `raw` bucket, and the job user's sign-in.
+a run's evidence to the `raw` bucket, and the job user's sign-in; and Auth for the site's
+accounts: sign-in, refresh, sign-up and logout, a refusal named by its short code alone.
 
 Standard library only; a redirect is an error and no proxy is used. The project URL is
-`https://<ref>.supabase.co` and nothing else; the publishable key (`apikey`) and the bearer
-token are added unredirected. The token is the job user's access token from Auth's password
-grant: a Supabase Auth user whose policies allow INSERT and SELECT on the buckets `evenings` and
-`raw` and SELECT on `inputs`, nothing else. Every object the adapter writes is gzip, level 9 with
-mtime 0, stored under its name plus `.gz` and gunzipped on read; every hash names the
+`https://<ref>.supabase.co` and nothing else; the publishable key (`apikey`) and the bearer token
+are added unredirected. The token is an Auth user's access token: the job user's, whose policies
+allow INSERT and SELECT on the buckets `evenings` and `raw` and SELECT on `inputs`, or a site
+account's, which may SELECT on `evenings` alone. Every object the adapter writes is gzip, level 9
+with mtime 0, stored under its name plus `.gz` and gunzipped on read; every hash names the
 uncompressed bytes. A file the owner uploaded in the dashboard is read as it is. No upload asks to
-overwrite: the server refuses a second POST to a name, race-free (HTTP 400, code
-KeyAlreadyExists; storage v1.83.5), and the adapter then compares the stored bytes, equal bytes
-being already there. A request Storage throttles (HTTP 429) is sent again after each of
-`THROTTLE_WAITS`, then fails. No text a server sends is repeated but its short error code, the key
-and the token are cut from every text the adapter raises, and no error chains its cause.
+overwrite: the server refuses a second POST to a name, race-free (HTTP 400, code KeyAlreadyExists;
+storage v1.83.5), and the adapter then compares the stored bytes, equal bytes being already there. A
+request Storage throttles (HTTP 429) is sent again after each of `THROTTLE_WAITS`, then fails. No
+text a server sends is repeated but its short error code, the key and the token are cut from every
+text the adapter raises, and no error chains its cause.
 """
 
 import gzip
@@ -24,7 +25,7 @@ import urllib.request
 import zlib
 from collections.abc import Callable, Hashable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, final
 from urllib.error import HTTPError, URLError
@@ -45,10 +46,33 @@ THROTTLE_WAITS: Final = (0.5, 1.0, 2.0, 4.0, 8.0)
 IN_FLIGHT: Final = 8
 _PROJECT_HOST: Final = re.compile(r"[a-z0-9]+\.supabase\.co")
 _ERROR_CODE: Final = re.compile(r"[A-Za-z]{1,64}")
+_AUTH_CODE: Final = re.compile(r"[a-z0-9_]{1,64}")
+# what Storage answers a bearer token it does not take: AccessDenied by its source, InvalidJWT by
+# its documentation
+_TOKEN_REFUSALS: Final = frozenset({"AccessDenied", "InvalidJWT"})
 
 
 class StorageError(Exception):
-    """A request failed or an answer is not one Storage gives; the text holds no key or token."""
+    """A request to Supabase failed or an answer is not one it gives; the text holds no key,
+    password or token."""
+
+
+class TokenRefused(StorageError):
+    """Storage refused the bearer token itself; `code` is its short code."""
+
+    def __init__(self, text: str, code: str) -> None:
+        super().__init__(text)
+        self.code = code
+
+
+class AuthRefused(Exception):
+    """Auth refused a request with an HTTP 4xx: the status and the short code it names ("" for
+    none), never its message."""
+
+    def __init__(self, status: int, code: str) -> None:
+        super().__init__(f"HTTP {status} {code}".rstrip())
+        self.status = status
+        self.code = code
 
 
 def sign_in(
@@ -206,12 +230,86 @@ class SupabaseStorage:
         self, operation: str, bucket: str, key: str, status: int, code: str
     ) -> StorageError:
         named = f" {code}" if code else ""
-        return self._error(f"{operation} {bucket}/{key}: HTTP {status}{named}")
+        error = self._error(f"{operation} {bucket}/{key}: HTTP {status}{named}")
+        return TokenRefused(str(error), code) if code in _TOKEN_REFUSALS else error
 
     def _error(self, text: str) -> StorageError:
         for secret in self._secrets:
             text = text.replace(secret, "[redacted]")
         return StorageError(text)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class AuthSession:
+    """A signed-in user's tokens: the access token, its expiry in Unix seconds, and the refresh
+    token that gets the next pair."""
+
+    access_token: str = field(repr=False)
+    refresh_token: str = field(repr=False)
+    expires_at: int
+
+
+@final
+class SupabaseAuth:
+    """One project's Auth for the site's accounts, through the publishable key."""
+
+    def __init__(
+        self, url: str, apikey: str, *, transport: urllib.request.BaseHandler | None = None
+    ) -> None:
+        host = _project_host(url)
+        if not apikey:
+            raise StorageError("Auth needs the publishable key")
+        self._base = f"https://{host}/auth/v1"
+        self._apikey = apikey
+        self._opener = _opener(transport)
+
+    def sign_in(self, email: str, password: str) -> AuthSession:
+        """The password grant."""
+        body = {"email": email, "password": password}
+        return _auth_session(self._post("/token?grant_type=password", body))
+
+    def refresh(self, refresh_token: str) -> AuthSession:
+        """The refresh grant: the next pair; the token given works once."""
+        body = {"refresh_token": refresh_token}
+        return _auth_session(self._post("/token?grant_type=refresh_token", body))
+
+    def sign_up(self, email: str, password: str) -> None:
+        """A new account; a session Auth answers with is dropped, so it starts none."""
+        self._post("/signup", {"email": email, "password": password})
+
+    def sign_out(self, access_token: str) -> None:
+        """Ends the session of this access token alone (`scope=local`)."""
+        self._post("/logout?scope=local", None, bearer=access_token)
+
+    def _post(
+        self, path: str, body: Mapping[str, str] | None, *, bearer: str | None = None
+    ) -> object:
+        """The answer's JSON, None for an empty one; an AuthRefused for an HTTP 4xx, a
+        StorageError naming the path and the status, or the failure's type, for anything
+        else."""
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(f"{self._base}{path}", data=data, method="POST")
+        request.add_unredirected_header("apikey", self._apikey)
+        if data is not None:
+            request.add_unredirected_header("Content-Type", "application/json")
+        if bearer is not None:
+            request.add_unredirected_header("Authorization", f"Bearer {bearer}")
+        try:
+            with self._opener.open(request, timeout=TIMEOUT_SECONDS) as reply:
+                answer = reply.read()
+        except HTTPError as error:
+            if 400 <= error.code < 500:
+                raise AuthRefused(error.code, _auth_code(error)) from None
+            raise StorageError(f"Auth {path}: HTTP {error.code}") from None
+        except (URLError, OSError, http.client.HTTPException) as error:
+            raise StorageError(f"Auth {path}: {type(error).__name__}") from None
+        if not answer:
+            return None
+        try:
+            return json.loads(answer)
+        except ValueError:
+            raise StorageError(f"Auth {path}: the answer is not JSON") from None
 
 
 @final
@@ -339,6 +437,30 @@ def _opener(transport: urllib.request.BaseHandler | None) -> urllib.request.Open
 def _object_name(key: str) -> str:
     """The stored object's name: the key plus `.gz`, quoted for the URL path."""
     return quote(f"{key}.gz", safe="/")
+
+
+def _auth_session(document: object) -> AuthSession:
+    """The tokens of a grant's answer; a StorageError when it holds none."""
+    fields = document if isinstance(document, dict) else {}
+    access, refresh, expires = (
+        fields.get(name) for name in ("access_token", "refresh_token", "expires_at")
+    )
+    if not (isinstance(access, str) and access and isinstance(refresh, str) and refresh):
+        raise StorageError("Auth's answer holds no session")
+    if type(expires) is not int:
+        raise StorageError("Auth's answer holds no expiry")
+    return AuthSession(access, refresh, expires)
+
+
+def _auth_code(error: HTTPError) -> str:
+    """The short code an Auth refusal names, `error_code` in the shape it sends without an API
+    version header, `code` in the newer one; "" for any other answer."""
+    try:
+        body = json.loads(error.read(4096))
+    except OSError, ValueError, http.client.HTTPException:
+        return ""
+    code = body.get("error_code", body.get("code")) if isinstance(body, dict) else None
+    return code if isinstance(code, str) and _AUTH_CODE.fullmatch(code) else ""
 
 
 def _error_code(error: HTTPError) -> str:

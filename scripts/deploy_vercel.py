@@ -5,8 +5,9 @@ commit and the `uv.lock` hash are written there as `code-identity.json`, the exp
 `pyproject.toml` loses `[tool.uv] required-version` (Vercel's builder runs another uv; the lock is
 unchanged), and `vercel deploy --prod` runs in the export: never in the checkout, whose ignored
 `.env` and `.local/` the CLI would upload. That deploys the evening job; with --web the export is
-HEAD's `web/` tree alone, so the public site's project reads `web/vercel.json` and gets none of
-the job's function, cron or files. --web is refused with any project but `tradedss`, and
+HEAD's `web/` tree, so the site's project reads `web/vercel.json`, beside the API's function
+`api/index.py` and the Python project Vercel installs for it, its uv pin dropped too; it gets
+none of the job's function, cron or files. --web is refused with any project but `tradedss`, and
 `tradedss` without --web. The token is read by the CLI from VERCEL_TOKEN in this process's
 environment, never passed as an argument.
 
@@ -39,6 +40,8 @@ from swing.infrastructure.provenance import (
 ROOT: Final = Path(__file__).resolve().parents[1]
 TOKEN_VARIABLE: Final = "VERCEL_TOKEN"
 SITE_PROJECT: Final = "tradedss"
+# the API's function and what Vercel's uv needs to install the package it imports
+SITE_PYTHON: Final = ("api", "src", "pyproject.toml", LOCK_FILE, "README.md", ".python-version")
 _UV_PIN: Final = re.compile(r'^\[tool\.uv\]\nrequired-version = "[^"\n]*"\n(?=\n|\Z)', re.MULTILINE)
 
 
@@ -83,27 +86,35 @@ def deploy(project: str, *, repository: Path, environ: Mapping[str, str], web: b
 
 def export(repository: Path, target: Path, *, web: bool = False) -> None:
     """HEAD of a clean checkout under `target`, its identity baked and the uv pin dropped; with
-    `web`, HEAD's `web/` tree alone, as it is."""
+    `web`, HEAD's `web/` tree and `SITE_PYTHON` beside it, the uv pin dropped, no identity."""
     identity, _ = code_identity(repository)
     if identity.dirty:
         raise DeployError(f"{repository} is dirty: commit or stash first, a deploy is one commit")
-    archive = subprocess.run(
-        ["git", "-C", str(repository), "archive", "--format=tar", "HEAD:web" if web else "HEAD"],
-        env=git_environment(),
-        capture_output=True,
-        check=True,
-    ).stdout
     target.mkdir()
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(target, filter="data")
     if web:
+        _extract(repository, target, "HEAD:web")
+        _extract(repository, target, "HEAD", *SITE_PYTHON)
+        drop_uv_pin(target / "pyproject.toml")
         return
+    _extract(repository, target, "HEAD")
     drop_uv_pin(target / "pyproject.toml")
     baked = {
         "code_revision": identity.revision,
         "dependency_lock_hash": dependency_lock_hash(target / LOCK_FILE),
     }
     (target / BAKED_IDENTITY).write_text(json.dumps(baked, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _extract(repository: Path, target: Path, tree: str, *paths: str) -> None:
+    """`git archive` of `tree` (only `paths` of it, when given) unpacked under `target`."""
+    archive = subprocess.run(
+        ["git", "-C", str(repository), "archive", "--format=tar", tree, *paths],
+        env=git_environment(),
+        capture_output=True,
+        check=True,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(target, filter="data")
 
 
 def drop_uv_pin(path: Path) -> None:

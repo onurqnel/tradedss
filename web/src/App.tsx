@@ -8,8 +8,9 @@ import {
 } from "react";
 
 import { AuroraBackground } from "@/components/ui/aurora-background";
+import { Button } from "@/components/ui/button";
 
-import { fetchEvenings } from "./api/client";
+import { fetchEvenings, session, signOut } from "./api/client";
 import type { Evenings } from "./api/schemas";
 import { Contact } from "./contact";
 import { Features } from "./features";
@@ -51,10 +52,6 @@ function parseRoute(hash: string): Route {
     return { view: "landing" };
   }
   const [view, id, row, instrument] = parts;
-  // The evening views need a sign-in, which the production site does not offer: a production
-  // build shows the Login page at their addresses.
-  if (import.meta.env.PROD && (view === "evening" || view === "history"))
-    return { view: "login", signUp: false };
   if (view === "history") return { view: "history" };
   if (view === "about") return { view: "about" };
   if (view === "terms") return { view: "terms" };
@@ -81,6 +78,26 @@ function OnceInView({ children }: { children: ReactNode }) {
   return (
     <div ref={ref} className={seen ? undefined : "min-h-svh"}>
       {seen && children}
+    </div>
+  );
+}
+
+// Ends this browser's session and opens the Login page (a production build's evening views).
+function LogOut() {
+  return (
+    <div className="flex justify-end">
+      <Button
+        type="button"
+        variant="outline"
+        lang="en"
+        onClick={() =>
+          void signOut().then(() => {
+            window.location.hash = "#/login";
+          })
+        }
+      >
+        Log out
+      </Button>
     </div>
   );
 }
@@ -144,6 +161,16 @@ export function App() {
     fetchEvenings,
     listed ? "evenings" : null,
   );
+  // On the production site the evening views need a session: while the API says the browser
+  // holds none, the Login page takes their place, the address kept, and a sign-in loads them.
+  const signedOut = useSyncExternalStore(session.subscribe, session.signedOut);
+  const login =
+    route.view === "login" ||
+    (import.meta.env.PROD && signedOut && !publicPage);
+  function signedIn() {
+    retryListing();
+    if (route.view === "login") window.location.replace("#/evening");
+  }
 
   // a new view starts at the top; turning a table page does not, and "", "#" and "#/" are
   // one view, as in `parseRoute`
@@ -156,7 +183,7 @@ export function App() {
     <div className="min-h-svh">
       <AuroraBackground />
       <MenuLayout path={path}>
-        {publicPage ? (
+        {publicPage || login ? (
           // cancels the sheet's pt-14 and pt-9 (`menu.tsx`), so the page fills the window from
           // its top, under the floating header, and the footer is a scroll down
           <div className="-mt-23">
@@ -164,8 +191,12 @@ export function App() {
               <About />
             ) : route.view === "terms" ? (
               <Terms />
-            ) : route.view === "login" ? (
-              <Login signUp={route.signUp} />
+            ) : login ? (
+              <Login
+                signUp={route.view === "login" && route.signUp}
+                askSession={route.view === "login"}
+                onSignedIn={signedIn}
+              />
             ) : (
               <>
                 <Landing />
@@ -184,6 +215,7 @@ export function App() {
             lang="tr"
             className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
           >
+            {import.meta.env.PROD && <LogOut />}
             {route.view === "evening" && <EveningRules />}
             <View route={route} listing={listing} retryListing={retryListing} />
           </main>

@@ -1,15 +1,24 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
+import { hasSession, signIn, signUp as createAccount } from "./api/client";
 import { decoration, Flickering, tagline, Words } from "./landing";
 import { Guides, pad, rule, Rule } from "./pricing";
 
 // The sign-in page: one form at a time in the pricing page's ruled grid (`pricing.tsx`), its
 // heading left of the divider and its fields right of it, the heading's corners marked by the
-// small squares. Sign up takes Sign in's place at `#/login?signup`. Sign-in is not open yet: a
-// valid submit says so, and nothing typed is sent or kept.
+// small squares. Sign up takes Sign in's place at `#/login?signup`. A production build sends a
+// valid submit's email and password, and nothing else typed, to the API and says how it went; a
+// development build has no sign-in, so a valid submit says so and sends nothing.
 
 type FieldSpec = {
   name: string;
@@ -25,8 +34,18 @@ type FormSpec = {
   // the link to the other form: its question, its action and its address
   other: [string, string, string];
   fields: FieldSpec[];
+  // what a valid submit says in a development build
   notice: string;
+  // in a production build: the request a valid submit makes, what its success says (Sign in's
+  // says nothing, the browser going on to the evening views), what each code Supabase may refuse
+  // it with says, and any other failure
+  send: (email: string, password: string) => Promise<string | null>;
+  done?: string;
+  messages: Record<string, string>;
+  failed: string;
 };
+
+const tooMany = "Too many tries. Wait a few minutes, then try again.";
 
 const email: FieldSpec = {
   name: "email",
@@ -51,6 +70,12 @@ const signInForm: FormSpec = {
     },
   ],
   notice: "Sign-in is not open yet. Nothing was sent.",
+  send: signIn,
+  messages: {
+    invalid_credentials: "Wrong email or password.",
+    over_request_rate_limit: tooMany,
+  },
+  failed: "Sign-in failed. Try again.",
 };
 
 const signUpForm: FormSpec = {
@@ -82,6 +107,15 @@ const signUpForm: FormSpec = {
     },
   ],
   notice: "Sign-up is not open yet. Nothing was sent.",
+  send: createAccount,
+  done: "Account created. Sign in to open your evenings.",
+  messages: {
+    signup_disabled: "Sign-up is closed.",
+    user_already_exists: "An account with this email exists. Sign in instead.",
+    weak_password: "This password is too weak. Choose a stronger one.",
+    over_request_rate_limit: tooMany,
+  },
+  failed: "Sign-up failed. Try again.",
 };
 
 // the heading's four corners, on the crossings of the lines: the left column's edge, where
@@ -137,9 +171,9 @@ function check(form: HTMLFormElement) {
 }
 
 // A form checked by `check` on submit: what is wrong, by field name, and whether the last
-// submit found nothing wrong; `form` goes on the form element. A shown error follows the
-// typing; a new one waits for the next submit.
-export function useCheckedForm() {
+// submit found nothing wrong, which `onValid` then gets; `form` goes on the form element. A
+// shown error follows the typing; a new one waits for the next submit.
+export function useCheckedForm(onValid?: (form: HTMLFormElement) => void) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const form = {
@@ -163,6 +197,7 @@ export function useCheckedForm() {
       event.currentTarget
         .querySelector<HTMLElement>("[aria-invalid='true']")
         ?.focus();
+      if (Object.keys(found).length === 0) onValid?.(event.currentTarget);
     },
   };
   return { errors, sent, form };
@@ -341,13 +376,35 @@ function AccountForm({
   detailed,
   offset,
   heading,
+  onSignedIn,
 }: {
   form: FormSpec;
   detailed: boolean;
   offset: number;
   heading: string;
+  onSignedIn: () => void;
 }) {
-  const { errors, sent, form: checked } = useCheckedForm();
+  // what the API's answer to the last valid submit says (a production build)
+  const [answer, setAnswer] = useState<string | null>(null);
+  async function send(element: HTMLFormElement) {
+    setAnswer(null);
+    const data = new FormData(element);
+    const code = await form.send(
+      String(data.get("email")),
+      String(data.get("password")),
+    );
+    if (code !== null) setAnswer(form.messages[code] ?? form.failed);
+    else if (form.done === undefined) onSignedIn();
+    else setAnswer(form.done);
+  }
+  const {
+    errors,
+    sent,
+    form: checked,
+  } = useCheckedForm(
+    import.meta.env.PROD ? (element) => void send(element) : undefined,
+  );
+  const notice = import.meta.env.PROD ? answer : form.notice;
   const rows = form.fields.length + (detailed ? 2 : 0);
   return (
     <form {...checked} aria-labelledby={heading} className="relative">
@@ -386,14 +443,37 @@ function AccountForm({
       </button>
       {/* a status region, always in the page, so a screen reader announces the notice when
           it appears */}
-      <output className={cn(pad[1], tagline, "block", sent && "pb-8")}>
-        {sent && <Words start={0} step={50} words={form.notice.split(" ")} />}
+      <output
+        className={cn(pad[1], tagline, "block", sent && notice && "pb-8")}
+      >
+        {sent && notice && (
+          <Words key={notice} start={0} step={50} words={notice.split(" ")} />
+        )}
       </output>
     </form>
   );
 }
 
-export function Login({ signUp }: { signUp: boolean }) {
+export function Login({
+  signUp,
+  askSession,
+  onSignedIn,
+}: {
+  signUp: boolean;
+  askSession: boolean;
+  onSignedIn: () => void;
+}) {
+  // A production build at #/login asks once whether the browser holds a session, and sends one
+  // that does on to the evening views.
+  const signedIn = useEffectEvent(onSignedIn);
+  useEffect(() => {
+    if (!import.meta.env.PROD || !askSession) return;
+    const controller = new AbortController();
+    void hasSession(controller.signal).then((yes) => {
+      if (yes && !controller.signal.aborted) signedIn();
+    });
+    return () => controller.abort();
+  }, [askSession]);
   const heading = useId();
   // after a switch the form's words come in at once, not after the page's lines (state
   // adjusted while rendering)
@@ -485,6 +565,7 @@ export function Login({ signUp }: { signUp: boolean }) {
             detailed={signUp}
             offset={offset}
             heading={heading}
+            onSignedIn={onSignedIn}
           />
         </div>
       </div>

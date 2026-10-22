@@ -1,12 +1,14 @@
 """Service liveness and the evening artifact sets, read only, through the evening-set store.
 Nothing is computed here but the number of a report's candidate rows; the listing keeps each
-set's entry while the set's token holds."""
+local set's entry while the set's token holds, and reads any other store's sets afresh, eight at
+a time."""
 
 import functools
 from collections.abc import Hashable
-from typing import Final
+from concurrent.futures import ThreadPoolExecutor
+from typing import Annotated, Final
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import ValidationError
 
 from swing.api.schemas import (
@@ -19,6 +21,7 @@ from swing.api.schemas import (
 from swing.infrastructure.evenings import (
     Evening,
     EveningStore,
+    LocalEvenings,
     RefusedEvening,
     evening_store,
     read_evening,
@@ -29,8 +32,13 @@ NOT_A_REPORT: Final = (
     "report.json is not a report document: its run, outcome, stage_6 or candidates is missing "
     "or malformed"
 )
+# a Storage set is some seven requests: as many sets at once as the evidence upload sends, so a
+# listing stays inside the client's 10 s for longer
+READS_IN_FLIGHT: Final = 8
 
 router = APIRouter()
+# the evening root the demo writes; the production app serves the signed-in user's Storage instead
+Store = Annotated[EveningStore, Depends(evening_store)]
 
 
 @router.get("/health", tags=["system"], response_model=HealthResponse)
@@ -41,13 +49,17 @@ async def health(response: Response) -> HealthResponse:
 
 
 @router.get("/evenings", tags=["evenings"], response_model=EveningsResponse)
-def evenings(response: Response) -> EveningsResponse:
+def evenings(response: Response, store: Store) -> EveningsResponse:
     """The evening artifact sets, newest first, a refused one with its reason."""
     response.headers["Cache-Control"] = "no-store"
-    store = evening_store()
-    return EveningsResponse(
-        evenings=[_listed(store, name, token) for name, token in store.listing()]
-    )
+    listing = store.listing()
+    if isinstance(store, LocalEvenings):
+        return EveningsResponse(evenings=[_listed(store, name, token) for name, token in listing])
+    # a store made per request around a user's token would never hit the cache, and would grow it
+    with ThreadPoolExecutor(max_workers=READS_IN_FLIGHT) as pool:
+        return EveningsResponse(
+            evenings=list(pool.map(lambda item: _entry(read_set(store, item[0])), listing))
+        )
 
 
 @router.get(
@@ -60,9 +72,9 @@ def evenings(response: Response) -> EveningsResponse:
         409: {"description": "The set is not served; the detail says why"},
     },
 )
-def evening(evening_id: str) -> Response:
+def evening(evening_id: str, store: Store) -> Response:
     """The evening's report.json bytes as its set holds them."""
-    found = read_evening(evening_store(), evening_id)
+    found = read_evening(store, evening_id)
     if found is None:
         raise HTTPException(status_code=404, detail="no evening of that name")
     if isinstance(found, RefusedEvening):
