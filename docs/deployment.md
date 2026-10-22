@@ -11,8 +11,11 @@ Turn on two-factor authentication for the Vercel and the Supabase account first.
 ## 2. Supabase
 
 1. New project, region **Americas**. Before **Create**, under Security, untick **Automatically
-   expose new tables**. Note the region it gets (for example `us-east-1`).
-2. Project Settings → Data API: turn the Data API **off**.
+   expose new tables**. Note the region it gets: Americas gives `us-east-1` or another one, such
+   as `us-west-2`.
+2. Project Settings → Data API: turn the Data API **off**. Postgres then logs
+   `schema "pg_pgrst_no_exposed_schemas" does not exist` every 32 seconds and the Logs page's
+   success rate drops; Supabase documents this as harmless.
 3. Project Settings → Database → SSL Configuration → **Download certificate**. It must be the
    committed `certs/supabase-root-2021-ca.crt`, so this prints
    `sha256 Fingerprint=80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA`:
@@ -47,12 +50,16 @@ Hobby offers it, and the project once:
 
 ```sh
 read -rs VERCEL_TOKEN
-VERCEL_TOKEN=$VERCEL_TOKEN vercel project create swing-evening
+VERCEL_TOKEN=$VERCEL_TOKEN vercel project create tradedss-evening
 unset VERCEL_TOKEN
 ```
 
+Project → Settings → Build and Deployment → Framework Preset: **FastAPI**; without it a deploy
+fails with `app.py doesn't match any Serverless Functions inside api`.
+
 When the Supabase region is not `us-east-1`, put its Vercel region in `vercel.json` (`regions`)
-and commit that first. Project → Settings → Environment Variables, environment **Production**:
+and commit that first. Project → Settings → Environment Variables, environment **Production**; a
+team's Shared variable reaches the job only once it is linked to this project:
 
 | Name | Value | Type |
 |---|---|---|
@@ -65,13 +72,16 @@ and commit that first. Project → Settings → Environment Variables, environme
 | `SUPABASE_JOB_EMAIL` | the job user's email | Config |
 | `SUPABASE_JOB_PASSWORD` | the job user's password | Secret |
 
+A deployment keeps the variables it was built with: after changing one, Project → Deployments →
+the production deployment's menu → **Redeploy**.
+
 ## 4. Deploy
 
 From a clean checkout of the commit to deploy:
 
 ```sh
 read -rs VERCEL_TOKEN
-VERCEL_TOKEN=$VERCEL_TOKEN uv run --frozen --offline python scripts/deploy_vercel.py swing-evening
+VERCEL_TOKEN=$VERCEL_TOKEN uv run --frozen --offline python scripts/deploy_vercel.py tradedss-evening
 unset VERCEL_TOKEN
 ```
 
@@ -83,7 +93,10 @@ in, and exits with the CLI's status (0 deployed, 1 failed, 2 a usage error or no
 Project → Logs, filtered on `/evening`: each fire prints one
 [status line](current-decisions.md#evening-job), for example
 `evening d=2026-10-19 fetch=0 demo=0 publish=ok candidates=31 events=0 market=open`; a failed
-step's line names its exit, with an `evening: <step>: …` line above it.
+step's line names its exit, with an `evening: <step>: …` line above it. Hobby keeps a runtime log
+one hour; for 12 hours Observability → Vercel Functions still shows each invocation's error,
+timeout and CPU, and a stored run shows in Supabase's `calculation_run` table and `evenings`
+bucket.
 
 ## 6. A missed morning
 
