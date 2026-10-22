@@ -125,14 +125,21 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   await expect(page).toHaveURL(/#\/about$/);
   await expect(log(page)).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
-  // both pages end on the glass footer
+  // both pages end on the glass footer: the copyright, then a link to every page but Login
   await expect(page.locator("footer")).toHaveCSS("backdrop-filter", /blur/);
+  await expect(page.locator("footer p")).toHaveText("© TradeDSS");
+  await expect(
+    page.getByRole("navigation", { name: "Site" }).getByRole("link"),
+  ).toHaveText(["Home", "About", "Terms", "Dashboard"]);
   // on About its link reads Home and leads back to the hero
   await menu.click();
   await expect(
     page.getByRole("navigation", { name: "Bölümler" }).getByRole("link"),
   ).toHaveText(["Home", "Terms", "Dashboard", "Login"]);
-  await page.getByRole("link", { name: "Home" }).click();
+  await page
+    .getByRole("navigation", { name: "Bölümler" })
+    .getByRole("link", { name: "Home" })
+    .click();
   await expect(page).toHaveURL(/#\/$/);
   await expect(heading).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
@@ -376,14 +383,14 @@ test('the About page draws in the hero\'s lines, says "Ask about us" and, once t
   await expect(about).toHaveAttribute("lang", "en");
   await expect(about.locator("line")).toHaveCount(5);
   await expect(about.locator("circle")).toHaveCount(4);
-  // it fills the window, as the hero does, the glass footer 15% as tall right below it, a
+  // it fills the window, as the hero does, the glass footer 10% as tall right below it, a
   // scroll down
   const [aboutBox, footerBox] = await Promise.all(
     [about, page.locator("footer")].map((part) => part.boundingBox()),
   );
   expect(footerBox!.y).toBeCloseTo(aboutBox!.y + aboutBox!.height, 0);
   expect(footerBox!.y).toBeGreaterThanOrEqual(page.viewportSize()!.height);
-  expect(footerBox!.height).toBeCloseTo(aboutBox!.height * 0.15, 0);
+  expect(footerBox!.height).toBeCloseTo(aboutBox!.height * 0.1, 0);
   const started = about.locator("p[data-gone]");
   await expect(started).toHaveText("Ask about us");
   await expect(started).toHaveAttribute("aria-hidden", "true");

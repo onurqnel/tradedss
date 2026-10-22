@@ -1263,7 +1263,7 @@ test("the menu pulls the page down to show its links and folds back, the focus f
   // the sheet has no colour of its own, so the page's Aurora is its ground
   await expect(page.locator('[class*="animate-aurora"]')).toHaveCount(1);
   await expect(sheet).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  // the empty glass footer that ends every view
+  // the glass footer that ends every view
   await expect(page.locator("main + footer")).toHaveCSS(
     "backdrop-filter",
     /blur/,

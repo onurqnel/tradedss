@@ -16,7 +16,7 @@ import { Features } from "./features";
 import { About, Landing } from "./landing";
 import { useLoad, type Load } from "./load";
 import { Login } from "./login";
-import { column, MenuLayout } from "./menu";
+import { column, MenuLayout, pages } from "./menu";
 import { Pricing } from "./pricing";
 import { EveningRules } from "./rules";
 import { Terms } from "./terms";
@@ -188,7 +188,27 @@ export function App() {
             <View route={route} listing={listing} retryListing={retryListing} />
           </main>
         )}
-        <footer aria-hidden="true" className="glass mt-auto h-[15svh]" />
+        <footer className="glass mt-auto flex h-[10svh] items-center">
+          <div
+            className={`${column} flex w-full flex-wrap items-center gap-x-6 gap-y-2 text-base text-foreground/70`}
+          >
+            <p>© TradeDSS</p>
+            <nav aria-label="Site" className="ml-auto flex gap-x-6">
+              {[
+                ["", "Home"] as const,
+                ...pages.flat().filter(([page]) => page !== "login"),
+              ].map(([page, name]) => (
+                <a
+                  key={page}
+                  href={`#/${page}`}
+                  className="transition hover:text-foreground"
+                >
+                  {name}
+                </a>
+              ))}
+            </nav>
+          </div>
+        </footer>
       </MenuLayout>
     </div>
   );

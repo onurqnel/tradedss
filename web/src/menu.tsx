@@ -127,7 +127,7 @@ function NavigationItem({
 }
 
 // The menu's pages, two to a row: each address and its link's name.
-const pages = [
+export const pages = [
   [
     ["about", "About"],
     ["terms", "Terms"],
