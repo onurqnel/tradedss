@@ -222,10 +222,10 @@ export function App() {
         )}
         <footer className="glass mt-auto flex h-[10svh] items-center">
           <div
-            className={`${column} flex w-full flex-wrap items-center gap-x-6 gap-y-2 text-base text-foreground/70`}
+            className={`${column} flex w-full flex-wrap items-center gap-x-4 gap-y-2 text-sm text-foreground/70 sm:gap-x-6 sm:text-base`}
           >
             <p>© TradeDSS</p>
-            <nav aria-label="Site" className="ml-auto flex gap-x-6">
+            <nav aria-label="Site" className="ml-auto flex gap-x-4 sm:gap-x-6">
               {[
                 ["", "Home"] as const,
                 ...pages.flat().filter(([page]) => page !== "login"),

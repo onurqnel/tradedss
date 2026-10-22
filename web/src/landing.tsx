@@ -52,7 +52,9 @@ const corners = [
 // The Dashboard link's frame, after the plus grid of Tailwind's "Radiant" template: a cross on
 // each of its corners, and two lines above it and two below that end where the crosses do, the
 // inner ones on its edges. All of it stays inside the frame's box (`tests/screen.ts`).
-const frameLines = ["top-0", "top-2", "bottom-2", "bottom-0"];
+// two boxes' top and bottom borders, not four px-high boxes: on a scaled screen a px-high box
+// at a fractional place spreads over two device pixels, so the four lines differed in width
+const frameLines = ["inset-y-0", "inset-y-2"];
 const frameCrosses = [
   "top-0 left-0",
   "top-0 right-0",
@@ -67,11 +69,27 @@ const drifting = [
   ["75%", "90%"],
 ] as const;
 
-export const tagline =
-  "text-xs font-light tracking-[0.2em] text-balance text-muted-foreground uppercase md:text-sm";
+// a tagline's type, its size left to the page that sets it
+const taglineType =
+  "font-light tracking-[0.2em] text-balance text-muted-foreground uppercase";
+export const tagline = cn(taglineType, "text-xs md:text-sm");
 
 // The colour every decorative part paints with `currentColor`.
 export const decoration = "text-blue-300 dark:text-blue-100";
+
+// The main page's sizes are px of the reference page, 2048 px wide: `--u` is one such px at a
+// section's size, `--fs` a text's size in them. A text keeps a tenth of its size in rem, so
+// browser zoom still enlarges it, and stays between 0.75rem and one and a half times its
+// reference size. From lg a section's spacing is the grid's too: Tailwind's spacing step,
+// 0.25rem, becomes 4.5 such px (a section's own padding reads them at the window's width).
+export const gridSection =
+  "@container [--u:calc(100cqw/2048)] lg:[--spacing:calc(4.5*var(--u))]";
+const fluidType =
+  "text-[length:clamp(0.75rem,var(--fs)*(0.1rem/18+0.9*var(--u)),var(--fs)*1.5rem/18)]";
+export const fluidTypeFromLg =
+  "lg:text-[length:clamp(0.75rem,var(--fs)*(0.1rem/18+0.9*var(--u)),var(--fs)*1.5rem/18)]";
+// the hero's spacing, on each of its parts but its decoration
+const heroSpacing = "[--spacing:calc(4.5*var(--u))]";
 
 // A word's rise, `word-appear`'s length in `styles.css`.
 const rise = 400;
@@ -192,7 +210,7 @@ function Decoration({
             stroke="currentColor"
             pathLength={1}
             strokeDasharray={1}
-            className="animate-grid-draw opacity-15 motion-reduce:animate-none"
+            className="animate-grid-draw stroke-border opacity-(--guide) motion-reduce:animate-none dark:stroke-current"
             style={{ animationDelay: `${250 + index * 250}ms` }}
           />
         ))}
@@ -272,27 +290,53 @@ export function About() {
 export function Landing() {
   useRipple();
   return (
-    <main lang="en" className="relative min-h-svh">
+    // A window tall at every size. Its type and spacing are px of the reference, 1037 of them to
+    // its height as in the reference, but never more than 1.12 times the reference's share of
+    // its width (2048 to it): the most at which the headline's two lines still fit between the
+    // guide lines.
+    <main
+      lang="en"
+      className="relative h-svh @container-size [--u:min(100cqh/1037,1.12*100cqw/2048)]"
+    >
       <Decoration />
 
-      <div className="relative flex min-h-svh flex-col items-center px-8 pt-24 pb-12 text-center md:px-16 md:pb-20">
-        {/* the title ends on the first guide line, a fifth of the way down */}
-        <p
+      {/* the title ends on the first guide line, a fifth of the way down; it keeps the tagline's
+          size, which the About page's chat writes in */}
+      <p
+        className={cn(
+          tagline,
+          heroSpacing,
+          "absolute inset-x-[20%] bottom-[80%] px-2 pb-3 text-center font-semibold",
+        )}
+      >
+        <Words
+          start={0}
+          step={100}
+          words={"Trade Decision Support System".split(" ").map((word) => (
+            <Flickering key={word} word={word} />
+          ))}
+        />
+      </p>
+      {/* the headline starts as far below the first guide line as in the reference */}
+      <div
+        className={cn(
+          heroSpacing,
+          "absolute inset-x-[20%] top-[25.7%] flex flex-col items-center px-2 text-center [@container(width<=500px)]:bottom-[20%]",
+        )}
+      >
+        {/* each part keeps at least its share of the window's height in the reference, its
+            space below included (196 and 186 of 1037 px), so on a window taller than the
+            reference's shape the parts spread down the cell as there. On a window 500 px wide
+            or less the parts and the closing tagline fill the cell down to the last guide line,
+            the space between them shared out in the reference's rhythm: one share under the
+            headline, two under the subline and the buttons, one under the tagline. */}
+        <h1
           className={cn(
-            tagline,
-            "absolute inset-x-0 top-1/5 -translate-y-full px-8 pb-3 font-semibold",
+            fluidType,
+            "flex grow-3 flex-col leading-tight font-extralight tracking-tight text-balance [--fs:67.5]",
           )}
         >
-          <Words
-            start={0}
-            step={100}
-            words={"Trade Decision Support System".split(" ").map((word) => (
-              <Flickering key={word} word={word} />
-            ))}
-          />
-        </p>
-        <h1 className="mt-auto max-w-5xl text-2xl leading-tight font-extralight tracking-tight text-balance md:text-5xl lg:text-6xl">
-          <span className="mb-4 block md:mb-6">
+          <span className="block min-h-[calc(195.75/1037*100cqh)] grow pb-6 [@container(width<=500px)]:min-h-0">
             <Words
               start={800}
               step={75}
@@ -301,7 +345,12 @@ export function Landing() {
               )}
             />
           </span>
-          <span className="block text-xl leading-relaxed font-thin text-muted-foreground md:text-3xl lg:text-4xl">
+          <span
+            className={cn(
+              fluidType,
+              "block min-h-[calc(185.625/1037*100cqh)] grow-2 pb-12 leading-relaxed font-thin text-muted-foreground [--fs:40.5] [@container(width<=500px)]:min-h-0",
+            )}
+          >
             <Words
               start={1400}
               step={75}
@@ -316,7 +365,7 @@ export function Landing() {
           </span>
         </h1>
         <div
-          className="mt-8 mb-auto flex animate-word-appear flex-wrap items-center justify-center gap-2 motion-reduce:animate-none md:mt-12"
+          className="flex grow-2 animate-word-appear flex-wrap content-start items-center justify-center gap-2 motion-reduce:animate-none"
           style={{ animationDelay: "2500ms" }}
         >
           <div className="relative p-2">
@@ -327,7 +376,10 @@ export function Landing() {
               {frameLines.map((place) => (
                 <span
                   key={place}
-                  className={cn("absolute inset-x-0 h-px bg-current/15", place)}
+                  className={cn(
+                    "absolute inset-x-0 border-y border-current/(--guide)",
+                    place,
+                  )}
                 />
               ))}
               {frameCrosses.map((place) => (
@@ -335,7 +387,7 @@ export function Landing() {
                   key={place}
                   viewBox="0 0 17 17"
                   className={cn(
-                    "absolute size-4.25 fill-current opacity-40",
+                    "absolute size-4.25 fill-current dark:opacity-40",
                     place,
                   )}
                 >
@@ -345,7 +397,10 @@ export function Landing() {
             </div>
             <a
               href="#/evening"
-              className="block px-6 py-2 text-sm font-light tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring md:text-lg"
+              className={cn(
+                fluidType,
+                "block px-6 py-2 leading-(--text-lg--line-height) font-light tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring [--fs:20.25]",
+              )}
             >
               Get started
             </a>
@@ -353,20 +408,31 @@ export function Landing() {
           {/* no frame, smaller and muted, so Get started stays the one that draws the eye */}
           <a
             href="#/about"
-            className="px-4 py-2 text-xs font-light tracking-tight text-muted-foreground transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring md:text-base"
+            className={cn(
+              fluidType,
+              "px-4 py-2 font-light tracking-tight text-muted-foreground transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [--fs:18]",
+            )}
           >
             Learn more
           </a>
         </div>
-        <div>
+        {/* the closing tagline's rule as far below the last guide line as in the reference
+            (the headline stands 58.6 % of the window's height above it) */}
+        <div className="absolute inset-x-0 top-[58.6cqh] grow px-2 [@container(width<=500px)]:static">
           <div
             aria-hidden="true"
             className={cn(
-              "mx-auto mb-4 h-px w-16 bg-linear-to-r from-transparent via-current to-transparent opacity-30",
+              "mx-auto mb-4 h-px w-16 bg-linear-to-r from-transparent via-border to-transparent dark:via-current dark:opacity-30",
               decoration,
             )}
           />
-          <p className={tagline}>
+          <p
+            className={cn(
+              taglineType,
+              fluidType,
+              "text-center leading-(--text-sm--line-height) [--fs:15.75]",
+            )}
+          >
             <Words
               start={2200}
               step={50}

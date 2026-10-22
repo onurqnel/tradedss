@@ -2,7 +2,14 @@ import { useId, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { decoration, Flickering, tagline, Words } from "./landing";
+import {
+  decoration,
+  Flickering,
+  fluidTypeFromLg,
+  gridSection,
+  tagline,
+  Words,
+} from "./landing";
 import { useCheckedForm } from "./login";
 import { Guides, rule, Rule, square } from "./pricing";
 
@@ -106,15 +113,21 @@ function Field({
     "data-missing": field.missing,
     "aria-invalid": error !== undefined,
     "aria-describedby": error === undefined ? undefined : `${id}-error`,
-    className:
-      "block w-full animate-word-appear px-4 pt-3 pb-6 text-base font-light outline-none motion-reduce:animate-none sm:px-8 sm:text-lg lg:py-8",
+    className: cn(
+      fluidTypeFromLg,
+      "block w-full animate-word-appear px-4 pt-3 pb-6 text-base font-light outline-none motion-reduce:animate-none sm:px-8 sm:text-lg lg:py-8 [--fs:20.25]",
+    ),
     style: { animationDelay: `${1350 + row * 100}ms` },
   };
   return (
     <div className="relative col-start-2 grid transition hover:bg-foreground/5 focus-within:outline-2 motion-reduce:transition-none focus-within:-outline-offset-2 focus-within:outline-ring lg:col-end-4 lg:grid-cols-subgrid">
       <label
         htmlFor={id}
-        className={cn(tagline, "px-4 pt-6 sm:px-8 lg:py-8 lg:leading-7")}
+        className={cn(
+          tagline,
+          fluidTypeFromLg,
+          "px-4 pt-6 sm:px-8 lg:py-8 lg:leading-7 [--fs:15.75]",
+        )}
       >
         <Words start={1300 + row * 100} step={0} words={[field.label]} />
       </label>
@@ -130,9 +143,15 @@ function Field({
         {error !== undefined && (
           <p
             id={`${id}-error`}
-            className="flex items-center gap-3 px-4 pt-3 text-xs sm:px-8 sm:text-sm lg:pt-8"
+            className={cn(
+              fluidTypeFromLg,
+              "flex items-center gap-3 px-4 pt-3 text-xs sm:px-8 sm:text-sm lg:pt-8 [--fs:15.75]",
+            )}
           >
-            <span aria-hidden="true" className="size-1.5 shrink-0 bg-current" />
+            <span
+              aria-hidden="true"
+              className={cn("size-1.5 shrink-0 bg-current", decoration)}
+            />
             {error}
           </p>
         )}
@@ -175,11 +194,20 @@ export function Contact() {
       lang="en"
       aria-label="Contact"
       // the space below is a margin, outside the guide lines' box
-      className="relative isolate mb-32 flex flex-col gap-10 pt-16"
+      className={cn(
+        "relative isolate mb-32 flex flex-col gap-10 pt-16",
+        gridSection,
+      )}
     >
       <Guides />
-      <div className="px-8 text-center">
-        <p className={cn(tagline, "mb-6 font-semibold")}>
+      <div className="mx-[20%] px-4 text-center">
+        <p
+          className={cn(
+            tagline,
+            fluidTypeFromLg,
+            "mb-6 font-semibold [--fs:15.75]",
+          )}
+        >
           <Words
             start={0}
             step={100}
@@ -188,7 +216,10 @@ export function Contact() {
         </p>
         <h2
           id={heading}
-          className="text-2xl leading-tight font-extralight tracking-tight text-balance md:text-4xl"
+          className={cn(
+            fluidTypeFromLg,
+            "text-2xl leading-tight font-extralight tracking-tight text-balance md:text-4xl [--fs:40.5]",
+          )}
         >
           <Words
             start={800}
@@ -219,7 +250,10 @@ export function Contact() {
           <button
             {...focus(send)}
             type="submit"
-            className="relative w-full cursor-pointer px-4 py-8 text-center text-base font-medium tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-8 sm:text-xl"
+            className={cn(
+              fluidTypeFromLg,
+              "relative w-full cursor-pointer px-4 py-8 text-center text-base font-medium tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-8 sm:text-xl [--fs:22.5]",
+            )}
           >
             <Words
               start={1300 + send * 100}
@@ -232,7 +266,8 @@ export function Contact() {
           <output
             className={cn(
               tagline,
-              "block px-4 text-center sm:px-8",
+              fluidTypeFromLg,
+              "block px-4 text-center sm:px-8 [--fs:15.75]",
               sent && "pb-8",
             )}
           >

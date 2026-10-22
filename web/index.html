@@ -6,7 +6,7 @@
     <meta
       name="theme-color"
       media="(prefers-color-scheme: light)"
-      content="#ffffff"
+      content="#eef0f3"
     />
     <meta
       name="theme-color"
@@ -14,6 +14,25 @@
       content="#0a0a0a"
     />
     <title>TradeDSS</title>
+    <!-- Before the first paint: the theme the menu's toggle saved, else the system's, followed
+         while nothing is saved. Storage can throw in a private window. -->
+    <script>
+      {
+        const system = matchMedia("(prefers-color-scheme: dark)");
+        const apply = () => {
+          let saved = null;
+          try {
+            saved = localStorage.getItem("theme");
+          } catch {}
+          document.documentElement.classList.toggle(
+            "dark",
+            saved ? saved === "dark" : system.matches,
+          );
+        };
+        apply();
+        system.addEventListener("change", apply);
+      }
+    </script>
     <!-- Vercel serves these from the site's own origin once the project enables them. -->
     <script defer src="/_vercel/insights/script.js"></script>
     <script defer src="/_vercel/speed-insights/script.js"></script>

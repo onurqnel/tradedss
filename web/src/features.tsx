@@ -4,7 +4,14 @@ import { Fragment, useRef } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { decoration, Flickering, tagline, Words } from "./landing";
+import {
+  decoration,
+  Flickering,
+  fluidTypeFromLg,
+  gridSection,
+  tagline,
+  Words,
+} from "./landing";
 import { Guides, rule, Rule, square } from "./pricing";
 
 // The features below the hero, after Ruixen UI's "Bento Cards" on 21st.dev (pasted without a URL
@@ -73,10 +80,11 @@ const rows: {
 // where the last row's divider meets the closing rule
 const closing = [60];
 
-// Until the element is half in view, every animation inside it stands paused at its start.
-function useReveal<T extends Element>() {
+// Until the element is half in view (`amount`), every animation inside it stands paused at its
+// start.
+function useReveal<T extends Element>(amount: "some" | number = 0.5) {
   const ref = useRef<T>(null);
-  const seen = useInView(ref, { once: true, amount: 0.5 });
+  const seen = useInView(ref, { once: true, amount });
   return [ref, !seen && "[&_*]:[animation-play-state:paused]"] as const;
 }
 
@@ -91,7 +99,9 @@ function RowRule({
   inner?: boolean;
   className?: string;
 }) {
-  const [ref, paused] = useReveal<HTMLDivElement>();
+  // a px high, so any of it in view is half of it: a window that stops with the rule on its
+  // edge, as one scrolled down to the cell above it can, still draws it in
+  const [ref, paused] = useReveal<HTMLDivElement>("some");
   return (
     <div
       ref={ref}
@@ -162,16 +172,23 @@ function Cell({
     >
       {divided && <Rule place={cn(rule.left, "max-lg:hidden")} delay={0} />}
       {title && (
-        <h3 className={cn(tagline, "mb-4 font-semibold")}>
+        <h3
+          className={cn(
+            tagline,
+            fluidTypeFromLg,
+            "mb-4 font-semibold [--fs:15.75]",
+          )}
+        >
           <Words start={250} step={75} words={title.split(" ")} />
         </h3>
       )}
       <p
         className={cn(
           "tracking-tight",
+          fluidTypeFromLg,
           wide
-            ? "text-lg leading-snug font-extralight lg:text-xl"
-            : "text-sm leading-relaxed font-light",
+            ? "text-lg leading-snug font-extralight [--fs:22.5]"
+            : "text-sm leading-relaxed font-light [--fs:15.75]",
         )}
       >
         {href ? (
@@ -198,13 +215,17 @@ export function Features() {
     <section
       lang="en"
       aria-labelledby="features"
-      className={cn("relative isolate pt-24 pb-32", paused)}
+      className={cn("relative isolate pt-24 pb-32", gridSection, paused)}
     >
       <Guides />
       <h2
         ref={heading}
         id="features"
-        className={cn(tagline, "px-8 pb-16 text-center font-semibold")}
+        className={cn(
+          tagline,
+          fluidTypeFromLg,
+          "px-8 pb-16 text-center font-semibold [--fs:15.75]",
+        )}
       >
         <Words
           start={0}

@@ -1,10 +1,19 @@
 import { cn } from "@/lib/utils";
 
-import { decoration, Flickering, lines, tagline, Words } from "./landing";
+import {
+  decoration,
+  Flickering,
+  fluidTypeFromLg,
+  gridSection,
+  lines,
+  tagline,
+  Words,
+} from "./landing";
 
-// The pricing section below the features: the two plans side by side in the menu's ruled grid
-// (`menu.tsx`), one feature a row across both plans (a subgrid, so a wrapped line keeps the rows
-// level), Pro marked by the hero's small squares on its four corners.
+// The pricing section below the features: from lg the two plans side by side in the menu's
+// ruled grid (`menu.tsx`), one feature a row across both plans (a subgrid, so a wrapped line
+// keeps the rows level), Pro marked by the hero's small squares on its four corners; below lg
+// one plan above the other between the guide lines.
 
 const plans = [
   {
@@ -36,13 +45,9 @@ const plans = [
   },
 ] as const;
 
-// the Free column's text starts on the column's edge and Pro's on the divider's far side, as
-// the menu's tabs do; on a phone and from lg the plans sit between the outer guide lines, and
-// each column's text starts as far in from the line on its left
-export const pad = [
-  "px-4 sm:pr-16 sm:pl-0 lg:pr-8 lg:pl-16",
-  "px-4 sm:pr-0 sm:pl-16 lg:pr-8",
-];
+// a column's text in this grid and the Account page's: from lg each column's starts as far in
+// from the line on its left as the other's
+export const inset = "px-4 sm:px-8 lg:pl-16";
 // the hero's vertical guide lines
 const guides = lines.filter(([x1, , x2]) => x1 === x2);
 
@@ -96,7 +101,7 @@ export function Guides() {
           stroke="currentColor"
           pathLength={1}
           strokeDasharray={1}
-          className="animate-grid-draw opacity-15 motion-reduce:animate-none"
+          className="animate-grid-draw stroke-border opacity-(--guide) motion-reduce:animate-none dark:stroke-current"
           style={{ animationDelay: `${250 + index * 250}ms` }}
         />
       ))}
@@ -109,18 +114,29 @@ export function Pricing() {
     <section
       lang="en"
       aria-label="Pricing"
-      className="relative isolate flex flex-col gap-10 pb-16"
+      className={cn("relative isolate flex flex-col gap-10 pb-16", gridSection)}
     >
       <Guides />
-      <div className="px-8 text-center">
-        <p className={cn(tagline, "mb-6 font-semibold")}>
+      <div className="mx-[20%] px-4 text-center">
+        <p
+          className={cn(
+            tagline,
+            fluidTypeFromLg,
+            "mb-6 font-semibold [--fs:15.75]",
+          )}
+        >
           <Words
             start={0}
             step={100}
             words={[<Flickering key="Pricing" word="Pricing" />]}
           />
         </p>
-        <h2 className="text-2xl leading-tight font-extralight tracking-tight text-balance md:text-4xl">
+        <h2
+          className={cn(
+            fluidTypeFromLg,
+            "text-2xl leading-tight font-extralight tracking-tight text-balance md:text-4xl [--fs:40.5]",
+          )}
+        >
           <Words
             start={800}
             step={75}
@@ -132,7 +148,7 @@ export function Pricing() {
       <div className="relative">
         <Rule place={rule.top} delay={250} />
         <Rule place={rule.bottom} delay={1500} />
-        <div className="mx-[20%] grid max-w-6xl sm:mx-auto sm:grid-cols-2 sm:px-8 lg:mx-[20%] lg:max-w-none lg:px-0">
+        <div className="mx-[20%] grid lg:grid-cols-2">
           {plans.map((plan, index) => (
             <section
               key={plan.name}
@@ -141,15 +157,15 @@ export function Pricing() {
             >
               {index === 1 && (
                 <>
-                  <Rule place={cn(rule.top, "sm:hidden")} delay={500} />
-                  <Rule place={cn(rule.left, "max-sm:hidden")} delay={500} />
+                  <Rule place={cn(rule.top, "lg:hidden")} delay={500} />
+                  <Rule place={cn(rule.left, "max-lg:hidden")} delay={500} />
                   {corners.map((place, corner) => (
                     <span
                       key={place}
                       aria-hidden="true"
                       className={cn(
                         square,
-                        "hidden sm:block",
+                        "hidden lg:block",
                         place,
                         decoration,
                       )}
@@ -158,14 +174,19 @@ export function Pricing() {
                   ))}
                 </>
               )}
-              <div className={cn(pad[index], "py-10 sm:py-16")}>
+              <div className={cn(inset, "py-10 sm:py-16")}>
                 <h3
                   id={`plan-${plan.name}`}
-                  className="text-3xl font-medium tracking-tight sm:text-[2.5rem]/12"
+                  className={cn(
+                    fluidTypeFromLg,
+                    "text-3xl font-medium tracking-tight sm:text-[2.5rem]/12 [--fs:45]",
+                  )}
                 >
                   <Words start={1400} step={0} words={[plan.name]} />
                 </h3>
-                <p className={cn(tagline, "mt-3")}>
+                <p
+                  className={cn(tagline, fluidTypeFromLg, "mt-3 [--fs:15.75]")}
+                >
                   <Words start={1600} step={50} words={plan.note.split(" ")} />
                 </p>
               </div>
@@ -174,8 +195,9 @@ export function Pricing() {
                   <li
                     key={text}
                     className={cn(
-                      pad[index],
-                      "relative flex items-center gap-3 py-4 text-xs sm:gap-4 sm:text-sm",
+                      inset,
+                      fluidTypeFromLg,
+                      "relative flex items-center gap-3 py-4 text-xs sm:gap-4 sm:text-sm [--fs:15.75]",
                       !included && "text-muted-foreground/60",
                     )}
                   >
@@ -184,9 +206,8 @@ export function Pricing() {
                       aria-hidden="true"
                       className={cn(
                         "size-1.5 shrink-0 animate-word-appear motion-reduce:animate-none",
-                        included
-                          ? cn("bg-current", index === 1 && decoration)
-                          : "border border-current",
+                        decoration,
+                        included ? "bg-current" : "border border-current",
                       )}
                       style={{ animationDelay: `${1700 + row * 100}ms` }}
                     />
@@ -203,7 +224,10 @@ export function Pricing() {
               </ul>
               <a
                 href="#/login"
-                className="relative px-4 py-8 text-center text-base font-medium tracking-tight transition sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className={cn(
+                  fluidTypeFromLg,
+                  "relative px-4 py-8 text-center text-base font-medium tracking-tight transition sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [--fs:22.5]",
+                )}
               >
                 <Rule
                   place={rule.top}

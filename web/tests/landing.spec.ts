@@ -3,8 +3,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
 
 // The landing hero and the About page (`src/landing.tsx`), the features below the hero
-// (`src/features.tsx`), and the About page's onboarding chat (`src/chat.tsx`). The headline's
-// words are checked to rise in reading order from 0.8 s, so a reworded line keeps the check.
+// (`src/features.tsx`), the About page's onboarding chat (`src/chat.tsx`), and the grid the main
+// page's four sections and the Account page (`src/login.tsx`) hold at every window size. The
+// headline's words are checked to rise in reading order from 0.8 s, so a reworded line keeps the
+// check.
 
 let watched: Watched;
 test.beforeEach(({ page }) => {
@@ -443,12 +445,18 @@ test('the About page draws in the hero\'s lines, says "Ask about us" and, once t
   const onAbout: string[] = [];
   for (const colorScheme of schemes) {
     await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveClass(
+      colorScheme === "dark" ? "dark" : "",
+    );
     await expect(about).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     onAbout.push(await colour());
   }
   await page.goto("/");
   for (const [index, colorScheme] of schemes.entries()) {
     await page.emulateMedia({ colorScheme });
+    await expect(page.locator("html")).toHaveClass(
+      colorScheme === "dark" ? "dark" : "",
+    );
     expect(await colour()).toBe(onAbout[index]);
   }
 });
@@ -756,4 +764,449 @@ test("a typed question finds its answer by keyword, and one it cannot place gets
   await question(page).press("Enter");
   await expect(turns).toHaveCount(9);
   await expectSafeScreen(page, watched);
+});
+
+// The owner's reference for the main page: four screenshots of `#/`, a window each, one a
+// section, taken at 2048 × 1037 with two device px a CSS px. Each row is a text block: how it is
+// found (a selector and the start of its text), how its place in its cell is read, and, in the
+// screenshot's px, its ink (the box of the pixels lifting over their row's surroundings) and its
+// cell (the centres of the 2 px lines around it).
+// - x: the ink's left edge, or its centre, from the cell's left line, a fraction of the width;
+// - y: the ink's top below the cell's top, or its bottom above the cell's bottom, a fraction of
+//   the height. A section's heading stands in a band open above, which runs on from the section
+//   before, so its "gap", its bottom above the rule below it, is a fraction of the width.
+// The reference's browser set each glyph on whole device px, so its lines run up to 4 % wider or
+// narrower than Chromium's here: a block's place is never read from its width.
+type Box = [left: number, top: number, right: number, bottom: number];
+type Place = [
+  find: [selector: string, text: string],
+  x: "left" | "centre",
+  y: "top" | "bottom" | "gap",
+  ink: Box,
+  cell: Box,
+];
+// prettier-ignore
+const reference: Place[] = [
+  // hero.png, 4094 × 2066: guide lines at x 816.5 and 3274.5, and at y 424.5 and 1668.5, a fifth
+  // and four fifths of the way down the hero, which so runs from y 9.8 to 2083.2
+  [["main p", "Trade Decision Support System"], "centre", "bottom", [1682, 365, 2404, 388], [816.5, 9.8, 3274.5, 424.5]],
+  [["main h1 > span", "Every market close"], "centre", "top", [1047, 579, 3048, 868], [816.5, 424.5, 3274.5, 1668.5]],
+  [["main h1 > span", "Access and compare"], "centre", "top", [1303, 970, 2775, 1174], [816.5, 424.5, 3274.5, 1668.5]],
+  [["main a", "Get started"], "centre", "top", [1770, 1358, 2024, 1388], [816.5, 424.5, 3274.5, 1668.5]],
+  [["main a", "Learn more"], "centre", "top", [2155, 1360, 2357, 1386], [816.5, 424.5, 3274.5, 1668.5]],
+  [["main p", "No orders"], "centre", "top", [1305, 1806, 2776, 1834], [816.5, 1668.5, 3274.5, 2083.2]],
+  // features.png, 4070 × 2048: guide lines at x 814.5 and 3272.5, dividers at 1634.8 and 2454,
+  // rules at y 385.5, 808.3, 1260.5 and 1745.5
+  [["section h2", "Features"], "centre", "gap", [1946, 206, 2137, 229], [814.5, NaN, 3272.5, 385.5]],
+  [["h3", "Your setup"], "left", "top", [888, 505, 1132, 528], [814.5, 385.5, 1634.8, 808.3]],
+  [["section p", "Publish your own setup"], "left", "top", [888, 590, 1501, 669], [814.5, 385.5, 1634.8, 808.3]],
+  [["h3", "The setup library"], "left", "top", [1708, 505, 2127, 528], [1634.8, 385.5, 3272.5, 808.3]],
+  [["section p", "Start from a proven setup"], "left", "top", [1708, 590, 3050, 692], [1634.8, 385.5, 3272.5, 808.3]],
+  [["h3", "Every market close"], "left", "top", [890, 928, 1332, 951], [814.5, 808.3, 1634.8, 1260.5]],
+  [["section p", "TradeDSS runs US stocks"], "left", "top", [888, 1012, 1520, 1092], [814.5, 808.3, 1634.8, 1260.5]],
+  [["h3", "Rule by rule"], "left", "top", [1708, 928, 2001, 951], [1634.8, 808.3, 2454, 1260.5]],
+  [["section p", "It shows which stocks"], "left", "top", [1707, 1012, 2352, 1143], [1634.8, 808.3, 2454, 1260.5]],
+  [["h3", "On the record"], "left", "top", [2527, 928, 2846, 951], [2454, 808.3, 3272.5, 1260.5]],
+  [["section p", "Every setup has a timestamped"], "left", "top", [2527, 1012, 3176, 1143], [2454, 808.3, 3272.5, 1260.5]],
+  [["h3", "More than a screener"], "left", "top", [888, 1380, 1383, 1404], [814.5, 1260.5, 2454, 1745.5]],
+  [["section p", "A screener gives you filters"], "left", "top", [888, 1465, 2358, 1621], [814.5, 1260.5, 2454, 1745.5]],
+  [["h3", "Learn More"], "left", "top", [2528, 1380, 2769, 1404], [2454, 1260.5, 3272.5, 1745.5]],
+  [["section p", "If you wanna learn more"], "left", "top", [2527, 1465, 3122, 1546], [2454, 1260.5, 3272.5, 1745.5]],
+  // pricing.png, 4078 × 2060: guide lines at x 816.5 and 3274.5, the divider at 2046.3, rules at
+  // y 401, 870, 987, 1103.5, 1220.5, 1337, 1454, 1571.5 and 1776.5; a feature's ink leaves out
+  // its bullet
+  [["section p", "Pricing"], "centre", "gap", [1960, 122, 2127, 145], [816.5, NaN, 3274.5, 401]],
+  [["section h2", "Pro at every move."], "centre", "gap", [1634, 229, 2447, 302], [816.5, NaN, 3274.5, 401]],
+  [["h3", "Free"], "left", "top", [969, 567, 1165, 633], [816.5, 401, 2046.3, 870]],
+  [["section p", "No card needed"], "left", "top", [963, 690, 1307, 713], [816.5, 401, 2046.3, 870]],
+  [["h3", "Pro"], "left", "top", [2197, 567, 2343, 633], [2046.3, 401, 3274.5, 870]],
+  [["section p", "Price to come"], "left", "top", [2193, 690, 2509, 713], [2046.3, 401, 3274.5, 870]],
+  [["[aria-labelledby=plan-Free] li > span", "Evening list, a close late"], "left", "top", [1013, 915, 1501, 944], [816.5, 870, 2046.3, 987]],
+  [["[aria-labelledby=plan-Free] li > span", "Why-not funnel"], "left", "top", [1011, 1032, 1538, 1061], [816.5, 987, 2046.3, 1103.5]],
+  [["[aria-labelledby=plan-Free] li > span", "Public forward record"], "left", "top", [1013, 1149, 1406, 1173], [816.5, 1103.5, 2046.3, 1220.5]],
+  [["[aria-labelledby=plan-Free] li > span", "Published setups"], "left", "top", [1013, 1266, 1311, 1294], [816.5, 1220.5, 2046.3, 1337]],
+  [["[aria-labelledby=plan-Free] li > span", "No evening email"], "left", "top", [1013, 1385, 1311, 1412], [816.5, 1337, 2046.3, 1454]],
+  [["[aria-labelledby=plan-Free] li > span", "No chat"], "left", "top", [1013, 1501, 1140, 1524], [816.5, 1454, 2046.3, 1571.5]],
+  [["[aria-labelledby=plan-Pro] li > span", "Evening list at every close"], "left", "top", [2242, 915, 2748, 944], [2046.3, 870, 3274.5, 987]],
+  [["[aria-labelledby=plan-Pro] li > span", "Why-not funnel"], "left", "top", [2240, 1032, 2767, 1061], [2046.3, 987, 3274.5, 1103.5]],
+  [["[aria-labelledby=plan-Pro] li > span", "Public forward record"], "left", "top", [2242, 1149, 2635, 1173], [2046.3, 1103.5, 3274.5, 1220.5]],
+  [["[aria-labelledby=plan-Pro] li > span", "Compare and fork setups"], "left", "top", [2241, 1266, 2672, 1294], [2046.3, 1220.5, 3274.5, 1337]],
+  [["[aria-labelledby=plan-Pro] li > span", "Evening email"], "left", "top", [2242, 1384, 2483, 1413], [2046.3, 1337, 3274.5, 1454]],
+  [["[aria-labelledby=plan-Pro] li > span", "Chat, monthly allowance"], "left", "top", [2241, 1501, 2672, 1529], [2046.3, 1454, 3274.5, 1571.5]],
+  [["[aria-labelledby=plan-Free] a", "Start free"], "centre", "top", [1278, 1658, 1585, 1691], [816.5, 1571.5, 2046.3, 1776.5]],
+  [["[aria-labelledby=plan-Pro] a", "Start the trial"], "centre", "top", [2442, 1658, 2878, 1691], [2046.3, 1571.5, 3274.5, 1776.5]],
+  // contact.png, 4060 × 1954: guide lines at x 816.5 and 3274.5, the divider at 1636.7, rules at
+  // y 500.5, 710.5, 919, 1236 and 1444.5
+  [["section p", "Contact"], "centre", "gap", [1959, 222, 2127, 245], [816.5, NaN, 3274.5, 500.5]],
+  [["section h2", "Question before the close?"], "centre", "gap", [1444, 327, 2647, 399], [816.5, NaN, 3274.5, 500.5]],
+  [["label", "Name"], "left", "top", [891, 594, 982, 618], [816.5, 500.5, 1636.7, 710.5]],
+  [["label", "Email"], "left", "top", [892, 804, 1007, 827], [816.5, 710.5, 1636.7, 919]],
+  [["label", "Message"], "left", "top", [890, 1012, 1057, 1035], [816.5, 919, 1636.7, 1236]],
+  [["section button", "Send"], "centre", "top", [1970, 1324, 2122, 1357], [816.5, 1236, 3274.5, 1444.5]],
+];
+
+// A block's place in its cell, read as `x` and `y` say.
+function placeIn(x: Place[1], y: Place[2], ink: Box, cell: Box) {
+  const [left, top, right, bottom] = ink;
+  const [cellLeft, cellTop, cellRight, cellBottom] = cell;
+  const width = cellRight - cellLeft;
+  const height = cellBottom - cellTop;
+  return [
+    ((x === "left" ? left : (left + right) / 2) - cellLeft) / width,
+    y === "top"
+      ? (top - cellTop) / height
+      : (cellBottom - bottom) / (y === "bottom" ? height : width),
+  ] as const;
+}
+
+// Each block found, in page px: its text box (its words' line boxes), its ink and the cell
+// around it (the centres of the nearest lines on each side, among the lines running past it;
+// the hero's top and bottom count as lines), its distance from each of those lines' boxes, left,
+// top, right and bottom, and the lines crossing it. Each word stands in an inline block of its
+// own (`Words`), so its text node is one line box, and its ink is measured on a canvas in its
+// font, from its baseline.
+function gridPlaces(page: Page, finds: Place[0][]) {
+  return page.evaluate((finds) => {
+    type Edges = { left: number; top: number; right: number; bottom: number };
+    const onPage = ({ left, top, right, bottom }: Edges): Box => [
+      left + scrollX,
+      top + scrollY,
+      right + scrollX,
+      bottom + scrollY,
+    ];
+    // a line by its centre and the box it paints across it, `lo` to `hi`, and by how far it
+    // runs along it, `from` to `to`
+    type Line = {
+      vertical: boolean;
+      at: number;
+      lo: number;
+      hi: number;
+      from: number;
+      to: number;
+    };
+    const lines: Line[] = [];
+    const add = (vertical: boolean, lo: number, hi: number, box: Box) =>
+      lines.push({
+        vertical,
+        at: (lo + hi) / 2,
+        lo,
+        hi,
+        from: vertical ? box[1] : box[0],
+        to: vertical ? box[3] : box[2],
+      });
+    const hero = onPage(
+      document.querySelector("main")!.getBoundingClientRect(),
+    );
+    add(false, hero[1], hero[1], hero);
+    add(false, hero[3], hero[3], hero);
+    // an SVG line's box is its geometry, its stroke a px wide about it
+    for (const line of document.querySelectorAll(
+      "main svg line, section > svg line",
+    )) {
+      const box = onPage(line.getBoundingClientRect());
+      const vertical = box[2] - box[0] < box[3] - box[1];
+      const at = vertical ? box[0] : box[1];
+      add(vertical, at - 0.5, at + 0.5, box);
+    }
+    for (const rule of document.querySelectorAll(
+      "main span.bg-border, section span.bg-border",
+    )) {
+      const box = onPage(rule.getBoundingClientRect());
+      // hidden at this width
+      if (box[2] === box[0] || box[3] === box[1]) continue;
+      const vertical = box[2] - box[0] < box[3] - box[1];
+      add(
+        vertical,
+        vertical ? box[0] : box[1],
+        vertical ? box[2] : box[3],
+        box,
+      );
+    }
+    const canvas = document.createElement("canvas").getContext("2d")!;
+    return finds.map(([selector, start]) => {
+      const element = [...document.querySelectorAll(selector)].find(
+        (candidate) =>
+          candidate.textContent!.replace(/\s+/g, " ").trim().startsWith(start),
+      );
+      if (!element) return null;
+      const text: Box = [Infinity, Infinity, -Infinity, -Infinity];
+      const ink: Box = [Infinity, Infinity, -Infinity, -Infinity];
+      const grow = (box: Box, [left, top, right, bottom]: Box) => {
+        box[0] = Math.min(box[0], left);
+        box[1] = Math.min(box[1], top);
+        box[2] = Math.max(box[2], right);
+        box[3] = Math.max(box[3], bottom);
+      };
+      const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let word = words.nextNode(); word; word = words.nextNode()) {
+        const shown = word.textContent!;
+        if (!shown.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(word);
+        const box = onPage(range.getBoundingClientRect());
+        const style = getComputedStyle(word.parentElement!);
+        canvas.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        canvas.letterSpacing =
+          style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+        const glyphs = canvas.measureText(
+          style.textTransform === "uppercase" ? shown.toUpperCase() : shown,
+        );
+        const baseline = box[1] + glyphs.fontBoundingBoxAscent;
+        grow(text, box);
+        grow(ink, [
+          box[0] - glyphs.actualBoundingBoxLeft,
+          baseline - glyphs.actualBoundingBoxAscent,
+          box[0] + glyphs.actualBoundingBoxRight,
+          baseline + glyphs.actualBoundingBoxDescent,
+        ]);
+      }
+      // an icon in the line, as the About link's closing arrow
+      for (const icon of element.querySelectorAll("svg"))
+        if (getComputedStyle(icon).position === "static") {
+          const box = onPage(icon.getBoundingClientRect());
+          grow(text, box);
+          grow(ink, box);
+        }
+      const past = lines.filter((line) =>
+        line.vertical
+          ? line.from < text[3] && line.to > text[1]
+          : line.from < text[2] && line.to > text[0],
+      );
+      const crossing = past.filter((line) =>
+        line.vertical
+          ? line.hi > text[0] && line.lo < text[2]
+          : line.hi > text[1] && line.lo < text[3],
+      );
+      // the nearest line before the text along an axis (the largest centre) or after it
+      const nearest = (vertical: boolean, before: boolean) => {
+        const [start, end] = vertical ? [text[0], text[2]] : [text[1], text[3]];
+        const side = past.filter(
+          (line) =>
+            line.vertical === vertical &&
+            (before ? line.hi <= start : line.lo >= end),
+        );
+        side.sort((a, b) => (before ? b.at - a.at : a.at - b.at));
+        return side[0];
+      };
+      const walls = [
+        nearest(true, true),
+        nearest(false, true),
+        nearest(true, false),
+        nearest(false, false),
+      ];
+      return {
+        text,
+        ink,
+        cell: walls.map((wall) => wall?.at ?? NaN) as Box,
+        gaps: [
+          text[0] - (walls[0]?.hi ?? -Infinity),
+          text[1] - (walls[1]?.hi ?? -Infinity),
+          (walls[2]?.lo ?? Infinity) - text[2],
+          (walls[3]?.lo ?? Infinity) - text[3],
+        ],
+        crossing: crossing.map(
+          (line) => `${line.vertical ? "x" : "y"} ${line.at.toFixed(1)}`,
+        ),
+      };
+    });
+  }, finds);
+}
+
+// What keeps a block from standing clear inside its cell: a line crossing it, or one less than a
+// px from it.
+function unclear(
+  place: NonNullable<Awaited<ReturnType<typeof gridPlaces>>[number]>,
+  block: string,
+) {
+  const sides = ["left", "top", "right", "bottom"];
+  return [
+    ...place.crossing.map((line) => `${block}: crossed by the line at ${line}`),
+    ...place.gaps.flatMap((gap, side) =>
+      gap < 1
+        ? [`${block}: ${gap.toFixed(1)} px from the line ${sides[side]} of it`]
+        : [],
+    ),
+  ];
+}
+
+// The window sizes the grid holds at, the reference's own last. From 1920 px wide the
+// reference's layout shows with no text held at its smallest size, so there each block keeps the
+// reference's place in its cell too.
+const windows = [
+  [375, 812],
+  [768, 1024],
+  [1024, 768],
+  [1280, 800],
+  [1440, 900],
+  [1920, 1080],
+  [812, 375],
+  [2048, 1037],
+] as const;
+
+test("at every window size each text block of the main page's four sections stays inside its cell of the grid, a px or more clear of the lines around it and crossed by none, and from 1920 px wide keeps the reference's place in that cell; on a window taller than wide and over 500 px the hero's buttons stand where the reference has them, on one 500 px wide or less the closing tagline stands above the last guide line, and the footer keeps to one row", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name === "mobile",
+    "it sets each window size itself",
+  );
+  test.setTimeout(120_000);
+  // under reduced motion every part stands where it stays
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const failures: string[] = [];
+  for (const [width, height] of windows) {
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await page.evaluate(() => document.fonts.ready);
+    // each section scrolled into view, half a window at a time: the ones below the features
+    // mount once half in view
+    await expect(async () => {
+      await page.evaluate(() => window.scrollBy(0, innerHeight / 2));
+      await expect(
+        page.getByRole("region", { name: "Contact", exact: true }),
+      ).toBeAttached({ timeout: 100 });
+    }).toPass();
+    const places = await gridPlaces(
+      page,
+      reference.map(([find]) => find),
+    );
+    places.forEach((place, index) => {
+      const [[, start], x, y, ink, cell] = reference[index]!;
+      const block = `${width} × ${height}, "${start}"`;
+      if (place === null) {
+        failures.push(`${block}: not found`);
+        return;
+      }
+      failures.push(...unclear(place, block));
+      if (width < 1920) return;
+      const expected = placeIn(x, y, ink, cell);
+      const actual = placeIn(x, y, place.ink, place.cell);
+      // within 2 % of the cell, or 3 px where that is more: on the very page the reference
+      // shows (unchanged, at 2048 × 1037) the pricing rows' text stands up to 2.5 px off the
+      // reference's, which another browser drew
+      const [left, top, right, bottom] = place.cell;
+      const extents = [right - left, y === "gap" ? right - left : bottom - top];
+      expected.forEach((value, axis) => {
+        const room = Math.max(0.02, 3 / extents[axis]!);
+        if (!(Math.abs(actual[axis]! - value) <= room))
+          failures.push(
+            `${block}: ${axis === 0 ? x : y} ${actual[axis]!.toFixed(3)} of its cell, the reference's ${value.toFixed(3)}`,
+          );
+      });
+    });
+    // on a window taller than wide and over 500 px the hero's buttons stand as far down the
+    // cell between its guide lines as in the reference, the parts above them spread over it;
+    // hero.png: the frame's top crosses from y 1306, the cell from 424.5 to 1668.5
+    if (height > width && width > 500) {
+      const buttons = await page
+        .locator("main a[href='#/evening']")
+        .evaluate((link) => {
+          const frame = link.parentElement!.getBoundingClientRect();
+          const hero = link.closest("main")!.getBoundingClientRect();
+          return (
+            (frame.top - hero.top - 0.2 * hero.height) / (0.6 * hero.height)
+          );
+        });
+      const expected = (1306 - 424.5) / (1668.5 - 424.5);
+      if (!(Math.abs(buttons - expected) <= 0.02))
+        failures.push(
+          `${width} × ${height}: the hero's buttons ${buttons.toFixed(3)} down their cell, the reference's ${expected.toFixed(3)}`,
+        );
+    }
+    // on a window 500 px wide or less the closing tagline closes the cell above the last guide
+    // line
+    if (width <= 500) {
+      const above = await page
+        .locator("main p", { hasText: "No orders" })
+        .evaluate((tagline) => {
+          const hero = tagline.closest("main")!.getBoundingClientRect();
+          return (
+            hero.top +
+            0.8 * hero.height -
+            tagline.getBoundingClientRect().bottom
+          );
+        });
+      if (!(above >= 1))
+        failures.push(
+          `${width} × ${height}: the closing tagline ends ${(-above).toFixed(1)} px below the last guide line`,
+        );
+    }
+    // the footer stands on one row, its copyright level with its links
+    const footer = await page
+      .locator("footer")
+      .evaluate((element) =>
+        [...element.querySelectorAll("p, a")].map(
+          (item) =>
+            item.getBoundingClientRect().top +
+            item.getBoundingClientRect().height / 2,
+        ),
+      );
+    if (Math.max(...footer) - Math.min(...footer) > 1)
+      failures.push(`${width} × ${height}: the footer runs over two rows`);
+    await expectSafeScreen(page, watched);
+  }
+  expect(failures).toEqual([]);
+});
+
+test("at every window size the Account page's text, signing in or up, stays inside its cell of the grid, a px or more clear of the lines around it and crossed by none", async ({
+  page,
+}) => {
+  test.skip(
+    test.info().project.name === "mobile",
+    "it sets each window size itself",
+  );
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const failures: string[] = [];
+  const forms: [string, Place[0][]][] = [
+    [
+      "/#/login",
+      [
+        ["h2", "Sign in"],
+        ["main p", "Back for the close"],
+        ["main a", "No account yet?"],
+        ["label", "Email"],
+        ["label", "Password"],
+        ["form button", "Sign in"],
+      ],
+    ],
+    [
+      "/#/login?signup",
+      [
+        ["h2", "Sign up"],
+        ["main p", "Start at the next close"],
+        ["main a", "Have an account?"],
+        ["label", "Name"],
+        ["label", "Email"],
+        ["label", "New password"],
+        ["label", "Repeat password"],
+        ["legend", "Plan"],
+        ["fieldset label", "Free"],
+        ["fieldset label", "Pro"],
+        ["label", "I understand TradeDSS"],
+        ["form button", "Sign up"],
+      ],
+    ],
+  ];
+  for (const [address, fields] of forms) {
+    await page.goto(address);
+    for (const [width, height] of windows) {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await page.evaluate(() => document.fonts.ready);
+      const finds: Place[0][] = [
+        ["main p", "Account"],
+        ["main h1", "Your setups"],
+        ...fields,
+      ];
+      (await gridPlaces(page, finds)).forEach((place, index) => {
+        const block = `${address} at ${width} × ${height}, "${finds[index]![1]}"`;
+        if (place === null) failures.push(`${block}: not found`);
+        else failures.push(...unclear(place, block));
+      });
+      await expectSafeScreen(page, watched);
+    }
+  }
+  expect(failures).toEqual([]);
 });

@@ -12,11 +12,11 @@ import { cn } from "@/lib/utils";
 
 import { hasSession, signIn, signUp as createAccount } from "./api/client";
 import { decoration, Flickering, tagline, Words } from "./landing";
-import { Guides, pad, rule, Rule } from "./pricing";
+import { Guides, inset, rule, Rule } from "./pricing";
 
-// The sign-in page: one form at a time in the pricing page's ruled grid (`pricing.tsx`), its
-// heading left of the divider and its fields right of it, the heading's corners marked by the
-// small squares. Sign up takes Sign in's place at `#/login?signup`. A production build sends a
+// The sign-in page: one form at a time in the pricing page's ruled grid (`pricing.tsx`), from lg
+// its heading left of the divider and its fields right of it, the heading's corners marked by
+// the small squares, and below lg the heading over the fields between the guide lines. Sign up takes Sign in's place at `#/login?signup`. A production build sends a
 // valid submit's email and password, and nothing else typed, to the API and says how it went; a
 // development build has no sign-in, so a valid submit says so and sends nothing.
 
@@ -118,18 +118,19 @@ const signUpForm: FormSpec = {
   failed: "Sign-up failed. Try again.",
 };
 
-// the heading's four corners, on the crossings of the lines: the left column's edge, where
-// the grid's padding ends, and the divider
+// the heading's four corners, on the crossings of the lines: the left guide line and the divider
 const squares = [
-  "top-0 sm:left-8 lg:left-0 -translate-1/2",
+  "top-0 left-0 -translate-1/2",
   "top-0 left-1/2 -translate-1/2",
-  "bottom-0 sm:left-8 lg:left-0 -translate-x-1/2 translate-y-1/2",
+  "bottom-0 left-0 -translate-x-1/2 translate-y-1/2",
   "bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2",
 ];
 
 // a radio or a checkbox, drawn as the pricing page's bullets: filled when chosen
-const box =
-  "size-2.5 shrink-0 animate-word-appear appearance-none border border-current outline-none checked:bg-current motion-reduce:animate-none";
+const box = cn(
+  "size-2.5 shrink-0 animate-word-appear appearance-none border border-current outline-none checked:bg-current motion-reduce:animate-none",
+  decoration,
+);
 
 // A row's hover band and focus ring; a text field shows the ring on any focus, a box on a
 // keyboard's only.
@@ -216,12 +217,15 @@ function Problem({
     <p
       id={id}
       className={cn(
-        pad[1],
+        inset,
         "flex items-center gap-3 text-xs sm:text-sm",
         className,
       )}
     >
-      <span aria-hidden="true" className="size-1.5 shrink-0 bg-current" />
+      <span
+        aria-hidden="true"
+        className={cn("size-1.5 shrink-0 bg-current", decoration)}
+      />
       {children}
     </p>
   );
@@ -245,7 +249,7 @@ function Field({
   return (
     <div className={cn(band, ring)}>
       {row > 0 && <Rule place={rule.top} delay={750 + row * 100 - offset} />}
-      <label htmlFor={id} className={cn(pad[1], tagline, "block pt-6")}>
+      <label htmlFor={id} className={cn(inset, tagline, "block pt-6")}>
         <Words
           start={1300 + row * 100 - offset}
           step={50}
@@ -268,7 +272,7 @@ function Field({
         aria-invalid={error !== undefined}
         aria-describedby={error === undefined ? undefined : `${id}-error`}
         className={cn(
-          pad[1],
+          inset,
           "block w-full animate-word-appear pt-3 pb-6 text-base font-light outline-none motion-reduce:animate-none sm:text-lg",
         )}
         style={{ animationDelay: `${1350 + row * 100 - offset}ms` }}
@@ -282,14 +286,14 @@ function Plan({ row, offset }: { row: number; offset: number }) {
   return (
     <fieldset className="relative">
       <Rule place={rule.top} delay={750 + row * 100 - offset} />
-      <legend className={cn(pad[1], tagline, "float-left w-full pt-6")}>
+      <legend className={cn(inset, tagline, "float-left w-full pt-6")}>
         <Words start={1300 + row * 100 - offset} step={0} words={["Plan"]} />
       </legend>
       {["Free", "Pro"].map((plan, index) => (
         <label
           key={plan}
           className={cn(
-            pad[1],
+            inset,
             band,
             keyRing,
             "clear-left flex cursor-pointer items-center gap-4 text-base font-light sm:text-lg",
@@ -342,7 +346,7 @@ function Consent({
       )}
       <label
         className={cn(
-          pad[1],
+          inset,
           "flex cursor-pointer items-baseline gap-4 pb-6 text-xs sm:text-sm",
           error === undefined ? "pt-6" : "pt-3",
         )}
@@ -408,8 +412,8 @@ function AccountForm({
   const rows = form.fields.length + (detailed ? 2 : 0);
   return (
     <form {...checked} aria-labelledby={heading} className="relative">
-      {/* a phone stacks the heading over the fields */}
-      <Rule place={cn(rule.top, "sm:hidden")} delay={500} />
+      {/* below lg the heading stands over the fields */}
+      <Rule place={cn(rule.top, "lg:hidden")} delay={500} />
       {form.fields.map((field, row) => (
         <Field
           key={field.name}
@@ -430,7 +434,7 @@ function AccountForm({
       <button
         type="submit"
         className={cn(
-          pad[1],
+          inset,
           "relative w-full cursor-pointer py-8 text-left text-base font-medium sm:text-xl tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
         )}
       >
@@ -443,9 +447,7 @@ function AccountForm({
       </button>
       {/* a status region, always in the page, so a screen reader announces the notice when
           it appears */}
-      <output
-        className={cn(pad[1], tagline, "block", sent && notice && "pb-8")}
-      >
+      <output className={cn(inset, tagline, "block", sent && notice && "pb-8")}>
         {sent && notice && (
           <Words key={notice} start={0} step={50} words={notice.split(" ")} />
         )}
@@ -492,7 +494,7 @@ export function Login({
       className="relative isolate flex min-h-svh flex-col justify-center gap-10 pt-32 pb-16"
     >
       <Guides />
-      <div className="px-8 text-center">
+      <div className="mx-[20%] px-4 text-center">
         <p className={cn(tagline, "mb-6 font-semibold")}>
           <Words
             start={0}
@@ -512,21 +514,21 @@ export function Login({
       <div className="relative">
         <Rule place={rule.top} delay={250} />
         <Rule place={rule.bottom} delay={1150} />
-        <div className="relative mx-[20%] grid max-w-6xl sm:mx-auto sm:grid-cols-2 sm:px-8 lg:mx-[20%] lg:max-w-none lg:px-0">
-          <Rule place={cn(rule.left, "left-1/2 max-sm:hidden")} delay={500} />
+        <div className="relative mx-[20%] grid lg:grid-cols-2">
+          <Rule place={cn(rule.left, "left-1/2 max-lg:hidden")} delay={500} />
           {squares.map((place, corner) => (
             <span
               key={place}
               aria-hidden="true"
               className={cn(
-                "absolute hidden size-2 animate-word-appear bg-current/30 motion-reduce:animate-none sm:block",
+                "absolute hidden size-2 animate-word-appear bg-current/30 motion-reduce:animate-none lg:block",
                 place,
                 decoration,
               )}
               style={{ animationDelay: `${1700 + corner * 100}ms` }}
             />
           ))}
-          <div className={cn(pad[0], "py-10 sm:py-16")}>
+          <div className={cn(inset, "py-10 sm:py-16")}>
             <div key={form.title}>
               <h2
                 id={heading}

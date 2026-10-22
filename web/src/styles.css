@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@fontsource-variable/geist-mono";
 
+/* `web/index.html` sets the class before the first paint; the menu's theme toggle flips it */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans: "Geist Mono Variable", ui-monospace, monospace;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
@@ -95,11 +98,11 @@
       opacity: 0;
     }
     50% {
-      opacity: 0.3;
+      opacity: calc(var(--guide) * 2);
     }
     100% {
       stroke-dashoffset: 0;
-      opacity: 0.15;
+      opacity: var(--guide);
     }
   }
   @keyframes draw-x {
@@ -148,12 +151,15 @@
   @apply bg-card/35 shadow-lg ring-1 ring-white/40 inset-shadow-[0_1px_0_rgb(255_255_255/0.6)] backdrop-blur-xl backdrop-saturate-150 dark:bg-card/30 dark:ring-white/10 dark:inset-shadow-white/10;
 }
 
-/* The one accent colour is --primary, which --ring follows; shadcn's own --accent token stays a
+/* The one accent colour is --primary, which --ring follows on the dark ground; on the light one
+   the ring is the decoration's pale blue (`landing.tsx`). shadcn's own --accent token stays a
    neutral hover colour. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
+  /* a muted off-white ground, so the white cards and the Aurora's light stand out on it; the
+     grey surfaces and lines darkened to keep their contrast on it */
+  --background: oklch(0.955 0.004 248);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -161,38 +167,42 @@
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.492 0.092 162.2);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
+  --secondary: oklch(0.925 0.004 248);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
+  --muted: oklch(0.925 0.004 248);
   --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
+  --accent: oklch(0.925 0.004 248);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: var(--primary);
+  --border: oklch(0.87 0.004 248);
+  --input: oklch(0.87 0.004 248);
+  --ring: var(--color-blue-300);
+  /* the guide lines' strength: on the light ground they are the --border grey at full, on the
+     dark one the pale blue at 15% */
+  --guide: 100%;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.72 0.12 162.2);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-  }
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.72 0.12 162.2);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: var(--primary);
+  --guide: 15%;
 }
 
 @layer base {

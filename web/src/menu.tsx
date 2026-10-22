@@ -1,3 +1,4 @@
+import { Moon, Sun } from "lucide-react";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import {
   useEffect,
@@ -46,6 +47,28 @@ function MenuIcon(props: ComponentPropsWithoutRef<"svg">) {
   );
 }
 
+// Flips the theme `index.html` set and saves the choice; the icon is the theme in view.
+function ThemeToggle() {
+  return (
+    <button
+      type="button"
+      aria-label="Toggle theme"
+      onClick={() => {
+        const dark = document.documentElement.classList.toggle("dark");
+        try {
+          localStorage.setItem("theme", dark ? "dark" : "light");
+        } catch {
+          // a private window keeps the choice for this page only
+        }
+      }}
+      className="group -my-2.5 rounded-full p-2.5 text-foreground"
+    >
+      <Sun className="size-5 transition-transform sm:size-6 group-hover:rotate-45 motion-reduce:transition-none dark:hidden" />
+      <Moon className="hidden size-5 transition-transform sm:size-6 group-hover:-rotate-12 motion-reduce:transition-none dark:block" />
+    </button>
+  );
+}
+
 // The sheet has no colour of its own, so the strip's tint outside its two round corners is a
 // band as high as their radius, right above the sheet and moving with it.
 const tint = "color-mix(in oklab, var(--card) 35%, transparent)";
@@ -73,6 +96,7 @@ function Header({
           icon ends on the column's edge while its round hit area stays inside the row, which
           `tests/screen.ts` would otherwise count as cut */}
       <div className="-mr-2.5 flex h-8 items-center justify-end">
+        <ThemeToggle />
         <button
           ref={toggleRef}
           type="button"
@@ -82,7 +106,7 @@ function Header({
           aria-label="Toggle navigation"
           className="group -my-2.5 rounded-full p-2.5"
         >
-          <Icon className="size-6 fill-foreground" />
+          <Icon className="size-5 fill-foreground sm:size-6" />
         </button>
       </div>
     </div>
@@ -91,7 +115,7 @@ function Header({
 
 // The lines between tabs are borders: gaps over a grey ground would show through the glass.
 const tab =
-  "px-4 py-10 even:border-t sm:px-0 sm:py-16 sm:odd:pr-16 sm:even:border-t-0 sm:even:border-l sm:even:pl-16";
+  "px-4 py-5 even:border-t sm:px-0 sm:py-10 sm:odd:pr-16 sm:even:border-t-0 sm:even:border-l sm:even:pl-16 lg:py-16";
 
 function NavigationRow({ children }: { children: ReactNode }) {
   return (
@@ -143,7 +167,7 @@ function Navigation({ path }: { path: string | undefined }) {
   return (
     <nav
       aria-label="Bölümler"
-      className="text-[2.5rem]/12 font-medium tracking-tight text-foreground"
+      className="text-2xl/8 font-medium tracking-tight text-foreground sm:text-3xl/10 lg:text-[2.5rem]/12"
     >
       {pages.map((row) => (
         <NavigationRow key={row[0][0]}>
@@ -228,7 +252,7 @@ function Sheet({
           inert={!expanded || undefined}
         >
           <motion.div layout>
-            <div className="pt-14 pb-10">
+            <div className="pt-14 pb-4 sm:pb-6 lg:pb-10">
               <Header
                 panelId={panelId}
                 icon={XIcon}

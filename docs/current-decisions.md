@@ -495,6 +495,12 @@ token is good).
   script tags in `web/index.html`, which the web project serves from its own origin (`/_vercel/…`);
   no package, since the packages' development mode loads from another host (2026-10-20: the owner
   enabled both on `tradedss`).
+- **Theme.** A script in `web/index.html` sets the `dark` class on `<html>` before the first paint:
+  the choice the menu's theme toggle saved in `localStorage`, else the system's colour scheme,
+  followed while nothing is saved. The light theme has a muted off-white ground, the guide and grid
+  lines in the `--border` grey, and the Get started frame and the focus ring in the decoration's
+  pale blue (2026-10-22: the owner asked for a light/dark switch across the app and chose the
+  light theme's colours).
 
 ## Evening job
 
