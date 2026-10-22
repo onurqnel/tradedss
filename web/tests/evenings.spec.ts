@@ -31,6 +31,20 @@ async function badgeColour(page: Page, text: string) {
     .evaluate((badge) => getComputedStyle(badge).color);
 }
 
+// A loading view shows five rising bars and no heading; its words are a screen reader's alone.
+async function expectLoading(page: Page, words: string) {
+  const status = page.getByRole("status").filter({ hasText: words });
+  await expect(status).toBeVisible();
+  await expect(page.getByText(words)).toHaveClass(/\bsr-only\b/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
+  const bars = status.locator("[aria-hidden=true]");
+  await expect(bars).toHaveCount(5);
+  await expect(bars.first()).toHaveCSS("animation-name", "bars");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bars.first()).toHaveCSS("animation-name", "none");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+}
+
 async function expectLines(locator: Locator, lines: string[]) {
   for (const line of lines) {
     await expect(locator).toContainText(line, { useInnerText: true });
@@ -1068,9 +1082,7 @@ test("a listing that is loading, then fails, recovers on a retry", async ({
     await route.fulfill({ status: 500, json: { evenings: [] } });
   });
   await page.goto("/#/evening");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Akşamlar yükleniyor",
-  );
+  await expectLoading(page, "Akşamlar yükleniyor");
   await expectSafeScreen(page, watched);
   release();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -1129,9 +1141,7 @@ test("a report that is loading, then not a report, is a failure and recovers", a
     await route.fulfill({ json: { report_version: "report-v3" } });
   });
   await page.goto("/#/evening");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Rapor yükleniyor",
-  );
+  await expectLoading(page, "Rapor yükleniyor");
   await expectSafeScreen(page, watched);
   release();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(

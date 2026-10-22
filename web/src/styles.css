@@ -36,6 +36,16 @@
 }
 
 @theme {
+  --animate-bars: bars 1s ease-in-out infinite;
+  @keyframes bars {
+    0%,
+    100% {
+      transform: scaleY(0.3);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
   --animate-aurora: aurora 60s linear infinite;
   @keyframes aurora {
     from {

@@ -148,6 +148,28 @@ export function Notice({
   );
 }
 
+// Five bars rising in turn; the words are for a screen reader. The negative delays start each
+// bar mid-wave, so none sits empty at the first paint.
+function Loading({ title }: { title: string }) {
+  return (
+    <Card>
+      <CardContent className="flex min-h-48 items-center justify-center">
+        <output className="flex gap-2">
+          <span className="sr-only">{title}</span>
+          {[0, 1, 2, 3, 4].map((bar) => (
+            <span
+              key={bar}
+              aria-hidden="true"
+              className="h-22.5 w-2.5 origin-bottom animate-bars bg-foreground motion-reduce:animate-none"
+              style={{ animationDelay: `${bar * 0.2 - 1}s` }}
+            />
+          ))}
+        </output>
+      </CardContent>
+    </Card>
+  );
+}
+
 function Failed({ title, retry }: { title: string; retry: () => void }) {
   return (
     <Notice title={title}>
@@ -267,7 +289,7 @@ export function WithListing({
   children: (evenings: EveningEntry[]) => ReactNode;
 }) {
   if (listing.state === "loading")
-    return <Notice title="Akşamlar yükleniyor" />;
+    return <Loading title="Akşamlar yükleniyor" />;
   if (listing.state === "failed")
     return <Failed title="Akşamlar alınamadı" retry={retry} />;
   return children(listing.value.evenings);
@@ -281,7 +303,7 @@ function WithReport({
   children: (report: Report) => ReactNode;
 }) {
   const [result, retry] = useLoad(fetchEvening, id);
-  if (result.state === "loading") return <Notice title="Rapor yükleniyor" />;
+  if (result.state === "loading") return <Loading title="Rapor yükleniyor" />;
   if (result.state === "failed")
     return <Failed title="Rapor alınamadı" retry={retry} />;
   const evening = result.value;
