@@ -127,14 +127,25 @@ From the function log of the first scheduled fire, record on the issue:
 - `fetch=` and `demo=`, the two exit codes;
 - `candidates=`, `events=` and `market=`, the counts and the gate state.
 
-## 9. The public site
+## 9. The site and its sign-in
 
-The web project `tradedss` serves the production build of `web/` at `tradedss.com`
-([decisions](current-decisions.md#web-app)).
+The web project `tradedss` serves the production build of `web/` and the API's function at
+`tradedss.com` ([decisions](current-decisions.md#web-app)); two accounts, yours and Fuat's, open the
+evening views.
 
 1. Create the project once, with its own token made as in step 3: `vercel project create tradedss`.
    Leave its Root Directory empty; `web/vercel.json` sets the build whatever preset it starts with.
-2. From a clean checkout of the commit to deploy:
+2. Project → Settings → Domains → **Add Domain** `tradedss.com`, and of the choices it offers,
+   redirect `www.tradedss.com` to `tradedss.com`. A domain bought through Vercel needs no DNS
+   record, and the HTTPS certificate is issued on its own. Project → Analytics → **Enable**, and
+   Project → Speed Insights → **Enable**; the next deploy serves both scripts that
+   `web/index.html` loads.
+3. Project → Settings → Environment Variables, environment **Production**, on this project's tab:
+   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, the values of step 2.4, type Config. The project
+   holds no secret: what a token may read is the policy's to decide.
+4. Supabase → Authentication → Sign In / Providers: **Confirm email** off (the built-in mail reaches
+   only the organization's members, twice an hour); **Allow new users to sign up** stays off.
+5. From a clean checkout of the commit to deploy:
 
    ```sh
    read -rs VERCEL_TOKEN
@@ -142,14 +153,29 @@ The web project `tradedss` serves the production build of `web/` at `tradedss.co
    unset VERCEL_TOKEN
    ```
 
-   It deploys HEAD's `web/` tree alone and exits as in step 4. It refuses `--web` with any other
-   project and `tradedss` without `--web` (exit 2): the job's project given the site would lose
-   its function and cron, and `tradedss` given the job would get them.
-3. Project → Settings → Domains → **Add Domain** `tradedss.com`, and of the choices it offers,
-   redirect `www.tradedss.com` to `tradedss.com`. A domain bought through Vercel needs no DNS
-   record, and the HTTPS certificate is issued on its own.
-4. Project → Analytics → **Enable**, and Project → Speed Insights → **Enable**; the next deploy
-   serves both scripts that `web/index.html` loads.
-5. Record on the issue: `https://tradedss.com` serves the landing over HTTPS and About, Terms and
-   Login open; the deployment holds no function and Settings → Cron Jobs lists none; the job
-   project's next fire is unaffected.
+   It deploys HEAD's `web/` tree beside the API's function and its Python project, and exits as the
+   job's deploy does. It refuses `--web` with any other project and `tradedss` without `--web`
+   (exit 2): the job's project given the site would lose its function and cron, and `tradedss`
+   given the job would get them.
+6. Turn **Allow new users to sign up** on, open both accounts at
+   `https://tradedss.com/#/login?signup`, each with a generated password, and turn it off again.
+7. Authentication → Users: copy both UIDs, then in the SQL editor:
+
+   ```sql
+   create policy "accounts read evenings" on storage.objects for select to authenticated
+     using (bucket_id = 'evenings' and (select auth.uid()) in ('<your id>', '<Fuat id>'));
+   ```
+
+8. Record on the issue, outcomes only:
+   - a further sign-up shows "Sign-up is closed.";
+   - both accounts sign in and see the newest evening, and the next day, the browser closed in
+     between, the evenings open without the form;
+   - this query lists SELECT on `evenings` as the only grant to the two accounts:
+
+     ```sql
+     select policyname, cmd, roles, qual from pg_policies where schemaname = 'storage' and tablename = 'objects';
+     ```
+
+   - the first listing after 15 minutes without a request: its time (under 5 s) and the number of
+     sets;
+   - the job project's next fire is unaffected.

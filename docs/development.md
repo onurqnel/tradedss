@@ -179,11 +179,11 @@ Both listen on loopback only and are not production servers. Other ports:
   for a refused set.
 
 Web routes: `#/` the landing (any unknown address too), `#/evening` the newest evening,
-`#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/terms`,
-`#/login`; a production build shows the Login page at the evening addresses
-([public site](current-decisions.md#web-app)). A new component or package enters only by
-[`web/CLAUDE.md`](../web/CLAUDE.md).
-`make dev` serves the static placeholder of `src/swing/reporting/static/` and proves nothing.
+`#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/terms`, `#/login`; a
+production build asks the production API (`swing.api.production`, not this one), whose evening
+routes need a sign-in ([public site](current-decisions.md#web-app)). A new component or package
+enters only by [`web/CLAUDE.md`](../web/CLAUDE.md). `make dev` serves the static placeholder of
+`src/swing/reporting/static/` and proves nothing.
 
 ## The evening-set store and Supabase Storage
 
@@ -192,7 +192,8 @@ Web routes: `#/` the landing (any unknown address too), `#/evening` the newest e
 (`tests/reference/test_evening_store.py`). `publish_run(storage, dataset=…, archive=…, stored=…)`
 copies a run's evidence to the bucket `raw`. The token is the job user's, from
 `sign_in(url, publishable_key, email, password)`; the buckets, the user and its policies are in
-[Deploying the evening job](deployment.md#2-supabase).
+[Deploying the evening job](deployment.md#2-supabase). The site's accounts go through
+`SupabaseAuth(url, publishable_key)` (`sign_in`, `refresh`, `sign_up`, `sign_out`).
 
 ## Browser tests
 
@@ -204,10 +205,11 @@ make web-test
 Playwright first runs `scripts/make_evening_test_sets.py`, which writes four synthetic evening sets
 from `fixtures/leader_reclaim` under `artifacts/web-test/owner-evening` (no database), then starts
 the API on port 18001, Vite on 15173 and, after `vite build` into `web/dist/`, the production build
-under `vite preview` on 15174 for `web/tests/production.spec.ts` (all three ports must be free; it
-never reuses a running server). Each scenario runs on the `desktop` and `mobile` (375×812)
-projects; `web/tests/screen.ts` checks every awaited state. Output goes to `web/test-results/`. A
-skipped or missing test is a failure.
+under `vite preview` on 15174 for `web/tests/production.spec.ts`, which asks the production API on
+18002: `scripts/serve_production_test_api.py`, the production app over the reference tests' fake
+Supabase holding the same sets (all four ports must be free; it never reuses a running server). Each
+scenario runs on the `desktop` and `mobile` (375×812) projects; `web/tests/screen.ts` checks every
+awaited state. Output goes to `web/test-results/`. A skipped or missing test is a failure.
 
 ## Compose and tool overrides
 

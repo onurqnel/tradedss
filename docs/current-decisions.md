@@ -22,7 +22,7 @@ purpose, with what it waits on.
 | Playwright | Desktop and mobile against the real local API and proxy, and against the production build under `vite preview`; `make web-test` stays outside CI. |
 | Local raw files | Parquet and DuckDB wait for real data volume; a run's archive is local while it runs, its cloud copy the `raw` bucket. |
 | Supabase Storage over REST, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence; no SDK. |
-| Vercel Hobby and Supabase Free | The [evening job](#evening-job): one Python function and its daily cron in Vercel's job project; the public site, the static build of `web/`, in its web project ([Web app](#web-app)); PostgreSQL 17 and Storage in Supabase. |
+| Vercel Hobby and Supabase Free | The [evening job](#evening-job): one Python function and its daily cron in Vercel's job project; the site, the static build of `web/` and the API's function, in its web project ([Web app](#web-app)); PostgreSQL 17, Storage and Auth in Supabase. |
 | Loopback static server | The legacy `make dev` serves the report placeholder; it proves nothing. |
 
 Every module under `src/swing/` holds working code; a package `__init__.py` holds a docstring only.
@@ -33,9 +33,11 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
   reviews, review actions, Dependabot); production jobs but the evening job; Claude Code hooks in
   the project settings.
 - Live feeds, LLM calls, social ingestion, real result APIs, queue workers, notifications,
-  multi-user access and provider SDKs. Left this list: the owner-run historical fetch and the
-  read-only evening routes (2026-10-16), the evening job on Vercel in place of a VPS deployment
-  (2026-10-20: the evening scan runs unattended). Broker orders are outside the product.
+  access beyond the owner's and Fuat's accounts, and provider SDKs. Left this list: the owner-run
+  historical fetch and the read-only evening routes (2026-10-16), the evening job on Vercel in
+  place of a VPS deployment (2026-10-20: the evening scan runs unattended), the evening views on
+  tradedss.com for those two accounts (2026-10-22: Fuat sees the results in his own browser).
+  Broker orders are outside the product.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for bars
   and memberships: the stored canonical document holds the universe evaluations, the raw archive
   pinned by the run configuration the corporate actions; the original run reads the archive.
@@ -162,12 +164,14 @@ validation of external values is `contracts.py`, which reads market numbers only
   HTTP 400 `KeyAlreadyExists`; equal stored bytes count as present). Supabase objects are gzip
   (level 9, mtime 0) under `<name>.gz`, every hash over the plain bytes; the adapter calls only
   `https://<ref>.supabase.co`, repeats only the server's short code and cuts the key and the token
-  from every error. The job holds the publishable key and a dedicated Auth user's password, signs
-  in by Auth's password grant and reads the owner's dashboard uploads in the private bucket
-  `inputs` as they are; the policies give that user INSERT and SELECT on `evenings` and `raw`,
-  SELECT on `inputs`, nobody UPDATE or DELETE. A request Storage throttles (HTTP 429) is sent again
-  after 0.5, 1, 2, 4 and 8 s, then fails (2026-10-20: a burst of uploads met `SlowDown`). The
-  write-once and policy behaviour is confirmed on a project (2026-10-20: the spike).
+  from every error. The job holds the publishable key and a dedicated Auth user's password, signs in
+  by Auth's password grant and reads the owner's dashboard uploads in the private bucket `inputs` as
+  they are; the policies give that user INSERT and SELECT on `evenings` and `raw`, SELECT on
+  `inputs`, the site's two accounts SELECT on `evenings` alone, nobody UPDATE or DELETE (2026-10-22:
+  the evening views read the evening sets and nothing else). A request Storage throttles (HTTP 429)
+  is sent again after 0.5, 1, 2, 4 and 8 s, then fails (2026-10-20: a burst of uploads met
+  `SlowDown`). The write-once and policy behaviour is confirmed on a project (2026-10-20: the
+  spike).
 
 ## Market-data ingestion (file-only boundary)
 
@@ -423,12 +427,28 @@ validation of external values is `contracts.py`, which reads market numbers only
 `create_app` touches no external system; `/api/health` (`status=ok`, `scope=api`, `mode=scaffold`)
 is liveness only. `GET /api/evenings` and `/api/evenings/{id}` serve
 `$SWING_ARTIFACT_DIR/owner-evening`'s sets through `LocalEvenings`: newest first, report.json
-unchanged, a refused set with its reason. No route writes, computes anything but a candidate count,
-or directly imports a database, calculation or ingestion module. The listing caches each set's entry,
-never its report bytes, in a `functools.cache` keyed by the store, the set's name and the store's
-change token: for `LocalEvenings` the lstat signature (name, mode, inode, size, mtime and ctime of
-the directory and each member; the ctime because a restore by rename keeps the other five). A set
-that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
+unchanged, a refused set with its reason. No evening route writes, computes anything but a candidate
+count, or directly imports a database, calculation or ingestion module. The listing caches each
+set's entry, never its report bytes, in a `functools.cache` keyed by the store, the set's name and
+the store's change token: for `LocalEvenings` the lstat signature (name, mode, inode, size, mtime
+and ctime of the directory and each member; the ctime because a restore by rename keeps the other
+five). A set that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
+
+`create_production_app`, the web project's function (`api/index.py`), serves the same routes over
+the signed-in user's `SupabaseEvenings`; it refuses to start without `SUPABASE_URL` and
+`SUPABASE_PUBLISHABLE_KEY`, reads no local root and serves no documentation. Its session routes take
+a JSON object of the email and the password alone: `POST /api/login` (Auth's password grant),
+`/api/signup` (Auth's sign-up, no session), `/api/logout` (`scope=local`, an expired token refreshed
+first, the cookie cleared whatever Auth answers) and `GET /api/session` (204). One cookie, `session`
+on `/api`, `HttpOnly`, `Secure`, `SameSite=Strict`, Max-Age 400 days and set again at every
+refresh, holds the access token, the refresh token and the access token's expiry. Every other route
+answers 401 without it, before any request to Supabase; a token with under 60 s left is refreshed
+once first, a refused refresh clears the cookie, a rate-limited one (429) keeps it, and a renewed
+pair reaches the browser on a failed request too, since a refresh token works once. A token Storage
+refuses answers 401 and clears the cookie. A Supabase refusal reaches the page as its status and
+short code alone. The Supabase listing keeps no cache and reads 8 sets at a time (2026-10-22: a
+browser that signed in once stays signed in, and Supabase, not a JWT library, decides whether a
+token is good).
 
 ## Web app
 
@@ -458,14 +478,19 @@ that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
   page stays.
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
-- **Public site.** The listing is fetched once, at the first evening view, and kept, so a public
-  page (the landing, About, Terms, Login) asks the API for nothing. A production build (`import.meta.env.PROD`)
-  shows the Login page at an evening address (`#/evening…`, `#/history`), the address kept, since
-  those views need a sign-in. The web project `tradedss` serves that build at `tradedss.com`; the
-  owner deploys it with `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree alone,
-  built by `web/vercel.json`, so the project holds no function, cron, variable or secret, and
-  refuses `--web` with another project or `tradedss` without it (2026-10-20: the public site goes
-  live before any sign-in; a swapped pair would replace one production deployment with the other).
+- **Public site.** The listing is fetched once, at the first evening view, and kept, so the
+  landing, About and Terms ask the API for nothing. In a production build (`import.meta.env.PROD`)
+  the evening views ask the API as in development: a 401 puts the Login page at the address, kept,
+  until a sign-in loads the view, and a Log out control sits above them; the Login page at
+  `#/login` asks `GET /api/session` once and sends a signed-in browser on to `#/evening`; its forms
+  send the email and the password alone, each outcome its own English message. A development build
+  keeps a Login page that sends nothing (2026-10-22: the local app has no sign-in). The web project
+  `tradedss` serves that build and the API's function at `tradedss.com`; the owner deploys it with
+  `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree beside `api/index.py`, `src/`,
+  `pyproject.toml` (uv pin dropped), `uv.lock`, `README.md` and `.python-version`, built by
+  `web/vercel.json` (the function in `iad1`, `/api/(.*)` rewritten to it), and refuses `--web` with
+  another project or `tradedss` without it (2026-10-20: a swapped pair would replace one production
+  deployment with the other; 2026-10-22: the API shares the site's origin).
 - **Analytics.** The public site loads Vercel Web Analytics and Speed Insights by two `defer`
   script tags in `web/index.html`, which the web project serves from its own origin (`/_vercel/…`);
   no package, since the packages' development mode loads from another host (2026-10-20: the owner
