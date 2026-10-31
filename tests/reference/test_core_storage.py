@@ -3,6 +3,7 @@
 Expected instants are plain offset arithmetic; expected decimals are the source text.
 """
 
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
@@ -244,7 +245,11 @@ def test_a_session_lock_is_held_by_one_session_until_it_ends(
         assert try_session_lock(second, 4242) is False
         assert try_session_lock(second, 4343) is True
         first.close()
-        assert try_session_lock(second, 4242) is True
+        # close() returns before the server has ended that session and released its lock
+        deadline = time.monotonic() + 5
+        while not (released := try_session_lock(second, 4242)) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert released is True
 
 
 def test_a_wrong_password_error_omits_the_password(database_settings: DatabaseSettings) -> None:
