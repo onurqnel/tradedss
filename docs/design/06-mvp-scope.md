@@ -53,7 +53,10 @@ Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5.
   non-commercial use. It shares nothing but the
   results shown to Fuat for personal, non-commercial use, through his own
   account on tradedss.com since 2026-10-22 (#64), a risk the owner accepted on
-  2026-10-16 (#52); no team rollout, redistribution or other
+  2026-10-16 (#52), and what the evening job's fail ping can carry to the
+  owner's Healthchecks.io check: a data URL with symbols, a provider's error
+  text or one malformed record, a risk the owner accepted on 2026-10-31 (#70);
+  no team rollout, redistribution or other
   display before written terms covering non-display calculation, archive and
   sharing rights. Vercel's Hobby plan is for personal, non-commercial use
   while the public site shows a Pro plan, a risk the owner accepted for now on

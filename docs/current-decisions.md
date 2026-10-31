@@ -577,9 +577,10 @@ token is good).
   and a lost success ping is an accepted false alarm. `EVENING_ALARM_URL` must be exactly
   `https://hc-ping.com/<uuid>`; anything else sends nothing and prints one line. A fail ping's text
   leaves the job with its secret values cut out, and can still hold a data URL with its symbols, a
-  provider's error text, one malformed record, the pooler host or the database user (2026-10-31:
-  the job wrote nothing for nine days and nothing told the owner; Hobby keeps a log one hour,
-  Vercel's alerts need Pro, and a job-sent email misses every way a fire stays silent).
+  provider's error text, one malformed record, the pooler host or the database user, a risk the
+  owner accepted ([licence item](design/06-mvp-scope.md#open-decisions)) (2026-10-31: the job wrote
+  nothing for nine days and nothing told the owner; Hobby keeps a log one hour, Vercel's alerts need
+  Pro, and a job-sent email misses every way a fire stays silent).
 - **Deploy.** `scripts/deploy_vercel.py` refuses a dirty checkout, exports HEAD with `git archive`,
   writes `code-identity.json` (the commit and the `uv.lock` hash) and drops the uv pin in the
   export only, then runs `vercel deploy --prod` there, the token taken from `VERCEL_TOKEN`; the
