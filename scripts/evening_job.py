@@ -5,19 +5,22 @@ after `d` opens and only when no run for `d` is stored, so every later fire skip
 The fetch and the demo run in this process: each call is handed only its own secret (the key pair
 as the fetch's headers, the database settings to the demo, the job user's password to the
 sign-in), and the evening ends in one status line built from their typed results, which never
-holds a key byte. Every text printed beside it has the job's secret values cut out.
+holds a key byte. Every text printed beside it has the job's secret values cut out. A last call
+reports the fire to a watcher outside the job, which alarms on a failure and on silence.
 """
 
 import hmac
 import os
+import re
 import sys
 import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final, final
+from urllib.error import HTTPError
 
 import fetch_alpaca
 from fastapi import FastAPI, Request
@@ -67,11 +70,16 @@ SUPABASE_VARIABLES: Final = (
     "SUPABASE_JOB_EMAIL",
     "SUPABASE_JOB_PASSWORD",
 )
+ALARM_VARIABLE: Final = "EVENING_ALARM_URL"
+ALARM_TIMEOUT_SECONDS: Final = 10
+# a check's own address and nothing else, so a failure's text never leaves for another host
+_ALARM_URL: Final = re.compile(r"https://hc-ping\.com/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SECRET_VARIABLES: Final = (
     *fetch_alpaca.KEY_VARIABLES,
     "POSTGRES_PASSWORD",
     "SUPABASE_JOB_PASSWORD",
     "CRON_SECRET",
+    ALARM_VARIABLE,
 )
 _GATE_STATES: Final = {StageStatus.PASS: "open", StageStatus.FAIL: "closed"}
 
@@ -88,16 +96,24 @@ class Run:
 @final
 @dataclass(frozen=True, slots=True)
 class Skip:
+    """No evening this fire. `reason` is text for the status line and never read back; `stored`
+    says the one skip that means the evening of `d` is there."""
+
     reason: str
+    stored: bool = field(default=False, compare=False)
 
 
 @final
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    """An evening's one status line, and whether the evening failed."""
+    """An evening's one status line, and whether the evening failed; these are the fire's answer.
+    For the watcher beside them: `healthy`, the evening of `d` is stored; `detail`, the failed
+    step's printed line."""
 
     line: str
     failed: bool
+    healthy: bool = field(default=False, compare=False)
+    detail: str = field(default="", compare=False)
 
 
 def decide(calendar: SessionCalendar, now: datetime, *, done: Callable[[date], bool]) -> Run | Skip:
@@ -116,7 +132,7 @@ def decide(calendar: SessionCalendar, now: datetime, *, done: Callable[[date], b
             "was due before it"
         )
     if done(d):
-        return Skip(f"a run for {d} exists")
+        return Skip(f"a run for {d} exists", stored=True)
     return Run(d, after)
 
 
@@ -150,8 +166,8 @@ def run_decided(
     variables = (*fetch_alpaca.KEY_VARIABLES, *SUPABASE_VARIABLES)
     missing = [name for name in variables if not environ.get(name)]
     if missing:
-        print(f"evening: fetch: set {' and '.join(missing)} for this job", file=sys.stderr)
-        return Outcome(_line(run.d, fetch=2), failed=True)
+        detail = _report("fetch", f"set {' and '.join(missing)} for this job", environ)
+        return Outcome(_line(run.d, fetch=2), failed=True, detail=detail)
     try:
         storage = _storage(environ, transport)
         fetched = fetch(
@@ -163,8 +179,8 @@ def run_decided(
             raw_dir=work / "raw",
         )
     except (StorageError, *fetch_alpaca.FAILURES) as error:
-        _report("fetch", f"{type(error).__name__}: {error}", environ)
-        return Outcome(_line(run.d, fetch=1), failed=True)
+        detail = _report("fetch", f"{type(error).__name__}: {error}", environ)
+        return Outcome(_line(run.d, fetch=1), failed=True, detail=detail)
     try:
         result = demo(
             manifest=fetched.dataset / "manifest.json",
@@ -180,14 +196,16 @@ def run_decided(
         code = exit_code(error)
         if code is None:
             raise
-        _report("demo", failure_text(error), environ)
-        return Outcome(_line(run.d, fetch=0, demo=code), failed=True)
+        detail = _report("demo", failure_text(error), environ)
+        return Outcome(_line(run.d, fetch=0, demo=code), failed=True, detail=detail)
     try:
         publish(storage, fetched, result)
     except (StorageError, ArtifactError, RawArchiveError, OSError) as error:
-        _report("publish", f"{type(error).__name__}: {error}", environ)
-        return Outcome(_line(run.d, fetch=0, demo=0, published=False, result=result), failed=True)
-    return Outcome(_line(run.d, fetch=0, demo=0, published=True, result=result), failed=False)
+        detail = _report("publish", f"{type(error).__name__}: {error}", environ)
+        line = _line(run.d, fetch=0, demo=0, published=False, result=result)
+        return Outcome(line, failed=True, detail=detail)
+    line = _line(run.d, fetch=0, demo=0, published=True, result=result)
+    return Outcome(line, failed=False, healthy=True)
 
 
 app: Final = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -202,6 +220,7 @@ def endpoint(request: Request) -> PlainTextResponse:
     with tempfile.TemporaryDirectory(prefix="evening-") as work:
         outcome = evening(os.environ, clock=lambda: datetime.now(UTC), work=Path(work))
     print(outcome.line, flush=True)
+    alarm(outcome, os.environ)
     return PlainTextResponse(f"{outcome.line}\n", status_code=500 if outcome.failed else 200)
 
 
@@ -210,6 +229,43 @@ def authorized(header: str | None, secret: str) -> bool:
     if not secret or header is None:
         return False
     return hmac.compare_digest(header.encode(), f"Bearer {secret}".encode())
+
+
+def alarm(
+    outcome: Outcome,
+    environ: Mapping[str, str],
+    *,
+    transport: urllib.request.BaseHandler | None = None,
+) -> None:
+    """The fire's one ping to the watcher outside the job, which alarms on a fail ping and on
+    silence: fail when the evening failed, success when the evening of `d` is stored, nothing for
+    a fire that settles neither. Nothing here changes the fire: any failure is one printed line
+    naming its type or status, never its text, which could hold the address, and no ping is sent
+    twice."""
+    url = environ.get(ALARM_VARIABLE, "")
+    if _ALARM_URL.fullmatch(url) is None:
+        state = "is not a check's address" if url else "is not set"
+        _report("alarm", f"{ALARM_VARIABLE} {state}, no ping sent", environ)
+        return
+    if not (outcome.failed or outcome.healthy):
+        return
+    request = (
+        urllib.request.Request(
+            f"{url}/fail", data=f"{outcome.line}\n{outcome.detail}\n".encode(), method="POST"
+        )
+        if outcome.failed
+        else urllib.request.Request(url, method="GET")
+    )
+    try:
+        with alpaca.data_opener(transport).open(request, timeout=ALARM_TIMEOUT_SECONDS) as reply:
+            # the service answers 200 to a ping it did not record, an unknown check's among them
+            failure = None if reply.read() == b"OK" else "the watcher did not take it"
+    except HTTPError as error:
+        failure = f"HTTP {error.code}"
+    except Exception as error:
+        failure = type(error).__name__
+    if failure is not None:
+        _report("alarm", f"the ping failed: {failure}", environ)
 
 
 def evening(
@@ -247,7 +303,9 @@ def evening(
         except Exception as error:
             return _failed_before(error, environ)
         if isinstance(decision, Skip):
-            return Outcome(f"evening skip: {decision.reason}", failed=False)
+            return Outcome(
+                f"evening skip: {decision.reason}", failed=False, healthy=decision.stored
+            )
         return run_decided(
             decision,
             environ,
@@ -265,8 +323,9 @@ def _failed_before(error: Exception, environ: Mapping[str, str]) -> Outcome:
     """A failure the commands report, before any decision; any other error is raised."""
     if exit_code(error) is None:
         raise error
-    _report("decision", f"{type(error).__name__}: {failure_text(error)}", environ)
-    return Outcome(f"evening failed before the decision: {type(error).__name__}", failed=True)
+    detail = _report("decision", f"{type(error).__name__}: {failure_text(error)}", environ)
+    line = f"evening failed before the decision: {type(error).__name__}"
+    return Outcome(line, failed=True, detail=detail)
 
 
 def _storage(
@@ -311,10 +370,12 @@ def _line(
     )
 
 
-def _report(step: str, text: str, environ: Mapping[str, str]) -> None:
-    """A step's failure on stderr, every secret value of the job cut out."""
+def _report(step: str, text: str, environ: Mapping[str, str]) -> str:
+    """A step's failure on stderr, every secret value of the job cut out; the printed line."""
     for name in SECRET_VARIABLES:
         value = environ.get(name)
         if value:
             text = text.replace(value, "[redacted]")
-    print(f"evening: {step}: {printable_text(text)}", file=sys.stderr)
+    line = f"evening: {step}: {printable_text(text)}"
+    print(line, file=sys.stderr)
+    return line
