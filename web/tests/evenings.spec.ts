@@ -97,8 +97,8 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   await page.goto("/#/evening");
   // the evening views are Turkish in an English document
   await expect(page.getByRole("main")).toHaveAttribute("lang", "tr");
-  // the evening view shows no evening information (set, cutoffs, run, data, setup); the row's
-  // Kaynaklar keeps it
+  // the evening view shows no evening information but its session (set, cutoffs, run, data,
+  // setup); the row's Kaynaklar keeps it
   await expect(region(page, "Akşam bilgisi")).toHaveCount(0);
   await expect(page.getByText("run-test-candidates")).toHaveCount(0);
   // the market gate, the stage funnel and the candidates share one card, the gate on top
@@ -112,8 +112,8 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
     await expect(results.nth(index)).toHaveAccessibleName(name);
   // no section shows a heading; each keeps its name as its region's
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(0);
-  // Above the evening sit only the section menu and the evening pipeline (`rules.spec.ts`):
-  // no title, connection badge or heading.
+  // Above the evening sit only the section menu: no pipeline, title, connection badge or heading.
+  await expect(region(page, "Akşam akışı")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveCount(0);
   await expect(page.getByText("Swing Trade")).toHaveCount(0);
@@ -257,6 +257,61 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   expect(opaque(positive.edge)).toBe(opaque(pass.fill));
   expect(negative.edge).toMatch(/ \/ 0\.\d+\)$/);
   expect(positive.edge).toMatch(/ \/ 0\.\d+\)$/);
+  await expectSafeScreen(page, watched);
+});
+
+// `d` of the fixture's README, which every set shares: the listing's `session_date`, named first
+// in the results' card, above the market gate's table.
+test("an evening names its session above the results", async ({ page }) => {
+  await page.goto("/#/evening");
+  const market = region(page, "Piyasa kapısı");
+  const named = page
+    .locator("[data-slot=card]")
+    .filter({ has: market })
+    .getByText("AKŞAM · 2026-08-13", { exact: true });
+  await expect(named).toBeVisible();
+  const [above, table] = await Promise.all([
+    named.boundingBox(),
+    market.getByRole("table").boundingBox(),
+  ]);
+  expect(above!.y + above!.height).toBeLessThanOrEqual(table!.y);
+  await expectSafeScreen(page, watched);
+});
+
+// A routed listing, so a past evening's session cannot be the newest set's by chance.
+test("a past evening names its own session, or says it is unknown", async ({
+  page,
+}) => {
+  await page.route("**/api/evenings", async (route) => {
+    const response = await route.fetch();
+    const listing = await response.json();
+    for (const entry of listing.evenings) {
+      if (entry.id === "3-market-closed") entry.session_date = "2026-08-12";
+      if (entry.id === "2-data-shortage") entry.session_date = null;
+    }
+    await route.fulfill({ response, json: listing });
+  });
+  await page.goto("/#/evening/3-market-closed");
+  await expect(
+    page.getByText("AKŞAM · 2026-08-12", { exact: true }),
+  ).toBeVisible();
+  await expectSafeScreen(page, watched);
+  await page.goto("/#/evening/2-data-shortage");
+  await expect(
+    page.getByText("AKŞAM · BİLİNMİYOR", { exact: true }),
+  ).toBeVisible();
+  await expectSafeScreen(page, watched);
+});
+
+test("an evening whose listing failed still shows its report, without a session", async ({
+  page,
+}) => {
+  await page.route("**/api/evenings", (route) =>
+    route.fulfill({ status: 500, json: { evenings: [] } }),
+  );
+  await page.goto("/#/evening/4-candidates");
+  await expect(region(page, "Piyasa kapısı")).toBeVisible();
+  await expect(page.getByText(/^AKŞAM ·/)).toHaveCount(0);
   await expectSafeScreen(page, watched);
 });
 

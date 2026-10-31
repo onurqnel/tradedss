@@ -4,6 +4,7 @@ import { z } from "zod";
 const acceptedEvening = z.strictObject({
   id: z.string(),
   status: z.literal("accepted"),
+  session_date: z.string().nullable(),
   run: z.strictObject({
     calculation_run_id: z.string(),
     snapshot_as_of: z.string(),

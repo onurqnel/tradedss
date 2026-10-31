@@ -108,6 +108,7 @@ def _entry(evening: Evening) -> AcceptedEntry | RefusedEntry:
         return RefusedEntry(id=evening.evening_id, reason=NOT_A_REPORT)
     return AcceptedEntry(
         id=evening.evening_id,
+        session_date=evening.session_date,
         run=head.run,
         outcome=head.outcome,
         stage_6=head.stage_6,

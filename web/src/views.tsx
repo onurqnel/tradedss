@@ -58,6 +58,7 @@ import {
   unreachedLabel,
   volatilityLegLabels,
 } from "./labels";
+import { caps } from "./rules";
 
 // Every value below is the served report's own text; a code is shown by its Turkish label
 // and, where the report holds one, beside the report's English sentence.
@@ -334,10 +335,12 @@ function WithReport({
 
 export function EveningView({
   id,
+  listing,
   paging,
   newest = false,
 }: {
   id: string;
+  listing: Load<Evenings>;
   paging: URLSearchParams;
   newest?: boolean;
 }) {
@@ -346,6 +349,7 @@ export function EveningView({
       {(report) => (
         <EveningReport
           id={id}
+          listing={listing}
           report={report}
           paging={paging}
           base={newest ? "#/evening" : eveningHref(id)}
@@ -355,13 +359,36 @@ export function EveningView({
   );
 }
 
+// The session the evening is of: the listing's, since a report holds none. Until the listing
+// answers, or when it failed, the report shows without it.
+function EveningSession({
+  id,
+  listing,
+}: {
+  id: string;
+  listing: Load<Evenings>;
+}) {
+  if (listing.state !== "done") return null;
+  const entry = listing.value.evenings.find((evening) => evening.id === id);
+  if (entry?.status !== "accepted") return null;
+  return (
+    <CardContent>
+      <p className={cn(caps, "text-foreground")}>
+        AKŞAM · {entry.session_date ?? "BİLİNMİYOR"}
+      </p>
+    </CardContent>
+  );
+}
+
 function EveningReport({
   id,
+  listing,
   report,
   paging,
   base,
 }: {
   id: string;
+  listing: Load<Evenings>;
   report: Report;
   paging: URLSearchParams;
   base: string;
@@ -374,6 +401,7 @@ function EveningReport({
   return (
     <>
       <Joined>
+        <EveningSession id={id} listing={listing} />
         <MarketGate report={report} />
         <Funnel report={report} />
         <Candidates id={id} candidates={report.candidates} />

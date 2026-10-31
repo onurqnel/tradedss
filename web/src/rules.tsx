@@ -15,7 +15,7 @@ const DEFINITION_HASH =
   "f49d231ffdac36dca26930c39675b9e6ffd308988447137bb1f76ac3b0b2e4cf";
 
 const green = "text-primary";
-const caps = "text-xs font-semibold tracking-[0.2em]";
+export const caps = "text-xs font-semibold tracking-[0.2em]";
 
 // [label, title, detail]; step 4 is context, the one dashed card
 const steps = [

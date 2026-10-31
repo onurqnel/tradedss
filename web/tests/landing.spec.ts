@@ -574,10 +574,10 @@ test("the chat greets in English with two questions to pick and the way to the n
 
   await evening.click();
   await expect(page).toHaveURL(/#\/evening$/);
-  // the pipeline is static text; the market gate shows once the report is in, so the screen
-  // check reads the served data
-  for (const name of ["Akşam akışı", "Piyasa kapısı"])
-    await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+  // the market gate shows once the report is in, so the screen check reads the served data
+  await expect(
+    page.getByRole("region", { name: "Piyasa kapısı", exact: true }),
+  ).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 

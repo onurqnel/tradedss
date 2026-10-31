@@ -11,6 +11,9 @@ import { expectSafeScreen, watch, type Watched } from "./screen";
 
 const setups = new URL("../../setups/", import.meta.url);
 
+// Out while the evening pipeline is commented out of the evening views (`src/App.tsx`).
+test.skip(() => true, "the evening pipeline is out for now");
+
 let watched: Watched;
 test.beforeEach(({ page }) => {
   watched = watch(page);

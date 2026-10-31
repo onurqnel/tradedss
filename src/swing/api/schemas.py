@@ -51,12 +51,14 @@ class ReportHead(BaseModel):
 
 
 class AcceptedEntry(BaseModel):
-    """A listed evening whose set is served: its report's head and candidate-row count."""
+    """A listed evening whose set is served: the session its result records, its report's head
+    and candidate-row count."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
     status: Literal["accepted"] = "accepted"
+    session_date: str | None
     run: ReportRun
     outcome: ReportOutcome
     stage_6: ReportStage6 | None

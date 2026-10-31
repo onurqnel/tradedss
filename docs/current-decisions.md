@@ -427,7 +427,9 @@ validation of external values is `contracts.py`, which reads market numbers only
 `create_app` touches no external system; `/api/health` (`status=ok`, `scope=api`, `mode=scaffold`)
 is liveness only. `GET /api/evenings` and `/api/evenings/{id}` serve
 `$SWING_ARTIFACT_DIR/owner-evening`'s sets through `LocalEvenings`: newest first, report.json
-unchanged, a refused set with its reason. No evening route writes, computes anything but a candidate
+unchanged, a refused set with its reason, a served entry with `session_date`, the `d` its verified
+result records (2026-10-31: report.json holds no `d` and a published set is never replaced; the
+reader already holds the result, so no further request). No evening route writes, computes anything but a candidate
 count, or directly imports a database, calculation or ingestion module. The listing caches each
 set's entry, never its report bytes, in a `functools.cache` keyed by the store, the set's name and
 the store's change token: for `LocalEvenings` the lstat signature (name, mode, inode, size, mtime
@@ -471,11 +473,17 @@ token is good).
 - The rules panel (`web/src/rules.tsx`) is static text, not a result; its setup and definition hash
   (`data-rules`) are held by `web/tests/rules.spec.ts` to the one `leader_reclaim` file in `setups/`,
   so a changed definition or a new version rewrites it. Where the owner's text and the setup or
-  designs 03 and 07 differ, the sources' wording stands.
+  designs 03 and 07 differ, the sources' wording stands. It is commented out of the evening views
+  and its spec skipped, so nothing holds it to the setup until it returns (2026-10-31: the owner
+  asked to take it off the page for now).
 - Every flow and label number of the stage sankey is a served count, a zero flow left out; the
   figure's `aria-label` holds each step's served counts.
 - The Stocks table leaves out a row the universe excludes on type, as the gate funnel does; its row
   page stays.
+- The evening view names its evening first in the results' card, above the market gate's table:
+  `AKŞAM · <d>`, the listing's `session_date`, `BİLİNMİYOR` where it holds none, and nothing until
+  the listing answers or when it failed; no heading (2026-10-31: the owner asked to read which
+  evening is shown).
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
 - **Public site.** The listing is fetched once, at the first evening view, and kept, so the

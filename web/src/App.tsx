@@ -19,7 +19,7 @@ import { useLoad, type Load } from "./load";
 import { Login } from "./login";
 import { column, MenuLayout, pages } from "./menu";
 import { Pricing } from "./pricing";
-import { EveningRules } from "./rules";
+// import { EveningRules } from "./rules"; (out for now, with its place in the page below)
 import { DashboardSkeleton, SignInSkeleton } from "./skeleton";
 import { Terms } from "./terms";
 import {
@@ -123,7 +123,14 @@ function View({
       />
     );
   if (route.id !== null)
-    return <EveningView key={route.id} id={route.id} paging={route.paging} />;
+    return (
+      <EveningView
+        key={route.id}
+        id={route.id}
+        listing={listing}
+        paging={route.paging}
+      />
+    );
   return (
     <WithListing listing={listing} retry={retryListing}>
       {([newest]) =>
@@ -137,6 +144,7 @@ function View({
           <EveningView
             key={newest.id}
             id={newest.id}
+            listing={listing}
             paging={route.paging}
             newest
           />
@@ -226,7 +234,7 @@ export function App() {
               className={`${column} flex w-full flex-col gap-6 pt-6 pb-8 sm:pb-10`}
             >
               {import.meta.env.PROD && <LogOut />}
-              {route.view === "evening" && <EveningRules />}
+              {/* out for now: {route.view === "evening" && <EveningRules />} */}
               <View
                 route={route}
                 listing={listing}

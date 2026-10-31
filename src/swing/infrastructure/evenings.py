@@ -33,10 +33,12 @@ INCOMPLETE: Final = "the set is incomplete: a member is missing, foreign or not 
 @final
 @dataclass(frozen=True, slots=True)
 class ServedEvening:
-    """An evening whose set is complete: its `report.json` bytes as the set holds them."""
+    """An evening whose set is complete: its `report.json` bytes as the set holds them, and the
+    session `d` its result records, which the report does not hold."""
 
     evening_id: str
     report: bytes
+    session_date: str | None
 
 
 @final
@@ -149,10 +151,18 @@ def read_set(store: EveningStore, name: str) -> Evening:
     if files is None:
         return RefusedEvening(name, INCOMPLETE)
     try:
-        check_complete_set(files, name)
+        side = check_complete_set(files, name)
     except ArtifactError as error:
         return RefusedEvening(name, str(error))
-    return ServedEvening(name, files[REPORT_JSON])
+    return ServedEvening(name, files[REPORT_JSON], recorded_session(side.document))
+
+
+def recorded_session(document: Mapping[str, object] | None) -> str | None:
+    """The session `d` a set's result records; None for a result of another shape, so one set
+    cannot fail the whole listing."""
+    snapshot = None if document is None else document.get("snapshot")
+    session = snapshot.get("session_date") if isinstance(snapshot, dict) else None
+    return session if isinstance(session, str) else None
 
 
 def evening_ids(root: Path) -> list[str]:

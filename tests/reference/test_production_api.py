@@ -417,8 +417,14 @@ def test_the_user_s_token_reaches_every_storage_request_of_a_listing_and_a_read_
     _store(storage, OLDER, sets["3-market-closed"])
     status, _, body = _call(app, "GET", "/api/evenings", cookie=SESSION)
     assert status == 200
-    listed = [(entry["id"], entry["status"]) for entry in json.loads(body)["evenings"]]
-    assert (listed, len(storage.requests)) == ([(NEWER, "accepted"), (OLDER, "accepted")], 15)
+    listed = [
+        (entry["id"], entry["status"], entry["session_date"])
+        for entry in json.loads(body)["evenings"]
+    ]
+    assert (listed, len(storage.requests)) == (
+        [(NEWER, "accepted", "2026-08-13"), (OLDER, "accepted", "2026-08-13")],
+        15,
+    )
     status, _, body = _call(app, "GET", f"/api/evenings/{NEWER}", cookie=SESSION)
     assert (status, body, len(storage.requests)) == (200, sets["4-candidates"]["report.json"], 23)
     for _, _, sent in storage.requests:

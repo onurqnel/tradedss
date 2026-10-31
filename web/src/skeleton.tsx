@@ -19,7 +19,8 @@ function Block({ className }: { className: string }) {
   );
 }
 
-// The evening view's: the Log out control, the rules card and the candidates table.
+// The evening view's: the Log out control and the candidates table; the rules card's blocks are
+// out while the evening pipeline is (`App.tsx`).
 export function DashboardSkeleton() {
   return (
     <output
@@ -28,7 +29,7 @@ export function DashboardSkeleton() {
     >
       <span className="sr-only">Loading your evenings</span>
       <Block className="h-9 w-24 self-end" />
-      <Card>
+      {/* <Card>
         <CardContent className="flex flex-col gap-4">
           <Block className="h-4 w-48" />
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -37,7 +38,7 @@ export function DashboardSkeleton() {
             ))}
           </div>
         </CardContent>
-      </Card>
+      </Card> */}
       <Card>
         <CardContent className="flex flex-col gap-3">
           <Block className="h-5 w-32" />

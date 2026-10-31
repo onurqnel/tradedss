@@ -305,7 +305,9 @@ def test_a_published_set_is_listed_newest_first_and_read_back_bound(
     assert store.listing() == listing
     for name, source in ((NEWER, "4-candidates"), (OLDER, "3-market-closed")):
         assert store.read(name) == _bound(sets[source])
-        assert read_set(store, name) == ServedEvening(name, sets[source]["report.json"])
+        assert read_set(store, name) == ServedEvening(
+            name, sets[source]["report.json"], "2026-08-13"
+        )
     assert store.read("20261017T201500.000003Z") is None
 
 

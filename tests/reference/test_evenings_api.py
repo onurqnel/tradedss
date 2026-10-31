@@ -4,9 +4,9 @@ make targets that write the sets.
 The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
 with no database, plus a hidden staging directory such as `commit_output` leaves beside a set.
 The expected values are hand values: the set names and their order (names descending), the
-README's cutoffs, watchlist and stage-6 session, the report sentences as `test_reporting.py` pins
-their templates, and a refusal's hashes computed here with `hashlib` over the bytes on disk; the
-recorded hash is the golden master `LEADER_RECLAIM_RESULT_HASH`. The make targets' commands are
+README's cutoffs, `d`, watchlist and stage-6 session, the report sentences as `test_reporting.py`
+pins their templates, and a refusal's hashes computed here with `hashlib` over the bytes on disk;
+the recorded hash is the golden master `LEADER_RECLAIM_RESULT_HASH`. The make targets' commands are
 written out by hand and read through `make -n`.
 """
 
@@ -48,6 +48,7 @@ from swing.infrastructure.evenings import (
     list_evenings,
     read_evening,
     read_set,
+    recorded_session,
 )
 from swing.reporting.model import FINALITY_DERIVED, FINALITY_STORED, OutcomeKind
 from swing.reporting.preview import read_members
@@ -97,7 +98,7 @@ def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_
     refused = root / "1-refused" / "result.json"
     assert list_evenings(LocalEvenings(root)) == [
         *(
-            ServedEvening(name, (root / name / "report.json").read_bytes())
+            ServedEvening(name, (root / name / "report.json").read_bytes(), "2026-08-13")
             for name in SET_NAMES[:3]
         ),
         RefusedEvening(
@@ -106,6 +107,25 @@ def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_
             f"{LEADER_RECLAIM_RESULT_HASH}",
         ),
     ]
+
+
+@pytest.mark.parametrize(
+    ("document", "session"),
+    [
+        ({"snapshot": {"session_date": "2026-08-13"}}, "2026-08-13"),
+        ({"snapshot": {"session_date": None}}, None),
+        ({"snapshot": {"session_date": 20260813}}, None),
+        ({"snapshot": {}}, None),
+        ({"snapshot": "2026-08-13"}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_an_evening_s_session_is_the_date_its_result_records_and_no_other_shape_fails(
+    document: dict[str, object] | None, session: str | None
+) -> None:
+    """A result of another shape is one unknown date, never a failed listing."""
+    assert recorded_session(document) == session
 
 
 def test_the_reader_reads_one_evening_as_the_listing_shows_it(root: Path) -> None:
@@ -204,6 +224,7 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
             {
                 "id": "4-candidates",
                 "status": "accepted",
+                "session_date": "2026-08-13",
                 "run": _run("run-test-candidates", "2026-08-13T20:20:00.000000Z"),
                 "outcome": {
                     "kind": "candidates",
@@ -216,6 +237,7 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
             {
                 "id": "3-market-closed",
                 "status": "accepted",
+                "session_date": "2026-08-13",
                 "run": _run("run-test-market-closed", "2026-08-13T20:20:00.000000Z"),
                 "outcome": {
                     "kind": "valid_empty",
@@ -229,6 +251,7 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
             {
                 "id": "2-data-shortage",
                 "status": "accepted",
+                "session_date": "2026-08-13",
                 "run": _run("run-test-data-shortage", "2026-08-13T20:15:59.000000Z"),
                 "outcome": {
                     "kind": "insufficient_data",
