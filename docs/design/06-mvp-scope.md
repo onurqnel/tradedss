@@ -13,6 +13,8 @@ dependencies. Every closed row keeps one line in the list below the table.
 |---|---|---|---|
 | M7-04 | [#63](https://github.com/onurqnel/swing-trade/issues/63) the evening job's evidence upload well inside the function's 300 s | open | – |
 | M7-05 | [#64](https://github.com/onurqnel/swing-trade/issues/64) the evening views on tradedss.com behind a login the browser remembers | open | – |
+| M7-07 | [#71](https://github.com/onurqnel/swing-trade/issues/71) `#/evening` independent of the number of sets, faster set reads and a tab that finds a new evening | open | – |
+| M7-06 | [#70](https://github.com/onurqnel/swing-trade/issues/70) an alarm when the evening job's fire fails or does not come | open | – |
 | M8-01 | [#65](https://github.com/onurqnel/swing-trade/issues/65) the evening-set store, the Supabase Storage adapter and the evidence publish of #59 and #63 | open | – |
 | M8-02 | [#66](https://github.com/onurqnel/swing-trade/issues/66) the Alpaca fetch and its ingestion module of #44 | open | – |
 | M8-03 | [#67](https://github.com/onurqnel/swing-trade/issues/67) the gate funnel counts and the market gate in the snapshot: the engine and report halves of #54, #57 and #58 | open | – |

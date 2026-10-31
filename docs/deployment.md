@@ -179,3 +179,58 @@ evening views.
    - the first listing after 15 minutes without a request: its time (under 5 s) and the number of
      sets;
    - the job project's next fire is unaffected.
+
+## 10. The alarm
+
+Each fire pings a check at Healthchecks.io, outside the job, which emails you when a fire fails or
+stays silent ([decisions](current-decisions.md#evening-job)).
+
+1. Sign up at `healthchecks.io`, free, with the address the alarm should reach.
+2. **Add Check**, named `tradedss-evening`. On its page, Schedule → **Change Schedule** → **Cron**:
+   Cron Expression `0 11 * * *`, Server's Time Zone `UTC`, Grace Time `65` `minutes`. Notification
+   Methods: your email on.
+3. Copy the ping URL from **How To Ping**. It is a secret, like a key. On the job project, Project →
+   Settings → Environment Variables, environment **Production**, on this project's tab:
+   `EVENING_ALARM_URL`, that URL, type Secret.
+4. Deploy as in section 4. The dashboard's **Redeploy** rebuilds the old upload, without the alarm's
+   code.
+5. Test it and arm it from your shell: a new check goes late only after its first ping. Paste the
+   URL at the prompt, which shows nothing:
+
+   ```sh
+   read -rs ALARM_URL
+   ```
+
+   The fail ping prints `OK`; the check goes down and the email arrives:
+
+   ```sh
+   printf 'url = "%s/fail"\n' "$ALARM_URL" | curl -sS --max-time 10 --data 'a test of the alarm' -K -
+   ```
+
+   The success ping prints `OK` and the check is back up:
+
+   ```sh
+   printf 'url = "%s"\n' "$ALARM_URL" | curl -sS --max-time 10 -K -
+   ```
+
+6. Test the deadline: set the schedule to `* * * * *` with a Grace Time of `1` `minutes`. Within some
+   minutes the check goes down and the email arrives. Set it back to `0 11 * * *` and `65` `minutes`,
+   then send the success ping again, since a check that is down stays down, without a second email,
+   until one comes. Then:
+
+   ```sh
+   unset ALARM_URL
+   ```
+
+7. Record on the issue, outcomes only:
+   - the fail ping's email arrived, on the free plan, and whether it shows the ping's text;
+   - the success ping brought the check back up;
+   - the deadline test's email arrived and the schedule is restored;
+   - the check's log shows the first scheduled fire's success ping at that fire's minute;
+   - the deadline's time, with its margin before 13:30Z and 14:30Z.
+
+**An alarm email** means the morning's fire failed or no healthy ping came by 12:05Z. The check's
+log keeps a fail ping's lines; read the function's log within the hour (section 5). Press **Run**
+(section 6) before the next session opens, 13:30Z under US daylight saving and 14:30Z in winter, and
+note the email's time. Never delete the check: a deleted check alarms nobody, and the job only prints
+`the ping failed: the watcher did not take it`.

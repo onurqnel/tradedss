@@ -36,8 +36,8 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
   access beyond the owner's and Fuat's accounts, and provider SDKs. Left this list: the owner-run
   historical fetch and the read-only evening routes (2026-10-16), the evening job on Vercel in
   place of a VPS deployment (2026-10-20: the evening scan runs unattended), the evening views on
-  tradedss.com for those two accounts (2026-10-22: Fuat sees the results in his own browser).
-  Broker orders are outside the product.
+  tradedss.com for those two accounts (2026-10-22: Fuat sees the results in his own browser), the
+  [evening job's alarm](#evening-job) (2026-10-31). Broker orders are outside the product.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for bars
   and memberships: the stored canonical document holds the universe evaluations, the raw archive
   pinned by the run configuration the corporate actions; the original run reads the archive.
@@ -552,6 +552,22 @@ token is good).
   step's exit 2, as a missing key is the fetch's. The line is printed to the function log and
   returned as the answer, 500 when the evening failed. Every other printed text has the job's
   secret values cut out.
+- **Alarm.** After its status line and before its answer a fire sends at most one ping to a
+  Healthchecks.io check (free plan, email only, no watcher of our own), which alarms on a fail ping
+  and when no healthy ping has come by 12:05Z: schedule `0 11 * * *` UTC and 65 minutes of grace,
+  the last minute a fire can start plus its 300 s, over an hour before any open. Success, no body,
+  when the evening passed or a run for `d` exists; fail, with the status line and the failed step's
+  printed line, when the evening failed; none for a held lock or a manual call outside the window;
+  chosen from `Outcome` and `Skip.stored`, never the reason's text. A raised error, a killed
+  function and no fire send nothing, so the deadline alarms. A ping never changes the fire: one try
+  through stdlib `urllib` with a 10 s socket timeout; any failure, a 200 whose body is not `OK`
+  among them (the service's answer for an unknown check), is one printed line without the address,
+  and a lost success ping is an accepted false alarm. `EVENING_ALARM_URL` must be exactly
+  `https://hc-ping.com/<uuid>`; anything else sends nothing and prints one line. A fail ping's text
+  leaves the job with its secret values cut out, and can still hold a data URL with its symbols, a
+  provider's error text, one malformed record, the pooler host or the database user (2026-10-31:
+  the job wrote nothing for nine days and nothing told the owner; Hobby keeps a log one hour,
+  Vercel's alerts need Pro, and a job-sent email misses every way a fire stays silent).
 - **Deploy.** `scripts/deploy_vercel.py` refuses a dirty checkout, exports HEAD with `git archive`,
   writes `code-identity.json` (the commit and the `uv.lock` hash) and drops the uv pin in the
   export only, then runs `vercel deploy --prod` there, the token taken from `VERCEL_TOKEN`; the
@@ -562,8 +578,8 @@ token is good).
 - **Projects.** Vercel Hobby (300 s on 1 vCPU / 2 GB), the function in the Supabase project's
   region (`iad1` for `us-east-1`). Supabase Free, with the Data API off and new tables not exposed;
   PostgreSQL is reached `verify-full` against the committed Supabase Root 2021 CA. The job
-  project's Secrets: the key pair, `POSTGRES_PASSWORD`, the job user's password and `CRON_SECRET`
-  (2026-10-20).
+  project's Secrets: the key pair, `POSTGRES_PASSWORD`, the job user's password, `CRON_SECRET`
+  (2026-10-20) and `EVENING_ALARM_URL` (2026-10-31).
 
 ## Agent tooling, docs, CI and checks
 
