@@ -5,8 +5,9 @@ daily bar is final at 20:15 New York time and the next session opens at 09:30, u
 until 2026-11-01 and from 2027-03-14, EST (-05:00) between; Thanksgiving 2026-11-26 is a holiday
 and 2026-11-27 closes at 13:00. After the decision the fetch, the demo and the publish are fakes
 that record what they are handed; Supabase is the evening-store tests' hand-written fake with
-Auth's password grant beside it; every key, password and secret is a fake value no real one has
-the shape of. Only a `postgres` test reaches a server, its database through libpq; every other
+Auth's password grant beside it; the watcher is a hand-written fake of the service's documented
+answers, on the all-zero UUID; every other key, password and secret is a fake value no real one
+has the shape of. Only a `postgres` test reaches a server, its database through libpq; every other
 test runs with Python's sockets refused.
 """
 
@@ -20,9 +21,10 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from http.client import HTTPResponse
+from http.client import BadStatusLine, HTTPResponse
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
 from urllib.parse import urlsplit
 
 import pytest
@@ -629,6 +631,468 @@ def test_the_vercel_entry_serves_the_job_s_one_route() -> None:
     spec.loader.exec_module(entry)
     assert entry.app is evening_job.app
     assert [getattr(route, "path", None) for route in evening_job.app.routes] == ["/evening"]
+
+
+# --- the alarm: one ping per fire to the watcher outside the job ---------------------------------
+
+ALARM_URL = "https://hc-ping.com/00000000-0000-0000-0000-000000000000"
+ALARMED = {**ENVIRON, "EVENING_ALARM_URL": ALARM_URL}
+SUCCESS = ("GET", ALARM_URL, None)
+HEALTHY = Outcome(DONE, failed=False, healthy=True)
+FAILED = Outcome(
+    "evening d=2026-10-19 fetch=1 demo=- publish=- candidates=- events=- market=-",
+    failed=True,
+    detail="evening: fetch: StorageError: sign-in of the job user: HTTP 400",
+)
+SETTLES_NOTHING = Outcome("evening skip: another run holds the lock", failed=False)
+
+
+@dataclass
+class _Watcher(urllib.request.BaseHandler):
+    """hc-ping.com as its documentation answers a UUID ping: 200 and the body `OK`, or the answer a
+    test names, or an error raised at the call or at the body's read; every request is recorded."""
+
+    status: int = 200
+    answer: bytes = b"OK"
+    error: Exception | None = None
+    read_error: Exception | None = None
+    requests: list[tuple[str, str, object]] = field(default_factory=list)
+    timeouts: list[float | None] = field(default_factory=list)
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        self.requests.append((request.get_method(), request.full_url, request.data))
+        self.timeouts.append(request.timeout)
+        if self.error is not None:
+            raise self.error
+        reply = _FakeStorage._reply(self.status, self.answer, "text/plain")
+        if self.read_error is not None:
+            reply.read = self._stalled  # type: ignore[method-assign,assignment]
+        return reply
+
+    def _stalled(self, amount: int | None = None) -> bytes:
+        assert self.read_error is not None
+        raise self.read_error
+
+
+def test_a_passed_evening_pings_success_once_with_no_body_and_a_ten_second_timeout() -> None:
+    watcher = _Watcher()
+    evening_job.alarm(HEALTHY, ALARMED, transport=watcher)
+    assert watcher.requests == [SUCCESS]
+    assert watcher.timeouts == [10]
+
+
+def test_a_failed_evening_pings_fail_once_with_its_two_lines_and_a_ten_second_timeout() -> None:
+    watcher = _Watcher()
+    evening_job.alarm(FAILED, ALARMED, transport=watcher)
+    assert watcher.requests == [
+        (
+            "POST",
+            f"{ALARM_URL}/fail",
+            b"evening d=2026-10-19 fetch=1 demo=- publish=- candidates=- events=- market=-\n"
+            b"evening: fetch: StorageError: sign-in of the job user: HTTP 400\n",
+        )
+    ]
+    assert watcher.timeouts == [10]
+
+
+def _pinged(outcome: Outcome) -> list[tuple[str, str, object]]:
+    watcher = _Watcher()
+    evening_job.alarm(outcome, ALARMED, transport=watcher)
+    return watcher.requests
+
+
+def test_a_passed_evening_comes_out_of_the_steps_healthy(
+    members: dict[str, bytes], tmp_path: Path
+) -> None:
+    assert _pinged(_evening(_Job(members), tmp_path, ALARMED)) == [SUCCESS]
+
+
+@pytest.mark.parametrize(
+    ("errors", "unset", "body"),
+    [
+        (
+            {},
+            "APCA_API_SECRET_KEY",
+            b"evening d=2026-10-19 fetch=2 demo=- publish=- candidates=- events=- market=-\n"
+            b"evening: fetch: set APCA_API_SECRET_KEY for this job\n",
+        ),
+        (
+            {"fetch_error": FetchError("https://data.alpaca.markets/v2/stocks/bars: HTTP 403")},
+            None,
+            b"evening d=2026-10-19 fetch=1 demo=- publish=- candidates=- events=- market=-\n"
+            b"evening: fetch: FetchError: https://data.alpaca.markets/v2/stocks/bars: HTTP 403\n",
+        ),
+        (
+            {"demo_error": CommandError(["the evaluation failed: a hand error"])},
+            None,
+            b"evening d=2026-10-19 fetch=0 demo=1 publish=- candidates=- events=- market=-\n"
+            b"evening: demo: the evaluation failed: a hand error\n",
+        ),
+        (
+            {"publish_error": StorageError("POST raw/raw/ab/x: HTTP 500")},
+            None,
+            b"evening d=2026-10-19 fetch=0 demo=0 publish=failed candidates=31 events=2 "
+            b"market=open\n"
+            b"evening: publish: StorageError: POST raw/raw/ab/x: HTTP 500\n",
+        ),
+    ],
+)
+def test_a_failed_step_s_ping_carries_the_status_line_and_the_line_it_printed(
+    members: dict[str, bytes],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    errors: dict[str, Any],
+    unset: str | None,
+    body: bytes,
+) -> None:
+    environ = {name: value for name, value in ALARMED.items() if name != unset}
+    outcome = _evening(_Job(members, **errors), tmp_path, environ)
+    assert _pinged(outcome) == [("POST", f"{ALARM_URL}/fail", body)]
+    assert capsys.readouterr().err.encode() == body.split(b"\n")[1] + b"\n"
+
+
+def test_a_failure_before_the_decision_pings_fail_with_the_line_it_printed(
+    members: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ = {name: value for name, value in ALARMED.items() if name != "POSTGRES_PASSWORD"}
+    outcome = _fire(_Job(members), environ, _utc(2026, 10, 20, 11, 5), tmp_path)
+    body = (
+        b"evening failed before the decision: ConfigurationError\n"
+        b"evening: decision: ConfigurationError: POSTGRES_PASSWORD not set in the process "
+        b"environment; export the local database settings before running this command\n"
+    )
+    assert _pinged(outcome) == [("POST", f"{ALARM_URL}/fail", body)]
+    assert capsys.readouterr().err.encode() == body.split(b"\n")[1] + b"\n"
+
+
+# every value the job holds as a secret, the ping's own address among them
+ECHO = f"an answer echoing {KEY_ID} {SECRET_KEY} {DB_PASSWORD} {JOB_PASSWORD} {CRON} {ALARM_URL}"
+
+
+def _assert_no_secret(body: object, printed: str) -> None:
+    assert isinstance(body, bytes)
+    text = body.decode() + printed
+    assert text.count("[redacted]") == 12  # six values, each in the ping's copy and in the log's
+    for secret in (*SECRETS, ALARM_URL):
+        assert secret not in text
+
+
+@pytest.mark.parametrize(
+    "errors",
+    [
+        {"fetch_error": FetchError(ECHO)},
+        {"demo_error": CommandError([ECHO])},
+        {"publish_error": StorageError(ECHO)},
+    ],
+)
+def test_no_secret_value_in_a_failure_text_reaches_the_fail_ping_or_the_log(
+    members: dict[str, bytes],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    errors: dict[str, Any],
+) -> None:
+    [(_, _, body)] = _pinged(_evening(_Job(members, **errors), tmp_path, ALARMED))
+    _assert_no_secret(body, capsys.readouterr().err)
+
+
+def test_no_secret_value_in_a_failure_before_the_decision_reaches_the_fail_ping_or_the_log(
+    members: dict[str, bytes],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(settings: DatabaseSettings) -> None:
+        raise OSError(ECHO)
+
+    monkeypatch.setattr(evening_job, "connect", refused)
+    outcome = _fire(_Job(members), ALARMED, _utc(2026, 10, 20, 11, 5), tmp_path)
+    [(_, _, body)] = _pinged(outcome)
+    _assert_no_secret(body, capsys.readouterr().err)
+
+
+def test_a_fire_that_settles_nothing_about_d_sends_no_ping() -> None:
+    assert _pinged(SETTLES_NOTHING) == []
+
+
+@pytest.mark.parametrize(
+    ("now", "done", "stored"),
+    [
+        # the cron-time fire the morning after d's run: Tuesday's for Monday, Sunday's for Friday
+        (_utc(2026, 10, 20, 11, 5), _stored(date(2026, 10, 19)), True),
+        (_utc(2026, 10, 25, 11, 5), _stored(date(2026, 10, 23)), True),
+        # a manual call on Monday 11:00 EDT, after Friday's next session opened, run stored or not
+        (_utc(2026, 10, 26, 15, 0), _stored(), False),
+        (_utc(2026, 10, 26, 15, 0), _stored(date(2026, 10, 23)), False),
+        # a manual call on Monday 20:10 EDT, before Monday is final, the last final run stored
+        (_utc(2026, 10, 20, 0, 10), _stored(date(2026, 10, 16)), False),
+    ],
+)
+def test_only_the_skip_for_a_stored_run_says_so_in_a_typed_value(
+    now: datetime, done: Callable[[date], bool], stored: bool
+) -> None:
+    decision = decide(NYSE, now, done=done)
+    assert isinstance(decision, Skip)
+    assert decision.stored is stored
+
+
+@pytest.mark.postgres
+def test_a_fire_that_runs_the_evening_pings_success(
+    isolated_database: DatabaseSettings, members: dict[str, bytes], tmp_path: Path
+) -> None:
+    outcome = _fire(_Job(members), _environ(isolated_database), _utc(2026, 10, 20, 11, 5), tmp_path)
+    assert _pinged(outcome) == [SUCCESS]
+
+
+@pytest.mark.postgres
+def test_a_fire_that_finds_d_s_run_stored_pings_success(
+    isolated_database: DatabaseSettings, members: dict[str, bytes], tmp_path: Path
+) -> None:
+    """The leader_reclaim fixture's run is stored for its `d`, Thursday 2026-08-13; Friday's fire
+    at 07:05 EDT finds it: a healthy morning with nothing to run."""
+    with connect(isolated_database) as connection:
+        apply_migrations(connection, discover_migrations(MIGRATIONS_DIR))
+    run_demo(
+        manifest=ROOT / "fixtures" / "leader_reclaim" / "manifest.json",
+        output=tmp_path / "demo",
+        raw_dir=tmp_path / "raw",
+        schema_dir=ROOT / "schemas",
+        setup_path=ROOT / "setups" / "leader_reclaim_v1.json",
+        calendar_path=ROOT / "calendars" / "nyse-v1.json",
+        settings=isolated_database,
+        context=fixed_run_context(),
+    )
+    outcome = _fire(_Job(members), _environ(isolated_database), _utc(2026, 8, 14, 11, 5), tmp_path)
+    assert _pinged(outcome) == [SUCCESS]
+
+
+@pytest.mark.postgres
+def test_a_fire_while_another_holds_the_lock_sends_no_ping(
+    isolated_database: DatabaseSettings, members: dict[str, bytes], tmp_path: Path
+) -> None:
+    fail_a_waiting_lock(isolated_database)
+    with connect(isolated_database) as other:
+        assert try_session_lock(other, evening_job.LOCK_KEY) is True
+        outcome = _fire(
+            _Job(members), _environ(isolated_database), _utc(2026, 10, 20, 11, 5), tmp_path
+        )
+    assert _pinged(outcome) == []
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize(
+    "now",
+    [
+        # Monday 11:00 EDT: Friday's next session has opened
+        _utc(2026, 10, 26, 15, 0),
+        # Monday 20:10 EDT: Monday closed and is not final yet
+        _utc(2026, 10, 20, 0, 10),
+    ],
+)
+def test_a_manual_call_outside_the_window_sends_no_ping(
+    isolated_database: DatabaseSettings, members: dict[str, bytes], tmp_path: Path, now: datetime
+) -> None:
+    outcome = _fire(_Job(members), _environ(isolated_database), now, tmp_path)
+    assert _pinged(outcome) == []
+
+
+UNSET = "evening: alarm: EVENING_ALARM_URL is not set, no ping sent\n"
+REFUSED = "evening: alarm: EVENING_ALARM_URL is not a check's address, no ping sent\n"
+
+
+@pytest.mark.parametrize("outcome", [HEALTHY, FAILED, SETTLES_NOTHING])
+@pytest.mark.parametrize(
+    ("value", "printed"),
+    [
+        (None, UNSET),
+        ("", UNSET),
+        (f"http://hc-ping.com/{ALARM_URL[-36:]}", REFUSED),
+        (f"https://hc-ping.com.example.invalid/{ALARM_URL[-36:]}", REFUSED),
+        (f"https://example.invalid/{ALARM_URL[-36:]}", REFUSED),
+        (f"https://user@hc-ping.com/{ALARM_URL[-36:]}", REFUSED),
+        (f"https://hc-ping.com:444/{ALARM_URL[-36:]}", REFUSED),
+        (f"{ALARM_URL}/fail", REFUSED),
+        (f"{ALARM_URL}?rid=1", REFUSED),
+        (f"{ALARM_URL}\n", REFUSED),
+        (f" {ALARM_URL}", REFUSED),
+        (f"https://hc-pingxcom/{ALARM_URL[-36:]}", REFUSED),
+        ("https://hc-ping.com/AAAAAAAA-0000-0000-0000-000000000000", REFUSED),
+        ("https://hc-ping.com/00000000-AAAA-0000-0000-000000000000", REFUSED),
+        ("https://hc-ping.com/00000000-0000-0000-0000-AAAAAAAAAAAA", REFUSED),
+        ("https://hc-ping.com/not-a-uuid", REFUSED),
+        ("https://hc-ping.com/ping-key/slug", REFUSED),
+    ],
+)
+def test_a_variable_unset_or_not_a_check_s_address_sends_nothing_and_prints_one_line(
+    capsys: pytest.CaptureFixture[str], outcome: Outcome, value: str | None, printed: str
+) -> None:
+    environ = {**ENVIRON} if value is None else {**ENVIRON, "EVENING_ALARM_URL": value}
+    watcher = _Watcher()
+    evening_job.alarm(outcome, environ, transport=watcher)
+    assert watcher.requests == []
+    assert capsys.readouterr().err == printed
+
+
+def _watched_by(
+    monkeypatch: pytest.MonkeyPatch, watcher: _Watcher, url: str | None = ALARM_URL
+) -> None:
+    """The endpoint's real alarm through the fake, the variable set or unset."""
+    real = evening_job.alarm
+    monkeypatch.setattr(
+        evening_job, "alarm", lambda fired, environ: real(fired, environ, transport=watcher)
+    )
+    monkeypatch.setenv("CRON_SECRET", CRON)
+    if url is None:
+        monkeypatch.delenv("EVENING_ALARM_URL", raising=False)
+    else:
+        monkeypatch.setenv("EVENING_ALARM_URL", url)
+
+
+@pytest.mark.parametrize(("outcome", "status"), [(HEALTHY, 200), (FAILED, 500)])
+@pytest.mark.parametrize(("url", "printed"), [(None, UNSET), (f"{ALARM_URL}/fail", REFUSED)])
+def test_a_variable_unset_or_refused_leaves_the_fire_s_answer_standing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    outcome: Outcome,
+    status: int,
+    url: str | None,
+    printed: str,
+) -> None:
+    watcher = _Watcher()
+    _watched_by(monkeypatch, watcher, url)
+    monkeypatch.setattr(evening_job, "evening", lambda *args, **kwargs: outcome)
+    reply = evening_job.endpoint(_request(f"Bearer {CRON}"))
+    captured = capsys.readouterr()
+    assert (reply.status_code, reply.body) == (status, f"{outcome.line}\n".encode())
+    assert (captured.out, captured.err) == (f"{outcome.line}\n", printed)
+    assert watcher.requests == []
+
+
+NOT_TAKEN = "evening: alarm: the ping failed: the watcher did not take it\n"
+
+
+@pytest.mark.parametrize(("outcome", "status"), [(HEALTHY, 200), (FAILED, 500)])
+@pytest.mark.parametrize(
+    ("answers", "printed"),
+    [
+        # the answers the service documents for a UUID ping that it did not record
+        (
+            dict(answer=b"OK (not found)"),
+            NOT_TAKEN,
+        ),
+        (
+            dict(answer=b"OK (rate limited)"),
+            NOT_TAKEN,
+        ),
+        (
+            dict(status=400, answer=b"invalid url format"),
+            "evening: alarm: the ping failed: HTTP 400\n",
+        ),
+        # the open-source server's answer for an unknown check, and a redirect, never followed
+        (
+            dict(status=404, answer=b"not found"),
+            "evening: alarm: the ping failed: HTTP 404\n",
+        ),
+        (
+            dict(status=302, answer=b""),
+            "evening: alarm: the ping failed: HTTP 302\n",
+        ),
+        # a timeout: bare at the answer and at the body, wrapped at the connection
+        (
+            dict(error=TimeoutError("timed out")),
+            "evening: alarm: the ping failed: TimeoutError\n",
+        ),
+        (
+            dict(read_error=TimeoutError("timed out")),
+            "evening: alarm: the ping failed: TimeoutError\n",
+        ),
+        (
+            dict(error=URLError(TimeoutError("timed out"))),
+            "evening: alarm: the ping failed: URLError\n",
+        ),
+        # an answer that is no HTTP, not an OSError; and whatever else a call can raise, its text
+        # naming the address
+        (
+            dict(error=BadStatusLine("not http")),
+            "evening: alarm: the ping failed: BadStatusLine\n",
+        ),
+        (
+            dict(error=RuntimeError(f"a text naming {ALARM_URL}")),
+            "evening: alarm: the ping failed: RuntimeError\n",
+        ),
+    ],
+)
+def test_a_ping_that_fails_is_one_printed_line_tried_once_and_the_fire_s_answer_stands(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    outcome: Outcome,
+    status: int,
+    answers: dict[str, Any],
+    printed: str,
+) -> None:
+    watcher = _Watcher(**answers)
+    _watched_by(monkeypatch, watcher)
+    monkeypatch.setattr(evening_job, "evening", lambda *args, **kwargs: outcome)
+    reply = evening_job.endpoint(_request(f"Bearer {CRON}"))
+    captured = capsys.readouterr()
+    assert (reply.status_code, reply.body) == (status, f"{outcome.line}\n".encode())
+    assert (captured.out, captured.err) == (f"{outcome.line}\n", printed)
+    assert len(watcher.requests) == 1
+
+
+def test_the_cron_s_request_pings_once_after_the_evening_and_after_its_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The evening's work directory is gone and its line printed when the ping is made; the answer
+    is what comes back."""
+    fired: list[Path] = []
+    seen: list[tuple[Outcome, bool, str]] = []
+
+    def fire(environ: object, *, clock: Callable[[], datetime], work: Path) -> Outcome:
+        fired.append(work)
+        return HEALTHY
+
+    def ping(outcome: Outcome, environ: object) -> None:
+        seen.append((outcome, fired[0].exists(), capsys.readouterr().out))
+
+    monkeypatch.setattr(evening_job, "evening", fire)
+    monkeypatch.setattr(evening_job, "alarm", ping)
+    monkeypatch.setenv("CRON_SECRET", CRON)
+    reply = evening_job.endpoint(_request(f"Bearer {CRON}"))
+    assert seen == [(HEALTHY, False, f"{DONE}\n")]
+    assert (reply.status_code, reply.body) == (200, f"{DONE}\n".encode())
+
+
+def test_a_raised_error_sends_no_ping_and_stays_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not a failure the commands report: the watcher's deadline tells, the row of a killed
+    function and of no fire."""
+    watcher = _Watcher()
+
+    def fire(environ: object, *, clock: Callable[[], datetime], work: Path) -> Outcome:
+        raise RuntimeError("no command reports this")
+
+    _watched_by(monkeypatch, watcher)
+    monkeypatch.setattr(evening_job, "evening", fire)
+    with pytest.raises(RuntimeError, match="no command reports this"):
+        evening_job.endpoint(_request(f"Bearer {CRON}"))
+    assert watcher.requests == []
+
+
+def test_the_ping_goes_only_to_the_watcher_s_host_with_no_proxy(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the real opener, a proxy variable set: one connection, to the address the variable
+    names, port 443, and the timeout; the refused connection is the one printed line."""
+    opened: list[tuple[object, object]] = []
+
+    def refused(address: object, timeout: object = None, *args: object) -> socket.socket:
+        opened.append((address, timeout))
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(socket, "create_connection", refused)
+    monkeypatch.setenv("https_proxy", "http://proxy.example.invalid:3128")
+    evening_job.alarm(HEALTHY, ALARMED)
+    assert opened == [(("hc-ping.com", 443), 10)]
+    assert capsys.readouterr().err == "evening: alarm: the ping failed: URLError\n"
 
 
 # --- the job project's configuration ---------------------------------------------------------
