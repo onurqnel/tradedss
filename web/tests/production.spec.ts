@@ -1,13 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
+import {
+  apiRequests,
+  expectSafeScreen,
+  markLoading,
+  sawLoading,
+  watch,
+  type Watched,
+} from "./screen";
 
 // The production build, as the web project serves it (`vite build`, then `vite preview`, in
 // `playwright.config.ts`), asking the production API over a fake Supabase
 // (`scripts/serve_production_test_api.py`): the document is titled TradeDSS and declared English;
-// the landing, About and Terms ask the API for nothing; the evening views need a session, which
-// the Login page starts and the browser keeps. The account and its password are the fakes of
-// `tests/reference/test_production_api.py`; the address whose sign-up is closed is the server's.
+// the landing, About and Terms ask the API for nothing, unless the browser's last answer found a
+// session; the evening views need a session, which the Login page starts and the browser keeps.
+// The account and its password are the fakes of `tests/reference/test_production_api.py`; the
+// address whose sign-up is closed is the server's.
 
 test.use({ baseURL: "http://127.0.0.1:15174" });
 
@@ -119,7 +127,8 @@ for (const address of [
   });
 }
 
-// Opens #/evening by Get started, its listing request held until the returned function runs.
+// Opens #/evening by Get started, its listing request held until the returned function runs;
+// a browser whose last answer found a session asks it from the landing already.
 async function getStartedHeld(page: Page) {
   let answer = () => {};
   const held = new Promise<void>((resolve) => {
@@ -129,8 +138,8 @@ async function getStartedHeld(page: Page) {
     await held;
     await route.continue();
   });
-  await page.goto("/");
   const asked = page.waitForRequest("**/api/evenings");
+  await page.goto("/");
   await page.getByRole("link", { name: "Get started" }).click();
   await asked;
   return answer;
@@ -138,6 +147,12 @@ async function getStartedHeld(page: Page) {
 
 const signInSkeleton = "Loading sign-in";
 const dashboardSkeleton = "Loading your evenings";
+const landingHeading = "Every market close, stocks checked against your rules";
+const listingAndNewest = ["/api/evenings", "/api/evenings/4-candidates"];
+
+async function askedPaths(page: Page, seen: Watched) {
+  return (await apiRequests(page, seen)).map((url) => new URL(url).pathname);
+}
 
 // The skeleton whose screen-reader words these are is on screen, busy, and neither the Login
 // page nor an evening view is.
@@ -174,6 +189,7 @@ test("a signed-in browser shows the dashboard skeleton until the API answers, th
   await expect(candidates(page)).toBeVisible();
   const other = await context.newPage();
   const seen = watch(other);
+  await markLoading(other);
   const answer = await getStartedHeld(other);
   await expectSkeleton(other, dashboardSkeleton);
   await expectSafeScreen(other, seen);
@@ -183,6 +199,91 @@ test("a signed-in browser shows the dashboard skeleton until the API answers, th
     other.getByRole("status").filter({ hasText: dashboardSkeleton }),
   ).toHaveCount(0);
   await expectSafeScreen(other, seen);
+  // Get started joined the landing's request; the mark is alive, as the next test relies on
+  expect(await askedPaths(other, seen)).toEqual(listingAndNewest);
+  expect(await sawLoading(other)).toBe("");
+});
+
+test("a signed-in browser's landing asks the listing and the newest report once, and Get started opens them with no request and no loading state", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  const other = await context.newPage();
+  const seen = watch(other);
+  await markLoading(other);
+  await other.goto("/");
+  await expect(other.getByRole("heading", { level: 1 })).toContainText(
+    landingHeading,
+  );
+  expect(await askedPaths(other, seen)).toEqual(listingAndNewest);
+  await expectSafeScreen(other, seen);
+  await other.getByRole("link", { name: "Get started" }).click();
+  await expect(candidates(other)).toBeVisible();
+  expect(await askedPaths(other, seen)).toEqual(listingAndNewest);
+  expect(await sawLoading(other)).toBeNull();
+  await expectSafeScreen(other, seen);
+});
+
+test("a landing whose session has gone stays the landing, and the next one asks the API for nothing", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  await context.clearCookies();
+  const other = await context.newPage();
+  const seen = watch(other);
+  await other.goto("/");
+  expect(await askedPaths(other, seen)).toEqual(["/api/evenings"]);
+  await expect(other.getByRole("heading", { level: 1 })).toContainText(
+    landingHeading,
+  );
+  await expect(other.getByLabel("Password")).toHaveCount(0);
+  await expectSafeScreen(other, seen);
+  const next = await context.newPage();
+  const seenNext = watch(next);
+  await next.goto("/");
+  await expect(next.getByRole("heading", { level: 1 })).toContainText(
+    landingHeading,
+  );
+  expect(await apiRequests(next, seenNext)).toEqual([]);
+});
+
+test("#/login in a browser whose session has gone asks only whether it holds one", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  await context.clearCookies();
+  const other = await context.newPage();
+  const seen = watch(other);
+  await other.goto("/#/login");
+  await expectSignInForm(other);
+  expect(await askedPaths(other, seen)).toEqual(["/api/session"]);
+});
+
+test("Log out drops the kept report: a sign-in on the same page asks it again", async ({
+  page,
+}) => {
+  const reportAsked = async () =>
+    (await askedPaths(page, watched)).filter(
+      (path) => path === "/api/evenings/4-candidates",
+    ).length;
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  expect(await reportAsked()).toBe(1);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expectSignInForm(page);
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  expect(await reportAsked()).toBe(2);
 });
 
 test("a browser whose session has gone shows the dashboard skeleton, then the form, and the sign-in skeleton next time", async ({

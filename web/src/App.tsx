@@ -10,7 +10,7 @@ import {
 import { AuroraBackground } from "@/components/ui/aurora-background";
 import { Button } from "@/components/ui/button";
 
-import { fetchEvenings, session, signOut } from "./api/client";
+import { fetchEvening, fetchEvenings, session, signOut } from "./api/client";
 import type { Evenings } from "./api/schemas";
 import { Contact } from "./contact";
 import { Features } from "./features";
@@ -162,14 +162,25 @@ export function App() {
     route.view === "about" ||
     route.view === "terms" ||
     route.view === "login";
-  // the listing is the evening views': asked at the first of them and kept, so a public page
-  // asks the API for nothing and a return to an evening view asks nothing again
-  const [listed, setListed] = useState(!publicPage);
+  // the listing is the evening views': asked at the first of them and kept, so a return to one
+  // asks nothing again. A public page asks the API for nothing, unless the browser's last answer
+  // found a session: then it asks ahead, so an evening view opens with its data, from any public
+  // page but the Login page, whose one question is the session
+  const [listed, setListed] = useState(
+    !publicPage || (route.view !== "login" && session.hinted()),
+  );
   if (!publicPage && !listed) setListed(true);
   const [listing, retryListing] = useLoad(
     fetchEvenings,
     listed ? "evenings" : null,
   );
+  // the newest report, asked once the listing has answered, so a due session is renewed by one
+  // request alone
+  const newest =
+    listing.state === "done" ? listing.value.evenings[0]?.id : undefined;
+  useEffect(() => {
+    if (newest !== undefined) void fetchEvening(newest);
+  }, [newest]);
   // On the production site the evening views need a session: while the API says the browser
   // holds none, the Login page takes their place, the address kept, and a sign-in loads them.
   const signedOut = useSyncExternalStore(session.subscribe, session.signedOut);

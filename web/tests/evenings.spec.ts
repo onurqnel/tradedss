@@ -1,6 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { apiRequests, expectSafeScreen, watch, type Watched } from "./screen";
+import {
+  apiRequests,
+  expectSafeScreen,
+  markLoading,
+  sawLoading,
+  watch,
+  type Watched,
+} from "./screen";
 
 // The four sets `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
 // before Playwright starts the API. Every expected value is the README's hand table: the
@@ -1207,6 +1214,56 @@ test("a report that is loading, then not a report, is a failure and recovers", a
   await page.unroute("**/api/evenings/4-candidates");
   await page.getByRole("button", { name: "Yeniden dene" }).click();
   await expect(region(page, "Adaylar")).toBeVisible();
+  await expectSafeScreen(page, watched);
+});
+
+test("a served report is asked once: a row of it and the way back open it with no loading state", async ({
+  page,
+}) => {
+  const reportAsked = async () =>
+    (await apiRequests(page, watched)).filter(
+      (url) => new URL(url).pathname === "/api/evenings/4-candidates",
+    ).length;
+  await markLoading(page);
+  await page.goto("/#/evening");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  expect(await reportAsked()).toBe(1);
+  // the first load showed one, as it must
+  expect(await sawLoading(page)).toBe("");
+  await page.evaluate(() =>
+    document.documentElement.removeAttribute("data-saw-loading"),
+  );
+
+  await region(page, "Adaylar").getByRole("link", { name: "LR-1" }).click();
+  await expect(region(page, "Altıncı aşama")).toBeVisible();
+  await page.goBack();
+  await expect(region(page, "Adaylar")).toBeVisible();
+  expect(await reportAsked()).toBe(1);
+  expect(await sawLoading(page)).toBeNull();
+  await expectSafeScreen(page, watched);
+});
+
+test("only a served report is kept: a set refused before is asked again at a return", async ({
+  page,
+}) => {
+  await page.route("**/api/evenings/3-market-closed", (route) =>
+    route.fulfill({ status: 409, json: { detail: "the set is incomplete" } }),
+  );
+  await page.goto("/#/evening/3-market-closed");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Bu akşamın seti doğrulanamadı",
+  );
+  await page.unroute("**/api/evenings/3-market-closed");
+  await page.evaluate(() => {
+    location.hash = "#/history";
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
+  await page.evaluate(() => {
+    location.hash = "#/evening/3-market-closed";
+  });
+  await expect(region(page, "Piyasa kapısı")).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 

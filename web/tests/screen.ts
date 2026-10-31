@@ -30,6 +30,23 @@ export async function apiRequests(page: Page, watched: Watched) {
   );
 }
 
+// Marks the document once a loading state enters the page: one may last a single frame, too short
+// for an assertion on the screen.
+export async function markLoading(page: Page) {
+  await page.addInitScript(() => {
+    new MutationObserver((changes) => {
+      for (const change of changes)
+        for (const node of change.addedNodes)
+          if (/yükleniyor|Loading your evenings/.test(node.textContent ?? ""))
+            document.documentElement.setAttribute("data-saw-loading", "");
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+export function sawLoading(page: Page) {
+  return page.locator("html").getAttribute("data-saw-loading");
+}
+
 // A word without the punctuation around it, as on screen.
 function trim(word: string) {
   return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");

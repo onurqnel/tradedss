@@ -486,9 +486,16 @@ token is good).
   evening is shown).
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
-- **Public site.** The listing is fetched once, at the first evening view, and kept, so the
-  landing, About and Terms ask the API for nothing. In a production build (`import.meta.env.PROD`)
-  the evening views ask the API as in development: a 401 puts the Login page at the address, kept,
+- **Public site.** The listing is fetched once and kept: at the first evening view, or at page load
+  on a public page other than `#/login` in a browser whose last answer found a session (the hint
+  below), which then asks the newest report too, so an evening view opens with its data; in any
+  other browser the landing, About and Terms ask the API for nothing (2026-10-31: the owner asked
+  to start loading from the landing, and a browser without a session would only get a 401). A
+  served report stays by its id in memory for the page's life; a failed, refused or missing answer
+  is not kept, and a lost session drops every report (2026-10-31: a published set is never replaced,
+  and each return to a view read the whole set again). In a production build
+  (`import.meta.env.PROD`) the evening views ask the API as in development: a 401 puts the Login
+  page at the address, kept,
   until a sign-in loads the view, and a Log out control sits above them; until the API's first
   answer they load out of sight behind a skeleton, theirs if the browser's last answer found a
   session (a non-secret `localStorage` hint, removed by Log out and any 401), else the Login

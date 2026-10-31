@@ -7,7 +7,7 @@ export type Load<T> =
   { state: "loading" } | { state: "failed" } | { state: "done"; value: T };
 
 export function useLoad<K, T>(
-  load: (key: K, signal: AbortSignal) => Promise<T>,
+  load: (key: K) => Promise<T>,
   key: K | null,
 ): [Load<T>, () => void] {
   const [result, setResult] = useState<Load<T>>({ state: "loading" });
@@ -15,16 +15,18 @@ export function useLoad<K, T>(
 
   useEffect(() => {
     if (key === null) return;
-    const controller = new AbortController();
-    load(key, controller.signal).then(
+    let left = false;
+    load(key).then(
       (value) => {
-        if (!controller.signal.aborted) setResult({ state: "done", value });
+        if (!left) setResult({ state: "done", value });
       },
       () => {
-        if (!controller.signal.aborted) setResult({ state: "failed" });
+        if (!left) setResult({ state: "failed" });
       },
     );
-    return () => controller.abort();
+    return () => {
+      left = true;
+    };
   }, [load, key, attempt]);
 
   function retry() {

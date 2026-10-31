@@ -26,7 +26,7 @@ import {
 } from "@/components/evilcharts/charts/echarts-sankey-chart";
 import { cn } from "@/lib/utils";
 
-import { fetchEvening } from "./api/client";
+import { fetchEvening, keptEvening, type EveningResult } from "./api/client";
 import type {
   Candidate,
   EveningEntry,
@@ -303,7 +303,12 @@ function WithReport({
   id: string;
   children: (report: Report) => ReactNode;
 }) {
-  const [result, retry] = useLoad(fetchEvening, id);
+  // a kept report is there at the first render, with no loading state however short
+  const kept = keptEvening(id);
+  const [asked, retry] = useLoad(fetchEvening, kept ? null : id);
+  const result: Load<EveningResult> = kept
+    ? { state: "done", value: kept }
+    : asked;
   if (result.state === "loading") return <Loading title="Rapor yükleniyor" />;
   if (result.state === "failed")
     return <Failed title="Rapor alınamadı" retry={retry} />;

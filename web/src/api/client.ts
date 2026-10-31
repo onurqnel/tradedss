@@ -13,11 +13,20 @@ let signedOut: boolean | null = null;
 const listeners = new Set<() => void>();
 
 // Whether the API's last answer in this browser found a session: not a secret, only the guess a
-// production build's skeleton goes by until the API first answers, as page code cannot read the
-// HttpOnly session cookie.
+// production build's skeleton goes by until the API first answers, and the asking ahead from a
+// public page, as page code cannot read the HttpOnly session cookie.
 const hint = "signed-in";
 
+// A published set is never replaced, so a served report stays by its id for the page's life: a
+// return to a view shows it at once, and asking ahead and the view share one request, which
+// leaving a view does not cancel. Nothing else is kept, so a retry asks again; a lost session
+// drops them all.
+// ponytail: every report opened stays in memory; drop the oldest if a session opens dozens.
+type KeptReport = { answer: Promise<EveningResult>; served?: EveningResult };
+const reports = new Map<string, KeptReport>();
+
 function setSignedOut(value: boolean) {
+  if (value) reports.clear();
   if (signedOut === value) return;
   signedOut = value;
   try {
@@ -47,9 +56,9 @@ export const session = {
 };
 
 // A listing re-checks every set it names, so the data requests allow ten seconds.
-async function fetchData(path: string, signal: AbortSignal) {
+async function fetchData(path: string) {
   const response = await fetch(path, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    signal: AbortSignal.timeout(10_000),
     cache: "no-store",
     headers: { Accept: "application/json" },
   });
@@ -63,11 +72,8 @@ async function fetchData(path: string, signal: AbortSignal) {
   return response;
 }
 
-export async function fetchEvenings(
-  _key: string,
-  signal: AbortSignal,
-): Promise<Evenings> {
-  const response = await fetchData("/api/evenings", signal);
+export async function fetchEvenings(): Promise<Evenings> {
+  const response = await fetchData("/api/evenings");
   if (!response.ok) throw new Error("Evening listing request failed.");
   return eveningsSchema.parse(await response.json());
 }
@@ -77,14 +83,8 @@ export type EveningResult =
   | { kind: "refused"; reason: string }
   | { kind: "missing" };
 
-export async function fetchEvening(
-  id: string,
-  signal: AbortSignal,
-): Promise<EveningResult> {
-  const response = await fetchData(
-    `/api/evenings/${encodeURIComponent(id)}`,
-    signal,
-  );
+async function askEvening(id: string): Promise<EveningResult> {
+  const response = await fetchData(`/api/evenings/${encodeURIComponent(id)}`);
   if (response.status === 404) return { kind: "missing" };
   if (response.status === 409) {
     const refusal = refusalSchema.parse(await response.json());
@@ -92,6 +92,25 @@ export async function fetchEvening(
   }
   if (!response.ok) throw new Error("Evening report request failed.");
   return { kind: "report", report: reportSchema.parse(await response.json()) };
+}
+
+export function fetchEvening(id: string): Promise<EveningResult> {
+  const asked = reports.get(id);
+  if (asked) return asked.answer;
+  const entry: KeptReport = { answer: askEvening(id) };
+  reports.set(id, entry);
+  const drop = () => {
+    reports.delete(id);
+  };
+  void entry.answer.then((result) => {
+    if (result.kind === "report") entry.served = result;
+    else drop();
+  }, drop);
+  return entry.answer;
+}
+
+export function keptEvening(id: string) {
+  return reports.get(id)?.served;
 }
 
 // The session routes of the production site. The API keeps Supabase's tokens in its own cookie
