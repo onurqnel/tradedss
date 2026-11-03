@@ -267,7 +267,7 @@ test("the newest evening shows its market gate, stages, candidates and instrumen
   await expectSafeScreen(page, watched);
 });
 
-// `d` of the fixture's README, which every set shares: the listing's `session_date`, named first
+// `d` of the fixture's README, which every set shares: the report's session header, named first
 // in the results' card, above the market gate's table.
 test("an evening names its session above the results", async ({ page }) => {
   await page.goto("/#/evening");
@@ -285,18 +285,22 @@ test("an evening names its session above the results", async ({ page }) => {
   await expectSafeScreen(page, watched);
 });
 
-// A routed listing, so a past evening's session cannot be the newest set's by chance.
+// A routed header, so a past evening's session cannot be the newest set's by chance.
 test("a past evening names its own session, or says it is unknown", async ({
   page,
 }) => {
-  await page.route("**/api/evenings", async (route) => {
+  await page.route("**/api/evenings/3-market-closed", async (route) => {
     const response = await route.fetch();
-    const listing = await response.json();
-    for (const entry of listing.evenings) {
-      if (entry.id === "3-market-closed") entry.session_date = "2026-08-12";
-      if (entry.id === "2-data-shortage") entry.session_date = null;
-    }
-    await route.fulfill({ response, json: listing });
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "x-session-date": "2026-08-12" },
+    });
+  });
+  await page.route("**/api/evenings/2-data-shortage", async (route) => {
+    const response = await route.fetch();
+    const headers = response.headers();
+    delete headers["x-session-date"];
+    await route.fulfill({ response, headers });
   });
   await page.goto("/#/evening/3-market-closed");
   await expect(
@@ -310,15 +314,23 @@ test("a past evening names its own session, or says it is unknown", async ({
   await expectSafeScreen(page, watched);
 });
 
-test("an evening whose listing failed still shows its report, without a session", async ({
+test("the session comes with the report, so a failed listing does not touch it", async ({
   page,
 }) => {
   await page.route("**/api/evenings", (route) =>
     route.fulfill({ status: 500, json: { evenings: [] } }),
   );
-  await page.goto("/#/evening/4-candidates");
+  await page.goto("/#/history");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Akşamlar alınamadı",
+  );
+  await page.evaluate(() => {
+    location.hash = "#/evening/4-candidates";
+  });
   await expect(region(page, "Piyasa kapısı")).toBeVisible();
-  await expect(page.getByText(/^AKŞAM ·/)).toHaveCount(0);
+  await expect(
+    page.getByText("AKŞAM · 2026-08-13", { exact: true }),
+  ).toBeVisible();
   await expectSafeScreen(page, watched);
 });
 
@@ -1119,8 +1131,11 @@ test("a refused set shows why, and an unknown evening says so", async ({
 test("no evening set yet is said plainly, on the list and in the history", async ({
   page,
 }) => {
+  await page.route("**/api/evenings/newest", (route) =>
+    route.fulfill({ json: { id: null } }),
+  );
   await page.route("**/api/evenings", (route) =>
-    route.fulfill({ json: { evenings: [] } }),
+    route.fulfill({ json: { evenings: [], more: false } }),
   );
   await page.goto("/#/evening");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -1132,16 +1147,16 @@ test("no evening set yet is said plainly, on the list and in the history", async
   await expectSafeScreen(page, watched);
 });
 
-test("a listing that is loading, then fails, recovers on a retry", async ({
+test("the newest name that is loading, then fails, recovers on a retry", async ({
   page,
 }) => {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/api/evenings", async (route) => {
+  await page.route("**/api/evenings/newest", async (route) => {
     await held;
-    await route.fulfill({ status: 500, json: { evenings: [] } });
+    await route.fulfill({ status: 500, json: { id: null } });
   });
   await page.goto("/#/evening");
   await expectLoading(page, "Akşamlar yükleniyor");
@@ -1152,7 +1167,7 @@ test("a listing that is loading, then fails, recovers on a retry", async ({
   );
   await expectSafeScreen(page, watched);
 
-  await page.unroute("**/api/evenings");
+  await page.unroute("**/api/evenings/newest");
   await page.getByRole("button", { name: "Yeniden dene" }).click();
   await expect(region(page, "Adaylar")).toBeVisible();
   await expectSafeScreen(page, watched);

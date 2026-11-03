@@ -6,8 +6,8 @@ import { expect, type Page } from "@playwright/test";
 export const gutter = (width: number) => (width < 640 ? 16 : width / 5);
 
 // What a test's page has done so far: every request and WebSocket it opened, the document
-// included, and the body of every evening response it received, real or routed. The bodies
-// are the served data the screen may show.
+// included, and the body of every evening response it received, real or routed, with its session
+// header and the name of the set it answers for. Those are the served data the screen may show.
 export type Watched = { requested: string[]; bodies: Promise<string>[] };
 
 export function watch(page: Page): Watched {
@@ -15,8 +15,17 @@ export function watch(page: Page): Watched {
   page.on("request", (request) => watched.requested.push(request.url()));
   page.on("websocket", (socket) => watched.requested.push(socket.url()));
   page.on("response", (response) => {
-    if (new URL(response.url()).pathname.startsWith("/api/evenings")) {
+    const { pathname } = new URL(response.url());
+    if (pathname.startsWith("/api/evenings")) {
       watched.bodies.push(response.text().catch(() => ""));
+      watched.bodies.push(
+        Promise.resolve(
+          JSON.stringify(decodeURIComponent(pathname.split("/").at(-1)!)),
+        ),
+      );
+      const session = response.headers()["x-session-date"];
+      if (session)
+        watched.bodies.push(Promise.resolve(JSON.stringify(session)));
     }
   });
   return watched;

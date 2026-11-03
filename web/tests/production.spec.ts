@@ -127,18 +127,18 @@ for (const address of [
   });
 }
 
-// Opens #/evening by Get started, its listing request held until the returned function runs;
-// a browser whose last answer found a session asks it from the landing already.
+// Opens #/evening by Get started, its first request held until the returned function runs; a
+// browser whose last answer found a session asks it from the landing already.
 async function getStartedHeld(page: Page) {
   let answer = () => {};
   const held = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  await page.route("**/api/evenings", async (route) => {
+  await page.route("**/api/evenings/newest", async (route) => {
     await held;
     await route.continue();
   });
-  const asked = page.waitForRequest("**/api/evenings");
+  const asked = page.waitForRequest("**/api/evenings/newest");
   await page.goto("/");
   await page.getByRole("link", { name: "Get started" }).click();
   await asked;
@@ -148,7 +148,7 @@ async function getStartedHeld(page: Page) {
 const signInSkeleton = "Loading sign-in";
 const dashboardSkeleton = "Loading your evenings";
 const landingHeading = "Every market close, stocks checked against your rules";
-const listingAndNewest = ["/api/evenings", "/api/evenings/4-candidates"];
+const newestAndReport = ["/api/evenings/newest", "/api/evenings/4-candidates"];
 
 async function askedPaths(page: Page, seen: Watched) {
   return (await apiRequests(page, seen)).map((url) => new URL(url).pathname);
@@ -200,11 +200,11 @@ test("a signed-in browser shows the dashboard skeleton until the API answers, th
   ).toHaveCount(0);
   await expectSafeScreen(other, seen);
   // Get started joined the landing's request; the mark is alive, as the next test relies on
-  expect(await askedPaths(other, seen)).toEqual(listingAndNewest);
+  expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   expect(await sawLoading(other)).toBe("");
 });
 
-test("a signed-in browser's landing asks the listing and the newest report once, and Get started opens them with no request and no loading state", async ({
+test("a signed-in browser's landing asks the newest name and its report once, and Get started opens them with no request and no loading state", async ({
   page,
   context,
 }) => {
@@ -218,11 +218,11 @@ test("a signed-in browser's landing asks the listing and the newest report once,
   await expect(other.getByRole("heading", { level: 1 })).toContainText(
     landingHeading,
   );
-  expect(await askedPaths(other, seen)).toEqual(listingAndNewest);
+  expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   await expectSafeScreen(other, seen);
   await other.getByRole("link", { name: "Get started" }).click();
   await expect(candidates(other)).toBeVisible();
-  expect(await askedPaths(other, seen)).toEqual(listingAndNewest);
+  expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   expect(await sawLoading(other)).toBeNull();
   await expectSafeScreen(other, seen);
 });
@@ -238,7 +238,7 @@ test("a landing whose session has gone stays the landing, and the next one asks 
   const other = await context.newPage();
   const seen = watch(other);
   await other.goto("/");
-  expect(await askedPaths(other, seen)).toEqual(["/api/evenings"]);
+  expect(await askedPaths(other, seen)).toEqual(["/api/evenings/newest"]);
   await expect(other.getByRole("heading", { level: 1 })).toContainText(
     landingHeading,
   );

@@ -224,7 +224,6 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
             {
                 "id": "4-candidates",
                 "status": "accepted",
-                "session_date": "2026-08-13",
                 "run": _run("run-test-candidates", "2026-08-13T20:20:00.000000Z"),
                 "outcome": {
                     "kind": "candidates",
@@ -237,7 +236,6 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
             {
                 "id": "3-market-closed",
                 "status": "accepted",
-                "session_date": "2026-08-13",
                 "run": _run("run-test-market-closed", "2026-08-13T20:20:00.000000Z"),
                 "outcome": {
                     "kind": "valid_empty",
@@ -251,7 +249,6 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
             {
                 "id": "2-data-shortage",
                 "status": "accepted",
-                "session_date": "2026-08-13",
                 "run": _run("run-test-data-shortage", "2026-08-13T20:15:59.000000Z"),
                 "outcome": {
                     "kind": "insufficient_data",
@@ -268,7 +265,8 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
                 "reason": f"1-refused/result.json hashes to {_sha256(refused)}; the record "
                 f"names {LEADER_RECLAIM_RESULT_HASH}",
             },
-        ]
+        ],
+        "more": False,
     }
 
 
@@ -282,6 +280,7 @@ def test_the_evening_route_serves_the_set_s_report_json_bytes_unchanged(
             "content-type": "application/json",
             "cache-control": "no-store",
             "content-length": str((served / name / "report.json").stat().st_size),
+            "x-session-date": "2026-08-13",
         },
         (served / name / "report.json").read_bytes(),
     )
@@ -355,7 +354,7 @@ def test_an_absent_root_lists_no_evening(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path / "absent"))
     assert (_get("/api/evenings")[0], json.loads(_get("/api/evenings")[2])) == (
         200,
-        {"evenings": []},
+        {"evenings": [], "more": False},
     )
 
 

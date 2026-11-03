@@ -159,7 +159,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   await expect(menu).toHaveCount(1);
   await expectSafeScreen(page, watched);
 
-  // none of them asked the API for anything: the listing is the evening views' alone
+  // none of them asked the API for anything: the evening data is the evening views' alone
   expect(await apiRequests(page, watched)).toEqual([]);
 });
 
