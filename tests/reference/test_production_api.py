@@ -161,6 +161,7 @@ def _call(
     """One request through the app's ASGI callable, as uvicorn hands it over: the status, every
     header (a name may repeat) and the body; `cookie` is the session cookie's value, `body` is
     sent as JSON unless it is bytes already."""
+    path, _, query = path.partition("?")
     if body is None or isinstance(body, bytes):
         data = body or b""
     else:
@@ -178,7 +179,7 @@ def _call(
         "scheme": "https",
         "path": path,
         "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "query_string": query.encode("ascii"),
         "root_path": "",
         "headers": headers,
         "client": ("127.0.0.1", 50000),
@@ -298,6 +299,7 @@ GATED = [
     "/api/health",
     "/api/session",
     "/api/evenings",
+    "/api/evenings/newest",
     f"/api/evenings/{NEWER}",
     "/api/evenings/1-refused",
     "/api/evenings/5-unknown",
@@ -420,8 +422,11 @@ def test_the_user_s_token_reaches_every_storage_request_of_a_listing_and_a_read_
     assert status == 200
     listed = [(entry["id"], entry["status"]) for entry in json.loads(body)["evenings"]]
     assert (listed, len(storage.requests)) == ([(NEWER, "accepted"), (OLDER, "accepted")], 15)
-    status, _, body = _call(app, "GET", f"/api/evenings/{NEWER}", cookie=SESSION)
+    status, headers, body = _call(app, "GET", f"/api/evenings/{NEWER}", cookie=SESSION)
     assert (status, body, len(storage.requests)) == (200, sets["4-candidates"]["report.json"], 23)
+    assert dict(headers)["x-session-date"] == "2026-08-13"
+    status, _, body = _call(app, "GET", "/api/evenings/newest", cookie=SESSION)
+    assert (status, json.loads(body), len(storage.requests)) == (200, {"id": NEWER}, 24)
     for _, _, sent in storage.requests:
         assert (sent["apikey"], sent["authorization"]) == (PUBLISHABLE_KEY, f"Bearer {USER_TOKEN}")
     assert auth.requests == []
@@ -622,6 +627,58 @@ def test_the_supabase_listing_keeps_nothing_between_requests(
     second = _call(app, "GET", "/api/evenings", cookie=SESSION)
     assert (first, len(storage.requests)) == (second, 30)
     assert _cached_entry.cache_info().currsize == held
+
+
+def test_the_newest_route_answers_null_before_the_first_set_and_is_not_kept() -> None:
+    app, _, storage = _project()
+    status, headers, body = _call(app, "GET", "/api/evenings/newest", cookie=SESSION)
+    assert (status, json.loads(body), len(storage.requests)) == (200, {"id": None}, 1)
+    assert dict(headers)["cache-control"] == "no-store"
+
+
+def test_the_listing_reads_one_page_of_twenty_sets_whatever_the_number_of_sets(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """Twenty-one sets, the oldest refused. The first page: the newest twenty, 1 + 7 x 20 = 141
+    requests, and `more`. A full last page, below the newest: twenty again, 141 more, no `more`.
+    The page below the twentieth: the refused set with its reason, 1 + 7 = 8 more, no `more`."""
+    app, _, storage = _project()
+    names = [f"202610{day:02d}T201500.000001Z" for day in range(1, 22)]
+    _store(storage, names[0], sets["1-refused"])
+    for name in names[1:]:
+        _store(storage, name, sets["4-candidates"])
+
+    def page(query: str = "") -> tuple[list[tuple[str, str]], bool]:
+        status, _, body = _call(app, "GET", f"/api/evenings{query}", cookie=SESSION)
+        assert status == 200
+        listing = json.loads(body)
+        return [(entry["id"], entry["status"]) for entry in listing["evenings"]], listing["more"]
+
+    newest = [(name, "accepted") for name in reversed(names[1:])]
+    assert page() == (newest, True)
+    assert len(storage.requests) == 141
+    below_newest = page(f"?before={names[20]}")
+    assert below_newest == ([*newest[1:], (names[0], "refused")], False)
+    assert len(storage.requests) == 141 + 141
+    assert page(f"?before={names[1]}") == ([(names[0], "refused")], False)
+    assert len(storage.requests) == 141 + 141 + 8
+
+
+@pytest.mark.parametrize(
+    "before", ["..%2F..%2Fsecret", "zzz%2F..%2Fsecret", "%00secret", ""], ids=str
+)
+def test_a_listing_s_before_is_compared_and_reaches_no_request(
+    before: str, sets: dict[str, dict[str, bytes]]
+) -> None:
+    """Whatever it holds, `before` only selects among the listing's names: no Storage request
+    names it, and no text of it comes back."""
+    app, _, storage = _project()
+    _store(storage, NEWER, sets["4-candidates"])
+    status, _, body = _call(app, "GET", f"/api/evenings?before={before}", cookie=SESSION)
+    assert status == 200
+    assert b"secret" not in body
+    for _, url, _ in storage.requests:
+        assert "secret" not in unquote(url)
 
 
 class _Parallel(_FakeStorage):

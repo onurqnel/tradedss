@@ -399,6 +399,34 @@ def test_the_supabase_store_uploads_gzip_members_then_the_manifest_and_never_ask
         )
 
 
+class _Together(_FakeStorage):
+    """Storage holding each request for a set's member until all five have arrived, failing when
+    they never do within 5 s."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.five = threading.Barrier(len(MEMBERS))
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        member = "/evenings/sets/" in unquote(urlsplit(request.full_url).path)
+        if request.get_method() == "GET" and member:
+            self.five.wait(timeout=5)
+        return super().https_open(request)
+
+
+def test_a_read_asks_a_set_s_members_at_once(sets: dict[str, dict[str, bytes]]) -> None:
+    """The manifest, then the member list, then the five members together: seven requests, the
+    set read back whole."""
+    fake = _Together()
+    store = SupabaseEvenings(
+        SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    )
+    store.publish(NEWER, sets["4-candidates"])
+    fake.requests.clear()
+    assert store.read(NEWER) == _bound(sets["4-candidates"])
+    assert len(fake.requests) == 7
+
+
 # --- no secret in any raised or printed text ----------------------------------------------------
 
 

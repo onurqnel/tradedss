@@ -4,6 +4,7 @@ import {
   apiRequests,
   expectSafeScreen,
   markLoading,
+  returnToTab,
   sawLoading,
   watch,
   type Watched,
@@ -312,6 +313,21 @@ test("a past evening names its own session, or says it is unknown", async ({
     page.getByText("AKŞAM · BİLİNMİYOR", { exact: true }),
   ).toBeVisible();
   await expectSafeScreen(page, watched);
+  // a header that is no date is an unknown session, never a failed report
+  await page.route("**/api/evenings/1-refused", async (route) => {
+    const response = await route.fetch({
+      url: route.request().url().replace("1-refused", "4-candidates"),
+    });
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "x-session-date": "2026-02-30" },
+    });
+  });
+  await page.goto("/#/evening/1-refused");
+  await expect(region(page, "Piyasa kapısı")).toBeVisible();
+  await expect(
+    page.getByText("AKŞAM · BİLİNMİYOR", { exact: true }),
+  ).toBeVisible();
 });
 
 test("the session comes with the report, so a failed listing does not touch it", async ({
@@ -331,6 +347,34 @@ test("the session comes with the report, so a failed listing does not touch it",
   await expect(
     page.getByText("AKŞAM · 2026-08-13", { exact: true }),
   ).toBeVisible();
+  await expectSafeScreen(page, watched);
+});
+
+test("#/evening asks the newest name and its report, never the listing, which #/history asks at its first view", async ({
+  page,
+}) => {
+  const paths = async () =>
+    new Set(
+      (await apiRequests(page, watched)).map((url) => new URL(url).pathname),
+    );
+  await page.goto("/#/evening");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  expect(await paths()).toEqual(
+    new Set(["/api/evenings/newest", "/api/evenings/4-candidates"]),
+  );
+  await page.evaluate(() => {
+    location.hash = "#/history";
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
+  expect(await paths()).toEqual(
+    new Set([
+      "/api/evenings/newest",
+      "/api/evenings/4-candidates",
+      "/api/evenings",
+    ]),
+  );
   await expectSafeScreen(page, watched);
 });
 
@@ -1203,6 +1247,320 @@ test("the listing is asked once: back from a public page, a failed one stays fai
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Geçmiş kapanışlar",
   );
+  await expectSafeScreen(page, watched);
+});
+
+// The fixture's four sets as two pages: the first answer cut to two with `more`; the API itself
+// answers the page below them, once its failure is unrouted.
+test("History opens older evenings page by page, each page with its own loading and failed states", async ({
+  page,
+}) => {
+  const past = (name: string) => page.getByRole("link", { name, exact: true });
+  await page.route("**/api/evenings", async (route) => {
+    const response = await route.fetch();
+    const listing = await response.json();
+    await route.fulfill({
+      response,
+      json: { evenings: listing.evenings.slice(0, 2), more: true },
+    });
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const older = /\/api\/evenings\?before=3-market-closed$/;
+  await page.route(older, async (route) => {
+    await held;
+    await route.fulfill({ status: 500, json: { evenings: [], more: false } });
+  });
+  await page.goto("/#/history");
+  await expect(past("3-market-closed")).toBeVisible();
+  await expect(past("2-data-shortage")).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+
+  const more = page.getByRole("button", { name: "Daha eski akşamlar" });
+  await more.click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Akşamlar yükleniyor" }),
+  ).toBeVisible();
+  await expect(past("4-candidates")).toBeVisible();
+  await expectSafeScreen(page, watched);
+  release();
+  await expect(
+    page.getByRole("heading", { name: "Akşamlar alınamadı" }),
+  ).toBeVisible();
+  await expect(past("3-market-closed")).toBeVisible();
+  await expectSafeScreen(page, watched);
+
+  await page.unroute(older);
+  await page.getByRole("button", { name: "Yeniden dene" }).click();
+  await expect(past("1-refused")).toBeVisible();
+  await expect(past("4-candidates")).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expectSafeScreen(page, watched);
+});
+
+function askedOf(page: Page, pathname: string) {
+  return async () =>
+    (await apiRequests(page, watched)).filter(
+      (url) => new URL(url).pathname === pathname && new URL(url).search === "",
+    ).length;
+}
+
+test("the newest name is asked again at a new view or a return to the tab, once five minutes have passed", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await markLoading(page);
+  const asked = askedOf(page, "/api/evenings/newest");
+  const goTo = (hash: string) =>
+    page.evaluate((to) => {
+      location.hash = to;
+    }, hash);
+  await page.goto("/#/evening");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  let count = await asked();
+
+  // before five minutes, neither asks; were one to, the exact counts below would miss
+  await page.clock.fastForward("04:59");
+  await goTo("#/history");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
+  await returnToTab(page);
+
+  // a new view asks once and starts the five minutes again
+  await page.clock.fastForward("00:02");
+  await goTo("#/evening");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  count += 1;
+  await expect.poll(asked).toBe(count);
+  await returnToTab(page);
+
+  // a table page's turn is no new view, and a hidden tab does not ask; each is counted here, or
+  // its ask would stand in for the return's own below
+  await page.clock.fastForward("05:01");
+  await goTo("#/evening?sayfa=1&satir=20");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await asked()).toBe(count);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      value: "hidden",
+      configurable: true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+  await page.waitForTimeout(300);
+  expect(await asked()).toBe(count);
+
+  // the return does, behind the page: no loading state
+  await page.evaluate(() =>
+    document.documentElement.removeAttribute("data-saw-loading"),
+  );
+  await returnToTab(page);
+  count += 1;
+  await expect.poll(asked).toBe(count);
+  await expect(region(page, "Adaylar")).toBeVisible();
+  expect(await sawLoading(page)).toBeNull();
+  await expectSafeScreen(page, watched);
+});
+
+test("an open tab moves to a new evening by itself, its session with it, and a failed check leaves the page as it is", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/#/evening");
+  await expect(
+    page.getByText("AKŞAM · 2026-08-13", { exact: true }),
+  ).toBeVisible();
+
+  await page.route("**/api/evenings/newest", (route) =>
+    route.fulfill({ status: 500, json: { id: null } }),
+  );
+  const failed = page.waitForResponse("**/api/evenings/newest");
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await failed;
+  await expect(
+    page.getByText("AKŞAM · 2026-08-13", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Akşamlar alınamadı" }),
+  ).toHaveCount(0);
+
+  await page.unroute("**/api/evenings/newest");
+  await page.route("**/api/evenings/newest", (route) =>
+    route.fulfill({ json: { id: "3-market-closed" } }),
+  );
+  await page.route("**/api/evenings/3-market-closed", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "x-session-date": "2026-08-14" },
+    });
+  });
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await expect(
+    page.getByText("AKŞAM · 2026-08-14", { exact: true }),
+  ).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("#/evening");
+  await expectSafeScreen(page, watched);
+});
+
+test("a tab opened in the background asks at its first return, five minutes on", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "visibilityState", {
+      value: "hidden",
+      configurable: true,
+    });
+  });
+  const asked = askedOf(page, "/api/evenings/newest");
+  await page.goto("/#/evening");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  const count = await asked();
+  await page.evaluate(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await expect.poll(asked).toBe(count + 1);
+});
+
+// The API's listing with a set named 5-new at its head, which a new name then points at.
+async function newEvening(page: Page) {
+  await page.route("**/api/evenings/newest", (route) =>
+    route.fulfill({ json: { id: "5-new" } }),
+  );
+  await page.route("**/api/evenings/5-new", (route) =>
+    route.fulfill({ status: 404, json: { detail: "no evening of that name" } }),
+  );
+}
+
+test("a new evening asks a loaded History again, and again at the next check when that failed", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const listed = askedOf(page, "/api/evenings");
+  const past = (name: string) => page.getByRole("link", { name, exact: true });
+  await page.goto("/#/history");
+  await expect(past("4-candidates")).toBeVisible();
+  const count = await listed();
+  await newEvening(page);
+  let failing = true;
+  await page.route("**/api/evenings", async (route) => {
+    if (failing) {
+      await route.fulfill({ status: 500, json: { evenings: [], more: false } });
+      return;
+    }
+    const response = await route.fetch();
+    const listing = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        evenings: [
+          { ...listing.evenings[0], id: "5-new" },
+          ...listing.evenings,
+        ],
+        more: false,
+      },
+    });
+  });
+  const failed = page.waitForResponse("**/api/evenings");
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await failed;
+  await expect.poll(listed).toBe(count + 1);
+  await expect(past("4-candidates")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Akşamlar alınamadı" }),
+  ).toHaveCount(0);
+
+  failing = false;
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await expect(past("5-new")).toBeVisible();
+  await expect.poll(listed).toBe(count + 2);
+
+  // its head is the newest now, so the next check leaves it alone
+  const checked = page.waitForResponse("**/api/evenings/newest");
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await checked;
+  await page.waitForTimeout(300);
+  expect(await listed()).toBe(count + 2);
+  await expectSafeScreen(page, watched);
+});
+
+test("a listing newer than the kept name is asked once, not read again", async ({
+  page,
+}) => {
+  const listed = askedOf(page, "/api/evenings");
+  await page.goto("/#/evening");
+  await expect(region(page, "Adaylar")).toBeVisible();
+  await page.route("**/api/evenings", async (route) => {
+    const response = await route.fetch();
+    const listing = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        evenings: [
+          { ...listing.evenings[0], id: "5-new" },
+          ...listing.evenings,
+        ],
+        more: false,
+      },
+    });
+  });
+  await page.evaluate(() => {
+    location.hash = "#/history";
+  });
+  await expect(page.getByRole("link", { name: "5-new" })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await listed()).toBe(1);
+});
+
+test("a new evening asks an open older page afresh, through its own states", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const past = (name: string) => page.getByRole("link", { name, exact: true });
+  let moved = false;
+  await page.route("**/api/evenings", async (route) => {
+    const response = await route.fetch();
+    const listing = await response.json();
+    const [newest, second] = listing.evenings;
+    await route.fulfill({
+      response,
+      json: {
+        evenings: moved
+          ? [{ ...newest, id: "5-new" }, newest]
+          : [newest, second],
+        more: true,
+      },
+    });
+  });
+  await page.route(/\/api\/evenings\?before=4-candidates$/, (route) =>
+    route.fulfill({ status: 500, json: { evenings: [], more: false } }),
+  );
+  await page.goto("/#/history");
+  await page.getByRole("button", { name: "Daha eski akşamlar" }).click();
+  await expect(past("2-data-shortage")).toBeVisible();
+
+  moved = true;
+  await newEvening(page);
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await expect(past("5-new")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Akşamlar alınamadı" }),
+  ).toBeVisible();
+  await expect(past("2-data-shortage")).toHaveCount(0);
   await expectSafeScreen(page, watched);
 });
 

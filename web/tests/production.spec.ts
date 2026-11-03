@@ -4,6 +4,7 @@ import {
   apiRequests,
   expectSafeScreen,
   markLoading,
+  returnToTab,
   sawLoading,
   watch,
   type Watched,
@@ -224,6 +225,9 @@ test("a signed-in browser's landing asks the newest name and its report once, an
   await expect(candidates(other)).toBeVisible();
   expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   expect(await sawLoading(other)).toBeNull();
+  await expect(
+    other.getByText("AKŞAM · 2026-08-13", { exact: true }),
+  ).toBeVisible();
   await expectSafeScreen(other, seen);
 });
 
@@ -251,6 +255,64 @@ test("a landing whose session has gone stays the landing, and the next one asks 
     landingHeading,
   );
   expect(await apiRequests(next, seenNext)).toEqual([]);
+});
+
+test("a tab whose session has gone meets the Login page at its next check", async ({
+  page,
+  context,
+}) => {
+  await page.clock.install();
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  await context.clearCookies();
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await expectSignInForm(page);
+  expect(new URL(page.url()).hash).toBe("#/evening");
+  await expectSafeScreen(page, watched);
+});
+
+test("after Log out no check asks the API, at a return to the tab or a new view", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expectSignInForm(page);
+  const count = (await apiRequests(page, watched)).length;
+  await page.clock.fastForward("05:01");
+  await returnToTab(page);
+  await page.evaluate(() => {
+    location.hash = "#/";
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    landingHeading,
+  );
+  await page.waitForTimeout(300);
+  expect(await apiRequests(page, watched)).toHaveLength(count);
+});
+
+test("#/history in a signed-in browser asks the newest name and the listing, each once", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/#/login");
+  await signIn(page, PASSWORD);
+  await expect(candidates(page)).toBeVisible();
+  const other = await context.newPage();
+  const seen = watch(other);
+  await other.goto("/#/history");
+  await expect(other.getByRole("heading", { level: 1 })).toHaveText(
+    "Geçmiş kapanışlar",
+  );
+  const asked = await askedPaths(other, seen);
+  expect(asked.filter((path) => path === "/api/evenings")).toHaveLength(1);
+  expect(asked.filter((path) => path === "/api/evenings/newest")).toHaveLength(
+    1,
+  );
 });
 
 test("#/login in a browser whose session has gone asks only whether it holds one", async ({

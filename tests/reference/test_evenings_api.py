@@ -115,6 +115,9 @@ def test_the_reader_lists_every_evening_newest_first_and_a_refused_set_with_its_
         ({"snapshot": {"session_date": "2026-08-13"}}, "2026-08-13"),
         ({"snapshot": {"session_date": None}}, None),
         ({"snapshot": {"session_date": 20260813}}, None),
+        ({"snapshot": {"session_date": "13 August"}}, None),
+        ({"snapshot": {"session_date": "2026-08-13\r\nX-Other: 1"}}, None),
+        ({"snapshot": {"session_date": "٢٠٢٦-٠٨-١٣"}}, None),
         ({"snapshot": {}}, None),
         ({"snapshot": "2026-08-13"}, None),
         ({}, None),
@@ -161,6 +164,7 @@ def test_the_reader_finds_no_evening_the_root_does_not_list(root: Path, evening_
 def _get(path: str) -> tuple[int, dict[str, str], bytes]:
     """One GET through `create_app()`'s ASGI callable: the status, the headers and the body."""
     sent: list[MutableMapping[str, Any]] = []
+    path, _, query = path.partition("?")
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -169,7 +173,7 @@ def _get(path: str) -> tuple[int, dict[str, str], bytes]:
         "scheme": "http",
         "path": path,
         "raw_path": path.encode("ascii"),
-        "query_string": b"",
+        "query_string": query.encode("ascii"),
         "root_path": "",
         "headers": [(b"host", b"127.0.0.1")],
         "client": ("127.0.0.1", 50000),
@@ -270,6 +274,14 @@ def test_the_listing_route_names_each_evening_with_its_report_s_head_newest_firs
     }
 
 
+def test_the_listing_route_starts_a_page_below_the_name_it_is_given(served: Path) -> None:
+    """`before` names no set of its own: the sets older than it, newest first."""
+    status, _, body = _get("/api/evenings?before=3-market-closed")
+    listing = json.loads(body)
+    assert (status, listing["more"]) == (200, False)
+    assert [entry["id"] for entry in listing["evenings"]] == ["2-data-shortage", "1-refused"]
+
+
 @pytest.mark.parametrize("name", SET_NAMES[:3])
 def test_the_evening_route_serves_the_set_s_report_json_bytes_unchanged(
     served: Path, name: str
@@ -290,12 +302,14 @@ def test_the_evening_route_serves_the_set_s_report_json_bytes_unchanged(
 def test_the_evening_route_answers_404_for_a_name_the_listing_does_not_show(
     served: Path, name: str
 ) -> None:
-    assert _get(f"/api/evenings/{name}")[0] == 404
+    status, headers, _ = _get(f"/api/evenings/{name}")
+    assert (status, "x-session-date" in headers) == (404, False)
 
 
 def test_the_evening_route_answers_409_with_the_reason_for_a_refused_set(served: Path) -> None:
     status, headers, body = _get("/api/evenings/1-refused")
     refused = served / "1-refused" / "result.json"
+    assert "x-session-date" not in headers
     assert (status, headers["content-type"], json.loads(body)) == (
         409,
         "application/json",
@@ -304,6 +318,37 @@ def test_the_evening_route_answers_409_with_the_reason_for_a_refused_set(served:
             f"{LEADER_RECLAIM_RESULT_HASH}"
         },
     )
+
+
+def test_the_evening_route_names_no_session_for_a_result_that_records_none(
+    served: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A served set with no recorded session: the bytes, and no header to read."""
+    report = (served / "4-candidates" / "report.json").read_bytes()
+    monkeypatch.setattr(
+        "swing.api.routes.read_evening",
+        lambda _store, name: ServedEvening(name, report, None),
+    )
+    status, headers, body = _get("/api/evenings/4-candidates")
+    assert (status, body, "x-session-date" in headers) == (200, report, False)
+
+
+def test_the_newest_route_names_the_newest_set_alone(served: Path) -> None:
+    status, headers, body = _get("/api/evenings/newest")
+    assert (status, headers["content-type"], headers["cache-control"]) == (
+        200,
+        "application/json",
+        "no-store",
+    )
+    assert json.loads(body) == {"id": "4-candidates"}
+
+
+def test_the_newest_route_answers_null_before_the_first_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SWING_ARTIFACT_DIR", str(tmp_path))
+    status, _, body = _get("/api/evenings/newest")
+    assert (status, json.loads(body)) == (200, {"id": None})
 
 
 def test_a_set_whose_report_json_is_not_a_report_is_refused_alone(

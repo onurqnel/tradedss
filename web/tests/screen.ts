@@ -39,6 +39,13 @@ export async function apiRequests(page: Page, watched: Watched) {
   );
 }
 
+// What a return to the tab tells the page; a headless tab is always visible.
+export function returnToTab(page: Page) {
+  return page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
 // Marks the document once a loading state enters the page: one may last a single frame, too short
 // for an assertion on the screen.
 export async function markLoading(page: Page) {
