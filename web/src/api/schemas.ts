@@ -4,7 +4,6 @@ import { z } from "zod";
 const acceptedEvening = z.strictObject({
   id: z.string(),
   status: z.literal("accepted"),
-  session_date: z.string().nullable(),
   run: z.strictObject({
     calculation_run_id: z.string(),
     snapshot_as_of: z.string(),
@@ -25,9 +24,16 @@ export const eveningsSchema = z.strictObject({
   evenings: z.array(
     z.discriminatedUnion("status", [acceptedEvening, refusedEvening]),
   ),
+  more: z.boolean(),
 });
 
+export const newestSchema = z.strictObject({ id: z.string().nullable() });
+
 export const refusalSchema = z.strictObject({ detail: z.string() });
+
+// The session a report's result records, which the report's route sends in a header; anything but
+// a date is an unknown session, never a failed report.
+export const sessionDateSchema = z.iso.date().nullable().catch(null);
 
 // The parts of a set's report.json (report-v2 to report-v5, `swing.reporting.render`) the views
 // show; other keys are left out. Every value stays the report's text.

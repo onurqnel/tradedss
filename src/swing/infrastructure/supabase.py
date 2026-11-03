@@ -20,6 +20,7 @@ import gzip
 import http.client
 import json
 import re
+import threading
 import time
 import urllib.request
 import zlib
@@ -107,7 +108,8 @@ def sign_in(
 @final
 class SupabaseStorage:
     """One project's Storage, through one key and one bearer token. Threads may share it: a
-    request keeps its state to itself, and the opener's handlers keep none."""
+    request keeps its state to itself, the opener's handlers keep none, and at most `IN_FLIGHT`
+    requests of one instance are in flight, however its callers' pools nest."""
 
     def __init__(
         self,
@@ -126,6 +128,7 @@ class SupabaseStorage:
         self._headers = (("apikey", apikey), ("Authorization", f"Bearer {token}"))
         self._opener = _opener(transport)
         self._sleep = sleep
+        self._in_flight = threading.BoundedSemaphore(IN_FLIGHT)
 
     def put_new(self, bucket: str, key: str, data: bytes) -> bool:
         """Store `data` under `key` unless the name holds an object: True when stored, False when
@@ -219,7 +222,7 @@ class SupabaseStorage:
         if subtype is not None:
             request.add_unredirected_header("Content-Type", f"application/{subtype}")
         try:
-            with self._opener.open(request, timeout=TIMEOUT_SECONDS) as reply:
+            with self._in_flight, self._opener.open(request, timeout=TIMEOUT_SECONDS) as reply:
                 return reply.status, "", reply.read()
         except HTTPError as error:
             return error.code, _error_code(error), b""
@@ -318,7 +321,8 @@ class SupabaseEvenings:
     """The evening sets in the `evenings` bucket: a set's members under `sets/<name>/`, its
     manifest, uploaded last, as `manifests/<name>.json`; a set is listed once its manifest is
     there, its token the manifest's object id, which a set written once keeps. A read takes the
-    manifest and every object under the set's prefix, and the reader judges them."""
+    manifest, the list of the set's prefix and every object under it, those at once, and the
+    reader judges them."""
 
     storage: SupabaseStorage
 
@@ -336,11 +340,18 @@ class SupabaseEvenings:
         manifest = self.storage.get(EVENINGS_BUCKET, f"manifests/{name}.json")
         if manifest is None:
             return None
+        members = [member for member, _ in self.storage.names(EVENINGS_BUCKET, f"sets/{name}")]
+        with ThreadPoolExecutor(max_workers=IN_FLIGHT) as pool:
+            stored = list(
+                pool.map(
+                    lambda member: self.storage.get(EVENINGS_BUCKET, f"sets/{name}/{member}"),
+                    members,
+                )
+            )
         files = {SET_MANIFEST: manifest}
-        for member, _ in self.storage.names(EVENINGS_BUCKET, f"sets/{name}"):
-            data = self.storage.get(EVENINGS_BUCKET, f"sets/{name}/{member}")
-            if data is not None:
-                files[member] = data
+        files.update(
+            (member, data) for member, data in zip(members, stored, strict=True) if data is not None
+        )
         return files
 
     def publish(self, name: str, members: Mapping[str, bytes]) -> None:

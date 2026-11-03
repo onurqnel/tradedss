@@ -26,7 +26,12 @@ import {
 } from "@/components/evilcharts/charts/echarts-sankey-chart";
 import { cn } from "@/lib/utils";
 
-import { fetchEvening, keptEvening, type EveningResult } from "./api/client";
+import {
+  fetchEvening,
+  fetchEvenings,
+  keptEvening,
+  type EveningResult,
+} from "./api/client";
 import type {
   Candidate,
   EveningEntry,
@@ -278,22 +283,21 @@ function Missing({ names }: { names: string[] }) {
   return <p className="wrap-anywhere">Eksik: {names.join(", ")}</p>;
 }
 
-// --- the listing and one report, each through its own states ------------------------------
+// --- the evenings' answers and one report, each through its own states ----------------------
 
-export function WithListing({
-  listing,
+export function WithEvenings<T>({
+  load,
   retry,
   children,
 }: {
-  listing: Load<Evenings>;
+  load: Load<T>;
   retry: () => void;
-  children: (evenings: EveningEntry[]) => ReactNode;
+  children: (value: T) => ReactNode;
 }) {
-  if (listing.state === "loading")
-    return <Loading title="Akşamlar yükleniyor" />;
-  if (listing.state === "failed")
+  if (load.state === "loading") return <Loading title="Akşamlar yükleniyor" />;
+  if (load.state === "failed")
     return <Failed title="Akşamlar alınamadı" retry={retry} />;
-  return children(listing.value.evenings);
+  return children(load.value);
 }
 
 function WithReport({
@@ -301,7 +305,7 @@ function WithReport({
   children,
 }: {
   id: string;
-  children: (report: Report) => ReactNode;
+  children: (report: Report, session: string | null) => ReactNode;
 }) {
   // a kept report is there at the first render, with no loading state however short
   const kept = keptEvening(id);
@@ -333,29 +337,27 @@ function WithReport({
         <ReportText text={evening.reason} />
       </Notice>
     );
-  return children(evening.report);
+  return children(evening.report, evening.session);
 }
 
 // --- the evening list -------------------------------------------------------------------
 
 export function EveningView({
   id,
-  listing,
   paging,
   newest = false,
 }: {
   id: string;
-  listing: Load<Evenings>;
   paging: URLSearchParams;
   newest?: boolean;
 }) {
   return (
     <WithReport id={id}>
-      {(report) => (
+      {(report, session) => (
         <EveningReport
           id={id}
-          listing={listing}
           report={report}
+          session={session}
           paging={paging}
           base={newest ? "#/evening" : eveningHref(id)}
         />
@@ -364,37 +366,16 @@ export function EveningView({
   );
 }
 
-// The session the evening is of: the listing's, since a report holds none. Until the listing
-// answers, or when it failed, the report shows without it.
-function EveningSession({
-  id,
-  listing,
-}: {
-  id: string;
-  listing: Load<Evenings>;
-}) {
-  if (listing.state !== "done") return null;
-  const entry = listing.value.evenings.find((evening) => evening.id === id);
-  if (entry?.status !== "accepted") return null;
-  return (
-    <CardContent>
-      <p className={cn(caps, "text-foreground")}>
-        AKŞAM · {entry.session_date ?? "BİLİNMİYOR"}
-      </p>
-    </CardContent>
-  );
-}
-
 function EveningReport({
   id,
-  listing,
   report,
+  session,
   paging,
   base,
 }: {
   id: string;
-  listing: Load<Evenings>;
   report: Report;
+  session: string | null;
   paging: URLSearchParams;
   base: string;
 }) {
@@ -406,7 +387,11 @@ function EveningReport({
   return (
     <>
       <Joined>
-        <EveningSession id={id} listing={listing} />
+        <CardContent>
+          <p className={cn(caps, "text-foreground")}>
+            AKŞAM · {session ?? "BİLİNMİYOR"}
+          </p>
+        </CardContent>
         <MarketGate report={report} />
         <Funnel report={report} />
         <Candidates id={id} candidates={report.candidates} />
@@ -1370,26 +1355,60 @@ export function HistoryView({
   retry: () => void;
 }) {
   return (
-    <WithListing listing={listing} retry={retry}>
-      {(evenings) => (
+    <WithEvenings load={listing} retry={retry}>
+      {(page) => (
         <>
           <h1 className="text-3xl font-semibold tracking-tight">
             Geçmiş kapanışlar
           </h1>
-          {evenings.length === 0 ? (
+          {page.evenings.length === 0 ? (
             <p>Henüz akşam seti yok.</p>
           ) : (
-            <ol aria-label="Akşamlar" className="flex flex-col gap-4">
-              {evenings.map((entry) => (
-                <li key={entry.id}>
-                  <PastEvening entry={entry} />
-                </li>
-              ))}
-            </ol>
+            <EveningsPage page={page} />
           )}
         </>
       )}
-    </WithListing>
+    </WithEvenings>
+  );
+}
+
+// One page of evenings and, under it, the way to the next, asked only when pressed.
+function EveningsPage({ page }: { page: Evenings }) {
+  const [opened, setOpened] = useState(false);
+  const last = page.evenings.at(-1)?.id;
+  return (
+    <>
+      <ol aria-label="Akşamlar" className="flex flex-col gap-4">
+        {page.evenings.map((entry) => (
+          <li key={entry.id}>
+            <PastEvening entry={entry} />
+          </li>
+        ))}
+      </ol>
+      {page.more &&
+        last !== undefined &&
+        (opened ? (
+          <OlderEvenings key={last} before={last} />
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            onClick={() => setOpened(true)}
+          >
+            Daha eski akşamlar
+          </Button>
+        ))}
+    </>
+  );
+}
+
+function OlderEvenings({ before }: { before: string }) {
+  const [older, retry] = useLoad(fetchEvenings, before);
+  return (
+    <WithEvenings load={older} retry={retry}>
+      {(page) => <EveningsPage page={page} />}
+    </WithEvenings>
   );
 }
 

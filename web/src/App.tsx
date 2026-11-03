@@ -1,6 +1,7 @@
 import { useInView } from "motion/react";
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -10,7 +11,13 @@ import {
 import { AuroraBackground } from "@/components/ui/aurora-background";
 import { Button } from "@/components/ui/button";
 
-import { fetchEvening, fetchEvenings, session, signOut } from "./api/client";
+import {
+  fetchEvening,
+  fetchEvenings,
+  fetchNewest,
+  session,
+  signOut,
+} from "./api/client";
 import type { Evenings } from "./api/schemas";
 import { Contact } from "./contact";
 import { Features } from "./features";
@@ -27,7 +34,7 @@ import {
   HistoryView,
   Notice,
   RowView,
-  WithListing,
+  WithEvenings,
 } from "./views";
 
 // Hash routes, so the back button works without a router package: `#/evening` the newest
@@ -105,10 +112,14 @@ function LogOut() {
 
 function View({
   route,
+  newest,
+  retryNewest,
   listing,
   retryListing,
 }: {
   route: Exclude<Route, { view: "landing" | "about" | "terms" | "login" }>;
+  newest: Load<string | null>;
+  retryNewest: () => void;
   listing: Load<Evenings>;
   retryListing: () => void;
 }) {
@@ -123,36 +134,27 @@ function View({
       />
     );
   if (route.id !== null)
-    return (
-      <EveningView
-        key={route.id}
-        id={route.id}
-        listing={listing}
-        paging={route.paging}
-      />
-    );
+    return <EveningView key={route.id} id={route.id} paging={route.paging} />;
   return (
-    <WithListing listing={listing} retry={retryListing}>
-      {([newest]) =>
-        newest === undefined ? (
+    <WithEvenings load={newest} retry={retryNewest}>
+      {(id) =>
+        id === null ? (
           <Notice title="Henüz akşam seti yok">
             <p className="text-muted-foreground">
               Akşam rutini bir set yazdığında burada görünür.
             </p>
           </Notice>
         ) : (
-          <EveningView
-            key={newest.id}
-            id={newest.id}
-            listing={listing}
-            paging={route.paging}
-            newest
-          />
+          <EveningView key={id} id={id} paging={route.paging} newest />
         )
       }
-    </WithListing>
+    </WithEvenings>
   );
 }
+
+// How long the newest name's answer stands: a tab left open across an evening's publish asks again
+// at its next view or return, and moves on to that evening.
+const NEWEST_KEPT_MS = 5 * 60 * 1000;
 
 export function App() {
   const hash = useHash();
@@ -162,25 +164,39 @@ export function App() {
     route.view === "about" ||
     route.view === "terms" ||
     route.view === "login";
-  // the listing is the evening views': asked at the first of them and kept, so a return to one
-  // asks nothing again. A public page asks the API for nothing, unless the browser's last answer
-  // found a session: then it asks ahead, so an evening view opens with its data, from any public
-  // page but the Login page, whose one question is the session
-  const [listed, setListed] = useState(
+  // the newest evening's name is the evening views': asked at the first of them and kept, so a
+  // return to one asks nothing again. A public page asks the API for nothing, unless the browser's
+  // last answer found a session: then it asks ahead, so an evening view opens with its data, from
+  // any public page but the Login page, whose one question is the session
+  const [newestAsked, setNewestAsked] = useState(
     !publicPage || (route.view !== "login" && session.hinted()),
   );
-  if (!publicPage && !listed) setListed(true);
-  const [listing, retryListing] = useLoad(
-    fetchEvenings,
-    listed ? "evenings" : null,
+  if (!publicPage && !newestAsked) setNewestAsked(true);
+  const [newest, retryNewest, refreshNewest] = useLoad(
+    fetchNewest,
+    newestAsked ? "newest" : null,
   );
-  // the newest report, asked once the listing has answered, so a due session is renewed by one
-  // request alone
-  const newest =
-    listing.state === "done" ? listing.value.evenings[0]?.id : undefined;
+  // its report, asked once the name has answered, so a due session is renewed by one request alone
+  const newestId = newest.state === "done" ? newest.value : null;
   useEffect(() => {
-    if (newest !== undefined) void fetchEvening(newest);
-  }, [newest]);
+    if (newestId !== null) void fetchEvening(newestId);
+  }, [newestId]);
+  // the listing is History's, which reads whole sets: asked at its first view and kept
+  const [listed, setListed] = useState(route.view === "history");
+  if (route.view === "history" && !listed) setListed(true);
+  const [listing, retryListing, refreshListing] = useLoad(
+    fetchEvenings,
+    listed ? "" : null,
+  );
+  // a new evening moves a loaded History's first page: names sort by time, and each answer of the
+  // newest name looks again, so a refresh that failed comes round
+  const listedHead =
+    listing.state === "done" ? (listing.value.evenings[0]?.id ?? "") : null;
+  const refreshHistory = useEffectEvent(refreshListing);
+  useEffect(() => {
+    if (newest.state !== "done" || newest.value === null) return;
+    if (listedHead !== null && listedHead < newest.value) refreshHistory();
+  }, [newest, listedHead]);
   // On the production site the evening views need a session: while the API says the browser
   // holds none, the Login page takes their place, the address kept, and a sign-in loads them.
   const signedOut = useSyncExternalStore(session.subscribe, session.signedOut);
@@ -191,8 +207,9 @@ export function App() {
   // session never sees them before the Login page; a skeleton of the page this browser last had
   // stands in for them
   const unanswered =
-    import.meta.env.PROD && signedOut === null && listing.state === "loading";
+    import.meta.env.PROD && signedOut === null && newest.state === "loading";
   function signedIn() {
+    retryNewest();
     retryListing();
     if (route.view === "login") window.location.replace("#/evening");
   }
@@ -203,6 +220,26 @@ export function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
+
+  const askedAt = useRef(0);
+  const askAgain = useEffectEvent(() => {
+    if (!newestAsked || signedOut === true) return;
+    const now = Date.now();
+    // the first ask is the load's own, in this same commit, whether the tab shows or not
+    if (askedAt.current === 0) askedAt.current = now;
+    if (document.visibilityState !== "visible") return;
+    if (now - askedAt.current < NEWEST_KEPT_MS) return;
+    askedAt.current = now;
+    refreshNewest();
+  });
+  useEffect(() => {
+    askAgain();
+  }, [path]);
+  useEffect(() => {
+    const onVisibility = () => askAgain();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
 
   return (
     <div className="min-h-svh">
@@ -248,6 +285,8 @@ export function App() {
               {/* out for now: {route.view === "evening" && <EveningRules />} */}
               <View
                 route={route}
+                newest={newest}
+                retryNewest={retryNewest}
                 listing={listing}
                 retryListing={retryListing}
               />

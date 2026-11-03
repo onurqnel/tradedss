@@ -9,7 +9,7 @@ export type Load<T> =
 export function useLoad<K, T>(
   load: (key: K) => Promise<T>,
   key: K | null,
-): [Load<T>, () => void] {
+): [Load<T>, () => void, () => void] {
   const [result, setResult] = useState<Load<T>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -21,7 +21,10 @@ export function useLoad<K, T>(
         if (!left) setResult({ state: "done", value });
       },
       () => {
-        if (!left) setResult({ state: "failed" });
+        if (!left)
+          setResult((last) =>
+            last.state === "done" ? last : { state: "failed" },
+          );
       },
     );
     return () => {
@@ -34,5 +37,10 @@ export function useLoad<K, T>(
     setAttempt((value) => value + 1);
   }
 
-  return [result, retry];
+  // asks again behind the last answer: no loading state, and a failure leaves that answer
+  function refresh() {
+    setAttempt((value) => value + 1);
+  }
+
+  return [result, retry, refresh];
 }

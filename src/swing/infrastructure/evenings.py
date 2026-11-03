@@ -13,6 +13,7 @@ set-aside directories `commit_output` and the publish keep beside a set. No data
 """
 
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Hashable, Mapping
@@ -28,6 +29,7 @@ EVENINGS: Final = "owner-evening"
 ARTIFACT_DIR_VARIABLE: Final = "SWING_ARTIFACT_DIR"
 DEFAULT_ARTIFACT_DIR: Final = Path("artifacts")
 INCOMPLETE: Final = "the set is incomplete: a member is missing, foreign or not a regular file"
+_SESSION_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 @final
@@ -159,10 +161,10 @@ def read_set(store: EveningStore, name: str) -> Evening:
 
 def recorded_session(document: Mapping[str, object] | None) -> str | None:
     """The session `d` a set's result records; None for a result of another shape, so one set
-    cannot fail the whole listing."""
+    cannot fail a read and the header that repeats it holds a date and nothing else."""
     snapshot = None if document is None else document.get("snapshot")
     session = snapshot.get("session_date") if isinstance(snapshot, dict) else None
-    return session if isinstance(session, str) else None
+    return session if isinstance(session, str) and _SESSION_DATE.fullmatch(session) else None
 
 
 def evening_ids(root: Path) -> list[str]:

@@ -50,15 +50,21 @@ class ReportHead(BaseModel):
     candidates: list[object]
 
 
+class NewestResponse(BaseModel):
+    """The newest evening's name; None before the first."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str | None
+
+
 class AcceptedEntry(BaseModel):
-    """A listed evening whose set is served: the session its result records, its report's head
-    and candidate-row count."""
+    """A listed evening whose set is served: its report's head and candidate-row count."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
     status: Literal["accepted"] = "accepted"
-    session_date: str | None
     run: ReportRun
     outcome: ReportOutcome
     stage_6: ReportStage6 | None
@@ -76,8 +82,9 @@ class RefusedEntry(BaseModel):
 
 
 class EveningsResponse(BaseModel):
-    """The evenings under the root, newest first."""
+    """A page of the evenings under the root, newest first, and whether older ones remain."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     evenings: list[Annotated[AcceptedEntry | RefusedEntry, Field(discriminator="status")]]
+    more: bool

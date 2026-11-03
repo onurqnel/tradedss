@@ -1,7 +1,9 @@
 import {
   eveningsSchema,
+  newestSchema,
   refusalSchema,
   reportSchema,
+  sessionDateSchema,
   type Evenings,
   type Report,
 } from "./schemas";
@@ -72,14 +74,23 @@ async function fetchData(path: string) {
   return response;
 }
 
-export async function fetchEvenings(): Promise<Evenings> {
-  const response = await fetchData("/api/evenings");
+// The newest evening's name; null before the first.
+export async function fetchNewest(): Promise<string | null> {
+  const response = await fetchData("/api/evenings/newest");
+  if (!response.ok) throw new Error("Newest evening request failed.");
+  return newestSchema.parse(await response.json()).id;
+}
+
+// A page of evenings: those older than the name, or the newest for an empty one.
+export async function fetchEvenings(before: string): Promise<Evenings> {
+  const query = before ? `?before=${encodeURIComponent(before)}` : "";
+  const response = await fetchData(`/api/evenings${query}`);
   if (!response.ok) throw new Error("Evening listing request failed.");
   return eveningsSchema.parse(await response.json());
 }
 
 export type EveningResult =
-  | { kind: "report"; report: Report }
+  | { kind: "report"; report: Report; session: string | null }
   | { kind: "refused"; reason: string }
   | { kind: "missing" };
 
@@ -91,7 +102,11 @@ async function askEvening(id: string): Promise<EveningResult> {
     return { kind: "refused", reason: refusal.detail };
   }
   if (!response.ok) throw new Error("Evening report request failed.");
-  return { kind: "report", report: reportSchema.parse(await response.json()) };
+  return {
+    kind: "report",
+    report: reportSchema.parse(await response.json()),
+    session: sessionDateSchema.parse(response.headers.get("X-Session-Date")),
+  };
 }
 
 export function fetchEvening(id: string): Promise<EveningResult> {
