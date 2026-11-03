@@ -168,7 +168,10 @@ validation of external values is `contracts.py`, which reads market numbers only
   by Auth's password grant and reads the owner's dashboard uploads in the private bucket `inputs` as
   they are; the policies give that user INSERT and SELECT on `evenings` and `raw`, SELECT on
   `inputs`, the site's two accounts SELECT on `evenings` alone, nobody UPDATE or DELETE (2026-10-22:
-  the evening views read the evening sets and nothing else). A request Storage throttles (HTTP 429)
+  the evening views read the evening sets and nothing else). A Supabase read asks the manifest, the
+  member list, then the members at once, and one `SupabaseStorage` holds at most 8 requests in
+  flight however its callers' pools nest (2026-10-31: sequential reads made every view wait, and
+  a listing's nested pools would reach 40). A request Storage throttles (HTTP 429)
   is sent again after 0.5, 1, 2, 4 and 8 s, then fails (2026-10-20: a burst of uploads met
   `SlowDown`). The write-once and policy behaviour is confirmed on a project (2026-10-20: the
   spike).
@@ -425,12 +428,16 @@ validation of external values is `contracts.py`, which reads market numbers only
 ## HTTP API
 
 `create_app` touches no external system; `/api/health` (`status=ok`, `scope=api`, `mode=scaffold`)
-is liveness only. `GET /api/evenings` and `/api/evenings/{id}` serve
-`$SWING_ARTIFACT_DIR/owner-evening`'s sets through `LocalEvenings`: newest first, report.json
-unchanged, a refused set with its reason, a served entry with `session_date`, the `d` its verified
-result records (2026-10-31: report.json holds no `d` and a published set is never replaced; the
-reader already holds the result, so no further request). No evening route writes, computes anything but a candidate
-count, or directly imports a database, calculation or ingestion module. The listing caches each
+is liveness only. `GET /api/evenings`, `/api/evenings/newest` and `/api/evenings/{id}` serve
+`$SWING_ARTIFACT_DIR/owner-evening`'s sets through `LocalEvenings`. The listing answers a page, the
+newest 20 sets older than `before`, a refused set with its reason, and `more`; `before` is compared
+with the names and reaches no path (2026-10-31: a Storage listing grew 7 requests with every set,
+to pass the client's 10 s at an estimated 50-70 sets). `newest` answers the newest name or null from
+the store's listing alone, one Storage request (2026-10-31: the newest view must cost the same at
+any number of sets). `/{id}` answers report.json unchanged and `X-Session-Date`, the `d` its verified
+result records, `YYYY-MM-DD` or no header (2026-10-31: report.json holds no `d` and a published set
+is never replaced; the reader already holds the result, so no further request). No evening route
+writes, computes anything but a candidate count, or directly imports a database, calculation or ingestion module. The listing caches each
 set's entry, never its report bytes, in a `functools.cache` keyed by the store, the set's name and
 the store's change token: for `LocalEvenings` the lstat signature (name, mode, inode, size, mtime
 and ctime of the directory and each member; the ctime because a restore by rename keeps the other
@@ -481,19 +488,24 @@ token is good).
 - The Stocks table leaves out a row the universe excludes on type, as the gate funnel does; its row
   page stays.
 - The evening view names its evening first in the results' card, above the market gate's table:
-  `AKŞAM · <d>`, the listing's `session_date`, `BİLİNMİYOR` where it holds none, and nothing until
-  the listing answers or when it failed; no heading (2026-10-31: the owner asked to read which
-  evening is shown).
+  `AKŞAM · <d>`, the report route's `X-Session-Date`, `BİLİNMİYOR` without one; no heading
+  (2026-10-31: the owner asked to read which evening is shown; it comes with the report, so no
+  listing can delay or lose it).
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
-- **Public site.** The listing is fetched once and kept: at the first evening view, or at page load
+- **Public site.** The newest evening's name is fetched at the first evening view, or at page load
   on a public page other than `#/login` in a browser whose last answer found a session (the hint
-  below), which then asks the newest report too, so an evening view opens with its data; in any
-  other browser the landing, About and Terms ask the API for nothing (2026-10-31: the owner asked
-  to start loading from the landing, and a browser without a session would only get a 401). A
-  served report stays by its id in memory for the page's life; a failed, refused or missing answer
-  is not kept, and a lost session drops every report (2026-10-31: a published set is never replaced,
-  and each return to a view read the whole set again). In a production build
+  below), which then asks its report too, so an evening view opens with its data; in any other
+  browser the landing, About and Terms ask the API for nothing (2026-10-31: the owner asked to start
+  loading from the landing, and a browser without a session would only get a 401). The name is asked
+  again behind the page at a new view or a return to the tab, once five minutes have passed since
+  the last ask: a new name opens that evening by itself and refreshes a loaded History, and a failed
+  check leaves the page as it is (2026-10-31: a tab left open across the publish showed the old
+  evening, and the owner chose no notice to press). The listing is History's: its first page fetched
+  at its first view and kept, each older page at a "Daha eski akşamlar" press. A served report stays
+  by its id in memory for the page's life; a failed, refused or missing answer is not kept, and a
+  lost session drops every report (2026-10-31: a published set is never replaced, and each return to
+  a view read the whole set again). In a production build
   (`import.meta.env.PROD`) the evening views ask the API as in development: a 401 puts the Login
   page at the address, kept,
   until a sign-in loads the view, and a Log out control sits above them; until the API's first

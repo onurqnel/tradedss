@@ -173,10 +173,12 @@ Both listen on loopback only and are not production servers. Other ports:
 `make API_PORT=8002 WEB_PORT=5174 app`. The API serves `$SWING_ARTIFACT_DIR/owner-evening` (else
 `artifacts/owner-evening` under its start directory) read only:
 
-- `GET /api/evenings`: every set, newest first, with its run, outcome, watched session and candidate
-  count, or `refused` with the reason.
-- `GET /api/evenings/{id}`: that set's `report.json` bytes unchanged; 404 for an unknown name, 409
-  for a refused set.
+- `GET /api/evenings`: a page of 20 sets, newest first, each with its run, outcome, watched session
+  and candidate count, or `refused` with the reason; `more` says older ones remain, and `?before=<id>`
+  asks the page older than that set.
+- `GET /api/evenings/newest`: the newest set's name, `{"id": null}` before the first.
+- `GET /api/evenings/{id}`: that set's `report.json` bytes unchanged, the session its result records
+  in `X-Session-Date`; 404 for an unknown name, 409 for a refused set.
 
 Web routes: `#/` the landing (any unknown address too), `#/evening` the newest evening,
 `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/terms`, `#/login`; a
