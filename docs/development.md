@@ -90,7 +90,10 @@ From a session's close to its 20:15 the fetch refuses before any request and nam
 Without that day's VIX row the market gate is UNKNOWN for every stock.
 The fetch writes `.local/alpaca/<fetch instant>/` (dataset `owner-evening`, feed
 `owner-evening-v1`), archives every response under `$SWING_RAW_DIR` and lists it in
-`responses.csv`. A missing variable exits 2; any other failure exits 1 and writes no dataset. The
+`responses.csv`; both default paths are under the current directory, so run it from the repository
+root, where `make evening` looks. A missing variable exits 2; any other failure exits 1 and writes
+no dataset. A fetch killed while it archives leaves its dataset with responses unarchived: delete
+that directory and fetch again. The
 conversions are design 02's [provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe).
 
 ```sh

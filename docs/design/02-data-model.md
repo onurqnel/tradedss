@@ -94,5 +94,12 @@ final (20:15 ET); a row is received and ready when its response was read, under
 the feed `owner-evening-v1`. Prices keep the provider's decimals, beyond eight
 rounded half-even; VIX rows carry three equal bases and volume 0. An action is
 known at receipt, announced by the earlier of its ex-date and the fetch date, in
-USD when unnamed; a split's two rates become their exact ratio. Missing data
-stays absent.
+USD when unnamed; a split's two rates become their exact ratio, and a rate beyond
+eight decimals stops the fetch. A dividend's amount is its rate, beyond eight
+decimals rounded half-even; its `special` and `foreign` flags are not read.
+Alpaca's actions window selects by processing or payable date, not ex-date, so a
+split processed after `next_day` can be absent from that fetch. A volume that is
+no JSON integer, a price that is no JSON number and a bar served twice each stop
+the fetch. Cboe's byte-order mark and blank lines are skipped, and a row dated
+outside the sessions is read no further than its date. Missing data stays
+absent.
