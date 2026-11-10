@@ -333,7 +333,12 @@ def evaluate_daily(
         raise ContractError(
             f"as_of {canonical_instant_text(cutoff)} is outside the setup's valid range"
         )
-    # a definition built in code past the builder meets the context section's rules here
+    # a definition built in code past the builder meets the builder's gates and context rules here
+    if setup.gates is not None and setup.market is None:
+        raise ContractError(
+            f"gates {setup.gates.value!r} names the market as a gate of stage 5, but the "
+            "definition has no market section"
+        )
     check_context(setup.context, setup.gates)
     sessions = validate_sessions(inputs.sessions)
     index = cutoff_index(sessions, cutoff)

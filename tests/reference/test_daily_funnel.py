@@ -3828,6 +3828,17 @@ def test_evaluate_daily_holds_a_context_section_built_in_code_to_the_builder_rul
         evaluate_daily(_u1(), changed, as_of=GATES_AS_OF, run=GATES_RUN)
 
 
+def test_evaluate_daily_refuses_the_gates_key_built_in_code_without_the_market_section(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """The builder refuses the gates key without the market section, which the key names as a gate
+    of stage 5; a definition built in code past the builder is refused in evaluate_daily too, rather
+    than run stage 5 on the leader alone with neither a funnel nor a market gate."""
+    without_market = replace(switch_setup, market=None)
+    with pytest.raises(ContractError, match="has no market section"):
+        evaluate_daily(_passing_market(inputs), without_market, as_of=AS_OF, run=RUN)
+
+
 def test_the_jump_its_date_and_its_relative_volume_are_null_together_on_a_gap(
     leader_reclaim: SetupDefinition,
 ) -> None:
