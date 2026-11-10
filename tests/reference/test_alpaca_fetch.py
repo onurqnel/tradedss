@@ -742,6 +742,70 @@ def test_cboes_vix_file_becomes_session_bars_on_three_equal_bases_with_volume_0(
     assert not any(name.lower().startswith("apca") for name in headers)
 
 
+AF_V_RAW = BAR_HEADER + "".join(
+    f"AF-V,1d,raw,{row},0,true,,2025-12-17T02:00:06Z,2025-12-17T02:00:06Z\n"
+    for row in (
+        "2025-10-15T13:30:00Z,2025-10-15T20:00:00Z,20.640000,21.450000,19.810000,20.640000",
+        "2025-11-28T14:30:00Z,2025-11-28T18:00:00Z,16.900000,17.200000,16.300000,16.350000",
+        "2025-12-15T14:30:00Z,2025-12-15T21:00:00Z,15.800000,16.100000,15.200000,15.880000",
+        "2025-12-16T14:30:00Z,2025-12-16T21:00:00Z,16.100000,16.400000,15.700000,16.230000",
+    )
+)
+VIX_BEFORE_COVERAGE = b"08/14/2025,15.010000,15.500000,14.800000,15.090000"  # before the coverage
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"\xef\xbb\xbf" + VIX_CSV,
+        VIX_CSV.replace(b"\n10/15", b"\n\n10/15") + b"\n",
+        VIX_CSV.replace(VIX_BEFORE_COVERAGE, b"08/14/2025,n/a,n/a,n/a,n/a"),
+        VIX_CSV.replace(VIX_BEFORE_COVERAGE, b"08/14/2025,15.01"),
+    ],
+    ids=["bom", "blank-lines", "n/a-before-the-coverage", "short-row-before-the-coverage"],
+)
+def test_a_cboe_bom_blank_lines_and_rows_outside_the_sessions_are_not_checked(
+    tmp_path: Path, body: bytes
+) -> None:
+    """Cboe's file holds decades of rows the fetch never writes: a byte-order mark, a blank line
+    or an irregular row dated before the coverage stops nothing, and the four session rows are
+    written as from the plain file."""
+    replies = _replies()
+    replies["vix"] = _Reply(200, body, replies["vix"].served_at)
+    assert _run(tmp_path, _Transport(replies)) == 0
+    assert _text(tmp_path, "bars/daily/AF-V.raw.csv") == AF_V_RAW
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            VIX_CSV.replace(b"12/15/2025,15.800000", b"12/15/2025,n/a"),
+            "row 5: not MM/DD/YYYY and four prices",
+        ),
+        (
+            VIX_CSV.replace(b"12/15/2025,", b"2025-12-15,"),
+            "row 5: not MM/DD/YYYY and four prices",
+        ),
+        (
+            VIX_CSV.replace(b"DATE,OPEN,", b"DATE,OPENING,"),
+            "the header is not DATE,OPEN,HIGH,LOW,CLOSE",
+        ),
+    ],
+    ids=["n/a-on-a-listed-session", "unreadable-date", "header"],
+)
+def test_a_cboe_row_of_a_listed_session_an_unreadable_date_or_a_wrong_header_stops_the_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: bytes, message: str
+) -> None:
+    """A row on a listed session must hold four plain prices, every row a date that places it, and
+    the header must be Cboe's; each failure stops the fetch with nothing written."""
+    replies = _replies()
+    replies["vix"] = _Reply(200, body, replies["vix"].served_at)
+    assert _run(tmp_path, _Transport(replies)) == 1
+    assert message in capsys.readouterr().err
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
 CORPORATE_ACTIONS = (
     "instrument_id,action_type,announced_date,effective_date,ratio,amount,currency,known_at,"
     "source\n"

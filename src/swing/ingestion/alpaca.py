@@ -311,18 +311,22 @@ def vix_rows(
     response: Response, *, instrument_id: str, sessions: Mapping[date, SessionWindow]
 ) -> list[BarRow]:
     """Cboe's `VIX_History.csv` rows of the listed sessions, on the three price bases alike with
-    volume 0, as the synthetic volatility rows (the volatility leg reads only the close)."""
+    volume 0, as the synthetic volatility rows (the volatility leg reads only the close). A
+    byte-order mark and blank lines are skipped, and a row dated outside the sessions is not read
+    past its date: one irregular row of the file's decades would otherwise stop every fetch."""
     try:
-        lines = list(csv.reader(io.StringIO(response.body.decode("utf-8"), newline="")))
+        lines = list(csv.reader(io.StringIO(response.body.decode("utf-8-sig"), newline="")))
     except (UnicodeDecodeError, csv.Error) as error:
         raise FetchError(f"{response.url}: not a CSV file: {error}") from error
     if not lines or tuple(lines[0]) != VIX_HEADER:
         raise FetchError(f"{response.url}: the header is not {','.join(VIX_HEADER)}")
     rows: list[BarRow] = []
     for number, line in enumerate(lines[1:], start=2):
+        if not line:
+            continue
         what = f"{response.url}: row {number}"
-        match = _CBOE_DATE.fullmatch(line[0]) if len(line) == len(VIX_HEADER) else None
-        if match is None or any(_CBOE_PRICE.fullmatch(cell) is None for cell in line[1:]):
+        match = _CBOE_DATE.fullmatch(line[0])
+        if match is None:
             raise FetchError(f"{what}: not MM/DD/YYYY and four prices: {line!r}")
         try:
             day = date(int(match[3]), int(match[1]), int(match[2]))
@@ -331,6 +335,10 @@ def vix_rows(
         window = sessions.get(day)
         if window is None:
             continue
+        if len(line) != len(VIX_HEADER) or any(
+            _CBOE_PRICE.fullmatch(cell) is None for cell in line[1:]
+        ):
+            raise FetchError(f"{what}: not MM/DD/YYYY and four prices: {line!r}")
         prices = [_number(to_policy_decimal(MarketDecimalText(cell)), what) for cell in line[1:]]
         rows.extend(
             _daily_row(instrument_id, basis, window, prices, 0, response) for basis in PriceBasis
