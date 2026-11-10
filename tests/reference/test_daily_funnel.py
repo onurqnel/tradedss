@@ -3198,6 +3198,39 @@ def test_an_unknown_base_width_is_context_and_written_as_null_under_the_gates_ke
     assert v1.watchlist == ()
 
 
+def test_a_leader_past_an_open_market_fails_the_setup_step_on_a_pending_split(
+    inputs: DailyInputs, switch_setup: SetupDefinition
+) -> None:
+    """The gate funnel through the engine: the three etf rows reach no step, so 12 reach the
+    universe, where SYN-B1 (price) and SYN-B2 (liquidity) fail and SYN-A8 (its gap) is unknown;
+    the nine members reach the leader step, SYN-A1 and SYN-A2 lead (`ceil(0.20 x 9) = 2`) and
+    the passing market passes both. A 2:1 split of SYN-A1 effective 2026-08-28, the next session,
+    known on 2026-08-21, is due by the next session, so its stage 5 fails `split_pending` with the
+    market open: the setup step counts it failed beside SYN-A2's pass."""
+    assert inputs.corporate_actions is not None
+    pending = replace(
+        _split(date(2026, 8, 28), datetime(2026, 8, 21, 21, 0, tzinfo=UTC)), instrument_id="SYN-A1"
+    )
+    snapshot = evaluate_daily(
+        _passing_market(replace(inputs, corporate_actions=(*inputs.corporate_actions, pending))),
+        switch_setup,
+        as_of=AS_OF,
+        run=RUN,
+    )
+    a1 = _evaluation(snapshot, Stage.SETUP, "SYN-A1")
+    assert (a1.status, a1.reason_code) == (StageStatus.FAIL, ReasonCode.SPLIT_PENDING)
+    assert snapshot.funnel is not None
+    assert [
+        (step.step.value, step.reached, step.passed, step.failed, step.unknown)
+        for step in snapshot.funnel.steps
+    ] == [
+        ("universe", 12, 9, 2, 1),
+        ("leader", 9, 2, 7, 0),
+        ("market", 2, 2, 0, 0),
+        ("setup", 2, 1, 1, 0),
+    ]
+
+
 # --- the zero-weight context of each watchlist row -------------------------------------------
 # The windows live in an optional `context` section of the definition, which requires the `gates`
 # key; a tie for the largest jump goes to the later session, compared at eight decimals; the block
