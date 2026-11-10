@@ -42,6 +42,8 @@ Turn on two-factor authentication for the Vercel and the Supabase account first.
    ```
 
    No policy grants UPDATE or DELETE. The secret key bypasses every policy and is never the job's.
+   Never delete the job user: without it the job's sign-in fails and no evening is stored. Its
+   email is neither account's of section 9.
 
 ## 3. Vercel
 
