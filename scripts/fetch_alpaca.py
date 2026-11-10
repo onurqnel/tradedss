@@ -277,6 +277,17 @@ def fetch(
     if not rows:
         raise alpaca.FetchError("no response carried a bar of a listed session")
     last = max(read_at, *(response.received_at for response in responses))
+    # a run takes its session from the dataset's as_of, `last`: a close passed during the fetch
+    # makes that a session after `d`, one the dataset lacks
+    # ponytail: a fetch running past that session's final instant (over four hours) is not
+    # caught; compare next_day's close with `last` if a fetch ever runs that long
+    final_at = closed_not_final(calendar, last)
+    if final_at is not None:
+        raise alpaca.FetchError(
+            f"{next_day} closed while the fetch ran, and its bar is final only at "
+            f"{instant_text(final_at)}; written now, the dataset would end at {d}, the session "
+            f"before the one a run at its suggested_as_of {instant_text(last)} scans"
+        )
     offset = min(row.received_at - row.interval_end for row in rows) // timedelta(seconds=1)
     content = DatasetContent(
         dataset_id=DATASET_ID,

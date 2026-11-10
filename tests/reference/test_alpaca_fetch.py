@@ -616,6 +616,34 @@ def test_a_fetch_before_a_sessions_close_or_from_its_final_instant_fetches_d(
     assert (fetched.d, fetched.next_session) == (d, next_day)
 
 
+@pytest.mark.parametrize(
+    ("start", "as_of"),
+    [
+        # 15:59:57 EDT: the six replies arrive from 15:59:58.25 to 16:00:03, across Tuesday's close
+        (datetime(2026, 10, 20, 19, 59, 57, tzinfo=UTC), "2026-10-20T20:00:03Z"),
+        # 15:59:54 EDT: the last reply arrives at the close itself
+        (datetime(2026, 10, 20, 19, 59, 54, tzinfo=UTC), "2026-10-20T20:00:00Z"),
+    ],
+    ids=["across-the-close", "last-reply-at-the-close"],
+)
+def test_a_fetch_during_which_a_session_closes_is_refused_before_anything_is_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], start: datetime, as_of: str
+) -> None:
+    """A close passed while the fetch ran: `d` is still Monday, but a run at the dataset's
+    suggested_as_of, its last reply's receipt, scans Tuesday. The fetch writes and archives
+    nothing, exits 1 and names Tuesday, its final instant, `d` and that as_of."""
+    transport = _Transport(_replies(start), start=start)
+    assert _run(tmp_path, transport) == 1
+    assert capsys.readouterr().err == (
+        "fetch_alpaca: FetchError: 2026-10-20 closed while the fetch ran, and its bar is final "
+        "only at 2026-10-21T00:15:00Z; written now, the dataset would end at 2026-10-19, the "
+        f"session before the one a run at its suggested_as_of {as_of} scans; no dataset was "
+        "written\n"
+    )
+    assert len(transport.requests) == 6
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
 AF_1_SPLIT = BAR_HEADER + (
     # 33.666666666666664 -> 33.66666667 and 33.083333333333336 -> 33.08333333, half-even at the
     # eighth decimal; 33.583333333333336 -> 33.58333333
