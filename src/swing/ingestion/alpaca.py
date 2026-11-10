@@ -233,8 +233,10 @@ def bar_rows(
             raise FetchError(f"{response.url}: no bars object")
         for symbol, items in bars.items():
             instrument_id = instrument_ids.get(symbol)
-            if instrument_id is None or not isinstance(items, list):
+            if instrument_id is None:
                 raise FetchError(f"{response.url}: bars of {symbol!r}, which was not requested")
+            if not isinstance(items, list):
+                raise FetchError(f"{response.url}: the bars of {symbol!r} are not a list")
             for item in items:
                 what = f"{response.url}: {symbol}"
                 window = sessions.get(_new_york_date(_field(item, "t", what), zone, what))

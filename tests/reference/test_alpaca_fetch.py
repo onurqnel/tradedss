@@ -658,6 +658,30 @@ def test_a_bar_not_stamped_at_new_york_midnight_is_refused(
     assert _written(tmp_path / "out", tmp_path / "raw") == []
 
 
+@pytest.mark.parametrize(
+    ("bars", "message"),
+    [
+        (f'{{"AFZ": [{AFA_LAST}]}}', "bars of 'AFZ', which was not requested"),
+        ('{"AFA": null}', "the bars of 'AFA' are not a list"),
+    ],
+    ids=["unrequested-symbol", "null-list"],
+)
+def test_bars_of_an_unrequested_symbol_or_a_null_list_stop_the_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], bars: str, message: str
+) -> None:
+    """A page may carry only the requested symbols, each with a list of bars; each failure is
+    named as what it is, and nothing is written."""
+    replies = _replies()
+    replies["bars:raw:page-2"] = _Reply(
+        200,
+        f'{{"bars": {bars}, "next_page_token": null}}'.encode(),
+        replies["bars:raw:page-2"].served_at,
+    )
+    assert _run(tmp_path, _Transport(replies)) == 1
+    assert message in capsys.readouterr().err
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
 def test_a_nan_in_a_response_is_refused_and_nothing_is_written(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
