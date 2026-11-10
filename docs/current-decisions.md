@@ -269,14 +269,16 @@ validation of external values is `contracts.py`, which reads market numbers only
   leader, an UNKNOWN stops an instrument apart from a FAIL, and stages 1, 3 and 4 are context. An
   instrument the universe fails on its type (`universe_instrument_type_excluded`: a sector fund, the
   benchmark, the market's index or volatility) reaches no step. A repeated (stage, instrument)
-  evaluation, or an instrument past a step without the next step's evaluation, is refused by name,
-  and `evaluate_daily` refuses the `gates` key without the market section as the builder does
-  (2026-11-06: an input or definition built in code was counted silently or ran stage 5 on the
-  leader alone).
+  evaluation, or an instrument past a step without the next step's evaluation, is refused by name.
+  One check in `setup.py`, `check_gates_and_context`, applies the gates and context rules for the
+  builder and for `evaluate_daily`, so a definition built in code without the market section is
+  refused as the builder refuses it (2026-11-06: an input or definition built in code was counted
+  silently or ran stage 5 on the leader alone; 2026-11-10: the refusal was copied in both).
 - **Market gate.** `market_legs` gives each leg its own PASS, FAIL or UNKNOWN by the gate's strict
   comparisons on the eight-decimal values (a missing value makes its leg UNKNOWN), and
-  `market_verdict`'s pair reads them. The snapshot carries the run's `MarketGate`: both legs, the
-  (status, reason) pair stage 5 reads and the compared values, each quantized once and stamped with
+  `MarketLegs.pair` derives the (status, reason) pair stage 5 reads from them, never stored beside
+  them (2026-11-10: two hand fixtures held a pair their legs contradicted). The snapshot carries
+  the run's `MarketGate`: both legs and the compared values, each quantized once and stamped with
   the index's or volatility index's id or named missing, beside the setup's maximum.
 - The gate funnel and the market gate sit outside the canonical document: `result.json`,
   `run-record-v3`, both golden masters and the pinned bytes stay.
