@@ -890,6 +890,34 @@ def test_no_key_value_appears_in_any_output_or_written_byte(
             assert not path.is_file() or value.encode() not in path.read_bytes()
 
 
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        (
+            f'{{"message":"forbidden for key {KEY_ID} / {SECRET}"}}',
+            '"forbidden for key [redacted] / [redacted]"',
+        ),
+        # the key id starts at byte 290 (12 + 278) and runs past the 300 bytes printed
+        (f'{{"message":"{"x" * 278}{KEY_ID}"}}', f"{'x' * 278}[redacted]; no dataset"),
+    ],
+    ids=["echoed-keys", "a-key-across-the-printed-limit"],
+)
+def test_a_provider_error_echoing_the_keys_prints_no_part_of_a_key_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, shown: str
+) -> None:
+    """The provider's error text is printed for the owner, its first 300 bytes, but a 403 body
+    that echoes a key value prints no part of it: each value is cut to `[redacted]` before the
+    text is shortened, so a key across the limit leaves no prefix either."""
+    replies = _replies()
+    replies["actions:"] = _Reply(403, body.encode(), FETCH_START + timedelta(seconds=5))
+    assert _run(tmp_path, _Transport(replies)) == 1
+    err = capsys.readouterr().err
+    for value in (KEY_ID, SECRET):
+        assert value[:10] not in err
+    assert shown in err
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
 def test_the_key_headers_never_follow_a_redirect_even_through_a_redirecting_opener() -> None:
     """Defence in depth under the missing redirect handler: `get` adds the keys unredirected, so
     an opener that does follow a 302 (urllib's own redirect handler added) sends the next host no

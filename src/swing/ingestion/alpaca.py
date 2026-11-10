@@ -112,8 +112,15 @@ def get(
             body = reply.read()
             request_id = reply.headers.get("X-Request-ID")
     except HTTPError as error:
-        detail = error.read(_ERROR_TEXT_LIMIT).decode("utf-8", "replace")
-        raise FetchError(f"{url}: HTTP {error.code} {error.reason}: {detail}") from error
+        # a body may echo a key value: each is cut whole before the text is shortened, so a value
+        # across the limit leaves no prefix
+        detail = error.read(_ERROR_TEXT_LIMIT + sum(map(len, headers.values())))
+        text = detail.decode("utf-8", "replace")
+        for value in headers.values():
+            text = text.replace(value, "[redacted]")
+        raise FetchError(
+            f"{url}: HTTP {error.code} {error.reason}: {text[:_ERROR_TEXT_LIMIT]}"
+        ) from error
     except (URLError, OSError, http.client.HTTPException) as error:
         raise FetchError(f"{url}: {error}") from error
     return Response(url, body, request_id, to_utc_instant(clock()))
