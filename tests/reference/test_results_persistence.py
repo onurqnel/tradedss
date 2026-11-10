@@ -187,6 +187,32 @@ def test_a_snapshot_finality_is_keyed_by_instrument_and_empty_without_one() -> N
     assert derived_finality(None) == {}
 
 
+def _hand_snapshot(*evaluations: ReclaimEvaluation) -> ReclaimSnapshot:
+    at = datetime(2026, 9, 9, 20, 0, tzinfo=UTC)
+    return ReclaimSnapshot(
+        as_of=at,
+        session_date=date(2026, 9, 9),
+        calculation_run_id="run-hand",
+        created_at=at,
+        feed="fixture",
+        price_basis=PriceBasis.RAW,
+        timeframe=Timeframe.THIRTY_MINUTE,
+        evaluations=evaluations,
+        events=(),
+    )
+
+
+def test_a_snapshot_row_the_engine_never_produces_is_refused_not_dropped() -> None:
+    snapshot = _hand_snapshot(
+        _hand_evaluation("A", ReclaimState.RECLAIMED, StageStatus.PASS, None),
+        _hand_evaluation("C", ReclaimState.INVALID, StageStatus.FAIL, ReasonCode.BARS_MISSING),
+    )
+    with pytest.raises(
+        ContractError, match=r"^stage 6 never produces \(invalid, fail, bars_missing\)"
+    ):
+        derived_finality(snapshot)
+
+
 # --- the 0005 schema rules, on hand-written rows ---------------------------------------------
 
 
