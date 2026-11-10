@@ -278,7 +278,7 @@ def corporate_action_rows(
                 except BarFileError as error:
                     raise FetchError(f"{what}: {error}") from error
                 if action_type is CorporateActionType.SPLIT:
-                    ratio = _ratio(item, what)
+                    ratio = _ratio(item, f"{what} ex {effective}")
                     amount = ""
                 else:
                     ratio, amount = "", format(_number(_field(item, "rate", what), what), "f")
@@ -408,11 +408,14 @@ def _count(value: object, what: str) -> int:
 
 def _ratio(item: object, what: str) -> str:
     """A split's `new_rate` and `old_rate`, doubles in Alpaca's schema, as their exact ratio in
-    lowest terms: 3.0 and 1.0 are `3:1`, 1.96875 and 2 are `63:64`. A rate is read as every
-    number is, so one beyond eight decimals is rounded first."""
+    lowest terms: 3.0 and 1.0 are `3:1`, 1.96875 and 2 are `63:64`. A rate beyond eight decimals
+    is refused: the eight-decimal rounding of every number would make its ratio inexact."""
     rates: list[Fraction] = []
     for name in ("new_rate", "old_rate"):
-        value = _number(_field(item, name, what), what)
+        sent = _field(item, name, what)
+        value = _number(sent, what)
+        if value != sent:
+            raise FetchError(f"{what}: the {name} {sent} has more than eight decimals")
         if value <= 0:
             raise FetchError(f"{what}: the {name} {value} is not a positive number")
         rates.append(Fraction(value))

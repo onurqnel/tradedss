@@ -931,6 +931,38 @@ def test_a_fractional_split_rate_becomes_its_exact_ratio(
     assert _text(tmp_path, "corporate_actions.csv") == expected
 
 
+@pytest.mark.parametrize(
+    ("rates", "message"),
+    [
+        (
+            b'"new_rate": 0.333333333, "old_rate": 1.0',
+            "forward_splits of AFA ex 2025-11-03: the new_rate 0.333333333 has more than eight "
+            "decimals",
+        ),
+        (
+            b'"new_rate": 1.0, "old_rate": 0.333333333333',
+            "forward_splits of AFA ex 2025-11-03: the old_rate 0.333333333333 has more than eight "
+            "decimals",
+        ),
+    ],
+    ids=["new-rate", "old-rate"],
+)
+def test_a_split_rate_beyond_eight_decimals_stops_the_fetch_naming_the_split(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rates: bytes, message: str
+) -> None:
+    """Rounded to eight decimals, 0.333333333 would store the inexact 33333333:100000000 for a
+    1-for-3; such a rate is refused, naming the split, and nothing is written."""
+    replies = _replies()
+    replies["actions:"] = _Reply(
+        200,
+        ACTIONS.replace(b'"new_rate": 3.0, "old_rate": 1.0', rates),
+        replies["actions:"].served_at,
+    )
+    assert _run(tmp_path, _Transport(replies)) == 1
+    assert message in capsys.readouterr().err
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
 def test_a_repeated_page_token_stops_the_fetch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
