@@ -328,7 +328,7 @@ class SupabaseEvenings:
     manifest, uploaded last, as `manifests/<name>.json`; a set is listed once its manifest is
     there, its token the manifest's object id, which a set written once keeps. A read takes the
     manifest, the list of the set's prefix and every object under it, those at once, and the
-    reader judges them."""
+    reader judges them; a set.json object under the prefix reads as no set."""
 
     storage: SupabaseStorage
 
@@ -347,6 +347,8 @@ class SupabaseEvenings:
         if manifest is None:
             return None
         members = [member for member, _ in self.storage.names(EVENINGS_BUCKET, f"sets/{name}")]
+        if SET_MANIFEST in members:  # none the publish writes, so no member of the set
+            return None
         with ThreadPoolExecutor(max_workers=IN_FLIGHT) as pool:
             stored = list(
                 pool.map(

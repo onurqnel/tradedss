@@ -455,6 +455,25 @@ def test_a_read_asks_a_set_s_members_at_once(sets: dict[str, dict[str, bytes]]) 
     assert len(fake.requests) == 7
 
 
+# the reason a set is refused when its store cannot hand over exactly its members
+INCOMPLETE_SET = "the set is incomplete: a member is missing, foreign or not a regular file"
+
+
+def test_a_set_json_among_a_set_s_objects_refuses_the_set(
+    sets: dict[str, dict[str, bytes]],
+) -> None:
+    """The published manifest alone binds a Storage set: an object named set.json under the set's
+    prefix is none the publish writes, so the set is refused, never bound by it."""
+    fake = _FakeStorage()
+    store = SupabaseEvenings(
+        SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    )
+    store.publish(NEWER, sets["4-candidates"])
+    planted = gzip.compress(_bound(sets["3-market-closed"])["set.json"], mtime=0)
+    fake.objects[("evenings", f"sets/{NEWER}/set.json.gz")] = _Object(planted, "x", "planted")
+    assert read_set(store, NEWER) == RefusedEvening(NEWER, INCOMPLETE_SET)
+
+
 # --- no secret in any raised or printed text ----------------------------------------------------
 
 
