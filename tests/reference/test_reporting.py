@@ -1287,18 +1287,15 @@ def _setup_stage(
 
 def _gate(
     legs: tuple[StageStatus, StageStatus] = (StageStatus.PASS, StageStatus.PASS),
-    pair: tuple[StageStatus, ReasonCode | None] = (StageStatus.PASS, None),
     *,
     market: tuple[tuple[str, str], ...] = PASSING_MARKET,
     missing: tuple[str, ...] = (),
 ) -> MarketGate:
-    """A run's market gate as the engine carries it: these leg verdicts and this pair, these
+    """A run's market gate as the engine carries it: these leg verdicts, which give its pair, these
     values in stage 5's order, the volatility close stamped VOL's and the index's IDX's, and the
     17.00000000 maximum; a value the caller leaves out of `market` it names in `missing`."""
     return MarketGate(
         legs=MarketLegs(*legs),
-        status=pair[0],
-        reason_code=pair[1],
         values=tuple(
             _value(name, text, "price", "VOL" if name == "volatility_close" else "IDX")
             for name, text in market
@@ -1393,8 +1390,7 @@ def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
     """The report compares nothing: the hand values pass both legs (101.00 over 100.03921569, 16.99
     under 17), yet the snapshot's verdicts fail and unknown are what it writes."""
     legs = (StageStatus.FAIL, StageStatus.UNKNOWN)
-    pair = (StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA)
-    report = _v2_original(_v2_snapshot(_setup_stage(), market=_gate(legs, pair)))
+    report = _v2_original(_v2_snapshot(_setup_stage(), market=_gate(legs)))
     market = _document(report)["market"]
     assert (market["index"]["status"], market["volatility"]["status"]) == ("fail", "unknown")
     section = _market_html(report)
@@ -1413,7 +1409,6 @@ INDEX_FAILS_MARKET = (
 )
 INDEX_FAILS_GATE = _gate(
     (StageStatus.FAIL, StageStatus.PASS),
-    (StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA),
     market=INDEX_FAILS_MARKET,
 )
 INDEX_SENTENCE = "The market index does not close above its exponential moving average."
@@ -1464,7 +1459,6 @@ def test_a_missing_market_leg_shows_its_missing_name_and_the_reason_never_a_valu
     )
     gate = _gate(
         (StageStatus.PASS, StageStatus.UNKNOWN),
-        (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING),
         market=PASSING_MARKET[:2],
         missing=("volatility_close",),
     )
@@ -1914,7 +1908,6 @@ def test_a_failed_volatility_leg_shows_the_gate_s_reason() -> None:
     fails on the volatility reason, shown with its sentence beside the values, no statement."""
     gate = _gate(
         (StageStatus.PASS, StageStatus.FAIL),
-        (StageStatus.FAIL, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX),
         market=(
             ("market_index_close", "101.00000000"),
             ("market_index_ema_50", "100.03921569"),
@@ -1950,7 +1943,6 @@ def test_a_missing_index_leg_shows_both_missing_names_and_no_value() -> None:
     is UNKNOWN `bars_missing`, showing no value and no reference."""
     gate = _gate(
         (StageStatus.UNKNOWN, StageStatus.PASS),
-        (StageStatus.UNKNOWN, ReasonCode.BARS_MISSING),
         market=(("volatility_close", "16.99000000"),),
         missing=("market_index_close", "market_index_ema_50"),
     )

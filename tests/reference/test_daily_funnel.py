@@ -65,6 +65,8 @@ from swing.calculation.types import (
     CorporateActionType,
     EvaluationResult,
     FunnelEvaluation,
+    MarketGate,
+    MarketLegs,
     PriceBasis,
     QualityStatus,
     SectorEvaluation,
@@ -2224,6 +2226,42 @@ def test_each_market_leg_has_its_own_verdict_beside_the_gate_s() -> None:
     assert _market("101.00", None, "16.99") == UNKNOWN_BARS
     assert _legs("100.00", "100.00000000", "17.50") == (fail, fail)
     assert _market("100.00", "100.00000000", "17.50") == INDEX_FAILS
+
+
+@pytest.mark.parametrize(
+    ("index", "volatility", "pair"),
+    [
+        (StageStatus.PASS, StageStatus.PASS, PASSED),
+        (StageStatus.FAIL, StageStatus.PASS, INDEX_FAILS),
+        (StageStatus.PASS, StageStatus.FAIL, VOLATILITY_FAILS),
+        (StageStatus.FAIL, StageStatus.FAIL, INDEX_FAILS),
+        (StageStatus.FAIL, StageStatus.UNKNOWN, INDEX_FAILS),
+        (StageStatus.UNKNOWN, StageStatus.FAIL, VOLATILITY_FAILS),
+        (StageStatus.UNKNOWN, StageStatus.PASS, UNKNOWN_BARS),
+        (StageStatus.PASS, StageStatus.UNKNOWN, UNKNOWN_BARS),
+        (StageStatus.UNKNOWN, StageStatus.UNKNOWN, UNKNOWN_BARS),
+    ],
+    ids=[
+        "both-pass",
+        "index-fails",
+        "volatility-fails",
+        "both-fail",
+        "index-fails-beside-unknown",
+        "volatility-fails-beside-unknown",
+        "index-unknown",
+        "volatility-unknown",
+        "both-unknown",
+    ],
+)
+def test_a_market_gate_s_pair_is_read_from_its_two_legs(
+    index: StageStatus, volatility: StageStatus, pair: tuple[StageStatus, ReasonCode | None]
+) -> None:
+    """Design 07's table, the index first, a known failure over an unknown value: a gate holds its
+    two leg verdicts only, so its (status, reason) pair cannot disagree with them."""
+    gate = MarketGate(
+        legs=MarketLegs(index=index, volatility=volatility), values=(), thresholds=(), missing=()
+    )
+    assert (gate.status, gate.reason_code) == pair
 
 
 def _stage_5(

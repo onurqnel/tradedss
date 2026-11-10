@@ -310,7 +310,6 @@ class _Market:
 
     rule: MarketRule
     values: MarketValues
-    verdict: tuple[StageStatus, ReasonCode | None]
     legs: MarketLegs
 
 
@@ -429,8 +428,7 @@ def evaluate_daily(
             index_ema=_ema(index_levels, setup.market.index_ema_window),
             volatility_close=_last_close(volatility_levels),
         )
-        legs = market_legs(values, setup.market)
-        market = _Market(setup.market, values, _market_pair(legs), legs)
+        market = _Market(setup.market, values, market_legs(values, setup.market))
 
     leaders = _evaluate_leaders(members, proxy_returns, context)
     records: list[RankingRecord] = []
@@ -522,7 +520,7 @@ def evaluate_daily(
         canonical_output_contract_version=output_contract_version(setup),
         funnel=None
         if setup.gates is None or market is None
-        else gate_funnel(ordered, market.verdict[0], gates=setup.gates),
+        else gate_funnel(ordered, market.legs.pair[0], gates=setup.gates),
         market=None if market is None else _market_gate(market, inputs, context),
     )
 
@@ -1126,31 +1124,15 @@ def market_legs(values: MarketValues, rule: MarketRule) -> MarketLegs:
 
 
 def market_verdict(values: MarketValues, rule: MarketRule) -> tuple[StageStatus, ReasonCode | None]:
-    """Apply the market gate of design 07 to its values; the (status, reason) pair of the run.
-
-    The pair reads the legs' own verdicts (`market_legs`) in design 07's table order, index first,
-    and a known failure wins over an unknown value: `MARKET_INDEX_NOT_ABOVE_EMA`, else
-    `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a value is None.
-    """
-    return _market_pair(market_legs(values, rule))
-
-
-def _market_pair(legs: MarketLegs) -> tuple[StageStatus, ReasonCode | None]:
-    fail: ReasonCode | None = None
-    if legs.index is StageStatus.FAIL:
-        fail = ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA
-    if legs.volatility is StageStatus.FAIL:
-        fail = fail or ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX
-    unknown: ReasonCode | None = None
-    if StageStatus.UNKNOWN in (legs.index, legs.volatility):
-        unknown = ReasonCode.BARS_MISSING
-    return _status(fail, unknown)
+    """Apply the market gate of design 07 to its values; the (status, reason) pair of the run,
+    which `MarketLegs.pair` reads from the legs' own verdicts (`market_legs`)."""
+    return market_legs(values, rule).pair
 
 
 def _market_gate(market: _Market, inputs: DailyInputs, context: _Context) -> MarketGate:
-    """The run's market gate as its snapshot carries it: the legs and the pair, and the values
-    compared in stage 5's order, each stamped with its index's id or named missing, beside the
-    rule's maximum."""
+    """The run's market gate as its snapshot carries it: the legs, whose pair stage 5 reads, and
+    the values compared in stage 5's order, each stamped with its index's id or named missing,
+    beside the rule's maximum."""
     values: list[ComputedNumericResult] = []
     missing: list[str] = []
     for name, value, instrument_id in (
@@ -1166,11 +1148,8 @@ def _market_gate(market: _Market, inputs: DailyInputs, context: _Context) -> Mar
             missing.append(name)
         else:
             values.append(_computed_value(name, value, UNIT_PRICE, instrument_id, context))
-    status, reason = market.verdict
     return MarketGate(
         legs=market.legs,
-        status=status,
-        reason_code=reason,
         values=tuple(values),
         thresholds=market.rule.thresholds(),
         missing=tuple(missing),
@@ -1324,7 +1303,7 @@ def _evaluate_setup(
         split=check,
         next_session_known=next_session is not None,
         setup=context.setup,
-        market=None if market is None else market.verdict,
+        market=None if market is None else market.legs.pair,
     )
     thresholds = (
         rule.thresholds() if market is None else market.rule.thresholds() + rule.thresholds()

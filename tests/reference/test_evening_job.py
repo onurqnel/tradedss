@@ -56,7 +56,7 @@ from evening_job import (  # noqa: E402
 )
 from fetch_alpaca import INPUT_FILES, Fetched  # noqa: E402
 
-from swing.calculation.reasons import ReasonCode, StageStatus  # noqa: E402
+from swing.calculation.reasons import StageStatus  # noqa: E402
 from swing.calculation.types import MarketGate, MarketLegs  # noqa: E402
 from swing.infrastructure.archive import RawArchive  # noqa: E402
 from swing.infrastructure.calendars import load_calendar_file  # noqa: E402
@@ -192,24 +192,18 @@ VERSION = "20261020T110500.000000Z"
 INPUTS = {name: f"the owner's {name}\n".encode() for name in INPUT_FILES}
 OPEN = MarketGate(
     legs=MarketLegs(index=StageStatus.PASS, volatility=StageStatus.PASS),
-    status=StageStatus.PASS,
-    reason_code=None,
     values=(),
     thresholds=(),
     missing=(),
 )
 CLOSED = MarketGate(
     legs=MarketLegs(index=StageStatus.FAIL, volatility=StageStatus.PASS),
-    status=StageStatus.FAIL,
-    reason_code=ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA,
     values=(),
     thresholds=(),
     missing=(),
 )
 UNKNOWN = MarketGate(
     legs=MarketLegs(index=StageStatus.PASS, volatility=StageStatus.UNKNOWN),
-    status=StageStatus.UNKNOWN,
-    reason_code=ReasonCode.BARS_MISSING,
     values=(),
     thresholds=(),
     missing=("volatility_close",),

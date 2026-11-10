@@ -1,8 +1,9 @@
 """Nominal data contracts only; no parsing, conversion, or numeric computation.
 
 Validated construction lives in `contracts.py`, which binds the decimal-v1 and utc-v1
-policy functions at the input boundary; these classes carry fields and nothing else. Beside
-them, the `UNIT_*` strings are the one unit vocabulary of `ComputedNumericResult.unit`,
+policy functions at the input boundary; these classes carry fields and nothing else, but
+for the market gate's (status, reason) pair, which `MarketLegs` reads from its two legs.
+Beside them, the `UNIT_*` strings are the one unit vocabulary of `ComputedNumericResult.unit`,
 `ThresholdValue.unit` and `ContextValue.unit`: plain constants without behaviour; `date`
 marks the context block's one non-numeric entry.
 """
@@ -500,22 +501,41 @@ class MarketLegs:
     index: StageStatus
     volatility: StageStatus
 
+    @property
+    def pair(self) -> tuple[StageStatus, ReasonCode | None]:
+        """The run's (status, reason) pair (design 07 "Market gate"), in the table's order, index
+        first, a known failure winning over an unknown value: `MARKET_INDEX_NOT_ABOVE_EMA`, else
+        `MARKET_VOLATILITY_NOT_BELOW_MAX`, else `BARS_MISSING` when a leg is UNKNOWN."""
+        if self.index is StageStatus.FAIL:
+            return StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA
+        if self.volatility is StageStatus.FAIL:
+            return StageStatus.FAIL, ReasonCode.MARKET_VOLATILITY_NOT_BELOW_MAX
+        if StageStatus.UNKNOWN in (self.index, self.volatility):
+            return StageStatus.UNKNOWN, ReasonCode.BARS_MISSING
+        return StageStatus.PASS, None
+
 
 @final
 @dataclass(frozen=True, slots=True)
 class MarketGate:
-    """A run's market gate as the engine decided it once on `d`: each leg's own verdict, the
-    (status, reason) pair stage 5 reads, and the values compared, each quantized once and stamped
-    with its index's id or named in `missing`, beside the maximum applied. The report builds its
-    market section from it, so an evening with no stage-5 row shows the gate too; the canonical
-    output holds none of it, as with the gate funnel."""
+    """A run's market gate as the engine decided it once on `d`: each leg's own verdict, whose
+    pair is the (status, reason) stage 5 reads, and the values compared, each quantized once and
+    stamped with its index's id or named in `missing`, beside the maximum applied. The report
+    builds its market section from it, so an evening with no stage-5 row shows the gate too; the
+    canonical output holds none of it, as with the gate funnel."""
 
     legs: MarketLegs
-    status: StageStatus
-    reason_code: ReasonCode | None
     values: tuple[ComputedNumericResult, ...]
     thresholds: tuple[ThresholdValue, ...]
     missing: tuple[str, ...]
+
+    @property
+    def status(self) -> StageStatus:
+        return self.legs.pair[0]
+
+    @property
+    def reason_code(self) -> ReasonCode | None:
+        return self.legs.pair[1]
 
 
 @final
