@@ -915,16 +915,23 @@ AFP_CONSOLIDATION = b""""reverse_splits": [
             ),
             CORPORATE_ACTIONS.replace(",3:1,", ",5:3,"),
         ),
+        (
+            ACTIONS.replace(
+                b'"new_rate": 3.0, "old_rate": 1.0', b'"new_rate": 1.33333333, "old_rate": 1'
+            ),
+            CORPORATE_ACTIONS.replace(",3:1,", ",133333333:100000000,"),
+        ),
     ],
-    ids=["reverse-1.96875-for-2", "forward-2.5-for-1.5"],
+    ids=["reverse-1.96875-for-2", "forward-2.5-for-1.5", "eight-decimals-1.33333333-for-1"],
 )
 def test_a_fractional_split_rate_becomes_its_exact_ratio(
     tmp_path: Path, actions: bytes, expected: str
 ) -> None:
     """A split's two rates, doubles in Alpaca's schema, become their exact ratio in lowest terms.
     By hand: 1.96875 / 2 = 196,875 / 200,000 = 63 / 64 (both divided by 3,125; 63 = 3² × 7 and
-    64 = 2⁶ share no factor), and 2.5 / 1.5 = 25 / 15 = 5 / 3. The rows keep their order:
-    effective date, then instrument."""
+    64 = 2⁶ share no factor), 2.5 / 1.5 = 25 / 15 = 5 / 3, and 1.33333333 / 1 =
+    133,333,333 / 100,000,000, already lowest (odd, and not a multiple of 5), never 4:3. The rows
+    keep their order: effective date, then instrument."""
     replies = _replies()
     replies["actions:"] = _Reply(200, actions, replies["actions:"].served_at)
     assert _run(tmp_path, _Transport(replies)) == 0
@@ -973,6 +980,155 @@ def test_a_repeated_page_token_stops_the_fetch(
     )
     assert _run(tmp_path, _Transport(replies)) == 1
     assert "next_page_token 'page-2' ends no page series" in capsys.readouterr().err
+
+
+ACTIONS_PAGE_1 = b"""{"corporate_actions": {
+  "forward_splits": [
+    {"id": "0b0e3c4e-0000-4000-8000-000000000001", "symbol": "AFA", "cusip": "000000001",
+     "new_rate": 3.0, "old_rate": 1.0, "process_date": "2025-11-03", "ex_date": "2025-11-03",
+     "record_date": "2025-10-31", "payable_date": "2025-10-31", "currency": "USD"},
+    {"id": "0b0e3c4e-0000-4000-8000-000000000002", "symbol": "AFQ", "cusip": "000000005",
+     "new_rate": 2, "old_rate": 1, "process_date": "2025-12-17", "ex_date": "2025-12-17"}
+  ],
+  "reverse_splits": []
+}, "next_page_token": "a-2"}
+"""
+ACTIONS_PAGE_2 = b"""{"corporate_actions": {
+  "cash_dividends": [
+    {"id": "0b0e3c4e-0000-4000-8000-000000000003", "symbol": "AFA", "cusip": "000000001",
+     "rate": 0.3425, "special": false, "foreign": false, "process_date": "2025-12-19",
+     "ex_date": "2025-12-15", "record_date": "2025-12-15", "payable_date": "2025-12-19",
+     "currency": "USD"}
+  ]
+}, "next_page_token": null}
+"""
+
+
+def test_a_two_page_corporate_actions_series_is_read_whole_and_sorted_across_its_pages(
+    tmp_path: Path,
+) -> None:
+    """The splits come on a first page that names the token `a-2`, AFA's dividend on the second,
+    served half a second later. The second request carries the token, the dividend is known when
+    its own page was received (02:00:05.5Z), and the rows are sorted across both pages: AF-1's
+    dividend of 2025-12-15 between the splits of 2025-11-03 and 2025-12-17."""
+    replies = _replies()
+    replies["actions:"] = _Reply(200, ACTIONS_PAGE_1, FETCH_START + timedelta(seconds=5))
+    replies["actions:a-2"] = _Reply(200, ACTIONS_PAGE_2, FETCH_START + timedelta(seconds=5.5))
+    transport = _Transport(replies)
+    assert _run(tmp_path, transport) == 0
+    assert _text(tmp_path, "corporate_actions.csv") == CORPORATE_ACTIONS.replace(
+        "0.3425,USD,2025-12-17T02:00:05Z", "0.3425,USD,2025-12-17T02:00:05.500000Z"
+    )
+    assert [
+        _query(url).get("page_token") for url, _ in transport.requests if "corporate" in url
+    ] == [None, "a-2"]
+
+
+@pytest.mark.parametrize(
+    ("route", "old", "new", "message"),
+    [
+        ("bars:raw:page-2", '"c": 34.5', '"c": "34.5"', "'34.5' is not a JSON number"),
+        (
+            "bars:split:",
+            '"v": 3600, "n": 90',
+            '"v": 3600.0, "n": 90',
+            "the volume Decimal('3600.0') is not a whole number",
+        ),
+    ],
+    ids=["price-as-text", "volume-as-a-double"],
+)
+def test_a_price_sent_as_text_or_a_volume_sent_as_a_double_stops_the_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], route: str, old: str, new: str, message: str
+) -> None:
+    """A price must be a JSON number and a volume a JSON integer; a double volume stops the fetch
+    rather than leave a bar out."""
+    replies = _replies()
+    page = replies[route]
+    assert old.encode() in page.body
+    replies[route] = _Reply(200, page.body.replace(old.encode(), new.encode()), page.served_at)
+    assert _run(tmp_path, _Transport(replies)) == 1
+    assert message in capsys.readouterr().err
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
+def test_one_bar_served_on_two_pages_stops_the_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """AFA's 2025-11-28 raw bar on both raw pages is one logical key twice in one file: the writer
+    refuses the dataset, and nothing is written."""
+    replies = _replies()
+    replies["bars:raw:page-2"] = _Reply(
+        200,
+        _bars(f"{AFA_RAW_1.split('}, ')[1]}, {AFA_LAST}"),
+        replies["bars:raw:page-2"].served_at,
+    )
+    assert _run(tmp_path, _Transport(replies)) == 1
+    assert (
+        "duplicate logical key AF-1|owner-evening-v1|1d|2025-11-28T14:30:00.000000Z|raw"
+        in capsys.readouterr().err
+    )
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
+def test_a_basis_short_of_one_session_is_named_with_each_bases_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without AFA's 2025-11-28 bar on the split page, AF-1 holds 3 raw, 2 split-adjusted and 3
+    total-return bars of the 86 sessions from 2025-08-15 to 2025-12-16."""
+    replies = _replies()
+    replies["bars:split:"] = _Reply(
+        200,
+        replies["bars:split:"].body.replace(
+            b'{"t": "2025-11-28T05:00:00Z", "o": 34, "h": 34.5, "l": 33.75, "c": 34.25, '
+            b'"v": 3600, "n": 90, "vw": 34.2}, ',
+            b"",
+        ),
+        replies["bars:split:"].served_at,
+    )
+    assert _run(tmp_path, _Transport(replies)) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "absent sessions: AF-1 (AFA) raw 83, split_adjusted 84, total_return 83 of 86" in out
+
+
+def test_bars_on_no_listed_session_are_counted_once_across_the_bases(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A Saturday bar (2025-11-29) for AFA on each of the three bases is left out of the files and
+    counted in one line: 3 bars."""
+    saturday = (
+        '{"t": "2025-11-29T05:00:00Z", "o": 34, "h": 34.5, "l": 33.75, "c": 34.25, "v": 100, '
+        '"n": 9, "vw": 34.2}'
+    )
+    replies = _replies()
+    for route, afa in (
+        ("bars:raw:page-2", AFA_LAST),
+        ("bars:split:", f"{AFA_SPLIT}, {AFA_LAST}"),
+        ("bars:split,dividend:", f"{AFA_TOTAL}, {AFA_LAST}"),
+    ):
+        proxy = FLAT.replace('"c": 50.5', '"c": 5.05E1') if route == "bars:split:" else FLAT
+        replies[route] = _Reply(
+            200, _bars(f"{afa}, {saturday}", proxy=proxy), replies[route].served_at
+        )
+    assert _run(tmp_path, _Transport(replies)) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "left out: 3 bars on no listed session up to 2025-12-16" in out
+    assert "2025-11-29" not in _text(tmp_path, "bars/daily/AF-1.raw.csv")
+
+
+def test_an_archive_failure_after_the_write_removes_the_dataset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The archive directory is a regular file, so storing the first response fails after the
+    dataset was written: the dataset is removed, so that "no dataset was written" holds, and the
+    file is left as it was."""
+    _input(tmp_path)
+    (tmp_path / "raw").write_text("a file", encoding="utf-8")
+    assert _run(tmp_path, _Transport(_replies())) == 1
+    err = capsys.readouterr().err
+    assert "NotADirectoryError" in err
+    assert "no dataset was written" in err
+    assert _written(tmp_path / "out") == []
+    assert (tmp_path / "raw").read_text(encoding="utf-8") == "a file"
 
 
 def test_two_sectors_in_force_leave_the_instruments_sector_unknown(tmp_path: Path) -> None:
