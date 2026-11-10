@@ -4,10 +4,10 @@ make targets that write the sets.
 The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/leader_reclaim`
 with no database, plus a hidden staging directory such as `commit_output` leaves beside a set.
 The expected values are hand values: the set names and their order (names descending), the
-README's cutoffs, `d`, watchlist and stage-6 session, the report sentences as `test_reporting.py`
-pins their templates, and a refusal's hashes computed here with `hashlib` over the bytes on disk;
-the recorded hash is the golden master `LEADER_RECLAIM_RESULT_HASH`. The make targets' commands are
-written out by hand and read through `make -n`.
+README's cutoffs, `d`, watchlist, stage-6 session and outcomes, the report sentences as
+`test_reporting.py` pins their templates, and a refusal's hashes computed here with `hashlib` over
+the bytes on disk; the recorded hash is the golden master `LEADER_RECLAIM_RESULT_HASH`. The make
+targets' commands are written out by hand and read through `make -n`.
 """
 
 import ast
@@ -296,6 +296,22 @@ def test_the_evening_route_serves_the_set_s_report_json_bytes_unchanged(
         },
         (served / name / "report.json").read_bytes(),
     )
+
+
+def test_the_candidates_set_serves_the_readme_s_stage_6_rows_final_and_derived(
+    served: Path,
+) -> None:
+    """The fixture README: LR-1 reclaims in interval 3 and LR-3 expires after 13 bars, so both
+    rows are final, derived by the script and never stored."""
+    status, _, body = _get("/api/evenings/4-candidates")
+    assert status == 200
+    rows = json.loads(body)["stage_6"]["rows"]
+    assert [
+        (row["instrument_id"], row["state"], row["final"], row["finality"]) for row in rows
+    ] == [
+        ("LR-1", "reclaimed", True, "derived, not stored"),
+        ("LR-3", "expired", True, "derived, not stored"),
+    ]
 
 
 @pytest.mark.parametrize("name", ["5-unknown", ".4-candidates.k2j8.tmp", "..", "."])
