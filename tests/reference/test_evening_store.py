@@ -8,6 +8,7 @@ whitespace, ASCII escapes). A published set is bound member by member, and a mem
 otherwise is refused by name.
 """
 
+import gc
 import gzip
 import hashlib
 import io
@@ -19,6 +20,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -597,6 +599,9 @@ def test_a_malformed_answer_is_named_by_its_kind_alone(error: HTTPException, kin
         "https://abcdefghijklmnopqrst.supabase.co@collector.example",
         "https://user@abcdefghijklmnopqrst.supabase.co",
         "https://abcdefghijklmnopqrst.supabase.co:8443",
+        "https://abcdefghijklmnopqrst.supabase.co:x",
+        "https://abcdefghijklmnopqrst.supabase.co:99999",
+        "https://[abcdefghijklmnopqrst.supabase.co",
         "https://abcdefghijklmnopqrst.supabase.co/storage",
     ],
 )
@@ -864,6 +869,22 @@ def test_a_sign_in_goes_to_a_project_url_only() -> None:
             "https://collector.example", PUBLISHABLE_KEY, JOB_EMAIL, JOB_PASSWORD, transport=auth
         )
     assert auth.requests == []
+
+
+def test_storage_and_the_job_sign_in_close_every_error_answer() -> None:
+    """An error answer is read for its short code and closed at once: a missing object, a name
+    already held and the job's refused sign-in leave nothing for the collector to clean up."""
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_FakeStorage())
+    storage.put_new("raw", "raw/ab/x", b"x")
+    wrong = "wrong-password-0007"
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        assert storage.get("raw", "raw/ab/y") is None
+        assert storage.put_new("raw", "raw/ab/x", b"x") is False
+        with pytest.raises(StorageError, match=r"^sign-in of the job user: HTTP 400$"):
+            sign_in(PROJECT_URL, PUBLISHABLE_KEY, JOB_EMAIL, wrong, transport=_Auth())
+        gc.collect()
+    assert [str(w.message) for w in caught if issubclass(w.category, ResourceWarning)] == []
 
 
 def test_an_object_the_owner_uploaded_reads_back_as_uploaded() -> None:

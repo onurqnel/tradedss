@@ -48,6 +48,7 @@ IN_FLIGHT: Final = 8
 _PROJECT_HOST: Final = re.compile(r"[a-z0-9]+\.supabase\.co")
 _ERROR_CODE: Final = re.compile(r"[A-Za-z]{1,64}")
 _AUTH_CODE: Final = re.compile(r"[a-z0-9_]{1,64}")
+_NOT_A_PROJECT_URL: Final = "the project URL must be https://<ref>.supabase.co and nothing else"
 # what Storage answers a bearer token it does not take: AccessDenied by its source, InvalidJWT by
 # its documentation
 _TOKEN_REFUSALS: Final = frozenset({"AccessDenied", "InvalidJWT"})
@@ -96,7 +97,8 @@ def sign_in(
         with _opener(transport).open(request, timeout=TIMEOUT_SECONDS) as reply:
             document = json.loads(reply.read())
     except HTTPError as error:
-        raise StorageError(f"sign-in of the job user: HTTP {error.code}") from None
+        with error:
+            raise StorageError(f"sign-in of the job user: HTTP {error.code}") from None
     except (URLError, OSError, http.client.HTTPException, ValueError) as error:
         raise StorageError(f"sign-in of the job user: {type(error).__name__}") from None
     token = document.get("access_token") if isinstance(document, dict) else None
@@ -225,7 +227,8 @@ class SupabaseStorage:
             with self._in_flight, self._opener.open(request, timeout=TIMEOUT_SECONDS) as reply:
                 return reply.status, "", reply.read()
         except HTTPError as error:
-            return error.code, _error_code(error), b""
+            with error:
+                return error.code, _error_code(error), b""
         except http.client.HTTPException as error:
             # its text is the server's own, such as a malformed status line
             raise self._error(f"{method} {path}: {type(error).__name__}") from None
@@ -419,19 +422,23 @@ def _segment(document: object, field: str) -> str:
 def _project_host(url: str) -> str:
     """The host of a project URL, `<ref>.supabase.co`; any other URL is refused before a request
     exists, so the key never reaches another host."""
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # unreadable, such as a stray bracket or a port beyond 65535
+        raise StorageError(_NOT_A_PROJECT_URL) from None
     if (
         parts.scheme != "https"
         or parts.hostname is None
         or _PROJECT_HOST.fullmatch(parts.hostname) is None
         or parts.username is not None
         or parts.password is not None
-        or parts.port is not None
+        or port is not None
         or parts.path not in ("", "/")
         or parts.query
         or parts.fragment
     ):
-        raise StorageError("the project URL must be https://<ref>.supabase.co and nothing else")
+        raise StorageError(_NOT_A_PROJECT_URL)
     return parts.hostname
 
 
