@@ -259,7 +259,9 @@ def corporate_action_rows(
             raise FetchError(f"{response.url}: no corporate_actions object")
         fetch_date = response.received_at.astimezone(zone).date()
         for key, action_type in _ACTION_KINDS:
-            items = actions.get(key) or []
+            items = actions.get(key)
+            if items is None:
+                continue
             if not isinstance(items, list):
                 raise FetchError(f"{response.url}: {key} is not a list")
             for item in items:

@@ -771,6 +771,37 @@ def test_an_empty_window_a_zero_split_rate_or_an_empty_currency_stops_the_fetch(
     assert _written(tmp_path / "out", tmp_path / "raw") == []
 
 
+@pytest.mark.parametrize(
+    "value", [b"{}", b"false", b"0", b'""'], ids=["object", "false", "zero", "empty-text"]
+)
+def test_an_action_kind_neither_a_list_nor_null_stops_the_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], value: bytes
+) -> None:
+    """Only a missing or null kind means none of that kind; an empty object, false, 0 or empty
+    text in its place is no list of actions, and the fetch stops with nothing written."""
+    replies = _replies()
+    replies["actions:"] = _Reply(
+        200,
+        ACTIONS.replace(b'"reverse_splits": []', b'"reverse_splits": ' + value),
+        replies["actions:"].served_at,
+    )
+    assert _run(tmp_path, _Transport(replies)) == 1
+    assert "reverse_splits is not a list" in capsys.readouterr().err
+    assert _written(tmp_path / "out", tmp_path / "raw") == []
+
+
+def test_a_null_action_kind_is_none_of_that_kind(tmp_path: Path) -> None:
+    """`"reverse_splits": null` adds no row: the file is the one of the empty list."""
+    replies = _replies()
+    replies["actions:"] = _Reply(
+        200,
+        ACTIONS.replace(b'"reverse_splits": []', b'"reverse_splits": null'),
+        replies["actions:"].served_at,
+    )
+    assert _run(tmp_path, _Transport(replies)) == 0
+    assert _text(tmp_path, "corporate_actions.csv") == CORPORATE_ACTIONS
+
+
 # AFP's consolidation on 2025-12-01, before the fetch date, so announced on its ex-date
 AFP_CONSOLIDATION = b""""reverse_splits": [
     {"id": "0b0e3c4e-0000-4000-8000-000000000004", "symbol": "AFP", "cusip": "000000004",
