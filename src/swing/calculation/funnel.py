@@ -1868,8 +1868,25 @@ def gate_funnel(
     own: `market`, the run's verdict, passes, fails or leaves unknown every instrument reaching it.
     The stages no step reads (1, 3 and 4 under `leader_and_market`) are named as context. Unlike
     `stage_counts`, which counts each stage over the whole universe, the funnel is not part of the
-    canonical output."""
-    evaluation_of = {(e.stage, e.instrument_id): e for e in evaluations}
+    canonical output. A repeated (stage, instrument) evaluation, or an instrument past a step
+    without the next step's evaluation, raises `ContractError`."""
+    evaluation_of: dict[tuple[Stage, str], FunnelEvaluation] = {}
+    for evaluation in evaluations:
+        key = (evaluation.stage, evaluation.instrument_id)
+        if key in evaluation_of:
+            raise ContractError(
+                f"two {evaluation.stage.value} evaluations of {evaluation.instrument_id}"
+            )
+        evaluation_of[key] = evaluation
+
+    def status_at(stage: Stage, instrument: str) -> StageStatus:
+        found = evaluation_of.get((stage, instrument))
+        if found is None:
+            raise ContractError(
+                f"{instrument} passed every earlier step but has no {stage.value} evaluation"
+            )
+        return found.status
+
     reached = [
         instrument
         for (stage, instrument), evaluation in evaluation_of.items()
@@ -1878,7 +1895,7 @@ def gate_funnel(
     ]
     steps = []
     for step, stage in _FUNNEL_STEPS[gates]:
-        statuses = [market if stage is None else evaluation_of[stage, i].status for i in reached]
+        statuses = [market if stage is None else status_at(stage, i) for i in reached]
         steps.append(
             FunnelCount(
                 step=step,

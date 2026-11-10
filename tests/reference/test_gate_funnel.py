@@ -14,6 +14,9 @@ fixture README's table: the four etf rows fail the universe on their type, and n
 
 from pathlib import Path
 
+import pytest
+
+from swing.calculation.contracts import ContractError
 from swing.calculation.funnel import gate_funnel
 from swing.calculation.reasons import ReasonCode, Stage, StageStatus
 from swing.calculation.setup import Gates
@@ -144,3 +147,19 @@ def test_the_instruments_the_setup_s_types_exclude_reach_no_step() -> None:
         ],
         CONTEXT,
     )
+
+
+def test_an_instrument_past_a_step_without_the_next_step_s_evaluation_is_refused_by_name() -> None:
+    """E passes the universe but has no leader evaluation, so its next step cannot be counted; the
+    engine writes six evaluations per member, so only a caller's own input reaches this."""
+    evaluations = [_evaluation(Stage.UNIVERSE, "E", (PASS, None))]
+    with pytest.raises(ContractError, match="E passed every earlier step but has no leader"):
+        gate_funnel(evaluations, PASS, gates=_gates())
+
+
+def test_a_repeated_evaluation_is_refused_by_name() -> None:
+    """Two leader evaluations of E, one passing and one failing: neither may be counted silently."""
+    evaluations = [*_member("E", (PASS, None), (PASS, None))]
+    evaluations.append(_evaluation(Stage.LEADER, "E", (FAIL, ReasonCode.LEADER_BELOW_CUT)))
+    with pytest.raises(ContractError, match="two leader evaluations of E"):
+        gate_funnel(evaluations, PASS, gates=_gates())
