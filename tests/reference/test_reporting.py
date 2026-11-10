@@ -1331,7 +1331,7 @@ def _market_html(report: Report) -> str:
     return page[page.index(MARKET_HEADING) : page.index("<h2>Outcome</h2>")]
 
 
-def test_a_v2_run_reports_report_v3_with_the_market_values_and_their_edges() -> None:
+def test_a_v2_run_reports_report_v5_with_the_market_values_and_their_edges() -> None:
     """The market section shows the gate's values, each edge a fixed word, right after the banner;
     the same result under a run recorded as v1 keeps `report-v2`: the layout follows the record."""
     snapshot = _v2_snapshot(_setup_stage(), market=_gate())
@@ -1370,7 +1370,7 @@ HAND_FUNNEL = GateFunnel(
 )
 
 
-def test_report_v4_writes_the_snapshot_s_funnel_in_its_json_alone() -> None:
+def test_report_v5_writes_the_snapshot_s_funnel_in_its_json_alone() -> None:
     """The funnel is written as the engine counted it and the page shows none of it; a snapshot
     carrying none writes null, and a run recorded as v1 has no funnel key."""
     report = _v2_original(_v2_snapshot(_setup_stage(), funnel=HAND_FUNNEL))

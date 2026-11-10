@@ -444,7 +444,7 @@ def _report_document(attached: AttachedRun) -> dict[str, Any]:
     return document
 
 
-def test_the_offline_report_v3_shows_the_readme_s_market_section_and_labels(
+def test_the_offline_report_v5_shows_the_readme_s_market_section_and_labels(
     attached: AttachedRun,
 ) -> None:
     """CI checks the report against the real engine without a database; the market section is the
@@ -516,7 +516,7 @@ def _market_reason_rows(document: dict[str, Any]) -> list[str]:
     ]
 
 
-def test_the_offline_report_v4_s_funnel_is_the_readme_s(attached: AttachedRun) -> None:
+def test_the_offline_report_v5_s_funnel_is_the_readme_s(attached: AttachedRun) -> None:
     """Both market legs pass (the README's Market line), so the market step and stage 5 pass LR-1
     and LR-3; no stage-5 row carries a market reason, as many as the market step failed."""
     document = _report_document(attached)
