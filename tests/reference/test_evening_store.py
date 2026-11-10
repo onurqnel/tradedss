@@ -22,7 +22,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from http import HTTPStatus
-from http.client import HTTPResponse
+from http.client import BadStatusLine, HTTPException, HTTPResponse, UnknownProtocol
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -557,6 +557,35 @@ def test_a_redirect_is_a_failed_request_and_never_followed() -> None:
     assert transport.urls == [
         f"{PROJECT_URL}/storage/v1/object/authenticated/evenings/manifests/{NEWER}.json.gz"
     ]
+
+
+class _Malformed(urllib.request.BaseHandler):
+    """An answer http.client cannot parse, raised with the server's own text in it."""
+
+    def __init__(self, error: HTTPException) -> None:
+        self.error = error
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (BadStatusLine("SERVER-TEXT"), "BadStatusLine"),
+        (UnknownProtocol("HTTP/9 SERVER-TEXT"), "UnknownProtocol"),
+    ],
+    ids=["status-line", "protocol"],
+)
+def test_a_malformed_answer_is_named_by_its_kind_alone(error: HTTPException, kind: str) -> None:
+    """A malformed answer's text is the server's own (its status line, its protocol), so the
+    error names the kind of failure and repeats none of it."""
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Malformed(error))
+    with pytest.raises(StorageError) as raised:
+        storage.get("evenings", f"manifests/{NEWER}.json")
+    assert str(raised.value) == (
+        f"GET /object/authenticated/evenings/manifests/{NEWER}.json.gz: {kind}"
+    )
 
 
 @pytest.mark.parametrize(

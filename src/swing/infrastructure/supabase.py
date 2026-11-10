@@ -226,7 +226,10 @@ class SupabaseStorage:
                 return reply.status, "", reply.read()
         except HTTPError as error:
             return error.code, _error_code(error), b""
-        except (URLError, OSError, http.client.HTTPException) as error:
+        except http.client.HTTPException as error:
+            # its text is the server's own, such as a malformed status line
+            raise self._error(f"{method} {path}: {type(error).__name__}") from None
+        except (URLError, OSError) as error:
             raise self._error(f"{method} {path}: {type(error).__name__}: {error}") from None
 
     def _failed(
