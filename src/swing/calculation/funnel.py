@@ -74,7 +74,7 @@ from swing.calculation.setup import (
     LeaderCountRule,
     MarketRule,
     SetupDefinition,
-    check_context,
+    check_gates_and_context,
 )
 from swing.calculation.timebase import (
     TIME_POLICY_VERSION,
@@ -333,12 +333,7 @@ def evaluate_daily(
             f"as_of {canonical_instant_text(cutoff)} is outside the setup's valid range"
         )
     # a definition built in code past the builder meets the builder's gates and context rules here
-    if setup.gates is not None and setup.market is None:
-        raise ContractError(
-            f"gates {setup.gates.value!r} names the market as a gate of stage 5, but the "
-            "definition has no market section"
-        )
-    check_context(setup.context, setup.gates)
+    check_gates_and_context(setup.market, setup.context, setup.gates)
     sessions = validate_sessions(inputs.sessions)
     index = cutoff_index(sessions, cutoff)
     if index is None:

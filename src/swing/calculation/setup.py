@@ -497,13 +497,8 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         if not isinstance(named, str) or named not in Gates:
             raise ContractError(f"gates must be 'leader_and_market', not {named!r}")
         gates = Gates(named)
-        if market is None:
-            raise ContractError(
-                f"gates {gates.value!r} names the market as a gate of stage 5, but the definition "
-                "has no market section"
-            )
         canonical["gates"] = named
-    check_context(context, gates)
+    check_gates_and_context(market, context, gates)
     definition_hash = sha256_hex(canonical_json_bytes(canonical))
     recorded = document["definition_hash"]
     if recorded != definition_hash:
@@ -564,11 +559,18 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     )
 
 
-def check_context(context: ContextRule | None, gates: Gates | None) -> None:
-    """The context section's rules, which the builder applies and `evaluate_daily` applies
-    again to a definition built in code: the section requires the gates key, each window is an
-    integer of at least 1, and `ema_fast` is shorter than `ema_slow`, so no two values share a
-    name."""
+def check_gates_and_context(
+    market: MarketRule | None, context: ContextRule | None, gates: Gates | None
+) -> None:
+    """The gates and context rules, which the builder applies and `evaluate_daily` applies again
+    to a definition built in code: the gates key needs the market section, stage 5's gate; the
+    context section requires the gates key, each window is an integer of at least 1, and
+    `ema_fast` is shorter than `ema_slow`, so no two values share a name."""
+    if gates is not None and market is None:
+        raise ContractError(
+            f"gates {gates.value!r} names the market as a gate of stage 5, but the definition "
+            "has no market section"
+        )
     if context is None:
         return
     if gates is None:
