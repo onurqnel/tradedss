@@ -171,10 +171,11 @@ validation of external values is `contracts.py`, which reads market numbers only
   the evening views read the evening sets and nothing else). A Supabase read asks the manifest, the
   member list, then the members at once, and one `SupabaseStorage` holds at most 8 requests in
   flight however its callers' pools nest (2026-10-31: sequential reads made every view wait, and
-  a listing's nested pools would reach 40). A request Storage throttles (HTTP 429)
-  is sent again after 0.5, 1, 2, 4 and 8 s, then fails (2026-10-20: a burst of uploads met
-  `SlowDown`). The write-once and policy behaviour is confirmed on a project (2026-10-20: the
-  spike).
+  a listing's nested pools would reach 40). A request Storage throttles (HTTP 429) is sent again
+  after 0.5, 1, 2, 4 and 8 s, then fails (2026-10-20: a burst of uploads met `SlowDown`); no other
+  answer is sent again, a 5xx or Storage's own 544 `DatabaseTimeout` included (2026-11-06: none
+  was seen, and a failed fire now alarms). The write-once and policy behaviour is confirmed on a
+  project (2026-10-20: the spike).
 
 ## Market-data ingestion (file-only boundary)
 

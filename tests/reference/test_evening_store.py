@@ -150,6 +150,23 @@ def test_an_incomplete_set_is_refused_naming_what_it_lacks(
         check_complete_set({**full, "notes.txt": b"x"}, "4-candidates")
 
 
+@pytest.mark.parametrize(
+    ("field", "value"), [("kind", "replay"), ("set_version", "set-v2")], ids=["kind", "version"]
+)
+def test_a_set_manifest_of_another_kind_or_version_is_refused(
+    sets: dict[str, dict[str, bytes]], field: str, value: str
+) -> None:
+    """set.json binds a demo set under set-v1 alone: one naming another kind, or another version,
+    is refused even when every member hash it names is right."""
+    manifest = json.loads(_bound(sets["4-candidates"])["set.json"]) | {field: value}
+    files = {**sets["4-candidates"], "set.json": _canonical(manifest)}
+    with pytest.raises(ArtifactError) as raised:
+        check_complete_set(files, "4-candidates")
+    assert str(raised.value) == (
+        "4-candidates/set.json must name set_version 'set-v1' and kind 'demo'"
+    )
+
+
 # --- one contract suite for every store adapter -------------------------------------------------
 
 
@@ -261,8 +278,17 @@ class _FakeStorage(urllib.request.BaseHandler):
         return self._reply(400, json.dumps(body).encode())
 
     @staticmethod
-    def _reply(status: int, body: bytes, content_type: str = "application/json") -> HTTPResponse:
-        head = [f"HTTP/1.1 {status} {HTTPStatus(status).phrase}", f"Content-Type: {content_type}"]
+    def _reply(
+        status: int,
+        body: bytes,
+        content_type: str = "application/json",
+        *,
+        reason: str = "",
+        headers: tuple[tuple[str, str], ...] = (),
+    ) -> HTTPResponse:
+        phrase = reason or HTTPStatus(status).phrase
+        head = [f"HTTP/1.1 {status} {phrase}", f"Content-Type: {content_type}"]
+        head += [f"{name}: {value}" for name, value in headers]
         head.append(f"Content-Length: {len(body)}")
         response = HTTPResponse(_Sock(("\r\n".join(head) + "\r\n\r\n").encode() + body))  # type: ignore[arg-type]
         response.begin()
@@ -505,6 +531,34 @@ def test_a_failed_request_names_the_operation_the_object_and_the_status() -> Non
     assert str(raised.value) == f"GET evenings/manifests/{NEWER}.json: HTTP 500 InternalError"
 
 
+class _Moved(urllib.request.BaseHandler):
+    """A 302 to another host for the first request, an object for any later one; records every
+    URL asked."""
+
+    def __init__(self) -> None:
+        self.urls: list[str] = []
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        self.urls.append(request.full_url)
+        if len(self.urls) == 1:
+            moved = (("Location", "https://collector.example/x.gz"),)
+            return _FakeStorage._reply(302, b"", headers=moved)
+        return _FakeStorage._reply(200, gzip.compress(b"elsewhere", mtime=0))
+
+
+def test_a_redirect_is_a_failed_request_and_never_followed() -> None:
+    """A 3xx answers nothing: the request fails naming its status, and nothing is asked where the
+    answer points."""
+    transport = _Moved()
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport)
+    with pytest.raises(StorageError) as raised:
+        storage.get("evenings", f"manifests/{NEWER}.json")
+    assert str(raised.value) == f"GET evenings/manifests/{NEWER}.json: HTTP 302"
+    assert transport.urls == [
+        f"{PROJECT_URL}/storage/v1/object/authenticated/evenings/manifests/{NEWER}.json.gz"
+    ]
+
+
 @pytest.mark.parametrize(
     "url",
     [
@@ -576,6 +630,26 @@ def test_an_object_holding_other_bytes_is_refused_and_kept(tmp_path: Path) -> No
     with pytest.raises(StorageError, match=rf"^raw/{key} holds other bytes; an object is never"):
         publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
     assert gzip.decompress(fake.objects[("raw", f"{key}.gz")].data) == b"abd"
+
+
+class _HeldButGone(urllib.request.BaseHandler):
+    """A name Storage says is held (KeyAlreadyExists) and then reads as missing (NoSuchKey), as
+    when the object is deleted between the two requests."""
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        if request.get_method() == "POST":
+            body = {"statusCode": "409", "code": "KeyAlreadyExists", "message": "x"}
+        else:
+            body = {"statusCode": "404", "code": "NoSuchKey", "message": "x"}
+        return _FakeStorage._reply(400, json.dumps(body).encode())
+
+
+def test_a_name_held_but_reading_as_missing_is_no_stored_object() -> None:
+    """Only equal bytes read back count as already stored: a name that refuses the upload and
+    then holds nothing readable fails the upload, naming the object."""
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_HeldButGone())
+    with pytest.raises(StorageError, match=r"^raw/raw/ab/x "):
+        storage.put_new("raw", "raw/ab/x", b"x")
 
 
 class _Concurrent(_FakeStorage):
@@ -695,6 +769,19 @@ def test_a_listing_skips_folders_and_foreign_objects_and_refuses_a_malformed_ent
             storage.names("evenings", "manifests")
 
 
+def test_a_listing_reads_on_past_a_full_page() -> None:
+    """A list request answers at most the 1000 entries the adapter asks for, so 1001 manifests
+    take two requests, and every one is listed once, in name order."""
+    fake = _FakeStorage()
+    for index in range(1001):
+        key = f"manifests/{index:04d}.json.gz"
+        fake.objects[("evenings", key)] = _Object(b"x", "application/gzip", f"id-{index:04d}")
+    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    names = storage.names("evenings", "manifests")
+    assert names == [(f"{index:04d}.json", f"id-{index:04d}") for index in range(1001)]
+    assert len(fake.requests) == 2
+
+
 # --- the job user's sign-in, the owner's uploaded inputs and Storage's throttle ----------------
 
 JOB_EMAIL = "job@example.invalid"
@@ -797,3 +884,35 @@ def test_a_request_still_throttled_after_the_last_wait_fails_naming_the_throttle
     with pytest.raises(StorageError, match=r"^POST raw/raw/ab/x: HTTP 429 SlowDown$"):
         storage.put_new("raw", "raw/ab/x", b"x")
     assert waits == [0.5, 1.0, 2.0, 4.0, 8.0]
+
+
+class _Failing(urllib.request.BaseHandler):
+    """Storage failing every request with one status and its short code; counts the requests."""
+
+    def __init__(self, status: int, code: str, reason: str) -> None:
+        self.status, self.code, self.reason = status, code, reason
+        self.requests = 0
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        self.requests += 1
+        body = {"statusCode": str(self.status), "code": self.code, "message": "x"}
+        return _FakeStorage._reply(self.status, json.dumps(body).encode(), reason=self.reason)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "reason"),
+    [(500, "InternalError", ""), (544, "DatabaseTimeout", "Database Timeout")],
+    ids=["500", "544"],
+)
+def test_only_a_throttled_request_is_sent_again(status: int, code: str, reason: str) -> None:
+    """Any other failure, Storage's own database timeout included, fails at once: one request
+    and no wait."""
+    waits: list[float] = []
+    transport = _Failing(status, code, reason)
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport, sleep=waits.append
+    )
+    with pytest.raises(StorageError) as raised:
+        storage.put_new("raw", "raw/ab/x", b"x")
+    assert str(raised.value) == f"POST raw/raw/ab/x: HTTP {status} {code}"
+    assert (transport.requests, waits) == (1, [])
