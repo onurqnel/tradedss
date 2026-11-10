@@ -773,6 +773,18 @@ LEADER_RECLAIM_MARKET_SECTION = {
     "reason_code": None,
     "reason_text": None,
 }
+# the README's table as the gate funnel's counts: six stocks reach the universe (the four etf rows
+# reach no step), where LR-1 to LR-5 pass and LR-X fails; LR-1 and LR-3 lead, the open market
+# passes both and both pass stage 5
+LEADER_RECLAIM_FUNNEL = {
+    "steps": [
+        {"step": "universe", "reached": 6, "passed": 5, "failed": 1, "unknown": 0},
+        {"step": "leader", "reached": 5, "passed": 2, "failed": 3, "unknown": 0},
+        {"step": "market", "reached": 2, "passed": 2, "failed": 0, "unknown": 0},
+        {"step": "setup", "reached": 2, "passed": 2, "failed": 0, "unknown": 0},
+    ],
+    "context": ["sector", "consolidation", "accumulation"],
+}
 LR_1_LEVELS = {
     "label": "Reference levels for the trader's stop; no trade is simulated.",
     "missing": [],
@@ -854,6 +866,7 @@ def test_the_leader_reclaim_file_runs_on_its_dataset_from_demo_to_verify(
     replayed = json.loads((tmp_path / "replay" / "report.json").read_text(encoding="utf-8"))
     assert (replayed["report_version"], replayed["kind"]) == ("report-v5", "replay")
     assert replayed["market"] == LEADER_RECLAIM_MARKET_SECTION
+    assert replayed["funnel"] == report["funnel"] == LEADER_RECLAIM_FUNNEL
     [observed] = [e for row in replayed["stage_6"]["rows"] for e in row["events"]]
     assert observed["reference_levels"] == LR_1_LEVELS
     assert observed["label"].startswith(

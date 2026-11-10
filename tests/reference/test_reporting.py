@@ -1799,7 +1799,7 @@ def test_a_v2_event_shows_its_stop_reference_levels_and_session_vwap(vwap: Decim
 
 def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observation() -> None:
     """The replay report shows what the original report does, under the replay label; a v2 replay
-    that produced no result has a null market: nothing is substituted."""
+    that produced no result has a null market and a null funnel: nothing is substituted."""
     context = _context_snapshot()
     [row] = context.watchlist
     block = (
@@ -1849,7 +1849,11 @@ def test_a_v2_replay_shows_the_same_market_context_and_event_values_as_an_observ
         assert text in page
     failure = _replay(ReplayStatus.NON_REPRODUCIBLE, with_result=False, record=_record(V2))
     document = _document(failure)
-    assert (document["report_version"], document["market"]) == ("report-v5", None)
+    assert (document["report_version"], document["market"], document["funnel"]) == (
+        "report-v5",
+        None,
+        None,
+    )
     assert MARKET_HEADING not in report_html_bytes(failure).decode()
 
 
