@@ -213,6 +213,16 @@ def test_a_snapshot_row_the_engine_never_produces_is_refused_not_dropped() -> No
         derived_finality(snapshot)
 
 
+def test_a_snapshot_naming_an_instrument_twice_is_refused_not_keyed_by_its_last_row() -> None:
+    reclaimed = _hand_evaluation("A", ReclaimState.RECLAIMED, StageStatus.PASS, None)
+    pending = _hand_evaluation(
+        "A", ReclaimState.WAIT_ABOVE, StageStatus.UNKNOWN, ReasonCode.INTERVAL_PENDING
+    )
+    for twice in ((reclaimed, pending), (reclaimed, reclaimed)):
+        with pytest.raises(ContractError, match=r"^the reclaim snapshot names A more than once$"):
+            derived_finality(_hand_snapshot(*twice))
+
+
 # --- the 0005 schema rules, on hand-written rows ---------------------------------------------
 
 

@@ -47,12 +47,16 @@ def stage6_finality(state: ReclaimState, status: StageStatus, reason: ReasonCode
 
 def derived_finality(reclaim: ReclaimSnapshot | None) -> Mapping[str, bool]:
     """Each evaluated instrument's stage-6 finality, keyed by instrument id; empty without a
-    reclaim snapshot."""
+    reclaim snapshot. An instrument the snapshot names twice is refused, never keyed by one row."""
     if reclaim is None:
         return {}
-    return {
-        evaluation.instrument_id: stage6_finality(
+    finality: dict[str, bool] = {}
+    for evaluation in reclaim.evaluations:
+        if evaluation.instrument_id in finality:
+            raise ContractError(
+                f"the reclaim snapshot names {evaluation.instrument_id} more than once"
+            )
+        finality[evaluation.instrument_id] = stage6_finality(
             evaluation.state, evaluation.status, evaluation.reason_code
         )
-        for evaluation in reclaim.evaluations
-    }
+    return finality

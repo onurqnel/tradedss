@@ -313,8 +313,9 @@ validation of external values is `contracts.py`, which reads market numbers only
 - **Event and finality.** The event key hashes the nine identity fields only, so a corrected
   revision cannot add a second event. Final: RECLAIMED, INVALID (`base_broken`, `split_pending`,
   `split_unresolved`, `interval_missing`) and EXPIRED; every UNKNOWN is open; any other triple is a
-  `ContractError` (`finality.py`, CHECK 0006). **Open:** the no-trade minute and pre-instant
-  finality wait on the owner.
+  `ContractError` (`finality.py`, CHECK 0006), as is a snapshot naming one instrument twice
+  (2026-11-10: its finality was the last row's, and only the database refused it). **Open:** the
+  no-trade minute and pre-instant finality wait on the owner.
 - **Data-quality failures**: design 03's trigger list, a holiday and a wrong session or zone, each
   mapped to a test.
 - **No exits**: no entry, stop, exit or P&L is simulated; exits and stops stay manual. A forward
