@@ -291,8 +291,10 @@ validation of external values is `contracts.py`, which reads market numbers only
   session whose daily bar is final by an instant: 20:15 local, after an early close too),
   `next_session` and `closed_not_final` (the final instant of a session closed but not yet final)
   are the session window of the fetch and the evening job; the fetch refuses that window as the job
-  skips it (2026-10-20: out of the network module; 2026-10-21: inside it the fetch's `d` is the
-  session before the run's cutoff session, so the dataset lacks every bar the run reads).
+  skips it, at its start and again at its last reply, the dataset's as_of (2026-10-20: out of the
+  network module; 2026-10-21: inside it the fetch's `d` is the session before the run's cutoff
+  session, so the dataset lacks every bar the run reads; 2026-11-10: a fetch started seconds before
+  a close ended inside the window).
 - **Bars.** Intervals come from a `SessionWindow`: 13 for a regular session, 7 for a 13:00 early
   close, none for a holiday, which has no window; a span that is not a whole number of them is a
   `ContractError`. A 30-minute bar exists only when every minute has a closed revision and the

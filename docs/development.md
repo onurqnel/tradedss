@@ -85,8 +85,9 @@ unset APCA_API_KEY_ID APCA_API_SECRET_KEY
 ```
 
 A session's daily bar is final at 20:15 New York time, after the 20:00 extended close plus the free
-plan's 15-minute delay: fetch a session's evening from its 20:15 until the next session's close.
-From a session's close to its 20:15 the fetch refuses before any request and names that instant.
+plan's 15-minute delay: fetch a session's evening from its 20:15, before the next session's close.
+From a session's close to its 20:15 the fetch refuses before any request and names that instant;
+a fetch during which a session closes is refused before anything is written.
 Without that day's VIX row the market gate is UNKNOWN for every stock.
 The fetch writes `.local/alpaca/<fetch instant>/` (dataset `owner-evening`, feed
 `owner-evening-v1`), archives every response under `$SWING_RAW_DIR` and lists it in
