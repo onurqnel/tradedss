@@ -425,6 +425,18 @@ def test_no_secret_reaches_the_output_the_status_line_or_a_written_byte(
         assert not any(secret.encode() in data for data in written + uploaded)
 
 
+def test_a_secret_value_inside_another_leaves_no_rest_of_the_longer_in_the_printed_line(
+    members: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The cron secret holds the secret key, which the job cuts out earlier in its list: the
+    longest value is cut first, so the echoed cron secret leaves no rest behind."""
+    cron = f"{SECRET_KEY}-and-more-0106"
+    echo = FetchError(f"an answer echoing {cron}")
+    outcome = _evening(_Job(members, fetch_error=echo), tmp_path, {**ENVIRON, "CRON_SECRET": cron})
+    assert outcome.detail == "evening: fetch: FetchError: an answer echoing [redacted]"
+    assert "-and-more-0106" not in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("market", "state"), [(OPEN, "open"), (CLOSED, "closed"), (UNKNOWN, "UNKNOWN"), (None, "-")]
 )

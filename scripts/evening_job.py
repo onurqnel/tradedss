@@ -372,10 +372,10 @@ def _line(
 
 def _report(step: str, text: str, environ: Mapping[str, str]) -> str:
     """A step's failure on stderr, every secret value of the job cut out; the printed line."""
-    for name in SECRET_VARIABLES:
-        value = environ.get(name)
-        if value:
-            text = text.replace(value, "[redacted]")
+    # the longest first: a value inside another, cut first, would leave the rest of the longer
+    values = (environ.get(name) for name in SECRET_VARIABLES)
+    for value in sorted(filter(None, values), key=len, reverse=True):
+        text = text.replace(value, "[redacted]")
     line = f"evening: {step}: {printable_text(text)}"
     print(line, file=sys.stderr)
     return line

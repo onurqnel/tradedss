@@ -1330,6 +1330,40 @@ def test_a_provider_error_echoing_the_keys_prints_no_part_of_a_key_value(
     assert _written(tmp_path / "out", tmp_path / "raw") == []
 
 
+INNER, OUTER = "fake-inner-0003", "fake-inner-0003-outer-0004"
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [
+        (f'{{"message":"denied {OUTER}"}}', '{"message":"denied [redacted]"}'),
+        # the read stops at 300 + 15 + 26 = 341 bytes: three whole copies (12 + 78) and 226 x's
+        # put a fourth at byte 316, so the read keeps its first 25 bytes, which hold the inner
+        # value whole; the three cuts shorten the text by 3 x (26 - 10) = 48, inside the 300
+        (
+            f'{{"message":"{OUTER * 3}{"x" * 226}{OUTER}"}}',
+            f'{{"message":"{"[redacted]" * 3}{"x" * 226}[redacted]',
+        ),
+    ],
+    ids=["echoed-whole", "cut-by-the-read"],
+)
+def test_a_key_value_inside_the_other_is_cut_whole_from_a_provider_error(
+    body: str, shown: str
+) -> None:
+    """When one key value holds the other, the longer is cut first, with its copy the read cut
+    short: cutting the shorter first would leave the rest of the longer in the text."""
+    transport = _Transport(default=_Reply(403, body.encode(), FETCH_START))
+    with pytest.raises(alpaca.FetchError) as raised:
+        alpaca.get(
+            alpaca.data_opener(transport),
+            "https://data.alpaca.markets/v1/corporate-actions",
+            headers={"APCA-API-KEY-ID": INNER, "APCA-API-SECRET-KEY": OUTER},
+            clock=transport.clock,
+        )
+    prefix = "https://data.alpaca.markets/v1/corporate-actions: HTTP 403 Forbidden: "
+    assert str(raised.value) == prefix + shown
+
+
 def test_the_key_headers_never_follow_a_redirect_even_through_a_redirecting_opener() -> None:
     """Defence in depth under the missing redirect handler: `get` adds the keys unredirected, so
     an opener that does follow a 302 (urllib's own redirect handler added) sends the next host no
