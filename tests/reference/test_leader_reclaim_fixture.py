@@ -565,6 +565,31 @@ def test_a_closed_market_fails_both_leaders_as_many_as_carry_its_reason(tmp_path
     assert _market_reason_rows(document) == ["LR-1", "LR-3"]
 
 
+# the four etf rows of the README's table, typed by hand
+TYPE_EXCLUDED = ["BENCH", "MKT-IDX", "MKT-VOL", "PROXY-T"]
+
+
+def test_the_funnel_s_first_step_leaves_out_what_the_universe_stage_counts_on_type(
+    tmp_path: Path,
+) -> None:
+    """In every evening set the universe stage counts the fixture's ten instruments (LR-1 to LR-5
+    pass; LR-X and the four etf rows fail), while the funnel's first step reaches six: the etf
+    rows fail on their type and no step counts them."""
+    _load_script().write_sets(tmp_path)
+    for name in ("1-refused", "2-data-shortage", "3-market-closed", "4-candidates"):
+        document = json.loads((tmp_path / name / "report.json").read_bytes())
+        universe = document["stage_counts"]["universe"]
+        assert (universe["pass"], universe["fail"], universe["unknown"]) == (5, 5, 0), name
+        assert document["funnel"]["steps"][0] == UNIVERSE_AND_LEADER_STEPS[0], name
+        excluded = [
+            row["instrument_id"]
+            for row in document["instruments"]
+            for cell in row["stages"]
+            if cell["reason_code"] == "universe_instrument_type_excluded"
+        ]
+        assert sorted(excluded) == TYPE_EXCLUDED, name
+
+
 # --- each market leg's own verdict, offline ----------------------------------------------------
 
 # Each evening set's (index leg, volatility leg), typed by hand: the README's market lines
