@@ -268,7 +268,11 @@ validation of external values is `contracts.py`, which reads market numbers only
   every earlier step and how many pass, fail or are unknown; the run's market verdict decides every
   leader, an UNKNOWN stops an instrument apart from a FAIL, and stages 1, 3 and 4 are context. An
   instrument the universe fails on its type (`universe_instrument_type_excluded`: a sector fund, the
-  benchmark, the market's index or volatility) reaches no step.
+  benchmark, the market's index or volatility) reaches no step. A repeated (stage, instrument)
+  evaluation, or an instrument past a step without the next step's evaluation, is refused by name,
+  and `evaluate_daily` refuses the `gates` key without the market section as the builder does
+  (2026-11-06: an input or definition built in code was counted silently or ran stage 5 on the
+  leader alone).
 - **Market gate.** `market_legs` gives each leg its own PASS, FAIL or UNKNOWN by the gate's strict
   comparisons on the eight-decimal values (a missing value makes its leg UNKNOWN), and
   `market_verdict`'s pair reads them. The snapshot carries the run's `MarketGate`: both legs, the
