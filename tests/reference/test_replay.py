@@ -1462,6 +1462,33 @@ def test_the_replay_command_writes_the_fixed_context_beside_the_result(
     assert hashlib.sha256((output / "result.json").read_bytes()).hexdigest() == BASELINE_RESULT_HASH
 
 
+def test_the_replay_command_writes_a_set_without_a_result_when_nothing_was_reproduced(
+    archive: RawArchive, dataset: DatasetManifest, tmp_path: Path
+) -> None:
+    """A record pinning the corporate-action file as its calendar replays to no result; the set
+    is still written, without result.json."""
+    configuration = replace(_configuration(), calendar_hash=CORPORATE_ACTIONS_HASH)
+    record = _record(dataset, result_hash=BASELINE_RESULT_HASH, configuration=configuration)
+    (tmp_path / "run.json").write_bytes(canonical_json_bytes(run_record_document(record)))
+    shutil.copyfile(SETUP_FILE, tmp_path / "setup.json")
+    output = tmp_path / "replay"
+    replayed = run_replay(
+        run_manifest=tmp_path / "run.json",
+        output=output,
+        raw_dir=archive.root,
+        schema_dir=SCHEMA_DIR,
+        setup_path=None,
+        context=fixed_run_context(),
+    )
+    assert replayed.status is ReplayStatus.NON_REPRODUCIBLE
+    assert {path.name for path in output.iterdir()} == {
+        "replay.json",
+        "report.json",
+        "report.html",
+        "setup.json",
+    }
+
+
 # --- resolution and record edge cases -------------------------------------------------------
 
 
