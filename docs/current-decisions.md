@@ -187,7 +187,12 @@ validation of external values is `contracts.py`, which reads market numbers only
   kind, one transaction each; bars load under the manifest's `feed`.
 - **Providers.** No module calls a model; only `ingestion/alpaca.py`, run by the owner's
   `scripts/fetch_alpaca.py` or by the evening job, calls a provider (rules: design 02
-  [Provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe)).
+  [Provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe)). A provider's error
+  text keeps its first 300 characters, each key value cut whole, the longest first, and a key's
+  start that the read cut short cut as well (2026-11-10: nested keys or a long echoing body let
+  part of a key through). A key value holding whitespace or a control character is refused by its
+  variable's name before any provider request (2026-11-10: a stored trailing newline reached an
+  error text in a quoted form no cut matched).
 - **Bar files.** `fixture-csv-v1`: header-matched columns, decimal text with at most eight decimals,
   instants through `parse_instant_text`. Any malformed part rejects the whole file, which keeps its
   `raw_object` and a `rejected` attempt; so does a row received or ready after its raw object. A
@@ -574,9 +579,12 @@ token is good).
   fetch=<exit> demo=<exit> publish=ok|failed candidates=<n> events=<n> market=open|closed|UNKNOWN`,
   `-` for what was not reached (`market=-` without a gate); `evening skip: <reason>`; or `evening
   failed before the decision: <error type>`. A missing key or Supabase variable is the fetch
-  step's exit 2, as a missing key is the fetch's. The line is printed to the function log and
+  step's exit 2, as a missing key is the fetch's; a key value the fetch refuses is the step's
+  exit 1, where the fetch's own command exits 2 (2026-11-10: the job meets the refusal inside its
+  fetch step, as the fetch's `FetchError`). The line is printed to the function log and
   returned as the answer, 500 when the evening failed. Every other printed text has the job's
-  secret values cut out.
+  secret values cut out, the longest first (2026-11-10: a value inside another left the rest of
+  the longer).
 - **Alarm.** After its status line and before its answer a fire sends at most one ping to a
   Healthchecks.io check (free plan, email only, no watcher of our own), which alarms on a fail ping
   and when no healthy ping has come by 12:05Z: schedule `0 11 * * *` UTC and 65 minutes of grace,
