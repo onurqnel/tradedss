@@ -110,7 +110,8 @@ OWNER_NOTES: Final = make_source_record(
     "transmission while no model is called (design 04, step 1).",
     rights_decided_at=datetime(2026, 10, 16, tzinfo=UTC),
 )
-# what the fetch reports as its exit 1, nothing written; a missing key variable is its exit 2
+# what the fetch reports as its exit 1, nothing written; a missing key variable, or a key value
+# `key_headers` refuses, is its exit 2
 FAILURES: Final = (
     alpaca.FetchError,
     BarFileError,
@@ -155,7 +156,11 @@ def main(
     if missing:
         print(f"fetch_alpaca: set {' and '.join(missing)} for this command", file=sys.stderr)
         return 2
-    headers = key_headers(environ)
+    try:
+        headers = key_headers(environ)
+    except alpaca.FetchError as error:
+        print(f"fetch_alpaca: {error}; set it again for this command", file=sys.stderr)
+        return 2
     try:
         fetched = fetch(
             arguments.input,
@@ -175,7 +180,13 @@ def main(
 
 
 def key_headers(environ: Mapping[str, str]) -> dict[str, str]:
-    """The key pair as Alpaca's request headers."""
+    """The key pair as Alpaca's request headers. A value holding whitespace or a control
+    character is refused by its variable's name: no key holds one, and an error text quotes it in
+    a form no cut of the whole value matches, as `http.client` quotes a newline and a server may
+    escape a tab."""
+    for name in KEY_VARIABLES:
+        if any(character.isspace() or not character.isprintable() for character in environ[name]):
+            raise alpaca.FetchError(f"{name} holds whitespace or a control character")
     return {
         "APCA-API-KEY-ID": environ["APCA_API_KEY_ID"],
         "APCA-API-SECRET-KEY": environ["APCA_API_SECRET_KEY"],

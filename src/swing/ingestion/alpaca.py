@@ -59,7 +59,8 @@ _ERROR_TEXT_LIMIT: Final = 300
 
 
 class FetchError(Exception):
-    """A request, a response or a conversion failed; the fetch stops and writes nothing."""
+    """A key value was refused, or a request, a response or a conversion failed; the fetch stops
+    and writes nothing."""
 
 
 @final

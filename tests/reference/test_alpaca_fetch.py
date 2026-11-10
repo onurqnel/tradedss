@@ -269,6 +269,45 @@ def test_a_missing_key_variable_exits_non_zero_naming_it_before_anything_else(
     assert _written(tmp_path) == []
 
 
+@pytest.mark.parametrize(
+    ("environ", "named"),
+    [
+        ({"APCA_API_KEY_ID": KEY_ID, "APCA_API_SECRET_KEY": f"{SECRET}\n"}, "APCA_API_SECRET_KEY"),
+        ({"APCA_API_KEY_ID": f" {KEY_ID}", "APCA_API_SECRET_KEY": SECRET}, "APCA_API_KEY_ID"),
+        (
+            {"APCA_API_KEY_ID": KEY_ID, "APCA_API_SECRET_KEY": f"{SECRET[:8]}\t{SECRET[8:]}"},
+            "APCA_API_SECRET_KEY",
+        ),
+        # DEL is a control character and no whitespace
+        ({"APCA_API_KEY_ID": f"{KEY_ID}\x7f", "APCA_API_SECRET_KEY": SECRET}, "APCA_API_KEY_ID"),
+    ],
+    ids=["a-trailing-newline", "a-leading-space", "a-tab-inside", "a-delete-character"],
+)
+def test_a_key_value_holding_whitespace_or_a_control_character_exits_2_naming_its_variable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], environ: dict[str, str], named: str
+) -> None:
+    """A key value with whitespace or a control character, such as the newline a value stored
+    from `echo` keeps, is refused before anything else: exit 2, the variable named, no part of
+    either value printed, no request and nothing written."""
+    transport = _Transport()
+    code = _script().main(
+        [str(tmp_path / "input")],
+        environ={**environ, "SWING_RAW_DIR": str(tmp_path / "raw")},
+        transport=transport,
+        clock=_fixed(FETCH_START),
+        output_root=tmp_path / "out",
+    )
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.err == (
+        f"fetch_alpaca: {named} holds whitespace or a control character; set it again for this "
+        "command\n"
+    )
+    assert captured.out == ""
+    assert transport.requests == []
+    assert _written(tmp_path) == []
+
+
 def test_a_redirect_to_another_host_sends_no_key_there_and_writes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

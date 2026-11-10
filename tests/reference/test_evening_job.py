@@ -346,6 +346,27 @@ def test_a_missing_variable_is_the_fetch_s_exit_2_and_nothing_else_runs(
     assert f"evening: fetch: set {unset} for this job" in capsys.readouterr().err
 
 
+def test_a_key_value_holding_a_newline_fails_the_fetch_naming_its_variable_never_its_value(
+    members: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A key stored with its trailing newline is refused before the fetch is called: the fetch's
+    exit 1, the variable named, and no part of the value in the printed line, which the fail ping
+    carries too."""
+    job = _Job(members)
+    environ = {**ENVIRON, "APCA_API_SECRET_KEY": f"{SECRET_KEY}\n"}
+    outcome = _evening(job, tmp_path, environ)
+    assert outcome == Outcome(
+        "evening d=2026-10-19 fetch=1 demo=- publish=- candidates=- events=- market=-",
+        failed=True,
+    )
+    assert (job.fetched, job.demos, job.published) == ([], [], [])
+    line = "evening: fetch: FetchError: APCA_API_SECRET_KEY holds whitespace or a control character"
+    assert outcome.detail == line
+    err = capsys.readouterr().err
+    assert line in err
+    assert SECRET_KEY[:10] not in err
+
+
 def test_a_failed_fetch_is_its_exit_1_and_the_demo_never_runs(
     members: dict[str, bytes], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
