@@ -577,16 +577,17 @@ def test_a_fetch_from_a_sessions_close_to_its_final_instant_is_refused_before_an
     [
         # 20:15 EDT on Tuesday 2026-10-20, the instant its bar is final: Tuesday is `d`
         (datetime(2026, 10, 21, 0, 15, tzinfo=UTC), date(2026, 10, 20), date(2026, 10, 21)),
-        # 15:59:59 EDT, a second before Tuesday's close: Monday's bar is the last final one
-        (datetime(2026, 10, 20, 19, 59, 59, tzinfo=UTC), date(2026, 10, 19), date(2026, 10, 20)),
+        # 15:59:53 EDT, its last reply at 15:59:59, a second before Tuesday's close: Monday's bar
+        # is the last final one
+        (datetime(2026, 10, 20, 19, 59, 53, tzinfo=UTC), date(2026, 10, 19), date(2026, 10, 20)),
     ],
     ids=["at-the-final-instant", "before-the-close"],
 )
 def test_a_fetch_before_a_sessions_close_or_from_its_final_instant_fetches_d(
     tmp_path: Path, start: datetime, d: date, next_day: date
 ) -> None:
-    """Outside that window the fetch runs: from a bar's final instant on, and up to the next
-    session's close."""
+    """Outside that window the fetch runs: from a bar's final instant on, and when its last reply
+    arrives before the next session's close."""
     transport = _Transport(_replies(start), start=start)
     fetched = _script().fetch(
         _input(tmp_path),
