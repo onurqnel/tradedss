@@ -557,8 +557,12 @@ def test_a_fetch_at_15_00_et_on_d_writes_no_bar_for_d(tmp_path: Path) -> None:
         # 14:00 EST on Friday 2026-11-27, the early close: closed at 13:00 EST, final at 20:15
         # EST, 01:15Z; until then `d` is Wednesday, before Thanksgiving
         (datetime(2026, 11, 27, 19, 0, tzinfo=UTC), "2026-11-28T01:15:00Z"),
+        # 16:00 EDT, Tuesday's close itself: closed, so refused
+        (datetime(2026, 10, 20, 20, 0, tzinfo=UTC), "2026-10-21T00:15:00Z"),
+        # 13:00 EST, the early close itself
+        (datetime(2026, 11, 27, 18, 0, tzinfo=UTC), "2026-11-28T01:15:00Z"),
     ],
-    ids=["after-the-close", "after-an-early-close"],
+    ids=["after-the-close", "after-an-early-close", "at-the-close", "at-an-early-close"],
 )
 def test_a_fetch_from_a_sessions_close_to_its_final_instant_is_refused_before_any_request(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], start: datetime, final_at: str
