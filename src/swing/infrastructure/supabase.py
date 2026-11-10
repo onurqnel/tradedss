@@ -67,6 +67,10 @@ class TokenRefused(StorageError):
         self.code = code
 
 
+class NotGzip(StorageError):
+    """An object whose bytes do not gunzip: damaged, or put there by other means."""
+
+
 class AuthRefused(Exception):
     """Auth refused a request with an HTTP 4xx: the status and the short code it names ("" for
     none), never its message."""
@@ -154,7 +158,7 @@ class SupabaseStorage:
             try:
                 return gzip.decompress(body)
             except OSError, EOFError, zlib.error:
-                raise self._error(f"{bucket}/{key} is not a gzip object") from None
+                raise NotGzip(str(self._error(f"{bucket}/{key} is not a gzip object"))) from None
         if code == "NoSuchKey":
             return None
         raise self._failed("GET", bucket, key, status, code)
@@ -328,7 +332,8 @@ class SupabaseEvenings:
     manifest, uploaded last, as `manifests/<name>.json`; a set is listed once its manifest is
     there, its token the manifest's object id, which a set written once keeps. A read takes the
     manifest, the list of the set's prefix and every object under it, those at once, and the
-    reader judges them; a set.json object under the prefix reads as no set."""
+    reader judges them; a set.json object under the prefix, or a manifest or member whose bytes
+    do not gunzip, reads as no set."""
 
     storage: SupabaseStorage
 
@@ -343,19 +348,22 @@ class SupabaseEvenings:
     def read(self, name: str) -> Mapping[str, bytes] | None:
         if not is_plain_name(name):
             return None
-        manifest = self.storage.get(EVENINGS_BUCKET, f"manifests/{name}.json")
-        if manifest is None:
-            return None
-        members = [member for member, _ in self.storage.names(EVENINGS_BUCKET, f"sets/{name}")]
-        if SET_MANIFEST in members:  # none the publish writes, so no member of the set
-            return None
-        with ThreadPoolExecutor(max_workers=IN_FLIGHT) as pool:
-            stored = list(
-                pool.map(
-                    lambda member: self.storage.get(EVENINGS_BUCKET, f"sets/{name}/{member}"),
-                    members,
+        try:
+            manifest = self.storage.get(EVENINGS_BUCKET, f"manifests/{name}.json")
+            if manifest is None:
+                return None
+            members = [member for member, _ in self.storage.names(EVENINGS_BUCKET, f"sets/{name}")]
+            if SET_MANIFEST in members:  # none the publish writes, so no member of the set
+                return None
+            with ThreadPoolExecutor(max_workers=IN_FLIGHT) as pool:
+                stored = list(
+                    pool.map(
+                        lambda member: self.storage.get(EVENINGS_BUCKET, f"sets/{name}/{member}"),
+                        members,
+                    )
                 )
-            )
+        except NotGzip:  # a damaged object refuses its set, as an unreadable local member does
+            return None
         files = {SET_MANIFEST: manifest}
         files.update(
             (member, data) for member, data in zip(members, stored, strict=True) if data is not None

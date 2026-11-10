@@ -38,6 +38,7 @@ from swing.infrastructure.evenings import (
     LocalEvenings,
     RefusedEvening,
     ServedEvening,
+    list_evenings,
     read_set,
 )
 from swing.infrastructure.supabase import (
@@ -472,6 +473,29 @@ def test_a_set_json_among_a_set_s_objects_refuses_the_set(
     planted = gzip.compress(_bound(sets["3-market-closed"])["set.json"], mtime=0)
     fake.objects[("evenings", f"sets/{NEWER}/set.json.gz")] = _Object(planted, "x", "planted")
     assert read_set(store, NEWER) == RefusedEvening(NEWER, INCOMPLETE_SET)
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [f"sets/{OLDER}/report.html.gz", f"manifests/{OLDER}.json.gz"],
+    ids=["member", "manifest"],
+)
+def test_an_object_that_is_not_gzip_refuses_its_set_and_the_listing_stands(
+    sets: dict[str, dict[str, bytes]], damaged: str
+) -> None:
+    """Every object the store writes is gzip: a member or manifest whose bytes do not gunzip
+    (damaged, or put there by hand) refuses its set as an unreadable local member does, and the
+    other sets are still served."""
+    fake = _FakeStorage()
+    store = SupabaseEvenings(
+        SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    )
+    store.publish(OLDER, sets["3-market-closed"])
+    store.publish(NEWER, sets["4-candidates"])
+    fake.objects[("evenings", damaged)].data = b"no gzip"
+    newer, older = list_evenings(store)
+    assert older == RefusedEvening(OLDER, INCOMPLETE_SET)
+    assert isinstance(newer, ServedEvening) and newer.evening_id == NEWER
 
 
 # --- no secret in any raised or printed text ----------------------------------------------------
