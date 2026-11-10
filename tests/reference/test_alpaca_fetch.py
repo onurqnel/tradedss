@@ -1303,15 +1303,23 @@ def test_no_key_value_appears_in_any_output_or_written_byte(
         ),
         # the key id starts at byte 290 (12 + 278) and runs past the 300 bytes printed
         (f'{{"message":"{"x" * 278}{KEY_ID}"}}', f"{'x' * 278}[redacted]; no dataset"),
+        # the read stops at 300 + 16 + 16 = 332 bytes: five whole copies of the secret (12 + 80)
+        # and 225 x's put a sixth at byte 317, so the read keeps its first 15 bytes; the five
+        # cuts shorten the text by 5 x (16 - 10) = 30, which would slide 13 of them inside the 300
+        (
+            f'{{"message":"{SECRET * 5}{"x" * 225}{SECRET}"}}',
+            f"{'x' * 225}[redacted]; no dataset",
+        ),
     ],
-    ids=["echoed-keys", "a-key-across-the-printed-limit"],
+    ids=["echoed-keys", "a-key-across-the-printed-limit", "a-key-cut-at-the-read-s-end"],
 )
 def test_a_provider_error_echoing_the_keys_prints_no_part_of_a_key_value(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, shown: str
 ) -> None:
     """The provider's error text is printed for the owner, its first 300 bytes, but a 403 body
     that echoes a key value prints no part of it: each value is cut to `[redacted]` before the
-    text is shortened, so a key across the limit leaves no prefix either."""
+    text is shortened, so a key across the limit leaves no prefix either, nor does a copy the
+    read itself cut short."""
     replies = _replies()
     replies["actions:"] = _Reply(403, body.encode(), FETCH_START + timedelta(seconds=5))
     assert _run(tmp_path, _Transport(replies)) == 1

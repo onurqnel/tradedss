@@ -115,10 +115,18 @@ def get(
     except HTTPError as error:
         # a body may echo a key value: each is cut whole before the text is shortened, so a value
         # across the limit leaves no prefix
-        detail = error.read(_ERROR_TEXT_LIMIT + sum(map(len, headers.values())))
+        read_size = _ERROR_TEXT_LIMIT + sum(map(len, headers.values()))
+        detail = error.read(read_size)
         text = detail.decode("utf-8", "replace")
         for value in headers.values():
             text = text.replace(value, "[redacted]")
+            # the read may stop inside the body, a copy it cut short ending the text: a prefix no
+            # whole cut matches
+            if len(detail) == read_size:
+                for size in range(len(value) - 1, 0, -1):
+                    if text.endswith(value[:size]):
+                        text = text[:-size] + "[redacted]"
+                        break
         raise FetchError(
             f"{url}: HTTP {error.code} {error.reason}: {text[:_ERROR_TEXT_LIMIT]}"
         ) from error
