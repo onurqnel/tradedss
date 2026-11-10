@@ -616,8 +616,10 @@ token is good).
   reused, the row order is the order, blocked-by links carry real dependencies, every closed row
   keeps one line, and an issue that must be split stays open as the parent; with none open, the
   owner picks the next.
-- **Skills.** One skill per job (root `CLAUDE.md`). Deferred: project-settings hooks,
-  planning-with-files' autonomous and gated modes, writing skill subagents.
+- **Skills.** One skill per job (root `CLAUDE.md`). planning-with-files' hooks are off through
+  `PLANNING_DISABLED=1` in `.claude/settings.json` (2026-11-10: they re-injected the plan on every
+  prompt and tool call, about 2 KB a call); a session reads the plan files itself. Deferred:
+  project-settings hooks, planning-with-files' autonomous and gated modes, writing skill subagents.
 - **Visibility.** Fuat's rules need a private repository; no trade record enters it.
 
 ### Local infrastructure and agent tooling
@@ -626,7 +628,9 @@ token is good).
   `make check` never touches the database, the `postgres` tests of `make test` do.
 - `.claude/settings.json` (committed, secret-free) is the list: verification commands and read-only
   `gh` queries allowed; `.env` files, secrets and keys, the claude.ai connectors and the MCP tools
-  of synced plugins and of Gmail, Google and GitHub plugin servers denied; unused plugins disabled.
+  of synced plugins and of Gmail, Google and GitHub plugin servers denied; unused plugins disabled,
+  the Artifact tool off and `find-skills` hidden (2026-11-10: none was used here and each loaded
+  context every session).
   `git diff`, `log` and `show` have no allow rule and their `--output` forms are denied, as is any
   command naming the fetch script; `scripts/check_scaffold.py` fails on a wildcard allow rule for
   them or a missing `--output` deny. `.env` stays unread only because Claude Code applies

@@ -26,6 +26,8 @@ When the issue will span sessions, or a plan for it already exists under
 now. A new plan is the named plan `issue-$ARGUMENTS` from its init script,
 which creates `.planning/<date>-issue-$ARGUMENTS/`; when another plan
 directory exists, set `PLAN_ID=<date>-issue-$ARGUMENTS` for the session.
+Nothing injects the plan here: read its `task_plan.md`, `progress.md` and
+`findings.md` now, and again after a compaction.
 
 Stop and ask the owner when the issue and the design conflict, when the work
 needs a decision the design leaves open, or when the issue asks for something
@@ -64,8 +66,8 @@ The correctness review stays with the owner's built-in `/code-review`.
 Write each new or changed decision into `docs/current-decisions.md` as the
 root "Working protocol" says. With a plan, carry its decisions and open items
 there and its measured probes into the report, then delete its
-`.planning/<date>-issue-$ARGUMENTS/` directory: a second plan directory stops
-the planning hooks from injecting either plan.
+`.planning/<date>-issue-$ARGUMENTS/` directory: with a second plan directory
+the plugin's scripts need `PLAN_ID` to pick one.
 
 ## 7. Report
 

@@ -59,6 +59,13 @@
     ]
   },
   "disableClaudeAiConnectors": true,
+  "enableArtifact": false,
+  "env": {
+    "PLANNING_DISABLED": "1"
+  },
+  "skillOverrides": {
+    "find-skills": "off"
+  },
   "enabledPlugins": {
     "github@claude-plugins-official": false,
     "supabase@claude-plugins-official": false,
@@ -73,6 +80,9 @@
     "claude-md-management@claude-plugins-official": false,
     "code-simplifier@claude-plugins-official": false,
     "playwright@claude-plugins-official": false,
+    "claude-security@claude-plugins-official": false,
+    "code-review@claude-plugins-official": false,
+    "context7@claude-plugins-official": false,
     "claude-tag-data-viz@synced": false,
     "cowork-plugin-management@synced": false,
     "data@synced": false,
