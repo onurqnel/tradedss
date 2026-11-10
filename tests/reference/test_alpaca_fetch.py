@@ -879,6 +879,19 @@ def test_a_repeated_page_token_stops_the_fetch(
     assert "next_page_token 'page-2' ends no page series" in capsys.readouterr().err
 
 
+def test_two_sectors_in_force_leave_the_instruments_sector_unknown(tmp_path: Path) -> None:
+    """The engine reads an instrument with two sectors in force as of no sector, and one sector
+    named by two rows as that sector; the manifest's note says the same: AF-1, in force in T and
+    U, has no sector; AF-2, in force in T twice, keeps T."""
+    directory = _input(tmp_path)
+    with (directory / "sector_membership.csv").open("a", encoding="utf-8") as handle:
+        handle.write("AF-1,U,2025-01-01T00:00:00Z,,2025-01-01T00:00:00Z,owner,owner-v1\n")
+        handle.write("AF-2,T,2025-06-01T00:00:00Z,,2025-06-01T00:00:00Z,owner,owner-v1\n")
+    assert _run(tmp_path, _Transport(_replies())) == 0
+    instruments = json.loads(_text(tmp_path, "manifest.json"))["fixture"]["instruments"]
+    assert (instruments["AF-1"]["sector"], instruments["AF-2"]["sector"]) == (None, "T")
+
+
 def test_the_fixture_block_carries_the_real_receipts_and_every_response(tmp_path: Path) -> None:
     """The `fixture` block, filled honestly: the generator, the receipt rule's minimum observed
     offset (AFQ's 2025-12-16 raw bar, closed 21:00Z and received 02:00:02Z: 5 h 2 s = 18,002 s),

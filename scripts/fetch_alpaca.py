@@ -199,11 +199,12 @@ def fetch(
     instruments = parse_instrument_file(owner["instruments.csv"])
     config = _config(owner["config.json"], {row.instrument_id for row in instruments})
     history = parse_identifier_history_file(owner["identifier_history.csv"])
-    sectors = {
-        row.instrument_id: row.sector
-        for row in parse_sector_membership_file(owner["sector_membership.csv"])
-        if _in_force(row, started)
-    }
+    in_force: dict[str, set[str]] = {}
+    for membership in parse_sector_membership_file(owner["sector_membership.csv"]):
+        if _in_force(membership, started):
+            in_force.setdefault(membership.instrument_id, set()).add(membership.sector)
+    # the engine reads two sectors in force as no sector, and so does the manifest's note
+    sectors = {key: next(iter(named)) for key, named in in_force.items() if len(named) == 1}
     parse_index_membership_file(owner["index_membership.csv"])
     claim = validate_claim_payload(
         json.loads(owner["claim.json"]),
