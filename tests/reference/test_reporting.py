@@ -1393,7 +1393,8 @@ def test_report_v5_copies_each_market_leg_s_verdict_from_the_snapshot() -> None:
     """The report compares nothing: the hand values pass both legs (101.00 over 100.03921569, 16.99
     under 17), yet the snapshot's verdicts fail and unknown are what it writes."""
     legs = (StageStatus.FAIL, StageStatus.UNKNOWN)
-    report = _v2_original(_v2_snapshot(_setup_stage(), market=_gate(legs)))
+    pair = (StageStatus.FAIL, ReasonCode.MARKET_INDEX_NOT_ABOVE_EMA)
+    report = _v2_original(_v2_snapshot(_setup_stage(), market=_gate(legs, pair)))
     market = _document(report)["market"]
     assert (market["index"]["status"], market["volatility"]["status"]) == ("fail", "unknown")
     section = _market_html(report)

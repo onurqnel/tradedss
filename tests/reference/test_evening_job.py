@@ -209,7 +209,7 @@ CLOSED = MarketGate(
 UNKNOWN = MarketGate(
     legs=MarketLegs(index=StageStatus.PASS, volatility=StageStatus.UNKNOWN),
     status=StageStatus.UNKNOWN,
-    reason_code=None,
+    reason_code=ReasonCode.BARS_MISSING,
     values=(),
     thresholds=(),
     missing=("volatility_close",),
