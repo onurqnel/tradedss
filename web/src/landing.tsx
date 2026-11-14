@@ -376,7 +376,7 @@ export function Landing() {
             <Words
               start={800}
               step={75}
-              words={"Every market close, stocks checked against your rules".split(
+              words={"Every market close, stocks checked rule by rule".split(
                 " ",
               )}
             />
@@ -387,16 +387,18 @@ export function Landing() {
               "block min-h-[calc(185.625/1037*100cqh)] grow-2 pb-12 leading-relaxed font-thin text-muted-foreground [--fs:40.5] [@container(width<=500px)]:min-h-0",
             )}
           >
+            {/* a shorter step than the headline's: each sentence has risen before the next
+                part starts */}
             <Words
               start={1400}
-              step={75}
-              words={"Access and compare proven setups.".split(" ")}
+              step={50}
+              words={"A written swing setup, on US stocks.".split(" ")}
             />
             <br />
             <Words
               start={1850}
-              step={75}
-              words={"Publish and monetize yours.".split(" ")}
+              step={50}
+              words={"What passed, what stopped, and why.".split(" ")}
             />
           </span>
         </h1>
@@ -444,10 +446,10 @@ export function Landing() {
                 "block px-6 py-2 leading-(--text-lg--line-height) font-light tracking-tight transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring max-sm:text-base [--fs:20.25]",
               )}
             >
-              Get started
+              Sign in
             </a>
           </div>
-          {/* no frame, smaller and muted, so Get started stays the one that draws the eye */}
+          {/* no frame, smaller and muted, so the framed link stays the one that draws the eye */}
           <a
             href="#/about"
             className={cn(

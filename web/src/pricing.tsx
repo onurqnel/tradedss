@@ -21,30 +21,36 @@ const plans = [
     name: "Free",
     note: "No card needed",
     action: "Start free",
-    // [text, included]
+    href: "#/login",
+    // [text, included]; "to come" waits for sign-up to open
     features: [
-      ["Evening list, a close late", true],
+      ["Evening result at every close", true],
       ["Why-not funnel, gate by gate", true],
       ["Public forward record", true],
       ["Published setups", true],
-      ["No evening email", false],
-      ["No chat", false],
+      ["Evening email, to come", false],
+      ["Your watchlist, to come", false],
     ],
   },
   {
+    // not on sale yet: no `href`, so its action is a line of text
     name: "Pro",
     note: "Price to come",
-    action: "Start the trial",
+    action: "Not open yet",
     features: [
-      ["Evening list at every close", true],
+      ["Evening result at every close", true],
       ["Why-not funnel, gate by gate", true],
-      ["Public forward record", true],
-      ["Compare and fork setups", true],
-      ["Evening email", true],
+      ["Watchlist and evening email", true],
+      ["Alerts on your watchlist", true],
+      ["Your watchlist's history", true],
       ["Chat, monthly allowance", true],
     ],
   },
 ] as const;
+
+// a plan's action, the last row of its column
+const action =
+  "relative px-4 py-8 text-center text-base font-medium tracking-tight max-sm:col-span-full sm:text-xl [--fs:22.5]";
 
 // a column's text in this grid and the Account page's: from lg each column's starts as far in
 // from the line on its left as the other's
@@ -133,7 +139,7 @@ export function Pricing() {
           <Words
             start={800}
             step={75}
-            words={"Pro at every move.".split(" ")}
+            words={"Free at every close.".split(" ")}
           />
         </h2>
       </div>
@@ -223,28 +229,49 @@ export function Pricing() {
                   </li>
                 ))}
               </ul>
-              <a
-                href="#/login"
-                className={cn(
-                  fluidTypeFromLg,
-                  "relative px-4 py-8 text-center text-base font-medium tracking-tight transition max-sm:col-span-full sm:text-xl hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [--fs:22.5]",
-                )}
-              >
-                <Rule
-                  place={rule.top}
-                  delay={750 + plan.features.length * 100}
-                />
-                <Words
-                  start={1700 + plan.features.length * 100}
-                  step={75}
-                  words={[
-                    ...plan.action
-                      .split(" ")
-                      .map((word) => <Flickering key={word} word={word} />),
-                    "→",
-                  ]}
-                />
-              </a>
+              {"href" in plan ? (
+                <a
+                  href={plan.href}
+                  className={cn(
+                    fluidTypeFromLg,
+                    action,
+                    "transition hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                  )}
+                >
+                  <Rule
+                    place={rule.top}
+                    delay={750 + plan.features.length * 100}
+                  />
+                  <Words
+                    start={1700 + plan.features.length * 100}
+                    step={75}
+                    words={[
+                      ...plan.action
+                        .split(" ")
+                        .map((word) => <Flickering key={word} word={word} />),
+                      "→",
+                    ]}
+                  />
+                </a>
+              ) : (
+                <p
+                  className={cn(
+                    fluidTypeFromLg,
+                    action,
+                    "text-muted-foreground",
+                  )}
+                >
+                  <Rule
+                    place={rule.top}
+                    delay={750 + plan.features.length * 100}
+                  />
+                  <Words
+                    start={1700 + plan.features.length * 100}
+                    step={75}
+                    words={plan.action.split(" ")}
+                  />
+                </p>
+              )}
             </section>
           ))}
         </div>

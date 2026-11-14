@@ -34,12 +34,12 @@ const rows: {
     meets: [40],
     cells: [
       {
-        title: "Your setup",
-        text: "Publish your own setup, compare it with the others, and sell it.",
+        title: "Every market close",
+        text: "TradeDSS runs US stocks through the rules of the setup you follow.",
       },
       {
-        title: "The setup library",
-        text: "Start from a proven setup, not from scratch. Compare setups on the same engine, with the same data.",
+        title: "The setup",
+        text: "A setup is a complete method, written out rule by rule. Every evening names the exact version it ran.",
         wide: "lg:col-span-2",
       },
     ],
@@ -48,8 +48,8 @@ const rows: {
     meets: [40, 60],
     cells: [
       {
-        title: "Every market close",
-        text: "TradeDSS runs US stocks through the rules of each setup you follow.",
+        title: "When nothing passes",
+        text: "Some evenings no stock forms the setup. The scan shows the market's state and what stopped each stock.",
       },
       {
         title: "Rule by rule",
@@ -71,7 +71,7 @@ const rows: {
       },
       {
         title: "Learn More",
-        text: "If you wanna learn more check our About page",
+        text: "Questions? Ask on the About page",
         href: "#/about",
       },
     ],
