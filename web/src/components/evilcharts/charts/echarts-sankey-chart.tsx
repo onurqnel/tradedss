@@ -3,8 +3,9 @@
 // Source: https://evilcharts.com/r/echarts-sankey-chart.json, the URL the owner named; by
 // Legion Dev (github.com/legions-developer/evilcharts), MIT licence.
 // Added with shadcn@4.21.4. Changed here: the color CSS is the <style> element's text, not
-// raw HTML (`react/no-danger`), and the strict TypeScript options' index and optional-value
-// fixes. The default value format (`toLocaleString`) and the HTML tooltip stay, unused by the
+// raw HTML (`react/no-danger`), the strict TypeScript options' index and optional-value
+// fixes, and `NodeLabel`'s `space` and `fontSize` props, which default to the source's values.
+// The default value format (`toLocaleString`) and the HTML tooltip stay, unused by the
 // gate funnel, whose labels format with `String` and which composes no <Tooltip>.
 
 import {
@@ -238,6 +239,8 @@ export interface NodeLabelProps {
   position?: NodeLabelPosition; // places labels inside or beside the nodes
   showValues?: boolean; // appends each node's total flow value
   valueFormatter?: (value: number) => string; // formats node values when shown
+  space?: { left: number; right: number }; // outside labels: room beside the outer columns, px
+  fontSize?: number; // label text size in pixels
 }
 
 /**
@@ -282,6 +285,8 @@ type NodeLabelSlot = {
   position?: NodeLabelPosition | undefined; // undefined → no labels, like the Recharts twin
   showValues: boolean;
   valueFormatter?: ((value: number) => string) | undefined;
+  space: { left: number; right: number };
+  fontSize?: number | undefined;
 };
 type LinkSlot = {
   variant: LinkVariant;
@@ -330,6 +335,8 @@ function collectConfig(children: ReactNode): CollectedConfig {
             position: lp.position,
             showValues: lp.showValues ?? false,
             valueFormatter: lp.valueFormatter,
+            space: lp.space ?? { left: 120, right: 120 },
+            fontSize: lp.fontSize,
           };
         }
       });
@@ -740,7 +747,7 @@ function buildNodeLabel(
     rich: {
       name: {
         color: tokens.foreground,
-        fontSize: inside ? 10 : 12,
+        fontSize: nodeLabel?.fontSize ?? (inside ? 10 : 12),
         fontWeight: 500,
         lineHeight: 15,
       },
@@ -870,8 +877,8 @@ function buildSankeySeries(ctx: OptionBuildContext): SankeySeriesOption {
     type: "sankey",
     z: 3,
     // Outside labels hang past the outermost columns on BOTH sides — reserve room.
-    left: outsideLabels ? 120 : 8,
-    right: outsideLabels ? 120 : 8,
+    left: outsideLabels ? (ctx.nodeLabel?.space.left ?? 120) : 8,
+    right: outsideLabels ? (ctx.nodeLabel?.space.right ?? 120) : 8,
     top: 12,
     bottom: 12,
     nodeWidth,

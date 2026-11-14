@@ -855,14 +855,18 @@ function Funnel({ report }: { report: Report }) {
 // The sankey's flows: a step's `passed` into the next step (the last step's into "Geçti"), its
 // `failed` and `unknown` into its own "Elenen" and "Bilinmiyor" nodes ("Elenen" in the chart
 // only, the table keeping "Kaldı"). Every flow and every label's number is a served count, a
-// zero flow and a node no flow touches are left out, and the chart sums nothing it shows.
-function funnelSankey(funnel: GateFunnel) {
+// zero flow and a node no flow touches are left out, and the chart sums nothing it shows. A
+// phone's label puts each word on its own line.
+function funnelSankey(funnel: GateFunnel, wide: boolean) {
   const config: ChartConfig = {};
   const nodes: SankeyNode[] = [];
   const links: SankeyLink[] = [];
   const node = (name: string, text: string, color: string) => {
     if (!(name in config)) {
-      config[name] = { label: text, colors: { light: [color] } };
+      config[name] = {
+        label: wide ? text : text.replaceAll(" ", "\n"),
+        colors: { light: [color] },
+      };
       nodes.push({ name });
     }
     return nodes.findIndex((item) => item.name === name);
@@ -909,9 +913,11 @@ function funnelSankey(funnel: GateFunnel) {
   return { data: { nodes, links }, config };
 }
 
-// Outside labels need the room the sankey keeps beside its outer columns (120 px a side), so
-// below Tailwind's `sm` it is drawn without them.
+// Outside labels take 120 px a side; below Tailwind's `sm` a phone's labels are 11 px, a word a
+// line, beside 6 px nodes, with only the room the outer words need ("Evren" 29 px, "Bilinmiyor"
+// 48 px), which leaves 43 px beside a middle column at 375 px ("Kurulum" 41 px).
 const WIDE = "(min-width: 40rem)";
+const PHONE_LABEL = { space: { left: 34, right: 54 }, fontSize: 11 };
 
 function subscribeWide(onChange: () => void) {
   const query = window.matchMedia(WIDE);
@@ -933,8 +939,8 @@ const FunnelChart = memo(function FunnelChart({
 }: {
   funnel: GateFunnel;
 }) {
-  const { data, config } = funnelSankey(funnel);
   const wide = useWide();
+  const { data, config } = funnelSankey(funnel, wide);
   // the step counts, zeros included, and the context stages are no text on screen, so the
   // chart is a figure named with them for a screen reader
   const name = [
@@ -954,9 +960,13 @@ const FunnelChart = memo(function FunnelChart({
             config={config}
             renderer="svg"
             align="left"
+            nodeWidth={wide ? 10 : 6}
           >
             <EChartsSankeyChart.Node isClickable>
-              {wide && <EChartsSankeyChart.NodeLabel position="outside" />}
+              <EChartsSankeyChart.NodeLabel
+                position="outside"
+                {...(wide ? {} : PHONE_LABEL)}
+              />
             </EChartsSankeyChart.Node>
             <EChartsSankeyChart.Link variant="source" />
           </EChartsSankeyChart>

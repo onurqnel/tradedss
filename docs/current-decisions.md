@@ -493,8 +493,9 @@ token is good).
 - `react/no-danger` fails `make web-check`: no raw HTML, no external asset.
 - Every package added to `web/` is pinned exactly at its newest version at least 7 days old
   (`npm_config_before`), shadcn CLI installs included. The vendored files under
-  `web/src/components/evilcharts/` change only for `react/no-danger` and the strict TypeScript
-  options.
+  `web/src/components/evilcharts/` change only for `react/no-danger`, the strict TypeScript
+  options and the sankey node label's `space` and `fontSize` props (2026-11-14: the owner wanted
+  the funnel's labels on a phone).
 - The rules panel (`web/src/rules.tsx`) is static text, not a result; its setup and definition hash
   (`data-rules`) are held by `web/tests/rules.spec.ts` to the one `leader_reclaim` file in `setups/`,
   so a changed definition or a new version rewrites it. Where the owner's text and the setup or
