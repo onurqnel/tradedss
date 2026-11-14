@@ -76,13 +76,30 @@ async function copyInstruments(page: Page) {
   });
 }
 
-// The funnel's sankey is drawn in SVG; on the desktop project its node labels read each
-// node with its served count, and a phone draws it without labels.
+// The funnel's sankey is drawn in SVG; its node labels read each node with its served count, a
+// phone's a word a line, each line its own text, and no label reaches past the drawing.
 async function expectSankey(stages: Locator, labels: string[]) {
   await expect(stages.locator("svg path").first()).toBeVisible();
   await expect(stages.locator("svg text")).toHaveText(
-    test.info().project.name === "desktop" ? labels : [],
+    test.info().project.name === "desktop"
+      ? labels
+      : labels.flatMap((text) => text.split(" ")),
   );
+  const cut = await stages.locator("svg").evaluate((svg) => {
+    const edge = svg.getBoundingClientRect();
+    return [...svg.querySelectorAll("text")]
+      .filter((text) => {
+        const box = text.getBoundingClientRect();
+        return (
+          box.left < edge.left ||
+          box.right > edge.right ||
+          box.top < edge.top ||
+          box.bottom > edge.bottom
+        );
+      })
+      .map((text) => text.textContent);
+  });
+  expect(cut).toEqual([]);
 }
 
 // The funnel's head in each of the three engine-written sets, by the README's table: the six
