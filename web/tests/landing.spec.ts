@@ -1024,12 +1024,23 @@ function gridPlaces(page: Page, finds: Place[0][]) {
           baseline + glyphs.actualBoundingBoxDescent,
         ]);
       }
-      // an icon in the line, as the About link's closing arrow
+      // an icon in the line, as the About link's closing arrow: its box stands for it among the
+      // lines, and its ink is the shapes it draws with half their stroke about them, since the
+      // screenshots' ink is pixels and the box's edges hold none
       for (const icon of element.querySelectorAll("svg"))
         if (getComputedStyle(icon).position === "static") {
-          const box = onPage(icon.getBoundingClientRect());
-          grow(text, box);
-          grow(ink, box);
+          const box = icon.getBoundingClientRect();
+          grow(text, onPage(box));
+          const half =
+            (parseFloat(getComputedStyle(icon).strokeWidth) * box.width) /
+            icon.viewBox.baseVal.width /
+            2;
+          for (const shape of icon.children) {
+            const [left, top, right, bottom] = onPage(
+              shape.getBoundingClientRect(),
+            );
+            grow(ink, [left - half, top - half, right + half, bottom + half]);
+          }
         }
       const past = lines.filter((line) =>
         line.vertical
