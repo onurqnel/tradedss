@@ -59,10 +59,10 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   await page.goto("/");
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toContainText(
-    "Every market close, stocks checked against your rules",
+    "Every market close, stocks checked rule by rule",
   );
-  // the second line's first sentence ends a row, and "Publish and monetize yours." stands alone below
-  // it: its words grouped by their row, in reading order
+  // the second line's first sentence ends a row, and "What passed, what stopped, and why." stands
+  // alone below it: its words grouped by their row, in reading order
   const rows = await heading
     .locator(":scope > span")
     .nth(1)
@@ -76,8 +76,12 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
         ]);
       return [...byTop.values()].map((row) => row.join(" "));
     });
-  expect(rows.at(-1)).toBe("Publish and monetize yours.");
+  expect(rows.at(-1)).toBe("What passed, what stopped, and why.");
   expect(rows.at(-2)).toMatch(/\.$/);
+  // no setup is called proven and none is for sale: the hero and the features, both in the page
+  await expect(page.locator("#root")).not.toContainText(
+    /proven|monetize|sell/i,
+  );
   // the title alone, in bold, ends right on the guide line a fifth of the way down
   const title = await hero(page).evaluate((main) => {
     const element = [...main.querySelectorAll("p")].find(
@@ -99,7 +103,7 @@ test("the app opens on the TradeDSS hero, in English and under the menu", async 
   );
   // below the heading, a link to the newest evening
   await expect(
-    hero(page).getByRole("link", { name: "Get started" }),
+    hero(page).getByRole("link", { name: "Sign in" }),
   ).toHaveAttribute("href", "#/evening");
   // and beside it a quieter one to About
   await expect(
@@ -372,9 +376,7 @@ test("the features sit between the guide lines, two cells, three and two a row f
   );
   // the last cell, without a title, links to About, an arrow ending its text
   const about = section.getByRole("link");
-  await expect(about).toHaveText(
-    "If you wanna learn more check our About page",
-  );
+  await expect(about).toHaveText("Questions? Ask on the About page");
   await expect(about).toHaveAttribute("href", "#/about");
   await expect(about.locator(":scope > span:last-child > svg")).toHaveClass(
     /lucide-arrow-right/,
@@ -840,7 +842,9 @@ test("a typed question finds its answer by keyword, and one it cannot place gets
 //   the height. A section's heading stands in a band open above, which runs on from the section
 //   before, so its "gap", its bottom above the rule below it, is a fraction of the width.
 // The reference's browser set each glyph on whole device px, so its lines run up to 4 % wider or
-// narrower than Chromium's here: a block's place is never read from its width.
+// narrower than Chromium's here: a block's place is never read from its width. A block reworded
+// since the screenshots keeps the row of the text that stood in its place, ink and all: an edge
+// or a centre is where words of the same type in the same cell stand too.
 type Box = [left: number, top: number, right: number, bottom: number];
 type Place = [
   find: [selector: string, text: string],
@@ -855,19 +859,19 @@ const reference: Place[] = [
   // and four fifths of the way down the hero, which so runs from y 9.8 to 2083.2
   [["main p", "Trade Decision Support System"], "centre", "bottom", [1682, 365, 2404, 388], [816.5, 9.8, 3274.5, 424.5]],
   [["main h1 > span", "Every market close"], "centre", "top", [1047, 579, 3048, 868], [816.5, 424.5, 3274.5, 1668.5]],
-  [["main h1 > span", "Access and compare"], "centre", "top", [1303, 970, 2775, 1174], [816.5, 424.5, 3274.5, 1668.5]],
-  [["main a", "Get started"], "centre", "top", [1770, 1358, 2024, 1388], [816.5, 424.5, 3274.5, 1668.5]],
+  [["main h1 > span", "A written swing setup"], "centre", "top", [1303, 970, 2775, 1174], [816.5, 424.5, 3274.5, 1668.5]],
+  [["main a", "Sign in"], "centre", "top", [1770, 1358, 2024, 1388], [816.5, 424.5, 3274.5, 1668.5]],
   [["main a", "Learn more"], "centre", "top", [2155, 1360, 2357, 1386], [816.5, 424.5, 3274.5, 1668.5]],
   [["main p", "No orders"], "centre", "top", [1305, 1806, 2776, 1834], [816.5, 1668.5, 3274.5, 2083.2]],
   // features.png, 4070 × 2048: guide lines at x 814.5 and 3272.5, dividers at 1634.8 and 2454,
   // rules at y 385.5, 808.3, 1260.5 and 1745.5
   [["section h2", "Features"], "centre", "gap", [1946, 206, 2137, 229], [814.5, NaN, 3272.5, 385.5]],
-  [["h3", "Your setup"], "left", "top", [888, 505, 1132, 528], [814.5, 385.5, 1634.8, 808.3]],
-  [["section p", "Publish your own setup"], "left", "top", [888, 590, 1501, 669], [814.5, 385.5, 1634.8, 808.3]],
-  [["h3", "The setup library"], "left", "top", [1708, 505, 2127, 528], [1634.8, 385.5, 3272.5, 808.3]],
-  [["section p", "Start from a proven setup"], "left", "top", [1708, 590, 3050, 692], [1634.8, 385.5, 3272.5, 808.3]],
-  [["h3", "Every market close"], "left", "top", [890, 928, 1332, 951], [814.5, 808.3, 1634.8, 1260.5]],
-  [["section p", "TradeDSS runs US stocks"], "left", "top", [888, 1012, 1520, 1092], [814.5, 808.3, 1634.8, 1260.5]],
+  [["h3", "Every market close"], "left", "top", [888, 505, 1132, 528], [814.5, 385.5, 1634.8, 808.3]],
+  [["section p", "TradeDSS runs US stocks"], "left", "top", [888, 590, 1501, 669], [814.5, 385.5, 1634.8, 808.3]],
+  [["h3", "The setup"], "left", "top", [1708, 505, 2127, 528], [1634.8, 385.5, 3272.5, 808.3]],
+  [["section p", "A setup is a complete method"], "left", "top", [1708, 590, 3050, 692], [1634.8, 385.5, 3272.5, 808.3]],
+  [["h3", "When nothing passes"], "left", "top", [890, 928, 1332, 951], [814.5, 808.3, 1634.8, 1260.5]],
+  [["section p", "Some evenings no stock"], "left", "top", [888, 1012, 1520, 1092], [814.5, 808.3, 1634.8, 1260.5]],
   [["h3", "Rule by rule"], "left", "top", [1708, 928, 2001, 951], [1634.8, 808.3, 2454, 1260.5]],
   [["section p", "It shows which stocks"], "left", "top", [1707, 1012, 2352, 1143], [1634.8, 808.3, 2454, 1260.5]],
   [["h3", "On the record"], "left", "top", [2527, 928, 2846, 951], [2454, 808.3, 3272.5, 1260.5]],
@@ -875,30 +879,30 @@ const reference: Place[] = [
   [["h3", "More than a screener"], "left", "top", [888, 1380, 1383, 1404], [814.5, 1260.5, 2454, 1745.5]],
   [["section p", "A screener gives you filters"], "left", "top", [888, 1465, 2358, 1621], [814.5, 1260.5, 2454, 1745.5]],
   [["h3", "Learn More"], "left", "top", [2528, 1380, 2769, 1404], [2454, 1260.5, 3272.5, 1745.5]],
-  [["section p", "If you wanna learn more"], "left", "top", [2527, 1465, 3122, 1546], [2454, 1260.5, 3272.5, 1745.5]],
+  [["section p", "Questions? Ask on the About page"], "left", "top", [2527, 1465, 3122, 1546], [2454, 1260.5, 3272.5, 1745.5]],
   // pricing.png, 4078 × 2060: guide lines at x 816.5 and 3274.5, the divider at 2046.3, rules at
   // y 401, 870, 987, 1103.5, 1220.5, 1337, 1454, 1571.5 and 1776.5; a feature's ink leaves out
   // its bullet
   [["section p", "Pricing"], "centre", "gap", [1960, 122, 2127, 145], [816.5, NaN, 3274.5, 401]],
-  [["section h2", "Pro at every move."], "centre", "gap", [1634, 229, 2447, 302], [816.5, NaN, 3274.5, 401]],
+  [["section h2", "Free at every close."], "centre", "gap", [1634, 229, 2447, 302], [816.5, NaN, 3274.5, 401]],
   [["h3", "Free"], "left", "top", [969, 567, 1165, 633], [816.5, 401, 2046.3, 870]],
   [["section p", "No card needed"], "left", "top", [963, 690, 1307, 713], [816.5, 401, 2046.3, 870]],
   [["h3", "Pro"], "left", "top", [2197, 567, 2343, 633], [2046.3, 401, 3274.5, 870]],
   [["section p", "Price to come"], "left", "top", [2193, 690, 2509, 713], [2046.3, 401, 3274.5, 870]],
-  [["[aria-labelledby=plan-Free] li > span", "Evening list, a close late"], "left", "top", [1013, 915, 1501, 944], [816.5, 870, 2046.3, 987]],
+  [["[aria-labelledby=plan-Free] li > span", "Evening result at every close"], "left", "top", [1013, 915, 1501, 944], [816.5, 870, 2046.3, 987]],
   [["[aria-labelledby=plan-Free] li > span", "Why-not funnel"], "left", "top", [1011, 1032, 1538, 1061], [816.5, 987, 2046.3, 1103.5]],
   [["[aria-labelledby=plan-Free] li > span", "Public forward record"], "left", "top", [1013, 1149, 1406, 1173], [816.5, 1103.5, 2046.3, 1220.5]],
   [["[aria-labelledby=plan-Free] li > span", "Published setups"], "left", "top", [1013, 1266, 1311, 1294], [816.5, 1220.5, 2046.3, 1337]],
-  [["[aria-labelledby=plan-Free] li > span", "No evening email"], "left", "top", [1013, 1385, 1311, 1412], [816.5, 1337, 2046.3, 1454]],
-  [["[aria-labelledby=plan-Free] li > span", "No chat"], "left", "top", [1013, 1501, 1140, 1524], [816.5, 1454, 2046.3, 1571.5]],
-  [["[aria-labelledby=plan-Pro] li > span", "Evening list at every close"], "left", "top", [2242, 915, 2748, 944], [2046.3, 870, 3274.5, 987]],
+  [["[aria-labelledby=plan-Free] li > span", "Evening email, to come"], "left", "top", [1013, 1385, 1311, 1412], [816.5, 1337, 2046.3, 1454]],
+  [["[aria-labelledby=plan-Free] li > span", "Your watchlist, to come"], "left", "top", [1013, 1501, 1140, 1524], [816.5, 1454, 2046.3, 1571.5]],
+  [["[aria-labelledby=plan-Pro] li > span", "Evening result at every close"], "left", "top", [2242, 915, 2748, 944], [2046.3, 870, 3274.5, 987]],
   [["[aria-labelledby=plan-Pro] li > span", "Why-not funnel"], "left", "top", [2240, 1032, 2767, 1061], [2046.3, 987, 3274.5, 1103.5]],
-  [["[aria-labelledby=plan-Pro] li > span", "Public forward record"], "left", "top", [2242, 1149, 2635, 1173], [2046.3, 1103.5, 3274.5, 1220.5]],
-  [["[aria-labelledby=plan-Pro] li > span", "Compare and fork setups"], "left", "top", [2241, 1266, 2672, 1294], [2046.3, 1220.5, 3274.5, 1337]],
-  [["[aria-labelledby=plan-Pro] li > span", "Evening email"], "left", "top", [2242, 1384, 2483, 1413], [2046.3, 1337, 3274.5, 1454]],
+  [["[aria-labelledby=plan-Pro] li > span", "Watchlist and evening email"], "left", "top", [2242, 1149, 2635, 1173], [2046.3, 1103.5, 3274.5, 1220.5]],
+  [["[aria-labelledby=plan-Pro] li > span", "Alerts on your watchlist"], "left", "top", [2241, 1266, 2672, 1294], [2046.3, 1220.5, 3274.5, 1337]],
+  [["[aria-labelledby=plan-Pro] li > span", "Your watchlist's history"], "left", "top", [2242, 1384, 2483, 1413], [2046.3, 1337, 3274.5, 1454]],
   [["[aria-labelledby=plan-Pro] li > span", "Chat, monthly allowance"], "left", "top", [2241, 1501, 2672, 1529], [2046.3, 1454, 3274.5, 1571.5]],
   [["[aria-labelledby=plan-Free] a", "Start free"], "centre", "top", [1278, 1658, 1585, 1691], [816.5, 1571.5, 2046.3, 1776.5]],
-  [["[aria-labelledby=plan-Pro] a", "Start the trial"], "centre", "top", [2442, 1658, 2878, 1691], [2046.3, 1571.5, 3274.5, 1776.5]],
+  [["[aria-labelledby=plan-Pro] p", "Not open yet"], "centre", "top", [2442, 1658, 2878, 1691], [2046.3, 1571.5, 3274.5, 1776.5]],
   // contact.png, 4060 × 1954: guide lines at x 816.5 and 3274.5, the divider at 1636.7, rules at
   // y 500.5, 710.5, 919, 1236 and 1444.5
   [["section p", "Contact"], "centre", "gap", [1959, 222, 2127, 245], [816.5, NaN, 3274.5, 500.5]],

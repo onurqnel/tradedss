@@ -72,7 +72,7 @@ const publicPages: [string, (page: Page) => Promise<void>][] = [
     "/",
     (page) =>
       expect(page.getByRole("heading", { level: 1 })).toContainText(
-        "Every market close, stocks checked against your rules",
+        "Every market close, stocks checked rule by rule",
       ),
   ],
   [
@@ -128,9 +128,10 @@ for (const address of [
   });
 }
 
-// Opens #/evening by Get started, its first request held until the returned function runs; a
-// browser whose last answer found a session asks it from the landing already.
-async function getStartedHeld(page: Page) {
+// Opens #/evening by the hero's framed link, its first request held until the returned function
+// runs; a browser whose last answer found a session asks it from the landing already.
+const heroLink = "Sign in";
+async function heroLinkHeld(page: Page) {
   let answer = () => {};
   const held = new Promise<void>((resolve) => {
     answer = resolve;
@@ -141,14 +142,14 @@ async function getStartedHeld(page: Page) {
   });
   const asked = page.waitForRequest("**/api/evenings/newest");
   await page.goto("/");
-  await page.getByRole("link", { name: "Get started" }).click();
+  await page.getByRole("link", { name: heroLink }).click();
   await asked;
   return answer;
 }
 
 const signInSkeleton = "Loading sign-in";
 const dashboardSkeleton = "Loading your evenings";
-const landingHeading = "Every market close, stocks checked against your rules";
+const landingHeading = "Every market close, stocks checked rule by rule";
 const newestAndReport = ["/api/evenings/newest", "/api/evenings/4-candidates"];
 
 async function askedPaths(page: Page, seen: Watched) {
@@ -167,10 +168,10 @@ async function expectSkeleton(page: Page, words: string) {
   await expect(page.getByLabel("Password")).toHaveCount(0);
 }
 
-test("Get started without a session shows the sign-in skeleton and no evening view until the API answers, then the form", async ({
+test("the hero's link without a session shows the sign-in skeleton and no evening view until the API answers, then the form", async ({
   page,
 }) => {
-  const answer = await getStartedHeld(page);
+  const answer = await heroLinkHeld(page);
   await expectSkeleton(page, signInSkeleton);
   await expectSafeScreen(page, watched);
   answer();
@@ -191,7 +192,7 @@ test("a signed-in browser shows the dashboard skeleton until the API answers, th
   const other = await context.newPage();
   const seen = watch(other);
   await markLoading(other);
-  const answer = await getStartedHeld(other);
+  const answer = await heroLinkHeld(other);
   await expectSkeleton(other, dashboardSkeleton);
   await expectSafeScreen(other, seen);
   answer();
@@ -200,12 +201,12 @@ test("a signed-in browser shows the dashboard skeleton until the API answers, th
     other.getByRole("status").filter({ hasText: dashboardSkeleton }),
   ).toHaveCount(0);
   await expectSafeScreen(other, seen);
-  // Get started joined the landing's request; the mark is alive, as the next test relies on
+  // the hero's link joined the landing's request; the mark is alive, as the next test relies on
   expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   expect(await sawLoading(other)).toBe("");
 });
 
-test("a signed-in browser's landing asks the newest name and its report once, and Get started opens them with no request and no loading state", async ({
+test("a signed-in browser's landing asks the newest name and its report once, and the hero's link opens them with no request and no loading state", async ({
   page,
   context,
 }) => {
@@ -221,7 +222,7 @@ test("a signed-in browser's landing asks the newest name and its report once, an
   );
   expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   await expectSafeScreen(other, seen);
-  await other.getByRole("link", { name: "Get started" }).click();
+  await other.getByRole("link", { name: heroLink }).click();
   await expect(candidates(other)).toBeVisible();
   expect(await askedPaths(other, seen)).toEqual(newestAndReport);
   expect(await sawLoading(other)).toBeNull();
@@ -357,20 +358,20 @@ test("a browser whose session has gone shows the dashboard skeleton, then the fo
   await expect(candidates(page)).toBeVisible();
   await context.clearCookies();
   const other = await context.newPage();
-  const answer = await getStartedHeld(other);
+  const answer = await heroLinkHeld(other);
   await expectSkeleton(other, dashboardSkeleton);
   answer();
   await expectSignInForm(other);
   const next = await context.newPage();
   const seen = watch(next);
-  const release = await getStartedHeld(next);
+  const release = await heroLinkHeld(next);
   await expectSkeleton(next, signInSkeleton);
   release();
   await expectSignInForm(next);
   await expectSafeScreen(next, seen);
 });
 
-test("after Log out the next Get started shows the sign-in skeleton", async ({
+test("after Log out the hero's link shows the sign-in skeleton", async ({
   page,
   context,
 }) => {
@@ -380,7 +381,7 @@ test("after Log out the next Get started shows the sign-in skeleton", async ({
   await page.getByRole("button", { name: "Log out" }).click();
   await expectSignInForm(page);
   const other = await context.newPage();
-  const answer = await getStartedHeld(other);
+  const answer = await heroLinkHeld(other);
   await expectSkeleton(other, signInSkeleton);
   answer();
   await expectSignInForm(other);
@@ -475,7 +476,7 @@ test("a closed sign-up says so; an open one opens Sign in in its place, with its
   await expect(page.getByLabel("Email")).toHaveValue("");
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "Every market close, stocks checked against your rules",
+    "Every market close, stocks checked rule by rule",
   );
   await expectSafeScreen(page, watched);
 });
