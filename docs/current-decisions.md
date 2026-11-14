@@ -18,7 +18,7 @@ purpose, with what it waits on.
 | Ruff and strict mypy | Static checks only; `DTZ` flags naive datetimes; `tests/typecheck/trust_boundary.py` is the type boundary's negative fixture. |
 | FastAPI, Pydantic and Uvicorn | The HTTP layer under `src/swing/api/`. |
 | React/TypeScript, Vite, Zod, Oxlint and Prettier | `web/`, a separate npm package; relative `/api` through the development proxy; no numeric code. |
-| Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, dark by `prefers-color-scheme`, root font 112.5 %, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
+| Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, dark by default, root font 112.5 %, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
 | Playwright | Desktop and mobile against the real local API and proxy, and against the production build under `vite preview`; `make web-test` stays outside CI. |
 | Local raw files | Parquet and DuckDB wait for real data volume; a run's archive is local while it runs, its cloud copy the `raw` bucket. |
 | Supabase Storage over REST, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence; no SDK. |
@@ -549,11 +549,12 @@ token is good).
   no package, since the packages' development mode loads from another host (2026-10-20: the owner
   enabled both on `tradedss`).
 - **Theme.** A script in `web/index.html` sets the `dark` class on `<html>` before the first paint:
-  the choice the menu's theme toggle saved in `localStorage`, else the system's colour scheme,
-  followed while nothing is saved. The light theme has a muted off-white ground, the guide and grid
-  lines in the `--border` grey, and the Get started frame and the focus ring in the decoration's
-  pale blue (2026-10-22: the owner asked for a light/dark switch across the app and chose the
-  light theme's colours).
+  dark unless the menu's theme toggle saved light in `localStorage`, whatever the system's colour
+  scheme (2026-11-10: the owner wants every visitor to see the dark theme first). The light theme
+  has a muted grey-white ground, the guide and grid lines and the Get started frame in the
+  `--border` grey, and the focus ring in the decoration's pale blue (2026-10-22: the owner asked
+  for a light/dark switch across the app and chose the light theme's colours; 2026-11-10: a darker
+  ground, and the frame in the lines' grey).
 
 ## Evening job
 

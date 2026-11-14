@@ -172,23 +172,23 @@
   --radius: 0.625rem;
   /* a muted off-white ground, so the white cards and the Aurora's light stand out on it; the
      grey surfaces and lines darkened to keep their contrast on it */
-  --background: oklch(0.955 0.004 248);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  --background: oklch(0.91 0.005 248);
+  --foreground: oklch(0.11 0 0);
+  --card: oklch(0.95 0.003 248);
+  --card-foreground: oklch(0.11 0 0);
+  --popover: oklch(0.95 0.003 248);
+  --popover-foreground: oklch(0.11 0 0);
   --primary: oklch(0.492 0.092 162.2);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.925 0.004 248);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.925 0.004 248);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.925 0.004 248);
-  --accent-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.88 0.005 248);
+  --secondary-foreground: oklch(0.16 0 0);
+  --muted: oklch(0.88 0.005 248);
+  --muted-foreground: oklch(0.45 0 0);
+  --accent: oklch(0.88 0.005 248);
+  --accent-foreground: oklch(0.16 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.87 0.004 248);
-  --input: oklch(0.87 0.004 248);
+  --border: oklch(0.86 0.005 248);
+  --input: oklch(0.82 0.005 248);
   --ring: var(--color-blue-300);
   /* the guide lines' strength: on the light ground they are the --border grey at full, on the
      dark one the pale blue at 15% */

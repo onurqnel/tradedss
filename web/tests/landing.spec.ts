@@ -498,7 +498,10 @@ test('the About page shows the hero\'s dots but no guide line, says "Ask about u
       .evaluate((svg) => getComputedStyle(svg).color);
   const onAbout: string[] = [];
   for (const colorScheme of schemes) {
-    await page.emulateMedia({ colorScheme });
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle("dark", dark),
+      colorScheme === "dark",
+    );
     await expect(page.locator("html")).toHaveClass(
       colorScheme === "dark" ? "dark" : "",
     );
@@ -507,7 +510,10 @@ test('the About page shows the hero\'s dots but no guide line, says "Ask about u
   }
   await page.goto("/");
   for (const [index, colorScheme] of schemes.entries()) {
-    await page.emulateMedia({ colorScheme });
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle("dark", dark),
+      colorScheme === "dark",
+    );
     await expect(page.locator("html")).toHaveClass(
       colorScheme === "dark" ? "dark" : "",
     );

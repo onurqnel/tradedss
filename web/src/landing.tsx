@@ -407,7 +407,12 @@ export function Landing() {
           <div className="relative p-2">
             <div
               aria-hidden="true"
-              className={cn("pointer-events-none absolute inset-0", decoration)}
+              // on the light ground grey like the guide lines; the dark ground keeps the decoration
+              className={cn(
+                "pointer-events-none absolute inset-0",
+                decoration,
+                "text-border",
+              )}
             >
               {frameLines.map((place) => (
                 <span
