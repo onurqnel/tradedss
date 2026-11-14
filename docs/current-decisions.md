@@ -511,6 +511,11 @@ token is good).
   listing can delay or lose it).
 - The onboarding chat (`web/src/chat.tsx`) is v0 scripted: fixed text, keyword answers or the honest
   unknown; no model is called while LLM calls stay [Deferred](#deferred).
+- **Landing copy.** No setup is called proven and none is for sale; the free plan shows the
+  evening's result undelayed, and Pro carries no price, trial or link. The watchlist and the
+  evening email read "to come" until sign-up opens (2026-11-14: the owner took the marketplace
+  lines, the delayed free list and the trial off the page, and left what waits for sign-up to the
+  day it opens).
 - **Public site.** The newest evening's name is fetched at the first evening view, or at page load
   on a public page other than `#/login` in a browser whose last answer found a session (the hint
   below), which then asks its report too, so an evening view opens with its data; in any other
@@ -551,7 +556,7 @@ token is good).
 - **Theme.** A script in `web/index.html` sets the `dark` class on `<html>` before the first paint:
   dark unless the menu's theme toggle saved light in `localStorage`, whatever the system's colour
   scheme (2026-11-10: the owner wants every visitor to see the dark theme first). The light theme
-  has a muted grey-white ground, the guide and grid lines and the Get started frame in the
+  has a muted grey-white ground, the guide and grid lines and the hero link's frame in the
   `--border` grey, and the focus ring in the decoration's pale blue (2026-10-22: the owner asked
   for a light/dark switch across the app and chose the light theme's colours; 2026-11-10: a darker
   ground, and the frame in the lines' grey).
