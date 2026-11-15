@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Work issue #$ARGUMENTS
 
-Work GitHub issue $ARGUMENTS of `onurqnel/swing-trade` from the current
+Work GitHub issue $ARGUMENTS of `onurqnel/tradedss` from the current
 checkout. Finish each step before starting the next.
 
 ## 1. Read, in this order
@@ -18,14 +18,14 @@ checkout. Finish each step before starting the next.
 3. `docs/current-decisions.md`: the Deferred list, the section of each area
    the change touches and the Contracts section (`decimal-v1`, `utc-v1`).
 4. The row of each area the change touches in the per-area table in
-   `docs/design/README.md`, as its head says, plus any file the issue's
-   "Design coverage" line names.
+   `docs/design/README.md`, as its head says.
 
 When the issue will span sessions, or a plan for it already exists under
 `.planning/`, call the Skill tool for `planning-with-files:planning-with-files`
 now. A new plan is the named plan `issue-$ARGUMENTS` from its init script,
 which creates `.planning/<date>-issue-$ARGUMENTS/`; when another plan
-directory exists, set `PLAN_ID=<date>-issue-$ARGUMENTS` for the session.
+directory exists, prefix each plugin script command with
+`PLAN_ID=<this plan's directory name>` (the init script prints it).
 Nothing injects the plan here: read its `task_plan.md`, `progress.md` and
 `findings.md` now, and again after a compaction.
 
