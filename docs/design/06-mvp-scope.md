@@ -6,12 +6,13 @@ This table is the only copy of the order. A plan ID `M<milestone>-<seq>` is
 never reused or renumbered (M4-03, moved to M7-02, stays retired); the row
 order is the order, and the next issue is the first open row; with none open,
 the owner names it. An issue that must be split stays open as the parent.
-GitHub milestones hold the phases and GitHub's blocked-by links the
-dependencies. Every closed row keeps one line in the list below the table.
+GitHub milestones hold the phases; blocked-by links hold only real
+dependencies. A closed row leaves the table; its `ID #N` goes last in
+"Closed rows" below.
 
-| ID | Issue | Status | Blocked by |
-|---|---|---|---|
-| M8-08 | [#76](https://github.com/onurqnel/swing-trade/issues/76) key redaction in the fetch's and the job's failure texts | open | – |
+| ID | Issue | Status |
+|---|---|---|
+| M8-08 | [#76](https://github.com/onurqnel/swing-trade/issues/76) key redaction in the fetch's and the job's failure texts | open |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
 market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase, M8 Code review.
@@ -23,8 +24,10 @@ M2-10 #25, M2-11 #26, M2-12 #27, M3-01 #34, M3-02 #35, M2-13 #28, M2-14 #29,
 M2-15 #30, M2-16 #31, M2-17 #32, M2-18 #33, M3-03 #36, M3-04 #37, M3-05 #38,
 M3-06 #39, M3-07 #40, M3-08 #41, M3-09 #42, M2-19 #43, M5-01 #45, M4-02 #46,
 M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55,
-M5-06 #56, M5-07 #57, M7-01 #59, M6-01 #50, M7-03 #60, M2-24 #53, M4-04 #62, M5-09 #61, M7-02 #51, M5-08 #58, M7-04 #63, M7-08 #72, M7-06 #70, M7-05 #64, M7-07 #71, M8-02 #66, M8-03 #67, M8-06 #74, M8-07 #75, M8-01 #65, M8-04 #68, M8-05 #69.
-Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5.
+M5-06 #56, M5-07 #57, M7-01 #59, M6-01 #50, M7-03 #60, M2-24 #53, M4-04 #62,
+M5-09 #61, M7-02 #51, M5-08 #58, M7-04 #63, M7-08 #72, M7-06 #70, M7-05 #64,
+M7-07 #71, M8-02 #66, M8-03 #67, M8-06 #74, M8-07 #75, M8-01 #65, M8-04 #68,
+M8-05 #69.
 
 ## Open decisions
 
@@ -40,13 +43,15 @@ Before plan IDs, in order: #9, #1–#3, #10, #4, #11, #12, #5.
   on 2026-10-17 (#51). Default (the owner's
   reading, 2026-10-16, #44; moved to the cloud on 2026-10-18, #51): a
   single-user pilot that downloads, stores and calculates in the owner's own
-  Vercel and Supabase projects, the one place real data lives, for personal,
-  non-commercial use. It shares nothing but the
+  Vercel and Supabase projects for personal, non-commercial use; the owner's
+  machine also keeps the fetches and the raw archive (2026-11-15: replay and
+  the forward measure run on them). It shares nothing but the
   results shown to Fuat for personal, non-commercial use, through his own
   account on tradedss.com since 2026-10-22 (#64), a risk the owner accepted on
   2026-10-16 (#52), and what the evening job's fail ping can carry to the
   owner's Healthchecks.io check: a data URL with symbols, a provider's error
-  text or one malformed record, a risk the owner accepted on 2026-10-31 (#70);
+  text or one malformed record, a risk the owner accepted on 2026-10-31 (#70),
+  and the pooler host or the database user, accepted on 2026-11-15;
   no team rollout, redistribution or other
   display before written terms covering non-display calculation, archive and
   sharing rights. Vercel's Hobby plan is for personal, non-commercial use

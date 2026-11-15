@@ -18,7 +18,7 @@ purpose, with what it waits on.
 | Ruff and strict mypy | Static checks only; `DTZ` flags naive datetimes; `tests/typecheck/trust_boundary.py` is the type boundary's negative fixture. |
 | FastAPI, Pydantic and Uvicorn | The HTTP layer under `src/swing/api/`. |
 | React/TypeScript, Vite, Zod, Oxlint and Prettier | `web/`, a separate npm package; relative `/api` through the development proxy; no numeric code. |
-| Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, dark by default, root font 112.5 %, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
+| Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, dark by default, root font 112.5 % from `sm` up, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
 | Playwright | Desktop and mobile against the real local API and proxy, and against the production build under `vite preview`; `make web-test` stays outside CI. |
 | Local raw files | Parquet and DuckDB wait for real data volume; a run's archive is local while it runs, its cloud copy the `raw` bucket. |
 | Supabase Storage over REST, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence; no SDK. |
@@ -31,12 +31,12 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
 
 - GitHub Actions beyond the minimum CI and every hosted or scheduled agent automation (scheduled
   reviews, review actions, Dependabot); production jobs but the evening job; Claude Code hooks in
-  the project settings.
+  the project settings; planning-with-files' autonomous and gated modes; skill subagents that write.
 - Live feeds, LLM calls, social ingestion, real result APIs, queue workers, notifications,
-  access beyond the owner's and Fuat's accounts, and provider SDKs. Left this list: the owner-run
-  historical fetch and the read-only evening routes (2026-10-16), the evening job on Vercel in
-  place of a VPS deployment (2026-10-20: the evening scan runs unattended), the evening views on
-  tradedss.com for those two accounts (2026-10-22: Fuat sees the results in his own browser), the
+  access beyond the owner's and Fuat's accounts, and provider SDKs. Not deferred: the owner-run
+  historical fetch and the read-only evening routes (2026-10-16), the evening job on Vercel
+  (2026-10-20: the evening scan runs unattended), the evening views on tradedss.com for those two
+  accounts (2026-10-22: Fuat sees the results in his own browser), the
   [evening job's alarm](#evening-job) (2026-10-31). Broker orders are outside the product.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for bars
   and memberships: the stored canonical document holds the universe evaluations, the raw archive
@@ -53,10 +53,10 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
   samples.
 - The LLM watchlist grade column ([Untrusted text and claims](#untrusted-text-and-claims)).
 - Licensing ([Open decisions](design/06-mvp-scope.md#open-decisions)): the owner's reading there
-  is the default. The data provider is Alpaca.
+  is the default. The data providers are Alpaca and, for VIX, Cboe.
 
-Dependency downloads and explicitly requested GitHub issue operations are setup activities; HTTP
-checks against the local app are inside the boundary of root `CLAUDE.md`.
+Dependency downloads, explicitly requested GitHub issue operations and HTTP checks against the
+local app are not the live calls root `CLAUDE.md` rules out ("Architecture and scope").
 
 ## Contracts, decimal-v1 and utc-v1
 
@@ -102,10 +102,10 @@ validation of external values is `contracts.py`, which reads market numbers only
 `MarketDecimalText`.
 
 - **Hashes.** Canonical JSON (sorted keys, no whitespace, ASCII escapes) under sha256;
-  `canonical_numeric_text` is the one numeric form; a bar revision hashes its six source texts as
-  received. The dataset manifest hash includes the `feed`; the run manifest hash never includes the
-  run id, the clock times or the result hash; a dirty tree is recorded, never presented as the
-  commit; a run record requires the calendar and tzdata versions.
+  `canonical_numeric_text` is the one numeric form; a bar revision hashes its OHLCV texts as
+  received and its `is_closed`. The dataset manifest hash includes the `feed`; the run manifest hash
+  never includes the run id, the clock times or the result hash; a dirty tree is recorded, never
+  presented as the commit; a run record requires the calendar and tzdata versions.
 - **Constructors.** Every vocabulary maps an unknown value to `ContractError`; bar values carry at
   most eight decimals within 28 digits; instrument ids and feeds refuse `|`; a run id (`run-` plus a
   uuid4 hex) refuses `:`, so `<run id>:<instrument id>` is injective. The schema owns NULL-ness,
@@ -177,8 +177,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   published manifest). A request Storage throttles (HTTP 429) is sent again after 0.5, 1, 2, 4
   and 8 s, then fails (2026-10-20: a burst of uploads met `SlowDown`); no other answer is sent
   again, a 5xx or Storage's own 544 `DatabaseTimeout` included (2026-11-06: none was seen, and a
-  failed fire now alarms). The write-once and policy behaviour is confirmed on a project
-  (2026-10-20: the spike).
+  failed fire now alarms).
 
 ## Market-data ingestion (file-only boundary)
 
@@ -298,10 +297,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   session whose daily bar is final by an instant: 20:15 local, after an early close too),
   `next_session` and `closed_not_final` (the final instant of a session closed but not yet final)
   are the session window of the fetch and the evening job; the fetch refuses that window as the job
-  skips it, at its start and again at its last reply, the dataset's as_of (2026-10-20: out of the
-  network module; 2026-10-21: inside it the fetch's `d` is the session before the run's cutoff
-  session, so the dataset lacks every bar the run reads; 2026-11-10: a fetch started seconds before
-  a close ended inside the window).
+  skips it, at its start and again at its last reply, the dataset's as_of (2026-10-21: inside it the
+  fetch's `d` is the session before the run's cutoff session, so the dataset lacks every bar the run
+  reads; 2026-11-10: a fetch started seconds before a close ended inside the window).
 - **Bars.** Intervals come from a `SessionWindow`: 13 for a regular session, 7 for a 13:00 early
   close, none for a holiday, which has no window; a span that is not a whole number of them is a
   `ContractError`. A 30-minute bar exists only when every minute has a closed revision and the
@@ -373,9 +371,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   row, with the run's clock as `created_at`. The code identity is git's HEAD and dirty state when
   the package sits in a git checkout (git, given PATH and HOME alone, is the one process the
   package spawns), else the commit and lock hash a deploy baked into `code-identity.json`, else the
-  run is refused; `provenance.run_context` builds the context of every command and of the evening
-  job (2026-10-19: a deployed bundle has no git, and a baked file left in a checkout changes
-  nothing; 2026-10-20: HOME keeps the developer's own ignore rules).
+  run is refused; `provenance.run_context` builds the context of `swing demo`, `swing replay` and
+  the evening job (2026-10-19: a deployed bundle has no git, and a baked file left in a checkout
+  changes nothing; 2026-10-20: HOME keeps the developer's own ignore rules).
   `swing demo` takes the market ids from the fixture block.
 - **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`, `replay-v1`,
   `report-v2`/`-v5`, `forward-measure-v1`
@@ -387,7 +385,6 @@ validation of external values is `contracts.py`, which reads market numbers only
   bytes. A published set holds `set.json` (`set-v1`: the kind and each other member's sha256),
   written at publish and checked by every reader, so a member of another run is refused by name; a
   set `swing demo` writes stays five members, and its output refuses a directory holding `set.json`.
-  The demo's ≤ 10 s target is measured under emulation.
 
 ## Reporting and artifacts
 
@@ -440,8 +437,8 @@ validation of external values is `contracts.py`, which reads market numbers only
   refusing an instrument id a spreadsheet would open as a formula or that holds a control
   character (2026-10-20: the sessions are counted on the calendar the runs recorded; a CSV cell
   never carries a formula). A real measurement is recorded by its counts, means and verdict only:
-  no symbol, price or row value enters the repository or an issue (2026-10-19: the evening data
-  stays local).
+  no symbol, price or row value enters the repository or an issue (2026-10-19: real data stays in
+  the owner's own Vercel and Supabase projects and on the owner's machine).
 
 ## HTTP API
 
@@ -488,8 +485,8 @@ token is good).
   and 100 and the rules panel's digit words.
 - Evening labels are Turkish per code, digit-free, beside the report's sentence; the landing and the
   chat are English and digit-free. `web/index.html` titles the document `TradeDSS` and declares it
-  `lang="en"`; the evening views' `<main>` carries `lang="tr"` (2026-10-21: production serves only
-  the English public pages, under the brand's name).
+  `lang="en"`; the evening views' `<main>` carries `lang="tr"` (2026-10-21: the public pages are
+  English, under the brand's name).
 - `react/no-danger` fails `make web-check`: no raw HTML, no external asset.
 - Every package added to `web/` is pinned exactly at its newest version at least 7 days old
   (`npm_config_before`), shadcn CLI installs included. The vendored files under
@@ -605,10 +602,11 @@ token is good).
   and a lost success ping is an accepted false alarm. `EVENING_ALARM_URL` must be exactly
   `https://hc-ping.com/<uuid>`; anything else sends nothing and prints one line. A fail ping's text
   leaves the job with its secret values cut out, and can still hold a data URL with its symbols, a
-  provider's error text, one malformed record, the pooler host or the database user, a risk the
+  provider's error text, one malformed record, the pooler host or the database user, risks the
   owner accepted ([licence item](design/06-mvp-scope.md#open-decisions)) (2026-10-31: the job wrote
   nothing for nine days and nothing told the owner; Hobby keeps a log one hour, Vercel's alerts need
-  Pro, and a job-sent email misses every way a fire stays silent).
+  Pro, and a job-sent email misses every way a fire stays silent; 2026-11-15: the owner accepted the
+  host and the user too, which open nothing without the password).
 - **Deploy.** `scripts/deploy_vercel.py` refuses a dirty checkout, exports HEAD with `git archive`,
   writes `code-identity.json` (the commit and the `uv.lock` hash) and drops the uv pin in the
   export only, then runs `vercel deploy --prod` there, the token taken from `VERCEL_TOKEN`; the
@@ -616,6 +614,9 @@ token is good).
   would upload `.env` and `.local/`; 2026-10-20: Vercel's builder runs uv 0.10.11). The project
   settings refuse an agent every command line naming the deploy script or the Vercel CLI, as
   they do the fetch, and `scripts/check_scaffold.py` checks the rules are there (2026-10-20).
+  Neither Vercel project is connected to Git: no GitHub App and no preview deployments; and no
+  `vercel login` on the owner's machine (2026-10-18: the App asks for write on Contents,
+  Administration and Workflows, and a login writes a token file an agent could read).
 - **Projects.** Vercel Hobby (300 s on 1 vCPU / 2 GB), the function in the Supabase project's
   region (`iad1` for `us-east-1`). Supabase Free, with the Data API off and new tables not exposed;
   PostgreSQL is reached `verify-full` against the committed Supabase Root 2021 CA. The job
@@ -638,8 +639,10 @@ token is good).
   owner picks the next.
 - **Skills.** One skill per job (root `CLAUDE.md`). planning-with-files' hooks are off through
   `PLANNING_DISABLED=1` in `.claude/settings.json` (2026-11-10: they re-injected the plan on every
-  prompt and tool call, about 2 KB a call); a session reads the plan files itself. Deferred:
-  project-settings hooks, planning-with-files' autonomous and gated modes, writing skill subagents.
+  prompt and tool call, about 2 KB a call); a session reads the plan files itself.
+  mattpocock-skills follow this repo's layout: terms, the work order and labels as root
+  `CLAUDE.md` and [`agents/issue-tracker.md`](agents/issue-tracker.md) bind them (2026-11-15: by
+  default they add a second glossary, labels and issues outside the work order).
 - **Visibility.** Fuat's rules need a private repository; no trade record enters it.
 
 ### Local infrastructure and agent tooling
@@ -647,10 +650,12 @@ token is good).
 - `compose.yaml`: PostgreSQL only, a named volume, a loopback port and a locally supplied password;
   `make check` never touches the database, the `postgres` tests of `make test` do.
 - `.claude/settings.json` (committed, secret-free) is the list: verification commands and read-only
-  `gh` queries allowed; `.env` files, secrets and keys, the claude.ai connectors and the MCP tools
-  of synced plugins and of Gmail, Google and GitHub plugin servers denied; unused plugins disabled,
-  the Artifact tool off and `find-skills` hidden (2026-11-10: none was used here and each loaded
-  context every session).
+  `gh` queries allowed; `.env` files by name (2026-09-25: a `Read(.env.*)` glob would also deny the
+  committed `.env.example`), secrets and keys, the home directory's `.zsh*`, `.zprofile`, `.bash*`
+  and `.profile` files and the Vercel CLI's token file (2026-11-15: they can hold API keys), the
+  claude.ai connectors and the MCP tools of synced plugins and of Gmail, Google and GitHub plugin
+  servers denied; unused plugins disabled, the Artifact tool off and `find-skills` hidden
+  (2026-11-10: none was used here and each loaded context every session).
   `git diff`, `log` and `show` have no allow rule and their `--output` forms are denied, as is any
   command naming the fetch script; `scripts/check_scaffold.py` fails on a wildcard allow rule for
   them or a missing `--output` deny. `.env` stays unread only because Claude Code applies
