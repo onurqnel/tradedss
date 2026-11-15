@@ -14,16 +14,15 @@ purpose, with what it waits on.
 | PostgreSQL 17 and psycopg 3 | Plain SQL adapters and numbered SQL migrations; no ORM or migration framework. |
 | Standard-library `Decimal` | Under decimal-v1 ([Contracts](#contracts-decimal-v1-and-utc-v1)); no array library. |
 | jsonschema | The manifest, claim, setup and calendar files against the Draft 2020-12 schemas in `schemas/`, through `swing.infrastructure.schemas`; `$schema` URLs are never fetched. |
-| tzdata (packaged) | Zones from the locked package through `timebase.packaged_zone`, never `TZPATH`; each run records `tzdata_version()`. |
+| tzdata (packaged) | The zone data ([Stage 6](#stage-6-sessions-and-calendar)). |
 | Ruff and strict mypy | Static checks only; `DTZ` flags naive datetimes; `tests/typecheck/trust_boundary.py` is the type boundary's negative fixture. |
 | FastAPI, Pydantic and Uvicorn | The HTTP layer under `src/swing/api/`. |
-| React/TypeScript, Vite, Zod, Oxlint and Prettier | `web/`, a separate npm package; relative `/api` through the development proxy; no numeric code. |
-| Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, dark by default, root font 112.5 % from `sm` up, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
-| Playwright | Desktop and mobile against the real local API and proxy, and against the production build under `vite preview`; `make web-test` stays outside CI. |
-| Local raw files | Parquet and DuckDB wait for real data volume; a run's archive is local while it runs, its cloud copy the `raw` bucket. |
+| React/TypeScript, Vite, Zod, Oxlint and Prettier | `web/`, a separate npm package. |
+| Tailwind CSS v4 and shadcn/ui (`radix-nova`) | The look of `web/`: a neutral palette with one accent as `--primary`, root font 112.5 % from `sm` up, column `max-w-6xl`, Geist Mono bundled from `@fontsource-variable/geist-mono`. A component enters by the `web/CLAUDE.md` intake rule. |
+| Playwright | Desktop and mobile against the real local API and proxy, and against the production build under `vite preview`. |
+| Local raw files | Parquet and DuckDB wait for real data volume. |
 | Supabase Storage over REST, through stdlib `urllib` | The cloud home of the evening sets and of a run's evidence; no SDK. |
 | Vercel Hobby and Supabase Free | The [evening job](#evening-job): one Python function and its daily cron in Vercel's job project; the site, the static build of `web/` and the API's function, in its web project ([Web app](#web-app)); PostgreSQL 17, Storage and Auth in Supabase. |
-| Loopback static server | The legacy `make dev` serves the report placeholder; it proves nothing. |
 
 Every module under `src/swing/` holds working code; a package `__init__.py` holds a docstring only.
 
@@ -45,7 +44,7 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
 - Observability and cost guards for the live pipeline: bar age, close-to-evaluation and notification
   latency (target p95 ≤ 120 s), data- and ingestion-quality counters, token cost per source (warn at
   80 % of budget, stop at the limit), retention-job latency; off-host backup with a monthly restore
-  drill (RPO ≤ 15 minutes, RTO ≤ 4 hours); leased job locks and queue workers; the ingestion
+  drill (RPO ≤ 15 minutes, RTO ≤ 4 hours); leased job locks; the ingestion
   pipeline's human-review queue. A fetch already counts absent symbols and sessions and stops on a
   provider error.
 - The earnings- and news-driven gap risk as an open field requiring user review (never an emitted
@@ -116,24 +115,19 @@ validation of external values is `contracts.py`, which reads market numbers only
 
 ## Storage, settings and migrations
 
-- **Settings.** The five `POSTGRES_*` names come from the process environment only; an empty value
-  is unset and the password stays out of every text. Only the `test`, `db-upgrade`, `demo` and
-  `evening` recipes source `.env`, each in its own shell. An optional sixth, `POSTGRES_SSLROOTCERT`,
-  names a root certificate and makes every connection TLS `verify-full` against it; unset, libpq's
-  default stays (2026-10-19: libpq's `prefer` never checks the server).
+- **Settings.** An empty `POSTGRES_*` value is unset and the password stays out of every text. An
+  optional `POSTGRES_SSLROOTCERT` names a root certificate and makes every connection TLS
+  `verify-full` against it; unset, libpq's default stays (2026-10-19: libpq's `prefer` never checks
+  the server).
 - **Database.** Compose PostgreSQL 17 on loopback, on a network that is not `internal`; in
   production Supabase's, through its shared pooler in session mode (IPv4, port 5432, user
   `postgres.<ref>`), so session advisory locks and prepared statements work (2026-10-19). Every
   connection sets and checks `TimeZone=UTC`; every instant passes `to_utc_instant` before it is
   bound. A refused session raises `DatabaseSessionError` without a chained cause and pytest runs
-  with `--tb=short`, so no traceback prints the password. Each `postgres` test gets a throwaway
-  database and skips without the variables; a skip is not evidence, and
-  `SWING_REQUIRE_DATABASE=1` turns it into a failure.
-- **Migrations.** Contiguous `NNNN_name.sql` files under a sha256 checksum; an applied file is
-  immutable, so a constraint changes through a new file. A run holds the session advisory lock
-  `7233001` throughout, checks the recorded history before any file runs, and applies each file with
-  its record in one transaction; `swing db upgrade` and the evening job, before each fire's
-  decision, are the callers (2026-10-19: no production password on the owner's machine).
+  with `--tb=short`, so no traceback prints the password.
+- **Migrations.** [`migrations/README.md`](../migrations/README.md) holds the rules;
+  `swing db upgrade` and the evening job, before each fire's decision, are the callers (2026-10-19:
+  no production password on the owner's machine).
 - **One idempotency policy per addressing scheme.** `database.ENSURED` names each table's identity,
   compared columns and first-observation metadata; `_ensure` inserts `ON CONFLICT DO NOTHING`,
   raising `StoredRecordConflict` if the stored row differs. `raw_object` compares size and media
@@ -225,8 +219,8 @@ validation of external values is `contracts.py`, which reads market numbers only
 - **Engine and status.** `evaluate_daily` writes nothing; missing data makes the affected
   evaluations UNKNOWN, never an aborted run. Every stage runs for every universe member: FAIL on a
   known failure, else UNKNOWN on a missing input (named), else PASS, the first failing, else
-  unknown, check being its reason; a zero denominator is UNKNOWN. Stage 5 requires stages 1–4 PASS
-  for `base_reclaim_v1`, stage 2 PASS and the market gate for `leader_reclaim` (the `gates` key).
+  unknown, check being its reason; a zero denominator is UNKNOWN. Stage 5's prerequisites are design
+  03's, or design 07's under the `gates` key.
 - **Universe gate and gap rule.** A stock whose universe evaluation is FAIL or UNKNOWN is outside
   every sector population, so one stock's missing data can move another's status. A missing session
   bar inside a window makes that feature UNKNOWN. **Open:** both reopen with a later setup-research
@@ -234,39 +228,31 @@ validation of external values is `contracts.py`, which reads market numbers only
   at `as_of` is valid then; v1 names none and keeps NYSE + NASDAQ.
 - **Price bases.** Raw for the universe close and dollar volume; split-adjusted for close, SMA, EMA,
   ATR, base, pivot, boundary, width, volume ratio and direction; total-return for R20/R60 and the
-  relative-strength differences. Derived ratios are quantized once.
-- **Sector selection.** Qualify: RS20 > 0 and breadth ≥ 55%; order: RS20, then sector id. A passing
-  sector at position `p`, with `u` UNKNOWN sectors that could outrank it, is selected with
-  `selection_rank = p` when `p + u ≤ max_sectors`, UNKNOWN `sector_cut_unknown` when
-  `p ≤ max_sectors < p + u`, else FAIL `sector_beyond_cap`. A membership is valid on
+  relative-strength differences.
+- **Sector selection.** Qualify: the setup's `sector` thresholds (design 03 stage 1); order: RS20,
+  then sector id. A passing sector at position `p`, with `u` UNKNOWN sectors that could outrank it,
+  is selected with `selection_rank = p` when `p + u ≤ max_sectors`, UNKNOWN `sector_cut_unknown`
+  when `p ≤ max_sectors < p + u`, else FAIL `sector_beyond_cap`. A membership is valid on
   `[valid_from, valid_to)`.
 - **Leader cut.** `ceil(0.20 × n)` (or `floor`), or the fixed count a count-form file names, by
   `R60(stock) − R60(proxy)`, then id; with `u` unknown, positions between `count − u` and `count` are
   UNKNOWN `leader_cut_unknown`. The count form's one trend leg is `C > EMA_n`, strict, over design
   07's `5n`-close EMA.
-- **Splits.** A split by the cutoff session must reconcile raw and adjusted closes through the
-  cumulative factor within the adjusted close's quantum, else FAIL `split_unresolved`; one due by the
-  next session is FAIL `split_pending`; no source makes stage 5 UNKNOWN for all; dividends never
-  gate.
+- **Splits.** Design 03's
+  [corporate-action status](design/03-funnel-and-reclaim.md#the-frozen-setup) applies; a split
+  resolves when raw and adjusted closes reconcile through the cumulative factor within the adjusted
+  close's quantum; dividends never gate.
 - **Ranking and cutoff.** `base_reclaim_v1` ranks by design 01
-  [Deterministic ranking](design/01-architecture.md#deterministic-ranking), its first 20 rows
-  freezing a `SetupInstance`; `leader_reclaim` by relative return, then id, `max_rows` 33. `d` is the
-  last session closed by `as_of`; the next listed close is the expiry, and without one stage 5 is
-  UNKNOWN `next_session_unknown`. The setup's validity bounds apply to `as_of`.
+  [Deterministic ranking](design/01-architecture.md#deterministic-ranking), `leader_reclaim` by
+  [design 07](design/07-leader-reclaim.md#stage-5-ranking-and-stage-6); the first `max_rows` rows
+  each freeze a `SetupInstance`. `d` is the last session closed by `as_of`; the next listed close is
+  the expiry, and without one stage 5 is UNKNOWN `next_session_unknown`. The setup's validity bounds
+  apply to `as_of`.
 - **Revision selection.** `series.select_bars` takes closed `ok` revisions ready by the cutoff, then
   the greatest `ready_at`, `received_at` and `content_hash`; two revisions equal on all three but
   differing in `interval_end` are refused, naming the key.
-- **Setup file.** Validated by schema and in code: decimal-text thresholds, field orders, the
-  re-derived hash. A `hypothesis` file is recorded as such, never refused, until the owner approves
-  it. `base_reclaim_v1` stays byte-identical (`definition_hash` `ffaaf7a9…ca61`).
 - **`leader_reclaim`** is the main setup; its rules are in [design 07](design/07-leader-reclaim.md)
-  and `setups/leader_reclaim_v1.json`: raw close at least $5, common stock and 250 sessions, the $20M
-  floor at 0; a Nasdaq-100 member; top 3 per sector and close above EMA50 (design 07's EMA); the
-  market gate, QQQ above its EMA50 and VIX below 17, once per run on `d` at stage 5, a missing value
-  making every stock UNKNOWN and a known failure winning; everything else zero-weight context, never
-  filtering, ranking or frozen. The 30-minute reclaim, the base-low invalidation and the split and
-  next-session checks stay as in v1; the market cap needs no gate, and "2 kez" is left to the
-  trader. **Open:** Brent stays context until a series is defined; design 07 lists the rest.
+  and `setups/leader_reclaim_v1.json`.
 - **Gate funnel.** Under the `gates` key `gate_funnel` counts, per step of `leader_and_market`
   (universe, leader, market, stage 5; `FunnelStep`, never a `Stage`), the instruments that passed
   every earlier step and how many pass, fail or are unknown; the run's market verdict decides every
@@ -284,8 +270,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   them (2026-11-10: two hand fixtures held a pair their legs contradicted). The snapshot carries
   the run's `MarketGate`: both legs and the compared values, each quantized once and stamped with
   the index's or volatility index's id or named missing, beside the setup's maximum.
-- The gate funnel and the market gate sit outside the canonical document: `result.json`,
-  `run-record-v3`, both golden masters and the pinned bytes stay.
+- The gate funnel and the market gate sit outside the canonical document and the run record.
 
 ## Stage 6, sessions and calendar
 
@@ -300,14 +285,14 @@ validation of external values is `contracts.py`, which reads market numbers only
   skips it, at its start and again at its last reply, the dataset's as_of (2026-10-21: inside it the
   fetch's `d` is the session before the run's cutoff session, so the dataset lacks every bar the run
   reads; 2026-11-10: a fetch started seconds before a close ended inside the window).
-- **Bars.** Intervals come from a `SessionWindow`: 13 for a regular session, 7 for a 13:00 early
-  close, none for a holiday, which has no window; a span that is not a whole number of them is a
-  `ContractError`. A 30-minute bar exists only when every minute has a closed revision and the
-  interval ends by the cutoff (`interval_bars_from_minutes`); no partial bar. `RECLAIM_TIMEFRAME`,
-  `RECLAIM_PRICE_BASIS` (`raw`) and `RECLAIM_COMPLETION_WAIT` (60 s) are contract constants.
-- **State machine.** Strict inequalities: above P + ε, below P − ε, then above P + ε again is
-  RECLAIMED with one event; a close below the invalidation boundary is INVALID `base_broken`;
-  RECLAIMED and INVALID are terminal; no event in the walk is EXPIRED.
+- **Bars.** Intervals come from a `SessionWindow` (design 03's counts; a holiday has no window); a
+  span that is not a whole number of them is a `ContractError`. A 30-minute bar exists only when
+  every minute has a closed revision and the interval ends by the cutoff
+  (`interval_bars_from_minutes`); no partial bar. `RECLAIM_TIMEFRAME`, `RECLAIM_PRICE_BASIS` (`raw`)
+  and `RECLAIM_COMPLETION_WAIT` are contract constants.
+- **State machine.** Its rules are in
+  [design 03](design/03-funnel-and-reclaim.md#stage-6-the-30-minute-reclaim-state-machine); a close
+  below the invalidation boundary is INVALID `base_broken`; RECLAIMED and INVALID are terminal.
 - **Completeness.** A session is complete at `close_at` plus the wait. Before that instant an
   unavailable interval is UNKNOWN `interval_pending`, from it INVALID `interval_missing`, and every
   input is read as of the instant, so later data changes nothing. A row whose setup expires by the
@@ -328,16 +313,17 @@ validation of external values is `contracts.py`, which reads market numbers only
 - **No exits**: no entry, stop, exit or P&L is simulated; exits and stops stay manual. A forward
   return from a fixed reference price is a measurement, not a simulated trade
   ([Forward measurement](#forward-measurement)).
-- **Reference levels**: beside each `leader_reclaim` event, the lowest raw minute low through the
-  trigger, `d`'s low frozen at stage 5 and those minutes' VWAP, null without volume.
+- **Reference levels**: design 07's
+  [Stop reference levels](design/07-leader-reclaim.md#stop-reference-levels) and its session VWAP
+  to the signal ([Notation](design/07-leader-reclaim.md#notation)), null without volume.
 
 ## Replay and verify
 
 - **Result.** `canonical-output-v1` wraps the snapshot and the `reclaim` part; its sha256 is the
   result hash, and execution identity (run id, instance ids, clock times) never enters it. A rule
   change that adds no field keeps the version; a stored run reaching the changed case then replays
-  as `diverged`. `leader_reclaim` results are `canonical-output-v2`; replay and verify accept each
-  version against its setup.
+  as `diverged`. Replay and verify accept each output version against its setup
+  ([design 07](design/07-leader-reclaim.md)).
 - **Run record.** `run-record-v3`, refusing v1 and v2 by name. `RunConfiguration` (`snapshot_as_of`,
   feed, benchmark, proxies, `calendar_hash`, the corporate-action hash, the stage-6 constants, and
   the index and volatility ids only when set) gives the `configuration_hash` (fixture: 406 bytes,
@@ -348,8 +334,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   error, another calendar or tzdata release; nothing substituted), `reproduced`, `diverged`,
   `unverified`. A dirty tree matches no revision.
 - **Golden masters.** `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`) and `LEADER_RECLAIM_RESULT_HASH`
-  (`7a16b632…0c3b`) are engine-produced pins: a new value comes only in its own change, after the
-  owner has reviewed the `compare_documents` difference. The demo dataset (`fixtures/demo/`,
+  (`7a16b632…0c3b`) are engine-produced pins, and the demo report bytes in `test_reporting.py`
+  renderer-produced ones: a new value comes only in its own change, after the owner has reviewed
+  the `compare_documents` difference. The demo dataset (`fixtures/demo/`,
   manifest hash `de0b542f…50b8`, reproduced byte for byte by `scripts/generate_demo_fixtures.py`)
   and `base_reclaim_v1` stay frozen for them.
 
@@ -452,11 +439,12 @@ the store's listing alone, one Storage request (2026-10-31: the newest view must
 any number of sets). `/{id}` answers report.json unchanged and `X-Session-Date`, the `d` its verified
 result records, `YYYY-MM-DD` or no header (2026-10-31: report.json holds no `d` and a published set
 is never replaced; the reader already holds the result, so no further request). No evening route
-writes, computes anything but a candidate count, or directly imports a database, calculation or ingestion module. The listing caches each
-set's entry, never its report bytes, in a `functools.cache` keyed by the store, the set's name and
-the store's change token: for `LocalEvenings` the lstat signature (name, mode, inode, size, mtime
-and ctime of the directory and each member; the ctime because a restore by rename keeps the other
-five). A set that cannot be stat'ed is read afresh; `/api/evenings/{id}` is uncached.
+writes, computes anything but a candidate count, or directly imports a database, calculation or
+ingestion module. The listing caches each set's entry, never its report bytes, in a
+`functools.cache` keyed by the store, the set's name and the store's change token: for
+`LocalEvenings` the lstat signature (name, mode, inode, size, mtime and ctime of the directory and
+each member; the ctime because a restore by rename keeps the other five). A set that cannot be
+stat'ed is read afresh; `/api/evenings/{id}` is uncached.
 
 `create_production_app`, the web project's function (`api/index.py`), serves the same routes over
 the signed-in user's `SupabaseEvenings`; it refuses to start without `SUPABASE_URL` and
@@ -487,7 +475,7 @@ token is good).
   chat are English and digit-free. `web/index.html` titles the document `TradeDSS` and declares it
   `lang="en"`; the evening views' `<main>` carries `lang="tr"` (2026-10-21: the public pages are
   English, under the brand's name).
-- `react/no-danger` fails `make web-check`: no raw HTML, no external asset.
+- `react/no-danger` fails `make web-check`.
 - Every package added to `web/` is pinned exactly at its newest version at least 7 days old
   (`npm_config_before`), shadcn CLI installs included. The vendored files under
   `web/src/components/evilcharts/` change only for `react/no-danger`, the strict TypeScript
@@ -522,31 +510,31 @@ token is good).
   again behind the page at a new view or a return to the tab, once five minutes have passed since
   the last ask: a new name opens that evening by itself and refreshes a loaded History, and a failed
   check leaves the page as it is (2026-10-31: a tab left open across the publish showed the old
-  evening, and the owner chose no notice to press). The listing is History's: its first page fetched
-  at its first view and kept, each older page at a "Daha eski akşamlar" press. A served report stays
-  by its id in memory for the page's life; a failed, refused or missing answer is not kept, and a
-  lost session drops every report (2026-10-31: a published set is never replaced, and each return to
-  a view read the whole set again). In a production build
-  (`import.meta.env.PROD`) the evening views ask the API as in development: a 401 puts the Login
-  page at the address, kept,
-  until a sign-in loads the view, and a Log out control sits above them; until the API's first
-  answer they load out of sight behind a skeleton, theirs if the browser's last answer found a
-  session (a non-secret `localStorage` hint, removed by Log out and any 401), else the Login
-  page's (2026-10-22: a browser without a session saw them flash before the Login page, and the
-  owner asked for skeletons); the Login page at
-  `#/login` asks `GET /api/session` once and sends a signed-in browser on to `#/evening`; its forms
-  send the email and the password alone, each refusal its own English message; a sign-up the API
-  accepts replaces the address with `#/login`, whose Sign in form holds that email, focuses
-  Password and says "Sign-up successful." until its next submit or a switch to Sign up
-  (2026-10-22: a new account's next step is signing in, and Back must not reopen an emptied Sign
-  up form). A development build
-  keeps a Login page that sends nothing (2026-10-22: the local app has no sign-in). The web project
-  `tradedss` serves that build and the API's function at `tradedss.com`; the owner deploys it with
-  `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree beside `api/index.py`, `src/`,
-  `pyproject.toml` (uv pin dropped), `uv.lock`, `README.md` and `.python-version`, built by
-  `web/vercel.json` (the function in `iad1`, `/api/(.*)` rewritten to it), and refuses `--web` with
-  another project or `tradedss` without it (2026-10-20: a swapped pair would replace one production
-  deployment with the other; 2026-10-22: the API shares the site's origin).
+  evening, and the owner chose no notice to press).
+- The listing is History's: its first page fetched at its first view and kept, each older page at a
+  "Daha eski akşamlar" press. A served report stays by its id in memory for the page's life; a
+  failed, refused or missing answer is not kept, and a lost session drops every report (2026-10-31:
+  a published set is never replaced, and each return to a view read the whole set again).
+- In a production build (`import.meta.env.PROD`) the evening views ask the API as in development: a
+  401 puts the Login page at the address, kept, until a sign-in loads the view, and a Log out control
+  sits above them; until the API's first answer they load out of sight behind a skeleton, theirs if
+  the browser's last answer found a session (a non-secret `localStorage` hint, removed by Log out and
+  any 401), else the Login page's (2026-10-22: a browser without a session saw them flash before the
+  Login page, and the owner asked for skeletons); the Login page at `#/login` asks
+  `GET /api/session` once and sends a signed-in browser on to `#/evening`; its forms send the email
+  and the password alone, each refusal its own English message; a sign-up the API accepts replaces
+  the address with `#/login`, whose Sign in form holds that email, focuses Password and says
+  "Sign-up successful." until its next submit or a switch to Sign up (2026-10-22: a new account's
+  next step is signing in, and Back must not reopen an emptied Sign up form).
+- A development build keeps a Login page that sends nothing (2026-10-22: the local app has no
+  sign-in).
+- The web project `tradedss` serves the production build and the API's function at `tradedss.com`;
+  the owner deploys it with `scripts/deploy_vercel.py --web`, which sends HEAD's `web/` tree beside
+  `api/index.py`, `src/`, `pyproject.toml` (uv pin dropped), `uv.lock`, `README.md` and
+  `.python-version`, built by `web/vercel.json` (the function in `iad1`, `/api/(.*)` rewritten to
+  it), and refuses `--web` with another project or `tradedss` without it (2026-10-20: a swapped pair
+  would replace one production deployment with the other; 2026-10-22: the API shares the site's
+  origin).
 - **Analytics.** The public site loads Vercel Web Analytics and Speed Insights by two `defer`
   script tags in `web/index.html`, which the web project serves from its own origin (`/_vercel/…`);
   no package, since the packages' development mode loads from another host (2026-10-20: the owner
@@ -627,16 +615,12 @@ token is good).
 
 - **Tooling and CI.** Claude Code is the only agent tooling. CI runs `make install`, `make check`
   and `make test` on push and pull request, read-only, SHA-pinned, without services or browser
-  tests; a green run is not numeric correctness.
-- **Docs** (2026-10-18: the owner wants minimal docs). Docs hold only rules, commands and decisions
-  in force, written short, one fact once; there is no worklog: a task's verification table goes into
-  its report and its commit message. A code comment states a non-obvious why, never an issue number,
-  owner round, date or history. The per-area table in
+  tests.
+- **Docs** (2026-10-18: the owner wants minimal docs). Docs, code comments and a task's verification
+  table follow root `CLAUDE.md` "Working protocol"; there is no worklog. The per-area table in
   [`design/README.md`](design/README.md#which-files-to-read-per-area) is the one reading list.
-- **Work order.** [The table](design/06-mvp-scope.md#work-order) is the only copy: IDs are never
-  reused, the row order is the order, blocked-by links carry real dependencies, every closed row
-  keeps one line, and an issue that must be split stays open as the parent; with none open, the
-  owner picks the next.
+- **Work order.** Only [06's Work order](design/06-mvp-scope.md#work-order) holds the order and its
+  rules.
 - **Skills.** One skill per job (root `CLAUDE.md`). planning-with-files' hooks are off through
   `PLANNING_DISABLED=1` in `.claude/settings.json` (2026-11-10: they re-injected the plan on every
   prompt and tool call, about 2 KB a call); a session reads the plan files itself.
@@ -656,10 +640,9 @@ token is good).
   claude.ai connectors and the MCP tools of synced plugins and of Gmail, Google and GitHub plugin
   servers denied; unused plugins disabled, the Artifact tool off and `find-skills` hidden
   (2026-11-10: none was used here and each loaded context every session).
-  `git diff`, `log` and `show` have no allow rule and their `--output` forms are denied, as is any
-  command naming the fetch script; `scripts/check_scaffold.py` fails on a wildcard allow rule for
-  them or a missing `--output` deny. `.env` stays unread only because Claude Code applies
+  `git diff`, `log` and `show` have no allow rule and their `--output` forms are denied;
+  `scripts/check_scaffold.py` fails on a wildcard allow rule for them or a missing `--output` deny. `.env` stays unread only because Claude Code applies
   `Read(.env)` denies to git's path arguments; a new file's whitespace check is
   `git diff --no-index --check /dev/null <file>`.
 - `/work-issue` is the only project skill: user-triggered, with two read-only review subagents and
-  no hooks. There is no database, market-data or GitHub MCP server; `gh` is used directly.
+  no hooks.
