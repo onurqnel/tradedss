@@ -1,14 +1,14 @@
 # Independent numeric references
 
-Expected values are written by hand, never produced by the implementation under test, and an
-existing expected value never changes in the same change as the code it checks. Each module's
-docstring names where its hand values come from; a "worklog YYYY-MM-DD" there resolves with
-`git show docs-archive-2026-10:docs/worklog/` (entries before 2026-10-15) or the tag
+Expected values follow root [`CLAUDE.md`](../../CLAUDE.md#tests-and-evidence) "Tests and
+evidence". Each module's docstring names where its hand values come from; a "worklog YYYY-MM-DD"
+there resolves with `git show docs-archive-2026-10:docs/worklog/`, else the tag
 `docs-archive-2026-10-18`.
 
 The regression pins the engine or the renderer produced (`golden_master.py`, the demo report bytes
 in `test_reporting.py`) change only in their own change, after the owner has reviewed the
-`compare_documents` difference. Tests marked `postgres` need `POSTGRES_*` for a local PostgreSQL
+`compare_documents` difference
+([Golden masters](../../docs/current-decisions.md#replay-and-verify)). Tests marked `postgres` need `POSTGRES_*` for a local PostgreSQL
 ([Local database](../../docs/development.md#local-database)).
 
 ## Priority numeric checks

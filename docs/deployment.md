@@ -43,7 +43,7 @@ Turn on two-factor authentication for the Vercel and the Supabase account first.
 
    No policy grants UPDATE or DELETE. The secret key bypasses every policy and is never the job's.
    Never delete the job user: without it the job's sign-in fails and no evening is stored. Its
-   email is neither account's of section 9.
+   email is neither account's of section 8.
 
 ## 3. Vercel
 
@@ -59,9 +59,10 @@ unset VERCEL_TOKEN
 Project → Settings → Build and Deployment → Framework Preset: **FastAPI**; without it a deploy
 fails with `app.py doesn't match any Serverless Functions inside api`.
 
-When the Supabase region is not `us-east-1`, put its Vercel region in `vercel.json` (`regions`)
-and commit that first. Project → Settings → Environment Variables, environment **Production**; a
-team's Shared variable reaches the job only once it is linked to this project:
+When the Supabase region is not `us-east-1`, put its Vercel region in `vercel.json` and
+`web/vercel.json` (`regions`) and commit that first. Project → Settings → Environment Variables,
+environment **Production**; a team's Shared variable reaches the job only once it is linked to this
+project:
 
 | Name | Value | Type |
 |---|---|---|
@@ -75,7 +76,7 @@ team's Shared variable reaches the job only once it is linked to this project:
 | `SUPABASE_JOB_PASSWORD` | the job user's password | Secret |
 
 A deployment keeps the variables it was built with: after changing one, Project → Deployments →
-the production deployment's menu → **Redeploy**.
+the production deployment's menu → **Redeploy**, which rebuilds the old upload.
 
 ## 4. Deploy
 
@@ -87,8 +88,7 @@ VERCEL_TOKEN=$VERCEL_TOKEN uv run --frozen --offline python scripts/deploy_verce
 unset VERCEL_TOKEN
 ```
 
-It refuses a dirty checkout, deploys an export of HEAD with its commit and `uv.lock` hash baked
-in, and exits with the CLI's status (0 deployed, 1 failed, 2 a usage error or no token).
+It exits with the CLI's status (0 deployed, 1 failed, 2 a usage error or no token).
 
 ## 5. Logs
 
@@ -118,18 +118,9 @@ line.
 ## 7. Usage
 
 Supabase → the organization's Usage page: Free holds 500 MB of database and 1 GB of storage, an
-evening adds about 1 MB and 9 MB. After the first evening stored in Supabase, delete the local
-real data, `.local/alpaca` and `.local/raw`.
+evening adds about 1 MB and 9 MB.
 
-## 8. The first morning
-
-From the function log of the first scheduled fire, record on the issue:
-
-- the minute the cron fired, the log line's time;
-- `fetch=` and `demo=`, the two exit codes;
-- `candidates=`, `events=` and `market=`, the counts and the gate state.
-
-## 9. The site and its sign-in
+## 8. The site and its sign-in
 
 The web project `tradedss` serves the production build of `web/` and the API's function at
 `tradedss.com` ([decisions](current-decisions.md#web-app)); two accounts, yours and Fuat's, open the
@@ -155,10 +146,8 @@ evening views.
    unset VERCEL_TOKEN
    ```
 
-   It deploys HEAD's `web/` tree beside the API's function and its Python project, and exits as the
-   job's deploy does. It refuses `--web` with any other project and `tradedss` without `--web`
-   (exit 2): the job's project given the site would lose its function and cron, and `tradedss`
-   given the job would get them.
+   It exits as the job's deploy does, and refuses `--web` with any other project and `tradedss`
+   without `--web` (exit 2).
 6. Turn **Allow new users to sign up** on, open both accounts at
    `https://tradedss.com/#/login?signup`, each with a generated password, and turn it off again.
 7. Authentication → Users: copy both UIDs, then in the SQL editor:
@@ -168,7 +157,7 @@ evening views.
      using (bucket_id = 'evenings' and (select auth.uid()) in ('<your id>', '<Fuat id>'));
    ```
 
-8. Record on the issue, outcomes only:
+8. Then check:
    - a further sign-up shows "Sign-up is closed.";
    - both accounts sign in and see the newest evening, and the next day, the browser closed in
      between, the evenings open without the form;
@@ -178,11 +167,10 @@ evening views.
      select policyname, cmd, roles, qual from pg_policies where schemaname = 'storage' and tablename = 'objects';
      ```
 
-   - the first listing after 15 minutes without a request: its time (under 5 s) and the number of
-     sets;
+   - the first listing after 15 minutes without a request takes under 5 s;
    - the job project's next fire is unaffected.
 
-## 10. The alarm
+## 9. The alarm
 
 Each fire pings a check at Healthchecks.io, outside the job, which emails you when a fire fails or
 stays silent ([decisions](current-decisions.md#evening-job)).
@@ -194,8 +182,7 @@ stays silent ([decisions](current-decisions.md#evening-job)).
 3. Copy the ping URL from **How To Ping**. It is a secret, like a key. On the job project, Project →
    Settings → Environment Variables, environment **Production**, on this project's tab:
    `EVENING_ALARM_URL`, that URL, type Secret.
-4. Deploy as in section 4. The dashboard's **Redeploy** rebuilds the old upload, without the alarm's
-   code.
+4. Redeploy as in section 3.
 5. Test it and arm it from your shell: a new check goes late only after its first ping. Paste the
    URL at the prompt, which shows nothing:
 
@@ -224,12 +211,7 @@ stays silent ([decisions](current-decisions.md#evening-job)).
    unset ALARM_URL
    ```
 
-7. Record on the issue, outcomes only:
-   - the fail ping's email arrived, on the free plan, and whether it shows the ping's text;
-   - the success ping brought the check back up;
-   - the deadline test's email arrived and the schedule is restored;
-   - the check's log shows the first scheduled fire's success ping at that fire's minute;
-   - the deadline's time, with its margin before 13:30Z and 14:30Z.
+7. The next scheduled fire's success ping then shows in the check's log at that fire's minute.
 
 **An alarm email** means the morning's fire failed or no healthy ping came by 12:05Z. The check's
 log keeps a fail ping's lines; read the function's log within the hour (section 5). Press **Run**

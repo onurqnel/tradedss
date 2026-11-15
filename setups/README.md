@@ -37,9 +37,8 @@ completion wait are contract constants in `swing.calculation.reclaim`.
 
 ## Publishing a new version
 
-- A new version is a new file `<setup_id>_<setup_version>.json` (`^v[1-9][0-9]*$`). Storage compares
-  only `definition_hash` under a stored (`setup_id`, `setup_version`) pair and raises
-  `StoredRecordConflict` on another hash, so a changed threshold ships under a new version.
+- A new version is a new file `<setup_id>_<setup_version>.json` (`^v[1-9][0-9]*$`); a changed
+  threshold ships under a new version.
 - It starts as `hypothesis` with null approval; the owner approves in place (outside the hash).
 - `swing demo --setup <file>` evaluates it; applied to past cutoffs it is a historical experiment
   ([design 02 run modes](../docs/design/02-data-model.md#run-modes)), kept apart from the original

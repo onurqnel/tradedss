@@ -123,8 +123,8 @@ def code_identity(repository: Path) -> tuple[CodeIdentity, str]:
 
 
 def run_context() -> RunContext:
-    """The real clock and run-id minter with the identity of the running code: every command's
-    context and the evening job's."""
+    """The real clock and run-id minter with the identity of the running code: the context of
+    `swing demo`, `swing replay` and the evening job."""
     identity, lock_hash = code_identity(default_repository())
     return RunContext(
         clock=lambda: datetime.now(UTC),

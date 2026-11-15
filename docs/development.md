@@ -16,9 +16,8 @@ make web-build   # writes web/dist/
 ```
 
 `make test` fails when nothing is collected (pytest exit 5). Without `POSTGRES_*` the `postgres`
-tests skip, which is not a pass: `SWING_REQUIRE_DATABASE=1 make test` makes a skip a failure. CI
-(`.github/workflows/ci.yml`) runs `install`, `check` and `test` with no database. The runtime needs
-no dev tool: in a separate clone, `uv sync --frozen --offline --no-dev` then
+tests skip, which is not a pass: `SWING_REQUIRE_DATABASE=1 make test` makes a skip a failure. The
+runtime needs no dev tool: in a separate clone, `uv sync --frozen --offline --no-dev` then
 `uv run --no-dev --frozen --offline swing …`.
 
 ## Local database
@@ -34,7 +33,8 @@ SWING_REQUIRE_DATABASE=1 make test
 
 Only `make db-upgrade`, `make test`, `make demo` and `make evening` source `.env`, inside their own
 recipe (a value there wins over the shell). Elsewhere export it yourself:
-`set -a; . ./.env; set +a`. Python never opens `.env`.
+`set -a; . ./.env; set +a`. Python never opens `.env`. `make LOAD_ENV=: test` runs the suite
+without `.env`, as CI does.
 
 `swing db upgrade` refuses a version the checkout lacks, a renamed or a changed applied file before
 anything runs, then prints `NNNN name applied|skipped` per file. Each `postgres` test uses a
@@ -61,8 +61,7 @@ are `scripts/generate_demo_fixtures.py` and `scripts/generate_leader_reclaim_fix
 `scripts/fetch_alpaca.py` writes the evening scan's real data as a dataset `swing demo` loads
 unchanged: Alpaca's SIP daily bars on the three price bases, its splits and cash dividends, and
 Cboe's VIX file. Only the owner runs it, or the evening job on Vercel
-([Deploying the evening job](deployment.md)); an agent writes and tests it offline, and the
-project settings deny it the command.
+([Deploying the evening job](deployment.md)).
 
 The input directory holds:
 
@@ -84,18 +83,15 @@ APCA_API_KEY_ID=$APCA_API_KEY_ID APCA_API_SECRET_KEY=$APCA_API_SECRET_KEY \
 unset APCA_API_KEY_ID APCA_API_SECRET_KEY
 ```
 
-A session's daily bar is final at 20:15 New York time, after the 20:00 extended close plus the free
-plan's 15-minute delay: fetch a session's evening from its 20:15, before the next session's close.
-From a session's close to its 20:15 the fetch refuses before any request and names that instant;
-a fetch during which a session closes is refused before anything is written.
-Without that day's VIX row the market gate is UNKNOWN for every stock.
-The fetch writes `.local/alpaca/<fetch instant>/` (dataset `owner-evening`, feed
-`owner-evening-v1`), archives every response under `$SWING_RAW_DIR` and lists it in
-`responses.csv`; both default paths are under the current directory, so run it from the repository
-root, where `make evening` looks. A missing variable exits 2; any other failure exits 1 and writes
-no dataset. A fetch killed while it archives leaves its dataset with responses unarchived: delete
-that directory and fetch again. The
-conversions are design 02's [provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe).
+Fetch a session's evening from its 20:15 New York time, before the next session's close
+([the window](current-decisions.md#stage-6-sessions-and-calendar)). The fetch writes
+`.local/alpaca/<fetch instant>/` (dataset `owner-evening`, feed `owner-evening-v1`), archives every
+response under `$SWING_RAW_DIR` and lists it in `responses.csv`; both default paths are under the
+current directory, so run it from the repository root, where `make evening` looks. A missing key
+variable, or a key value holding whitespace or a control character, exits 2; any other failure
+exits 1 and writes no dataset. A fetch killed while it archives leaves its dataset with responses
+unarchived: delete that directory and fetch again. The conversions are design 02's
+[provider notes](design/02-data-model.md#provider-notes-alpaca-and-cboe).
 
 ```sh
 make evening     # swing demo of leader_reclaim_v1 on the newest fetch (or EVENING=<fetch>/manifest.json)
@@ -103,9 +99,8 @@ make evenings    # every kept fetch's evening again, oldest first, after a forma
 ```
 
 `make evening` writes to `$SWING_ARTIFACT_DIR/owner-evening/<fetch instant>` (else
-`artifacts/owner-evening/…`), where the API lists it; a re-run replaces that set. Keep `.local/alpaca`
-and `.local/raw` so `make evenings` can rebuild History. Both need the database up and exit 2 on a
-failed evening or with no fetch.
+`artifacts/owner-evening/…`), where the API lists it. Keep `.local/alpaca` and `.local/raw` so
+`make evenings` can rebuild History. Both need the database up.
 
 ## The demo, replay and verify
 
@@ -127,9 +122,7 @@ uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json \
 `swing demo` checks the output directory first, loads the session calendar (`--calendar`, default
 `calendars/nyse-v1.json`), ingests, evaluates stages 1–6, stores the run and writes the set; the
 cutoffs default to the manifest's `fixture.cutoff` block (`--snapshot-as-of`, `--as-of` override
-them). `swing replay` needs no database: its evidence is `run.json`, the `setup.json` beside it (or
-`--setup`) and the raw archive; it writes its set in every status. An output directory holds one set
-of one kind, written in a temporary directory and swapped in whole. `make report-preview`
+them). `swing replay` writes its set in every status. `make report-preview`
 (`REPORT_DIR`, default `artifacts/demo`; `REPORT_PORT`, default 8000) serves one complete set on
 127.0.0.1 only.
 
@@ -159,10 +152,10 @@ uv run --frozen --offline swing measure --runs artifacts/owner-evening \
   --manifest .local/alpaca/<newest fetch>/manifest.json --output artifacts/forward
 ```
 
-`swing measure` needs no database. `--runs` names a directory of original run sets, one per
-evening; `--manifest` a later fetch, whose total-return bars carry the windows after each run's
-`d`. It prints each horizon against each control (known, pending and unknown rows, sessions, mean
-excess) and the verdict, `insufficient`, `no_evidence` or `evidence_of_edge`, with its bound
+`--runs` names a directory of original run sets, one per evening; `--manifest` a later fetch, whose
+total-return bars carry the windows after each run's `d`. It prints each horizon against each
+control (known, pending and unknown rows, sessions, mean excess) and the verdict, `insufficient`,
+`no_evidence` or `evidence_of_edge`, with its bound
 ([rule and what a real measurement records](current-decisions.md#forward-measurement)).
 
 ## The API and the web app
@@ -177,19 +170,20 @@ Both listen on loopback only and are not production servers. Other ports:
 `make API_PORT=8002 WEB_PORT=5174 app`. The API serves `$SWING_ARTIFACT_DIR/owner-evening` (else
 `artifacts/owner-evening` under its start directory) read only:
 
-- `GET /api/evenings`: a page of 20 sets, newest first, each with its run, outcome, watched session
-  and candidate count, or `refused` with the reason; `more` says older ones remain, and `?before=<id>`
-  asks the page older than that set.
-- `GET /api/evenings/newest`: the newest set's name, `{"id": null}` before the first.
-- `GET /api/evenings/{id}`: that set's `report.json` bytes unchanged, the session its result records
-  in `X-Session-Date`; 404 for an unknown name, 409 for a refused set.
+- `GET /api/evenings`: a page of sets, newest first; `?before=<id>` asks the page older than that
+  set.
+- `GET /api/evenings/newest`: the newest set's name.
+- `GET /api/evenings/{id}`: that set's `report.json`; 404 for an unknown name, 409 for a refused
+  set.
+
+The answers are in the [HTTP API decisions](current-decisions.md#http-api).
 
 Web routes: `#/` the landing (any unknown address too), `#/evening` the newest evening,
 `#/evening/<id>`, `#/evening/<id>/row/<instrument>`, `#/history`, `#/about`, `#/terms`, `#/login`; a
 production build asks the production API (`swing.api.production`, not this one), whose evening
 routes need a sign-in ([public site](current-decisions.md#web-app)). A new component or package
-enters only by [`web/CLAUDE.md`](../web/CLAUDE.md). `make dev` serves the static placeholder of
-`src/swing/reporting/static/` and proves nothing.
+enters only by [`web/CLAUDE.md`](../web/CLAUDE.md). The legacy `make dev` serves the static
+placeholder of `src/swing/reporting/static/` and proves nothing.
 
 ## The evening-set store and Supabase Storage
 
@@ -215,13 +209,16 @@ under `vite preview` on 15174 for `web/tests/production.spec.ts`, which asks the
 18002: `scripts/serve_production_test_api.py`, the production app over the reference tests' fake
 Supabase holding the same sets (all four ports must be free; it never reuses a running server). Each
 scenario runs on the `desktop` and `mobile` (375×812) projects; `web/tests/screen.ts` checks every
-awaited state. Output goes to `web/test-results/`. A skipped or missing test is a failure.
+awaited state. Output goes to `web/test-results/`. A missing test is a failure, and so is a skip
+other than a test its spec keeps to one project or a spec the
+[current decisions](current-decisions.md) skip.
 
 ## Compose and tool overrides
 
 `make compose-check` validates the Compose file with a non-secret test value and starts no container;
 run it after any Compose edit. `UV`, `NPM` and `COMPOSE` override the tool locations; with no `uv` on
-PATH make uses `.tools/bootstrap/bin/uv` on its own:
+PATH make uses `.tools/bootstrap/bin/uv` on its own. A direct `uv` call outside make needs
+`UV_CACHE_DIR=$PWD/.cache/uv`, the cache `make install` fills; without it an offline sync can fail:
 
 ```sh
 make UV=.tools/bootstrap/bin/uv NPM='node .tools/npm/node_modules/npm/bin/npm-cli.js' check

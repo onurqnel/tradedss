@@ -151,10 +151,8 @@ Beside each reclaim event, two values are shown (F18): the lowest raw minute
 low from the session open through the triggering interval, and `d`'s
 split-adjusted low, frozen at stage 5 (equal to the raw low at `d`: the basis
 is in the cutoff day's share unit, and a split due by the next session fails
-stage 5). They are reference levels for the stop: no entry, stop, exit or P&L
-is simulated, 03's "Exit and position rules are out of scope" stands, and
-exits and stops stay manual: Fuat left them blank (F19), and #16 was closed
-without a decision (ADR 2026-10-10).
+stage 5). They are reference levels for the trader's stop
+([No exits](../current-decisions.md#stage-6-sessions-and-calendar)).
 
 ## Output and data contracts
 

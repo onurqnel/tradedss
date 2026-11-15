@@ -35,7 +35,6 @@ test:
 	$(LOAD_ENV); $(UV) run --frozen --offline pytest
 
 # Applies pending numbered migrations from migrations/ to the database named by POSTGRES_*.
-# Nothing else runs migrations: not an import, not Compose, not the API.
 db-upgrade:
 	$(LOAD_ENV); $(UV) run --frozen --offline swing db upgrade
 
