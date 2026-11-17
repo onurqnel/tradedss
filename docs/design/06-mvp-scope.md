@@ -12,7 +12,7 @@ dependencies. A closed row leaves the table; its `ID #N` goes last in
 
 | ID | Issue | Status |
 |---|---|---|
-| M8-08 | [#76](https://github.com/onurqnel/swing-trade/issues/76) key redaction in the fetch's and the job's failure texts | open |
+| M7-09 | [#77](https://github.com/onurqnel/tradedss/issues/77) a Storage request answered HTTP 5xx sent again, as a throttled one is | open |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
 market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase, M8 Code review.
@@ -27,7 +27,7 @@ M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55,
 M5-06 #56, M5-07 #57, M7-01 #59, M6-01 #50, M7-03 #60, M2-24 #53, M4-04 #62,
 M5-09 #61, M7-02 #51, M5-08 #58, M7-04 #63, M7-08 #72, M7-06 #70, M7-05 #64,
 M7-07 #71, M8-02 #66, M8-03 #67, M8-06 #74, M8-07 #75, M8-01 #65, M8-04 #68,
-M8-05 #69.
+M8-05 #69, M8-08 #76.
 
 ## Open decisions
 
