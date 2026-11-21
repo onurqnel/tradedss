@@ -13,9 +13,19 @@ dependencies. A closed row leaves the table; its `ID #N` goes last in
 | ID | Issue | Status |
 |---|---|---|
 | M7-09 | [#77](https://github.com/onurqnel/tradedss/issues/77) a Storage request answered HTTP 5xx sent again, as a throttled one is | open |
+| M9-01 | [#78](https://github.com/onurqnel/tradedss/issues/78) the prior move, a rising average, higher lows and the gain rank as pure features | open |
+| M9-02 | [#79](https://github.com/onurqnel/tradedss/issues/79) a breakout candidate at stage 5 under a new gates form | open |
+| M9-03 | [#80](https://github.com/onurqnel/tradedss/issues/80) the entry session of a breakout signal | open |
+| M9-04 | [#81](https://github.com/onurqnel/tradedss/issues/81) the exits of a breakout signal and its outcome in multiples of the risk | open |
+| M9-05 | [#82](https://github.com/onurqnel/tradedss/issues/82) the report of a momentum_breakout run at fact level | open |
+| M9-06 | [#83](https://github.com/onurqnel/tradedss/issues/83) setups/momentum_breakout_v1.json, its dataset and the end-to-end run | open |
+| M10-01 | [#84](https://github.com/onurqnel/tradedss/issues/84) the private, append-only track record and its verify command | open |
+| M10-02 | [#85](https://github.com/onurqnel/tradedss/issues/85) an RFC 3161 time stamp of every track record entry | open |
+| M9-07 | [#86](https://github.com/onurqnel/tradedss/issues/86) the evening job runs momentum_breakout and writes its track record | open |
 
 Milestones: M1 Core MVP, M2 Post-MVP cleanup, M3 leader_reclaim, M4 Alpaca
-market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase, M8 Code review.
+market data, M5 Web UI, M6 Edge measurement, M7 Cloud: Vercel and Supabase, M8 Code review,
+M9 momentum_breakout, M10 Track record.
 
 Closed rows, in order:
 M1-01 #6, M1-02 #7, M1-03 #13, M1-04 #8, M2-01 #14, M2-02 #15,
