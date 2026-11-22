@@ -24,6 +24,7 @@ import time
 import urllib.request
 from collections.abc import Callable, MutableMapping
 from datetime import UTC, datetime
+from functools import partial
 from http.client import HTTPResponse
 from http.cookies import Morsel, SimpleCookie
 from pathlib import Path
@@ -39,6 +40,7 @@ from test_evening_store import (
     _Broken,
     _Echo,
     _FakeStorage,
+    _no_wait,
     _Object,
 )
 from test_evenings_api import NEWER, OLDER, SET_NAMES, _load_script, _route_methods
@@ -46,7 +48,7 @@ from test_evenings_api import NEWER, OLDER, SET_NAMES, _load_script, _route_meth
 from swing.api.production import create_production_app
 from swing.api.routes import _cached_entry
 from swing.infrastructure.settings import ConfigurationError
-from swing.infrastructure.supabase import StorageError
+from swing.infrastructure.supabase import StorageError, SupabaseStorage
 
 # fakes: no real account, password or token enters a test
 USER_EMAIL = "owner@example.invalid"
@@ -474,10 +476,15 @@ def test_a_rate_limited_refresh_keeps_the_cookie_and_reaches_the_page_as_its_cod
     assert (_cookies(headers), storage.requests) == ([], [])
 
 
-def test_a_renewed_pair_reaches_the_browser_even_when_the_request_then_fails() -> None:
+def test_a_renewed_pair_reaches_the_browser_even_when_the_request_then_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A refresh token works once: when Storage fails after a refresh, the 500 still carries
     the new pair, or the browser's next request would spend the old token again and Auth would
     end the session."""
+    monkeypatch.setattr(
+        "swing.api.production.SupabaseStorage", partial(SupabaseStorage, sleep=_no_wait)
+    )
     auth = _Accounts()
     app = create_production_app(ENVIRON, transport=_Supabase(auth, _Echo(500)))
     expired = f"{EXPIRED_TOKEN}~{REFRESH_TOKEN}~{EXPIRED_AT}"

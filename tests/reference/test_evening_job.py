@@ -11,6 +11,7 @@ has the shape of. Only a `postgres` test reaches a server, its database through 
 test runs with Python's sockets refused.
 """
 
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -21,6 +22,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from functools import partial
 from http.client import BadStatusLine, HTTPResponse
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,7 @@ from test_evening_store import (
     PROJECT_URL,
     PUBLISHABLE_KEY,
     _Auth,
+    _FailsOnce,
     _FakeStorage,
     _Object,
 )
@@ -222,9 +225,11 @@ def members(tmp_path_factory: pytest.TempPathFactory) -> dict[str, bytes]:
 class _Project(urllib.request.BaseHandler):
     """The fake project: Auth's password grant and Storage, the owner's inputs uploaded."""
 
-    def __init__(self, inputs: dict[str, bytes] = INPUTS) -> None:
+    def __init__(
+        self, inputs: dict[str, bytes] = INPUTS, storage: _FakeStorage | None = None
+    ) -> None:
         self.auth = _Auth()
-        self.storage = _FakeStorage()
+        self.storage = _FakeStorage() if storage is None else storage
         for number, (name, data) in enumerate(inputs.items()):
             self.storage.objects[("inputs", name)] = _Object(data, "text/plain", f"in-{number}")
 
@@ -732,6 +737,25 @@ def test_a_passed_evening_comes_out_of_the_steps_healthy(
     members: dict[str, bytes], tmp_path: Path
 ) -> None:
     assert _pinged(_evening(_Job(members), tmp_path, ALARMED)) == [SUCCESS]
+
+
+def test_an_evidence_upload_the_server_failed_once_is_sent_again_and_the_evening_passes(
+    members: dict[str, bytes], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fetch's archived response is answered HTTP 500 InternalError at its first upload and
+    stored at its second, after the first wait: the evening passes and pings success."""
+    waits: list[float] = []
+    monkeypatch.setattr(
+        evening_job, "SupabaseStorage", partial(SupabaseStorage, sleep=waits.append)
+    )
+    response = hashlib.sha256(b"one response").hexdigest()
+    key = f"raw/{response[:2]}/{response}.gz"
+    storage = _FailsOnce(f"raw/{key}", 500, "InternalError")
+    project = _Project(storage=storage)
+    outcome = _evening(_Job(members), tmp_path, ALARMED, project, fake_publish=False)
+    assert outcome == Outcome(DONE, failed=False)
+    assert (_pinged(outcome), storage.tries, waits) == ([SUCCESS], 2, [0.5])
+    assert gzip.decompress(storage.objects[("raw", key)].data) == b"one response"
 
 
 @pytest.mark.parametrize(

@@ -168,10 +168,14 @@ validation of external values is `contracts.py`, which reads market numbers only
   a listing's nested pools would reach 40). A Supabase set whose prefix holds a `set.json.gz`, or
   whose manifest or member does not gunzip, reads as incomplete and is listed refused
   (2026-11-06: one damaged member failed a whole listing page, and a stray set.json replaced the
-  published manifest). A request Storage throttles (HTTP 429) is sent again after 0.5, 1, 2, 4
-  and 8 s, then fails (2026-10-20: a burst of uploads met `SlowDown`); no other answer is sent
-  again, a 5xx or Storage's own 544 `DatabaseTimeout` included (2026-11-06: none was seen, and a
-  failed fire now alarms).
+  published manifest). A request Storage throttles (HTTP 429) or fails on its side (500, 502,
+  503, 504 or its own 544 `DatabaseTimeout`) is sent again after 0.5, 1, 2, 4 and 8 s, then
+  fails; any other answer, another 5xx included, is final (2026-10-20: a burst of uploads met
+  `SlowDown`; 2026-11-22: a fire's evidence publish stopped on one HTTP 500 `InternalError`, and
+  an upload sent again finds a stored try's object there). Six tries of a 504 or 544 that comes
+  only after the server's own wait, each up to the 60 s socket timeout, can carry a fire past its
+  300 s, and the deadline then alarms without its status line (2026-11-22: the owner accepted it;
+  none has been seen).
 
 ## Market-data ingestion (file-only boundary)
 

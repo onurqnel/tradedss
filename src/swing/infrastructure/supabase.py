@@ -11,9 +11,11 @@ with mtime 0, stored under its name plus `.gz` and gunzipped on read; every hash
 uncompressed bytes. A file the owner uploaded in the dashboard is read as it is. No upload asks to
 overwrite: the server refuses a second POST to a name, race-free (HTTP 400, code KeyAlreadyExists;
 storage v1.83.5), and the adapter then compares the stored bytes, equal bytes being already there. A
-request Storage throttles (HTTP 429) is sent again after each of `THROTTLE_WAITS`, then fails. No
-text a server sends is repeated but its short error code, the key and the token are cut from every
-text the adapter raises, and no error chains its cause.
+request Storage throttles (HTTP 429) or fails on its side (HTTP 500, 502, 503, 504 or 544) is sent
+again after each of `REPEAT_WAITS`, then fails; an upload sent again after a try that stored it
+finds it there. Any other answer is final. No text a server sends is repeated but its short error
+code, the key and the token are cut from every text the adapter raises, and no error chains its
+cause.
 """
 
 import gzip
@@ -40,8 +42,10 @@ EVENINGS_BUCKET: Final = "evenings"
 RAW_BUCKET: Final = "raw"
 TIMEOUT_SECONDS: Final = 60
 LIST_LIMIT: Final = 1000
-# Storage answers a burst of uploads with HTTP 429: the seconds before each repeat of a request
-THROTTLE_WAITS: Final = (0.5, 1.0, 2.0, 4.0, 8.0)
+# a request so answered can pass on a later try: Storage throttling a burst of uploads (429), its
+# own error and database timeout (500, 544), its gateway's failures (502, 503, 504)
+REPEAT_STATUSES: Final = frozenset({429, 500, 502, 503, 504, 544})
+REPEAT_WAITS: Final = (0.5, 1.0, 2.0, 4.0, 8.0)
 # a run's evidence is some 700 objects and an upload takes about 0.2 s; more at once would press
 # Storage's database, and Storage answers HTTP 429 when the database has no connection to spare
 IN_FLIGHT: Final = 8
@@ -210,11 +214,12 @@ class SupabaseStorage:
         self, method: str, path: str, data: bytes | None = None, subtype: str | None = None
     ) -> tuple[int, str, bytes]:
         """The answer's HTTP status, the code an error names (else ""), and a success's body; a
-        throttled request is sent again after each wait, its last answer returned."""
-        waits = iter(THROTTLE_WAITS)
+        request answered with one of `REPEAT_STATUSES` is sent again after each wait, its last
+        answer returned."""
+        waits = iter(REPEAT_WAITS)
         while True:
             status, code, body = self._send(method, path, data, subtype)
-            wait = next(waits, None) if status == 429 else None
+            wait = next(waits, None) if status in REPEAT_STATUSES else None
             if wait is None:
                 return status, code, body
             self._sleep(wait)

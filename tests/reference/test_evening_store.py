@@ -5,7 +5,9 @@ The sets are the four `scripts/make_evening_test_sets.py` writes from `fixtures/
 with no database. Every hash is taken here with `hashlib` over the bytes on disk, and the set
 manifest is written out with the plain `json` module in the canonical form (sorted keys, no
 whitespace, ASCII escapes). A published set is bound member by member, and a member that hashes
-otherwise is refused by name.
+otherwise is refused by name. The statuses a request is sent again on, the waits before each
+repeat and the texts a failed request raises are the decisions record's "Evening-set store" rule,
+written out by hand.
 """
 
 import gc
@@ -46,6 +48,7 @@ from swing.infrastructure.supabase import (
     StorageError,
     SupabaseEvenings,
     SupabaseStorage,
+    TokenRefused,
     publish_run,
     sign_in,
 )
@@ -195,6 +198,10 @@ def _local(tmp_path: Path) -> _Backend:
 PROJECT_URL = "https://abcdefghijklmnopqrst.supabase.co"
 PUBLISHABLE_KEY = "sb_publishable_fake-key-0003"  # fakes: no real key enters a test
 JOB_TOKEN = "eyJfake.job-token.0004"
+
+
+def _no_wait(seconds: float) -> None:
+    """Skips the adapter's wait before it sends a request again."""
 
 
 class _Sock:
@@ -537,7 +544,9 @@ def test_no_key_or_token_reaches_a_raised_or_printed_text(
     """Every operation of the adapter, and the store over it, fails without the publishable key
     or the token in the error's text, its repr, its formatted traceback or any output, and chains
     no cause that could print them."""
-    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport)
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport, sleep=_no_wait
+    )
     store = SupabaseEvenings(storage)
     archive = RawArchive(tmp_path / "raw")
     archive.store(b"abc")
@@ -570,7 +579,9 @@ def test_no_key_or_token_reaches_a_raised_or_printed_text(
 def test_a_failed_request_names_the_operation_the_object_and_the_status() -> None:
     """The error keeps what the owner needs: the operation, the object and the status, with the
     short code Storage names, never its message."""
-    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Echo(500))
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=_Echo(500), sleep=_no_wait
+    )
     with pytest.raises(StorageError) as raised:
         storage.get("evenings", f"manifests/{NEWER}.json")
     assert str(raised.value) == f"GET evenings/manifests/{NEWER}.json: HTTP 500 InternalError"
@@ -808,12 +819,15 @@ def test_the_dataset_manifest_goes_alone_once_every_other_object_has_answered(
 def test_a_failed_object_stops_the_publish_with_its_error_and_no_manifest(
     failing: str, tmp_path: Path
 ) -> None:
-    """An object Storage answers with HTTP 500 fails the publish with the error a single upload
-    raises, naming the object, the status and Storage's code, and manifest.json is never sent."""
+    """An object Storage answers with HTTP 500 at every try fails the publish with the error a
+    single upload raises, naming the object, the status and Storage's code, and manifest.json is
+    never sent."""
     archive = RawArchive(tmp_path / "raw")
     archive.store(b"abc")
     fake = _Concurrent(failing=f"raw/{failing}.gz")
-    storage = SupabaseStorage(PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake)
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake, sleep=_no_wait
+    )
     with pytest.raises(StorageError) as raised:
         publish_run(storage, dataset=FIXTURE, archive=archive, stored=archive.stored)
     assert str(raised.value) == f"POST raw/{failing}: HTTP 500 InternalError"
@@ -979,33 +993,168 @@ def test_a_request_still_throttled_after_the_last_wait_fails_naming_the_throttle
     assert waits == [0.5, 1.0, 2.0, 4.0, 8.0]
 
 
+class _FailsOnce(_FakeStorage):
+    """Storage failing the first request to one path below `/storage/v1/object/` (an upload's
+    `<bucket>/<key>.gz`, a read's `authenticated/<bucket>/<key>.gz`, a list's `list/<bucket>`)
+    with HTTP `status` and its short code: before an upload's write, or after it when `stored`,
+    as a server can fail either side of it. Every other request is served; the requests to that
+    path are counted."""
+
+    def __init__(
+        self, path: str, status: int, code: str, reason: str = "", *, stored: bool = False
+    ) -> None:
+        super().__init__()
+        self.path, self.status, self.code, self.reason = path, status, code, reason
+        self.stored = stored
+        self.tries = 0
+
+    def https_open(self, request: urllib.request.Request) -> HTTPResponse:
+        if unquote(urlsplit(request.full_url).path) != f"/storage/v1/object/{self.path}":
+            return super().https_open(request)
+        self.tries += 1
+        if self.tries > 1:
+            return super().https_open(request)
+        if self.stored:
+            super().https_open(request).close()
+        body = {"statusCode": str(self.status), "code": self.code, "message": "x"}
+        return self._reply(self.status, json.dumps(body).encode(), reason=self.reason)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "reason"),
+    [
+        (500, "InternalError", ""),
+        (502, "", ""),
+        (503, "", ""),
+        (504, "", ""),
+        (544, "DatabaseTimeout", "Database Timeout"),
+    ],
+    ids=["500", "502", "503", "504", "544"],
+)
+def test_a_request_the_server_failed_waits_and_is_sent_again(
+    status: int, code: str, reason: str
+) -> None:
+    """Storage's own error and database timeout, and its gateway's three failures, are sent again
+    as a throttled request is: the second POST stores the object after the first wait."""
+    waits: list[float] = []
+    fake = _FailsOnce("raw/raw/ab/x.gz", status, code, reason)
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake, sleep=waits.append
+    )
+    assert storage.put_new("raw", "raw/ab/x", b"x") is True
+    assert (fake.tries, waits) == (2, [0.5])
+    assert gzip.decompress(fake.objects[("raw", "raw/ab/x.gz")].data) == b"x"
+
+
+@pytest.mark.parametrize(
+    ("path", "call", "expected"),
+    [
+        (
+            "authenticated/evenings/manifests/x.json.gz",
+            lambda storage: storage.get("evenings", "manifests/x.json"),
+            b"{}",
+        ),
+        (
+            "list/evenings",
+            lambda storage: storage.names("evenings", "manifests"),
+            [("x.json", "id-1")],
+        ),
+    ],
+    ids=["read", "list"],
+)
+def test_a_read_and_a_list_the_server_failed_are_sent_again(
+    path: str, call: Callable[[SupabaseStorage], object], expected: object
+) -> None:
+    """A read and a list answered HTTP 503 once are sent again after the first wait, as an upload
+    is, so the site's requests recover as the job's do."""
+    waits: list[float] = []
+    fake = _FailsOnce(path, 503, "")
+    fake.objects[("evenings", "manifests/x.json.gz")] = _Object(
+        gzip.compress(b"{}", mtime=0), "gzip", "id-1"
+    )
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake, sleep=waits.append
+    )
+    assert call(storage) == expected
+    assert (fake.tries, waits) == (2, [0.5])
+
+
+def test_an_object_the_failed_try_stored_counts_as_already_there() -> None:
+    """The server stored the object and then answered HTTP 500: the second POST finds the name
+    held (KeyAlreadyExists), and the bytes read back are equal, so the object is already there."""
+    waits: list[float] = []
+    fake = _FailsOnce("raw/raw/ab/x.gz", 500, "InternalError", stored=True)
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake, sleep=waits.append
+    )
+    assert storage.put_new("raw", "raw/ab/x", b"x") is False
+    assert (fake.tries, waits) == (2, [0.5])
+
+
+def test_other_bytes_found_after_a_failed_try_are_refused_and_kept() -> None:
+    """The name holds other bytes and the first POST is answered HTTP 500: the second finds the
+    name held, and the other bytes read back fail the upload, naming the object, which stays."""
+    waits: list[float] = []
+    fake = _FailsOnce("raw/raw/ab/x.gz", 500, "InternalError")
+    fake.objects[("raw", "raw/ab/x.gz")] = _Object(gzip.compress(b"y", mtime=0), "gzip", "1")
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=fake, sleep=waits.append
+    )
+    with pytest.raises(
+        StorageError, match=r"^raw/raw/ab/x holds other bytes; an object is never replaced$"
+    ):
+        storage.put_new("raw", "raw/ab/x", b"x")
+    assert (fake.tries, waits) == (2, [0.5])
+    assert gzip.decompress(fake.objects[("raw", "raw/ab/x.gz")].data) == b"y"
+
+
 class _Failing(urllib.request.BaseHandler):
     """Storage failing every request with one status and its short code; counts the requests."""
 
-    def __init__(self, status: int, code: str, reason: str) -> None:
-        self.status, self.code, self.reason = status, code, reason
+    def __init__(self, status: int, code: str) -> None:
+        self.status, self.code = status, code
         self.requests = 0
 
     def https_open(self, request: urllib.request.Request) -> HTTPResponse:
         self.requests += 1
         body = {"statusCode": str(self.status), "code": self.code, "message": "x"}
-        return _FakeStorage._reply(self.status, json.dumps(body).encode(), reason=self.reason)
+        return _FakeStorage._reply(self.status, json.dumps(body).encode())
 
 
-@pytest.mark.parametrize(
-    ("status", "code", "reason"),
-    [(500, "InternalError", ""), (544, "DatabaseTimeout", "Database Timeout")],
-    ids=["500", "544"],
-)
-def test_only_a_throttled_request_is_sent_again(status: int, code: str, reason: str) -> None:
-    """Any other failure, Storage's own database timeout included, fails at once: one request
-    and no wait."""
+def test_a_request_the_server_still_fails_after_the_last_wait_fails_naming_its_status() -> None:
+    """Every POST answered HTTP 503, naming no code: six POSTs after the five waits, 15.5 s in
+    all, then the error a single failed upload raises."""
     waits: list[float] = []
-    transport = _Failing(status, code, reason)
+    transport = _Failing(503, "")
     storage = SupabaseStorage(
         PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport, sleep=waits.append
     )
     with pytest.raises(StorageError) as raised:
         storage.put_new("raw", "raw/ab/x", b"x")
-    assert str(raised.value) == f"POST raw/raw/ab/x: HTTP {status} {code}"
+    assert str(raised.value) == "POST raw/raw/ab/x: HTTP 503"
+    assert (transport.requests, waits, sum(waits)) == (6, [0.5, 1.0, 2.0, 4.0, 8.0], 15.5)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "refusal", "text"),
+    [
+        (403, "AccessDenied", TokenRefused, "POST raw/raw/ab/x: HTTP 403 AccessDenied"),
+        (400, "InvalidKey", StorageError, "POST raw/raw/ab/x: HTTP 400 InvalidKey"),
+        (501, "", StorageError, "POST raw/raw/ab/x: HTTP 501"),
+    ],
+    ids=["403-token", "400", "501"],
+)
+def test_a_refusal_or_another_failure_is_sent_once(
+    status: int, code: str, refusal: type[StorageError], text: str
+) -> None:
+    """A refused token, a refused request other than a held name, and a 5xx outside the five
+    fail at once: one request and no wait."""
+    waits: list[float] = []
+    transport = _Failing(status, code)
+    storage = SupabaseStorage(
+        PROJECT_URL, PUBLISHABLE_KEY, JOB_TOKEN, transport=transport, sleep=waits.append
+    )
+    with pytest.raises(StorageError) as raised:
+        storage.put_new("raw", "raw/ab/x", b"x")
+    assert (type(raised.value), str(raised.value)) == (refusal, text)
     assert (transport.requests, waits) == (1, [])
