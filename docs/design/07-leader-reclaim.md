@@ -130,7 +130,8 @@ never ranks and is never frozen. Its windows are E.
 - **Session VWAP to the signal** (F6), shown beside each reclaim event.
 - **Not computed yet:** Brent and the US10Y/US2Y yields (L-MACRO); patterns,
   higher highs and higher lows, base length (F13) and EMA/VWAP "respect"
-  (L-PATTERN).
+  (L-PATTERN). Design 08's `higher_lows` is `momentum_breakout`'s own
+  equal-parts rule, not F13's.
 
 ## Stage 5, ranking and stage 6
 

@@ -231,7 +231,8 @@ validation of external values is `contracts.py`, which reads market numbers only
   issue's survivorship decision. Under `universe.index_ids` a binding counts when its last row known
   at `as_of` is valid then; v1 names none and keeps NYSE + NASDAQ.
 - **Price bases.** Raw for the universe close and dollar volume; split-adjusted for close, SMA, EMA,
-  ATR, base, pivot, boundary, width, volume ratio and direction; total-return for R20/R60 and the
+  ATR, base, pivot, boundary, width, volume ratio, direction, the largest rise and higher lows
+  (2026-11-23: both read highs and lows as levels); total-return for R20/R60 and the
   relative-strength differences.
 - **Sector selection.** Qualify: the setup's `sector` thresholds (design 03 stage 1); order: RS20,
   then sector id. A passing sector at position `p`, with `u` UNKNOWN sectors that could outrank it,
@@ -257,6 +258,13 @@ validation of external values is `contracts.py`, which reads market numbers only
   differing in `interval_end` are refused, naming the key.
 - **`leader_reclaim`** is the main setup; its rules are in [design 07](design/07-leader-reclaim.md)
   and `setups/leader_reclaim_v1.json`.
+- **`momentum_breakout`**'s rules, sources and features are in
+  [design 08](design/08-momentum-breakout.md) (2026-11-23: one design file for the method). Its
+  rising average looks back one session (`k = 1`), its higher lows compare equal parts and its
+  gain rank ranks the known members and counts the unknown ones (2026-11-23: `k = 1` makes
+  "rising" the newest close above the close `n` sessions earlier, equal parts need no swing-low
+  width, and an unknown member changes nothing while the rank gates nothing). **Open:** whether an unknown return makes a gain rank it could change UNKNOWN, as at the leader
+  cut, waits for the rank's gate (M9-02).
 - **Gate funnel.** Under the `gates` key `gate_funnel` counts, per step of `leader_and_market`
   (universe, leader, market, stage 5; `FunnelStep`, never a `Stage`), the instruments that passed
   every earlier step and how many pass, fail or are unknown; the run's market verdict decides every

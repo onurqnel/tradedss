@@ -2,7 +2,8 @@
 
 The rules and numbers of the design: [01](01-architecture.md) architecture, [02](02-data-model.md)
 data model, [03](03-funnel-and-reclaim.md) funnel and reclaim, [04](04-source-ingestion.md) source
-ingestion, [06](06-mvp-scope.md) work order, [07](07-leader-reclaim.md) `leader_reclaim`.
+ingestion, [06](06-mvp-scope.md) work order, [07](07-leader-reclaim.md) `leader_reclaim`,
+[08](08-momentum-breakout.md) `momentum_breakout`.
 Before changing code in an area, read everything its row names under Read.
 
 ## Which files to read per area
@@ -18,7 +19,7 @@ Design sections are named by file number; paths are from the repository root, ex
 | Market-data ingestion (file-only boundary) | 02 "Bar identity and content hashes", "Point-in-time rules", "Price bases", "Provider notes (Alpaca and Cboe)"; 07 "Universe", "Market gate"; [Ingestion][mi]; [Deferred][def] | `ingestion/{market_data,dataset,dataset_writer,alpaca}.py`; `scripts/fetch_alpaca.py`; `schemas/dataset-manifest.schema.json` |
 | Untrusted text and claims | 04; [Untrusted text][ut]; [Type boundary][tb] | `ingestion/text.py`; `schemas/extraction.schema.json`; `fixtures/{demo,leader_reclaim}/text/` |
 | Synthetic fixtures | 03 "Initial universe"; 07 "Output and data contracts"; `fixtures/demo/README.md`; `fixtures/leader_reclaim/README.md` | `fixtures/`; `scripts/generate_{demo,leader_reclaim}_fixtures.py` |
-| Daily funnel and versioned setups | 03 "Hypothesis warning" to "The frozen setup", "Evaluation output and ranking"; 01 "Deterministic ranking"; 07; [Daily funnel][df]; [Contracts][ct]; `setups/README.md` | `calculation/{features,funnel,reasons,series,setup}.py`; `infrastructure/setups.py`; `setups/`; `schemas/setup.schema.json` |
+| Daily funnel and versioned setups | 03 "Hypothesis warning" to "The frozen setup", "Evaluation output and ranking"; 01 "Deterministic ranking"; 07; 08; [Daily funnel][df]; [Contracts][ct]; `setups/README.md` | `calculation/{features,funnel,reasons,series,setup}.py`; `infrastructure/setups.py`; `setups/`; `schemas/setup.schema.json` |
 | Stage 6, sessions and calendar | 03 "Stage 6: the 30-minute reclaim state machine", "Sessions and bars"; 07 "Stop reference levels"; [Stage 6][s6]; [Contracts][ct]; `fixtures/demo/README.md` "Sessions" | `calculation/{aggregation,reclaim,sessions,session_calendar}.py`; `infrastructure/{calendars,finality}.py`; `calendars/`; `schemas/calendar.schema.json` |
 | Replay and verify | 02 "Run modes", "Point-in-time rules"; [Replay][rp]; `docs/development.md` "Artifact contract" | `replay/{record,original,comparison}.py`; `calculation/result.py` |
 | CLI, runs and result persistence | 02 "Decision", "Run modes"; [CLI][cl]; [Storage][st]; `migrations/README.md` | `cli.py`; `runs.py`; `infrastructure/{results,finality,provenance}.py` |
