@@ -13,8 +13,6 @@ dependencies. A closed row leaves the table; its `ID #N` goes last in
 | ID | Issue | Status |
 |---|---|---|
 | M7-09 | [#77](https://github.com/onurqnel/tradedss/issues/77) a Storage request answered HTTP 5xx sent again, as a throttled one is | open |
-| M9-01 | [#78](https://github.com/onurqnel/tradedss/issues/78) the prior move, a rising average, higher lows and the gain rank as pure features | open |
-| M9-02 | [#79](https://github.com/onurqnel/tradedss/issues/79) a breakout candidate at stage 5 under a new gates form | open |
 | M9-03 | [#80](https://github.com/onurqnel/tradedss/issues/80) the entry session of a breakout signal | open |
 | M9-04 | [#81](https://github.com/onurqnel/tradedss/issues/81) the exits of a breakout signal and its outcome in multiples of the risk | open |
 | M9-05 | [#82](https://github.com/onurqnel/tradedss/issues/82) the report of a momentum_breakout run at fact level | open |
@@ -37,7 +35,7 @@ M2-21 #47, M2-22 #48, M4-01 #44, M2-23 #49, M5-02 #52, M5-03 #54, M5-05 #55,
 M5-06 #56, M5-07 #57, M7-01 #59, M6-01 #50, M7-03 #60, M2-24 #53, M4-04 #62,
 M5-09 #61, M7-02 #51, M5-08 #58, M7-04 #63, M7-08 #72, M7-06 #70, M7-05 #64,
 M7-07 #71, M8-02 #66, M8-03 #67, M8-06 #74, M8-07 #75, M8-01 #65, M8-04 #68,
-M8-05 #69, M8-08 #76.
+M8-05 #69, M8-08 #76, M9-01 #78, M9-02 #79.
 
 ## Open decisions
 
