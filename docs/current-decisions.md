@@ -339,9 +339,19 @@ validation of external values is `contracts.py`, which reads market numbers only
   no-trade minute and pre-instant finality wait on the owner.
 - **Data-quality failures**: design 03's trigger list, a holiday and a wrong session or zone, each
   mapped to a test.
-- **No exits**: no entry, stop, exit or P&L is simulated; exits and stops stay manual. A forward
-  return from a fixed reference price is a measurement, not a simulated trade
-  ([Forward measurement](#forward-measurement)).
+- **Simulated trades** (`calculation/trade.py`): only `momentum_breakout`'s signals are
+  simulated, read from a `canonical-output-v3` result (another contract is refused by name, never
+  read as no signal), on a later dataset's raw bars; every other setup's entries, stops and exits
+  stay manual. A signal lives one session, the session after `d`: not triggered when its high is
+  not above the trigger `P`; else entered at `P`, or at the open above `P` however wide the gap,
+  the initial risk `entry − S`; stopped at the stop `S` the same session, −1 in multiples of that
+  risk, when its low is at or below `S`, as a daily bar cannot show which came first. That session
+  after the later dataset's last final session is pending; without its raw bar, or with a split
+  effective after `d` through it whenever learned, unknown; both counted, never filled or
+  rescaled. A forward return from a fixed reference price is a measurement, not a simulated trade
+  ([Forward measurement](#forward-measurement)) (2026-11-25: the owner's method enters on the daily
+  trigger; the owner's four answers, each the recommended one: one session as the frozen setup's
+  expiry, a high strictly above, raw bars, a stop touched at or below).
 - **Reference levels**: design 07's
   [Stop reference levels](design/07-leader-reclaim.md#stop-reference-levels) and its session VWAP
   to the signal ([Notation](design/07-leader-reclaim.md#notation)), null without volume.

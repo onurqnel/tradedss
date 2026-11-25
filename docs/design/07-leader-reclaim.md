@@ -153,7 +153,7 @@ low from the session open through the triggering interval, and `d`'s
 split-adjusted low, frozen at stage 5 (equal to the raw low at `d`: the basis
 is in the cutoff day's share unit, and a split due by the next session fails
 stage 5). They are reference levels for the trader's stop
-([No exits](../current-decisions.md#stage-6-sessions-and-calendar)).
+([Simulated trades](../current-decisions.md#stage-6-sessions-and-calendar): none for this setup).
 
 ## Output and data contracts
 
