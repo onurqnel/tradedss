@@ -4,8 +4,9 @@
 compare, and `canonical_result_hash` its sha256. Execution identity (run id, setup-instance
 ids, clock times) never enters it; the two evaluation cutoffs, the data, setup and bar lineage
 do. The daily part is `candidate_snapshot_document`, unchanged. The contract name is the one the
-snapshot carries: `canonical-output-v2` under the `gates` `leader_and_market`, whose additions
-`contracts.CANONICAL_OUTPUT_V2_CONTRACT_VERSION` lists, else `canonical-output-v1`.
+snapshot carries: `canonical-output-v2` under the `gates` `leader_and_market` and
+`canonical-output-v3` under `move_and_base`, whose additions the `contracts` constants list, else
+`canonical-output-v1`.
 """
 
 from swing.calculation.contracts import (

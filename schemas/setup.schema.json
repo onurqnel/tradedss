@@ -21,6 +21,12 @@
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "decimal": {"type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,8})?$"},
     "window": {"type": "integer", "minimum": 1},
+    "windows": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/window"}
+    },
     "text": {"type": "string", "minLength": 1},
     "instant": {
       "type": "string",
@@ -66,7 +72,36 @@
         "ranking",
         "price_bases"
       ],
-      "dependentRequired": {"gates": ["market"], "context": ["gates"]},
+      "dependentRequired": {"context": ["gates"]},
+      "allOf": [
+        {
+          "if": {"required": ["gates"], "properties": {"gates": {"const": "leader_and_market"}}},
+          "then": {"required": ["market"]}
+        },
+        {
+          "if": {"required": ["gates"], "properties": {"gates": {"const": "move_and_base"}}},
+          "then": {
+            "properties": {
+              "market": false,
+              "context": false,
+              "leader": {"required": ["move_window", "min_move"]},
+              "consolidation": {"required": ["higher_low_parts", "trend_windows", "trend_lag"]},
+              "setup": {"required": ["adr_window"]},
+              "ranking": {"required": ["return_window", "gain_rank_windows"]}
+            }
+          },
+          "else": {
+            "properties": {
+              "leader": {"properties": {"move_window": false, "min_move": false}},
+              "consolidation": {
+                "properties": {"higher_low_parts": false, "trend_windows": false, "trend_lag": false}
+              },
+              "setup": {"properties": {"adr_window": false}},
+              "ranking": {"properties": {"return_window": false, "gain_rank_windows": false}}
+            }
+          }
+        }
+      ],
       "properties": {
         "universe": {
           "type": "object",
@@ -118,7 +153,7 @@
           }
         },
         "leader": {
-          "description": "Exactly one of two forms (issue #34): a share of the sector's members with the SMA trend chain, or a fixed count with the EMA trend leg of design 07.",
+          "description": "Exactly one of three forms: a share of the sector's members with the SMA trend chain, a fixed count with the EMA trend leg of design 07, or the move of design 08, read under the gates move_and_base alone.",
           "oneOf": [
             {
               "type": "object",
@@ -150,6 +185,15 @@
                 "ema_window": {"$ref": "#/$defs/window"},
                 "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["move_window", "min_move"],
+              "properties": {
+                "move_window": {"$ref": "#/$defs/window"},
+                "min_move": {"$ref": "#/$defs/decimal"}
+              }
             }
           ]
         },
@@ -174,7 +218,10 @@
             "max_atr_ratio": {"$ref": "#/$defs/decimal"},
             "volume_fast": {"$ref": "#/$defs/window"},
             "volume_slow": {"$ref": "#/$defs/window"},
-            "max_volume_ratio": {"$ref": "#/$defs/decimal"}
+            "max_volume_ratio": {"$ref": "#/$defs/decimal"},
+            "higher_low_parts": {"type": "integer", "minimum": 2},
+            "trend_windows": {"$ref": "#/$defs/windows"},
+            "trend_lag": {"$ref": "#/$defs/window"}
           }
         },
         "accumulation": {
@@ -194,7 +241,8 @@
             "base_window": {"$ref": "#/$defs/window"},
             "atr_window": {"$ref": "#/$defs/window"},
             "epsilon_atr_multiple": {"$ref": "#/$defs/decimal"},
-            "max_pivot_distance": {"$ref": "#/$defs/decimal"}
+            "max_pivot_distance": {"$ref": "#/$defs/decimal"},
+            "adr_window": {"$ref": "#/$defs/window"}
           }
         },
         "ranking": {
@@ -203,7 +251,9 @@
           "required": ["max_rows", "tie_breaker"],
           "properties": {
             "max_rows": {"$ref": "#/$defs/window"},
-            "tie_breaker": {"type": "string", "enum": ["instrument_id"]}
+            "tie_breaker": {"type": "string", "enum": ["instrument_id"]},
+            "return_window": {"$ref": "#/$defs/window"},
+            "gain_rank_windows": {"$ref": "#/$defs/windows"}
           }
         },
         "price_bases": {
@@ -227,12 +277,12 @@
           }
         },
         "gates": {
-          "description": "Optional (issue #36): what gates stage 5 under design 07, the leader stage and the market section, which it requires. Stages 1, 3 and 4 and the pivot distance are then zero-weight context, the watchlist is ranked by relative return and the result is canonical-output-v2. A definition without it keeps the gates and the ranking of base_reclaim_v1.",
+          "description": "Optional: what gates stage 5. leader_and_market (design 07): the leader stage and the market section, which it requires; stages 1, 3 and 4 and the pivot distance are zero-weight context, the watchlist is ranked by relative return and the result is canonical-output-v2. move_and_base (design 08): the leader section's move form, then stage 3's base and trend, with its own keys in the consolidation, setup and ranking sections and no market or context section; stages 1 and 4 are context, stage 5 compares the stop width with the ADR, the watchlist is ranked by the ranking window's total return and the result is canonical-output-v3. A definition without it keeps the gates and the ranking of base_reclaim_v1.",
           "type": "string",
-          "enum": ["leader_and_market"]
+          "enum": ["leader_and_market", "move_and_base"]
         },
         "context": {
-          "description": "Optional (issue #37): the windows of design 07's zero-weight context values on each watchlist row: the distances to the two EMAs, relative volume, ADR% and ATR%, the return against the market index, the largest one-session return and the sector proxy's up-volume share. Only canonical-output-v2 rows carry them, so it requires the gates key; nothing is compared against them.",
+          "description": "Optional: the windows of design 07's zero-weight context values on each watchlist row: the distances to the two EMAs, relative volume, ADR% and ATR%, the return against the market index, the largest one-session return and the sector proxy's up-volume share. Only canonical-output-v2 rows carry them, so it requires the gates leader_and_market; nothing is compared against them.",
           "type": "object",
           "additionalProperties": false,
           "required": [

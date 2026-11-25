@@ -224,7 +224,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   evaluations UNKNOWN, never an aborted run. Every stage runs for every universe member: FAIL on a
   known failure, else UNKNOWN on a missing input (named), else PASS, the first failing, else
   unknown, check being its reason; a zero denominator is UNKNOWN. Stage 5's prerequisites are design
-  03's, or design 07's under the `gates` key.
+  03's, design 07's under the `gates` `leader_and_market`, design 08's under `move_and_base`.
 - **Universe gate and gap rule.** A stock whose universe evaluation is FAIL or UNKNOWN is outside
   every sector population, so one stock's missing data can move another's status. A missing session
   bar inside a window makes that feature UNKNOWN. **Open:** both reopen with a later setup-research
@@ -232,8 +232,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   at `as_of` is valid then; v1 names none and keeps NYSE + NASDAQ.
 - **Price bases.** Raw for the universe close and dollar volume; split-adjusted for close, SMA, EMA,
   ATR, base, pivot, boundary, width, volume ratio, direction, the largest rise and higher lows
-  (2026-11-23: both read highs and lows as levels); total-return for R20/R60 and the
-  relative-strength differences.
+  (2026-11-23: both read highs and lows as levels), the stop and the ADR it is compared with
+  (2026-11-24: the stop is `d`'s low, a level); total-return for R20/R60, the ranking return,
+  the gain ranks and the relative-strength differences.
 - **Sector selection.** Qualify: the setup's `sector` thresholds (design 03 stage 1); order: RS20,
   then sector id. A passing sector at position `p`, with `u` UNKNOWN sectors that could outrank it,
   is selected with `selection_rank = p` when `p + u ≤ max_sectors`, UNKNOWN `sector_cut_unknown`
@@ -249,8 +250,9 @@ validation of external values is `contracts.py`, which reads market numbers only
   close's quantum; dividends never gate.
 - **Ranking and cutoff.** `base_reclaim_v1` ranks by design 01
   [Deterministic ranking](design/01-architecture.md#deterministic-ranking), `leader_reclaim` by
-  [design 07](design/07-leader-reclaim.md#stage-5-ranking-and-stage-6); the first `max_rows` rows
-  each freeze a `SetupInstance`. `d` is the last session closed by `as_of`; the next listed close is
+  [design 07](design/07-leader-reclaim.md#stage-5-ranking-and-stage-6), `move_and_base` by the
+  ranking window's total return, then id; the first `max_rows` rows each freeze a
+  `SetupInstance`. `d` is the last session closed by `as_of`; the next listed close is
   the expiry, and without one stage 5 is UNKNOWN `next_session_unknown`. The setup's validity bounds
   apply to `as_of`.
 - **Revision selection.** `series.select_bars` takes closed `ok` revisions ready by the cutoff, then
@@ -263,19 +265,34 @@ validation of external values is `contracts.py`, which reads market numbers only
   rising average looks back one session (`k = 1`), its higher lows compare equal parts and its
   gain rank ranks the known members and counts the unknown ones (2026-11-23: `k = 1` makes
   "rising" the newest close above the close `n` sessions earlier, equal parts need no swing-low
-  width, and an unknown member changes nothing while the rank gates nothing). **Open:** whether an unknown return makes a gain rank it could change UNKNOWN, as at the leader
-  cut, waits for the rank's gate (M9-02).
+  width, and an unknown member changes nothing while the rank gates nothing). **Open:** whether
+  an unknown return makes a gain rank it could change UNKNOWN, as at the leader cut, waits for a
+  gate on the rank; none exists.
+- **`move_and_base`** (2026-11-24: the owner's six answers, each the recommended one) is the
+  `gates` form of `momentum_breakout`. Stage 2 is the move, the leader section's third form;
+  stage 3 is the base (width, ATR ratio, higher lows) and the trend (`d`'s close above each simple
+  average, each rising), in that order; stages 1 and 4 are context, and so is stage 3's volume
+  ratio, recorded when known and never compared (his pages state no volume rule). No market gate
+  (his pages give no number). Stage 5's trigger is the pivot (he names no daily level), its stop
+  `d`'s low; a stop width `(P − S) / P` at or below 0 or above the ADR fails (his R25). Rows rank
+  by the ranking window's total return, then id, read at stage 5 so that an unknown one never
+  makes the move unknown; the gain ranks sit beside the snapshot, never in a stage's `missing`, as
+  they gate nothing. The form's keys sit in the section of the stage
+  reading them, are refused under another form, and the market and context sections are refused
+  under it. It has no stage 6 (its entry is the daily trigger).
 - **Gate funnel.** Under the `gates` key `gate_funnel` counts, per step of `leader_and_market`
-  (universe, leader, market, stage 5; `FunnelStep`, never a `Stage`), the instruments that passed
-  every earlier step and how many pass, fail or are unknown; the run's market verdict decides every
-  leader, an UNKNOWN stops an instrument apart from a FAIL, and stages 1, 3 and 4 are context. An
-  instrument the universe fails on its type (`universe_instrument_type_excluded`: a sector fund, the
-  benchmark, the market's index or volatility) reaches no step. A repeated (stage, instrument)
-  evaluation, or an instrument past a step without the next step's evaluation, is refused by name.
-  One check in `setup.py`, `check_gates_and_context`, applies the gates and context rules for the
-  builder and for `evaluate_daily`, so a definition built in code without the market section is
-  refused as the builder refuses it (2026-11-06: an input or definition built in code was counted
-  silently or ran stage 5 on the leader alone; 2026-11-10: the refusal was copied in both).
+  (universe, leader, market, stage 5) or of `move_and_base` (universe, move, base, stage 5;
+  2026-11-24: named for what they gate; `FunnelStep`, never a `Stage`), the instruments that passed
+  every earlier step and how many pass, fail or are unknown; under `leader_and_market` the run's
+  market verdict decides every leader, an UNKNOWN stops an instrument apart from a FAIL, and the
+  stages no step reads are context. An instrument the universe fails on its type
+  (`universe_instrument_type_excluded`: a sector fund, the benchmark, the market's index or
+  volatility) reaches no step. A repeated (stage, instrument) evaluation, or an instrument past a
+  step without the next step's evaluation, is refused by name. One check in `setup.py`,
+  `check_gates_and_context`, applies the gates and context rules for the builder and for
+  `evaluate_daily`, so a definition built in code without the market section is refused as the
+  builder refuses it (2026-11-06: an input or definition built in code was counted silently or ran
+  stage 5 on the leader alone; 2026-11-10: the refusal was copied in both).
 - **Market gate.** `market_legs` gives each leg its own PASS, FAIL or UNKNOWN by the gate's strict
   comparisons on the eight-decimal values (a missing value makes its leg UNKNOWN), and
   `MarketLegs.pair` derives the (status, reason) pair stage 5 reads from them, never stored beside
@@ -335,7 +352,10 @@ validation of external values is `contracts.py`, which reads market numbers only
   result hash, and execution identity (run id, instance ids, clock times) never enters it. A rule
   change that adds no field keeps the version; a stored run reaching the changed case then replays
   as `diverged`. Replay and verify accept each output version against its setup
-  ([design 07](design/07-leader-reclaim.md)).
+  ([design 07](design/07-leader-reclaim.md)). `canonical-output-v3` (2026-11-24: the signal and
+  the gain ranks are new fields) is `move_and_base`'s: v2's document with a nullable sector and
+  relative return, each row's ranking return and stop, and the snapshot's gain ranks; no report
+  renders it yet.
 - **Run record.** `run-record-v3`, refusing v1 and v2 by name. `RunConfiguration` (`snapshot_as_of`,
   feed, benchmark, proxies, `calendar_hash`, the corporate-action hash, the stage-6 constants, and
   the index and volatility ids only when set) gives the `configuration_hash` (fixture: 406 bytes,
@@ -374,7 +394,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   the evening job (2026-10-19: a deployed bundle has no git, and a baked file left in a checkout
   changes nothing; 2026-10-20: HOME keeps the developer's own ignore rules).
   `swing demo` takes the market ids from the fixture block.
-- **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`, `replay-v1`,
+- **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`/`-v3`, `replay-v1`,
   `report-v2`/`-v5`, `forward-measure-v1`
   ([Artifact contract](development.md#artifact-contract)). An output directory holds one set of one
   kind, written only through `commit_demo_set` and `commit_replay_set`, which refuse an incomplete

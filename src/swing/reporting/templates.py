@@ -60,12 +60,22 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
         "The 50-session average is not above the 200-session average."
     ),
     ReasonCode.TREND_CLOSE_NOT_ABOVE_EMA: "The close is not above its exponential moving average.",
+    ReasonCode.MOVE_BELOW_MIN: "The largest rise in the move window is below the setup's minimum.",
     ReasonCode.BASE_TOO_WIDE: "The base is wider than the setup allows.",
     ReasonCode.ATR_RATIO_ABOVE_MAX: (
         "Short-term true range is too large relative to the longer window."
     ),
     ReasonCode.VOLUME_RATIO_ABOVE_MAX: (
         "Recent volume is too large relative to the longer window for a quiet base."
+    ),
+    ReasonCode.LOWS_NOT_HIGHER: (
+        "A part of the base has its lowest low not above the lowest low of the part before it."
+    ),
+    ReasonCode.CLOSE_NOT_ABOVE_AVERAGE: (
+        "The close is not above one of the setup's simple moving averages."
+    ),
+    ReasonCode.AVERAGE_NOT_RISING: (
+        "A simple moving average is not above its value the setup's lag earlier."
     ),
     ReasonCode.ACCUMULATION_BELOW_MIN: (
         "Up-day dollar volume is below the setup's share of all directional dollar volume "
@@ -84,6 +94,12 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
     ),
     ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT: (
         "The close is further below the pivot than the setup allows."
+    ),
+    ReasonCode.STOP_WIDTH_NOT_POSITIVE: (
+        "The cutoff session's low is at the trigger, so the entry would carry no risk."
+    ),
+    ReasonCode.STOP_WIDER_THAN_ADR: (
+        "The stop lies further below the trigger than the average daily range."
     ),
     ReasonCode.SPLIT_UNRESOLVED: (
         "A split affects the frozen levels and the adjusted series does not reconcile with it."

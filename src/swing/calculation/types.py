@@ -556,19 +556,35 @@ class WatchlistRow:
     """One ranked candidate with its frozen setup and the four ranking keys.
 
     The sector relative strength and the base width are None only under the `gates`
-    `leader_and_market`, where they are context that may be unknown. `context` holds the row's
-    zero-weight context values under a definition with the context section, else None.
+    `leader_and_market`, where they are context that may be unknown. Under `move_and_base` the
+    sector is context and may be None, there is no relative return, and `ranking_return`, the
+    ranking window's total return, ranks; it is None under every other form. `context` holds the
+    row's zero-weight context values under a definition with the context section, else None.
     """
 
     rank: int
     instrument_id: str
-    sector: str
+    sector: str | None
     sector_relative_strength: Decimal | None
-    relative_return: Decimal
+    relative_return: Decimal | None
     base_width: Decimal | None
     median_dollar_volume: Decimal
     setup_instance: SetupInstance
     context: tuple[ContextValue, ...] | None = None
+    ranking_return: Decimal | None = None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class GainRank:
+    """One universe member's gain rank over one window (design 08 R1): its total return, a
+    contract value, and its rank among the members with a known return, 1 the highest, then
+    instrument id; both None when the return is unknown. It gates nothing."""
+
+    instrument_id: str
+    window: int
+    value: Decimal | None
+    rank: int | None
 
 
 @final
@@ -585,7 +601,9 @@ class CandidateSnapshot:
     `contracts.CANONICAL_OUTPUT_CONTRACT_VERSION` text. `funnel`, the gate funnel `evaluate_daily`
     counts under the definition's `gates` key and None without it, stays outside the canonical
     document too: only the report shows it. So does `market`, the run's market gate under a
-    definition with the market section, None without one.
+    definition with the market section, None without one. `gain_ranks` holds every universe
+    member's gain rank over each window under the `gates` `move_and_base`, by window then
+    instrument id, and is empty under every other form.
     """
 
     as_of: datetime
@@ -607,6 +625,7 @@ class CandidateSnapshot:
     canonical_output_contract_version: str = "canonical-output-v1"
     funnel: GateFunnel | None = None
     market: MarketGate | None = None
+    gain_ranks: tuple[GainRank, ...] = ()
 
 
 @final

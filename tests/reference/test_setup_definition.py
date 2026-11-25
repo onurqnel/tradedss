@@ -542,21 +542,24 @@ def test_the_gates_key_builds_beside_the_market_section_and_enters_the_hash(
     [
         pytest.param(
             {"gates": "leader_and_market"},
-            ["'market' is a dependency of 'gates'"],
+            ["'market' is a required property"],
             r"^gates 'leader_and_market' names the market as a gate of stage 5, but the "
             r"definition has no market section$",
             id="without-the-market-section",
         ),
         pytest.param(
             {"market": MARKET, "gates": "all_stages"},
-            ["'all_stages' is not one of ['leader_and_market']"],
-            r"^gates must be 'leader_and_market', not 'all_stages'$",
+            ["'all_stages' is not one of ['leader_and_market', 'move_and_base']"],
+            r"^gates must be 'leader_and_market' or 'move_and_base', not 'all_stages'$",
             id="another-value",
         ),
         pytest.param(
             {"market": MARKET, "gates": True},
-            ["True is not of type 'string'", "True is not one of ['leader_and_market']"],
-            r"^gates must be 'leader_and_market', not True$",
+            [
+                "True is not of type 'string'",
+                "True is not one of ['leader_and_market', 'move_and_base']",
+            ],
+            r"^gates must be 'leader_and_market' or 'move_and_base', not True$",
             id="not-text",
         ),
     ],
@@ -564,10 +567,10 @@ def test_the_gates_key_builds_beside_the_market_section_and_enters_the_hash(
 def test_a_gates_key_without_the_market_section_or_of_another_value_is_refused_by_name(
     document: dict[str, Any], keys: dict[str, Any], schema_errors: list[str], message: str
 ) -> None:
-    """`gates` names the market as a gate, so a definition naming it without a market section is
-    refused, by the schema's `dependentRequired` and by the builder naming the field; so is any
-    other value. The schema messages are the ones measured under the locked jsonschema 4.26.0
-    (worklog 2026-10-12)."""
+    """`leader_and_market` names the market as a gate, so a definition naming it without a market
+    section is refused, by the schema's `if`/`then` rule and by the builder naming the field; so
+    is any value but the two forms, both named. The schema messages are the ones measured under
+    the locked jsonschema 4.26.0."""
     changed = _with_definition_keys(document, keys)
     assert _schema_errors(changed) == schema_errors
     with pytest.raises(ContractError, match=message):

@@ -28,6 +28,7 @@ from typing import Final, NewType, TypedDict, final
 
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_V2_CONTRACT_VERSION,
+    CANONICAL_OUTPUT_V3_CONTRACT_VERSION,
     ContractError,
     bar_logical_key_text,
 )
@@ -710,6 +711,13 @@ def _instant(value: datetime) -> str:
     return canonical_instant_text(value)
 
 
+def _ranked_key[T](row: WatchlistRow, name: str, value: T | None) -> T:
+    """A key every v1 and v2 row holds; only a v3 row, which no report renders, may lack it."""
+    if value is None:
+        raise ContractError(f"the row {row.instrument_id} has no {name}")
+    return value
+
+
 def _report_version(run: RunSection) -> str:
     """`report-v5` for a run recorded as `canonical-output-v2`, else `report-v2`: the layout
     follows the recorded contract version, never the setup's id."""
@@ -899,8 +907,13 @@ def _result_parts(
     *,
     computed_by: ComputedBy | None,
 ) -> _ResultParts:
-    """Build the shared sections from the result and the provenance, computing nothing."""
+    """Build the shared sections from the result and the provenance, computing nothing. No
+    report form renders a `canonical-output-v3` result yet, so one is refused by name."""
     snapshot = result.snapshot
+    if snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_V3_CONTRACT_VERSION:
+        raise ContractError(
+            f"no report form renders a {CANONICAL_OUTPUT_V3_CONTRACT_VERSION} result"
+        )
     v3 = _report_version(run) == REPORT_V5_VERSION  # report-v3's keys, which report-v5 keeps
     stages_of: dict[str, list[StageCell]] = {}
     for evaluation in snapshot.evaluations:  # already in stage order, then instrument id
@@ -923,11 +936,11 @@ def _result_parts(
         CandidateRow(
             rank=row.rank,
             instrument_id=row.instrument_id,
-            sector=row.sector,
+            sector=_ranked_key(row, "sector", row.sector),
             sector_relative_strength=row_value(
                 row, "sector_relative_strength", row.sector_relative_strength
             ),
-            relative_return=computed_text(row.relative_return),
+            relative_return=computed_text(_ranked_key(row, "relative_return", row.relative_return)),
             base_width=row_value(row, "base_width", row.base_width),
             median_dollar_volume=computed_text(row.median_dollar_volume),
             ranking_missing=tuple(

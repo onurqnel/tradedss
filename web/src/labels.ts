@@ -35,6 +35,8 @@ export const stepLabels: Record<string, string> = {
   universe: "Evren",
   leader: "Lider",
   market: "Piyasa kapısı",
+  move: "Yükseliş",
+  base: "Taban",
   setup: "Kurulum",
 };
 
@@ -142,11 +144,19 @@ export const reasonLabels: Record<string, string> = {
     "Elli seanslık ortalama, iki yüz seanslık ortalamanın üstünde değil.",
   trend_close_not_above_ema:
     "Kapanış, üssel hareketli ortalamanın (EMA) üstünde değil.",
+  move_below_min:
+    "Yükseliş penceresindeki en büyük yükseliş, kurulumun alt sınırının altında.",
   base_too_wide: "Taban, kurulumun izin verdiğinden geniş.",
   atr_ratio_above_max:
     "Kısa vadeli gerçek aralık (ATR), uzun pencereye göre fazla büyük.",
   volume_ratio_above_max:
     "Son hacim, sakin bir taban için uzun pencereye göre fazla yüksek.",
+  lows_not_higher:
+    "Tabanın bir parçasının en düşük dibi, önceki parçanınkinin üstünde değil.",
+  close_not_above_average:
+    "Kapanış, kurulumun basit ortalamalarından birinin üstünde değil.",
+  average_not_rising:
+    "Bir basit ortalama, kurulumun gecikmesi kadar önceki değerinin üstünde değil.",
   accumulation_below_min:
     "Yükselen günlerin dolar hacmi, tüm yönlü dolar hacmi içinde kurulumun istediği payın altında (bir fiyat/hacim göstergesi).",
   accumulation_no_directional_volume:
@@ -159,6 +169,10 @@ export const reasonLabels: Record<string, string> = {
     "Oynaklık endeksi, kurulumun üst sınırının altında kapanmıyor.",
   close_too_far_below_pivot:
     "Kapanış, pivotun kurulumun izin verdiğinden daha fazla altında.",
+  stop_width_not_positive:
+    "Kesim seansının dibi tetikte; girişin hiç riski olmazdı.",
+  stop_wider_than_adr:
+    "Stop, tetiğin ortalama günlük aralıktan (ADR) daha fazla altında.",
   split_unresolved:
     "Bir bölünme dondurulan seviyeleri etkiliyor ve düzeltilmiş seri onunla uyuşmuyor.",
   split_pending:

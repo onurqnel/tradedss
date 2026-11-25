@@ -63,11 +63,14 @@ class CountRounding(StrEnum):
 
 
 class Gates(StrEnum):
-    """What gates stage 5 under the optional `gates` key (design 07 "Stage 5, ranking and stage
-    6"): the leader stage and the market section, so the key needs the market section. Without the
+    """What gates stage 5 under the optional `gates` key. `leader_and_market` (design 07 "Stage 5,
+    ranking and stage 6"): the leader stage and the market section, which the value needs.
+    `move_and_base` (design 08): the move, the leader section's third form, then stage 3's base and
+    trend, with no market section; its stage 5 compares the stop width with the ADR. Without the
     key stage 5 requires stages 1-4 and the pivot distance, as `base_reclaim_v1` does."""
 
     LEADER_AND_MARKET = "leader_and_market"
+    MOVE_AND_BASE = "move_and_base"
 
 
 @final
@@ -141,7 +144,25 @@ class LeaderCountRule:
 
 @final
 @dataclass(frozen=True, slots=True)
+class MoveRule:
+    """The move form (design 08 "Rules", R2), the leader section's form under the `gates`
+    `move_and_base` alone: the largest rise over the `move_window` sessions ending at `d` is at
+    least `min_move`."""
+
+    move_window: int
+    min_move: Decimal
+
+    def thresholds(self) -> tuple[ThresholdValue, ...]:
+        return (_threshold_value("min_move", self.min_move, UNIT_RATIO),)
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class ConsolidationRule:
+    """The last three fields are the `gates` `move_and_base`'s (design 08), None under any other
+    form: the base window cut into `higher_low_parts` parts, and the simple averages `d`'s close
+    is above, each rising over `trend_lag` sessions."""
+
     window: int
     max_width: Decimal
     atr_fast: int
@@ -150,6 +171,9 @@ class ConsolidationRule:
     volume_fast: int
     volume_slow: int
     max_volume_ratio: Decimal
+    higher_low_parts: int | None = None
+    trend_windows: tuple[int, ...] | None = None
+    trend_lag: int | None = None
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
         return (
@@ -177,10 +201,14 @@ MAX_PIVOT_DISTANCE: Final = "max_pivot_distance"
 @final
 @dataclass(frozen=True, slots=True)
 class SetupRule:
+    """`adr_window`, the window of the ADR the stop width is compared with, is the `gates`
+    `move_and_base`'s, None under any other form."""
+
     base_window: int
     atr_window: int
     epsilon_atr_multiple: Decimal
     max_pivot_distance: Decimal
+    adr_window: int | None = None
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
         return (
@@ -192,7 +220,12 @@ class SetupRule:
 @final
 @dataclass(frozen=True, slots=True)
 class RankingRule:
+    """`return_window`, the total return that ranks, and `gain_rank_windows`, the windows of the
+    gain ranks that gate nothing, are the `gates` `move_and_base`'s, None under any other form."""
+
     max_rows: int
+    return_window: int | None = None
+    gain_rank_windows: tuple[int, ...] | None = None
 
 
 # the names stage 5 records the market under (funnel `_evaluate_setup`), the EMA's carrying
@@ -259,7 +292,7 @@ class SetupDefinition:
     definition_hash: str
     universe: UniverseRule
     sector: SectorRule
-    leader: LeaderRule | LeaderCountRule
+    leader: LeaderRule | LeaderCountRule | MoveRule
     consolidation: ConsolidationRule
     accumulation: AccumulationRule
     setup: SetupRule
@@ -327,11 +360,30 @@ _CONTEXT_KEYS: Final = (
     "up_volume_window",
 )
 _LEADER_COUNT_KEYS: Final = ("return_window", "count", "ema_window", "tie_breaker")
-# the keys each leader form has and the other has not
+_LEADER_MOVE_KEYS: Final = ("move_window", "min_move")
+# the keys each leader form has and the others have not
 _LEADER_FORMS: Final = {
     "share": tuple(key for key in _SECTIONS["leader"] if key not in _LEADER_COUNT_KEYS),
     "count": tuple(key for key in _LEADER_COUNT_KEYS if key not in _SECTIONS["leader"]),
+    "move": _LEADER_MOVE_KEYS,
 }
+# the keys only the `gates` `move_and_base` names, each in the section of the stage reading it
+_MOVE_AND_BASE_KEYS: Final = {
+    "consolidation": ("higher_low_parts", "trend_windows", "trend_lag"),
+    "setup": ("adr_window",),
+    "ranking": ("return_window", "gain_rank_windows"),
+}
+_WINDOW_LISTS: Final = frozenset(
+    {("consolidation", "trend_windows"), ("ranking", "gain_rank_windows")}
+)
+# integers read by name, so one written as text is refused under its own name
+_INTEGERS: Final = (
+    frozenset(
+        {("leader", "count"), ("leader", "ema_window"), ("leader", "move_window")}
+        | {(section, key) for section, keys in _MOVE_AND_BASE_KEYS.items() for key in keys}
+    )
+    - _WINDOW_LISTS
+)
 _FIXED_TEXT: Final = {
     ("sector", "tie_breaker"): "sector",
     ("leader", "tie_breaker"): "instrument_id",
@@ -384,17 +436,21 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     canonical: dict[str, CanonicalValue] = {}
     decimals: dict[tuple[str, str], Decimal] = {}
     windows: dict[tuple[str, str], int] = {}
+    window_lists: dict[tuple[str, str], tuple[int, ...]] = {}
     rounding: CountRounding | None = None
     instrument_types: tuple[str, ...] = ()
     index_ids: tuple[str, ...] | None = None
-    leader_count_form = False
+    leader_form = "share"
+    # the form's own keys are required under it and unknown keys under any other
+    move_form = definition.get("gates") == Gates.MOVE_AND_BASE.value
     for name, keys in _SECTIONS.items():
         if name == "leader" and isinstance(definition[name], Mapping):
-            keys = _leader_keys(definition[name])
-            leader_count_form = keys == _LEADER_COUNT_KEYS
+            leader_form, keys = _leader_keys(definition[name])
         elif name == "universe" and isinstance(definition[name], Mapping):
             if "index_ids" in definition[name]:
                 keys = (*keys, "index_ids")
+        elif move_form and name in _MOVE_AND_BASE_KEYS:
+            keys = (*keys, *_MOVE_AND_BASE_KEYS[name])
         raw_section = _section(definition, name, keys)
         canonical_section: dict[str, CanonicalValue] = {}
         for key in keys:
@@ -420,8 +476,10 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
                     )
                 rounding = CountRounding(raw_value)
                 canonical_section[key] = raw_value
-            elif name == "leader" and key in _LEADER_FORMS["count"]:
-                # an integer by name, so a count written as text is refused as leader.count
+            elif (name, key) in _WINDOW_LISTS:
+                window_lists[name, key] = _window_tuple(f"{name}.{key}", raw_value)
+                canonical_section[key] = list(window_lists[name, key])
+            elif (name, key) in _INTEGERS:
                 windows[name, key] = _window(f"{name}.{key}", raw_value)
                 canonical_section[key] = windows[name, key]
             elif isinstance(raw_value, str):
@@ -448,19 +506,23 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         )
         canonical["context"] = {key: windows["context", key] for key in _CONTEXT_KEYS}
     for section, fast, slow in _FAST_BEFORE_SLOW:
-        if section == "leader" and leader_count_form:
-            continue  # the count form has no SMA pair
+        if section == "leader" and leader_form != "share":
+            continue  # only the share form has an SMA pair
         if windows[section, fast] >= windows[section, slow]:
             raise ContractError(
                 f"{section}.{slow} must be greater than {section}.{fast} "
                 f"({windows[section, slow]} is not greater than {windows[section, fast]})"
             )
-    leader: LeaderRule | LeaderCountRule
-    if leader_count_form:
+    leader: LeaderRule | LeaderCountRule | MoveRule
+    if leader_form == "count":
         leader = LeaderCountRule(
             return_window=windows["leader", "return_window"],
             count=windows["leader", "count"],
             ema_window=windows["leader", "ema_window"],
+        )
+    elif leader_form == "move":
+        leader = MoveRule(
+            move_window=windows["leader", "move_window"], min_move=decimals["leader", "min_move"]
         )
     else:
         if rounding is None:
@@ -495,18 +557,11 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     if "gates" in definition:
         named = definition["gates"]
         if not isinstance(named, str) or named not in Gates:
-            raise ContractError(f"gates must be 'leader_and_market', not {named!r}")
+            values = " or ".join(repr(value.value) for value in Gates)
+            raise ContractError(f"gates must be {values}, not {named!r}")
         gates = Gates(named)
         canonical["gates"] = named
-    check_gates_and_context(market, context, gates)
-    definition_hash = sha256_hex(canonical_json_bytes(canonical))
-    recorded = document["definition_hash"]
-    if recorded != definition_hash:
-        raise ContractError(
-            f"definition_hash {recorded!r} does not match the definition's canonical hash "
-            f"{definition_hash}; a changed threshold is a new hash"
-        )
-    return SetupDefinition(
+    built = SetupDefinition(
         setup_id=setup_id,
         setup_version=setup_version,
         title=title,
@@ -515,7 +570,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         approved_at=approved_at,
         valid_from=valid_from,
         valid_to=valid_to,
-        definition_hash=definition_hash,
+        definition_hash=sha256_hex(canonical_json_bytes(canonical)),
         universe=UniverseRule(
             instrument_types=instrument_types,
             min_raw_close=decimals["universe", "min_raw_close"],
@@ -541,6 +596,9 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             volume_fast=windows["consolidation", "volume_fast"],
             volume_slow=windows["consolidation", "volume_slow"],
             max_volume_ratio=decimals["consolidation", "max_volume_ratio"],
+            higher_low_parts=windows.get(("consolidation", "higher_low_parts")),
+            trend_windows=window_lists.get(("consolidation", "trend_windows")),
+            trend_lag=windows.get(("consolidation", "trend_lag")),
         ),
         accumulation=AccumulationRule(
             window=windows["accumulation", "window"],
@@ -551,26 +609,83 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             atr_window=windows["setup", "atr_window"],
             epsilon_atr_multiple=decimals["setup", "epsilon_atr_multiple"],
             max_pivot_distance=decimals["setup", "max_pivot_distance"],
+            adr_window=windows.get(("setup", "adr_window")),
         ),
-        ranking=RankingRule(max_rows=windows["ranking", "max_rows"]),
+        ranking=RankingRule(
+            max_rows=windows["ranking", "max_rows"],
+            return_window=windows.get(("ranking", "return_window")),
+            gain_rank_windows=window_lists.get(("ranking", "gain_rank_windows")),
+        ),
         market=market,
         gates=gates,
         context=context,
     )
+    check_gates_and_context(built)
+    recorded = document["definition_hash"]
+    if recorded != built.definition_hash:
+        raise ContractError(
+            f"definition_hash {recorded!r} does not match the definition's canonical hash "
+            f"{built.definition_hash}; a changed threshold is a new hash"
+        )
+    return built
 
 
-def check_gates_and_context(
-    market: MarketRule | None, context: ContextRule | None, gates: Gates | None
-) -> None:
+def check_gates_and_context(setup: SetupDefinition) -> None:
     """The gates and context rules, which the builder applies and `evaluate_daily` applies again
-    to a definition built in code: the gates key needs the market section, stage 5's gate; the
-    context section requires the gates key, each window is an integer of at least 1, and
-    `ema_fast` is shorter than `ema_slow`, so no two values share a name."""
-    if gates is not None and market is None:
+    to a definition built in code. `leader_and_market` needs the market section, stage 5's gate.
+    `move_and_base` reads no market or context section; it needs the leader section's move form
+    and its own keys (the higher-lows parts, at least 2 and dividing the base window; distinct
+    trend and gain-rank windows; the lag, the ADR and the ranking return windows), which no other
+    form names. The context section requires `leader_and_market`, each window is an integer of at
+    least 1, and `ema_fast` is shorter than `ema_slow`, so no two values share a name."""
+    gates, market, context, leader = setup.gates, setup.market, setup.context, setup.leader
+    if gates is Gates.LEADER_AND_MARKET and market is None:
         raise ContractError(
             f"gates {gates.value!r} names the market as a gate of stage 5, but the definition "
             "has no market section"
         )
+    form_keys: dict[str, int | tuple[int, ...] | None] = {
+        "consolidation.higher_low_parts": setup.consolidation.higher_low_parts,
+        "consolidation.trend_windows": setup.consolidation.trend_windows,
+        "consolidation.trend_lag": setup.consolidation.trend_lag,
+        "setup.adr_window": setup.setup.adr_window,
+        "ranking.return_window": setup.ranking.return_window,
+        "ranking.gain_rank_windows": setup.ranking.gain_rank_windows,
+    }
+    if gates is Gates.MOVE_AND_BASE:
+        for section, present in (("market", market), ("context", context)):
+            if present is not None:
+                raise ContractError(
+                    f"gates 'move_and_base' reads no {section} section, but the definition has one"
+                )
+        if not isinstance(leader, MoveRule):
+            raise ContractError(
+                "gates 'move_and_base' reads the leader section's move form (move_window and "
+                "min_move), but the leader section names another form"
+            )
+        _window("leader.move_window", leader.move_window)
+        for name, value in form_keys.items():
+            if value is None:
+                raise ContractError(f"gates 'move_and_base' needs {name}")
+            if isinstance(value, tuple):
+                _window_tuple(name, list(value))
+            else:
+                _window(name, value)
+        parts, base = setup.consolidation.higher_low_parts, setup.consolidation.window
+        if parts is not None and (parts < 2 or base % parts):
+            raise ContractError(
+                f"consolidation.higher_low_parts must be at least 2 and divide "
+                f"consolidation.window ({parts} parts of a window of {base})"
+            )
+    else:
+        named = [name for name, value in form_keys.items() if value is not None]
+        if isinstance(leader, MoveRule):
+            named.insert(0, "the leader section's move form")
+        if named:
+            raise ContractError(
+                f"{', '.join(named)} belong to gates 'move_and_base' only, but the definition "
+                f"names {'no gates key' if gates is None else f'gates {gates.value!r}'}"
+            )
     if context is None:
         return
     if gates is None:
@@ -587,9 +702,10 @@ def check_gates_and_context(
         )
 
 
-def _leader_keys(section: Mapping[str, object]) -> tuple[str, ...]:
-    """The key set of the one leader form the section names: the share form unless a
-    count-form key is present; a section naming keys of both forms is refused by name."""
+def _leader_keys(section: Mapping[str, object]) -> tuple[str, tuple[str, ...]]:
+    """The one leader form the section names and its key set: the share form unless a key of
+    the count or the move form is present; a section naming keys of two forms is refused by
+    name."""
     named = {form: sorted(set(keys) & set(section)) for form, keys in _LEADER_FORMS.items()}
     if named["share"] and named["count"]:
         raise ContractError(
@@ -597,7 +713,17 @@ def _leader_keys(section: Mapping[str, object]) -> tuple[str, ...]:
             f"{', '.join(named['count'])}); a leader section names share, count_rounding, "
             "sma_fast and sma_slow, or count and ema_window"
         )
-    return _LEADER_COUNT_KEYS if named["count"] else _SECTIONS["leader"]
+    if named["move"] and (named["share"] or named["count"]):
+        other = named["share"] or named["count"]
+        raise ContractError(
+            f"leader names keys of two forms ({', '.join(named['move'])} and "
+            f"{', '.join(other)}); the move form names move_window and min_move alone"
+        )
+    if named["move"]:
+        return "move", _LEADER_MOVE_KEYS
+    if named["count"]:
+        return "count", _LEADER_COUNT_KEYS
+    return "share", _SECTIONS["leader"]
 
 
 def _require_keys(what: str, mapping: Mapping[str, object], keys: frozenset[str]) -> None:
@@ -672,6 +798,17 @@ def _text_tuple(name: str, value: object) -> tuple[str, ...]:
     items = tuple(require_text(name, item) for item in value)
     if len(set(items)) != len(items):
         raise ContractError(f"{name} must not repeat a value")
+    return items
+
+
+def _window_tuple(name: str, value: object) -> tuple[int, ...]:
+    """A non-empty list of distinct windows, kept in file order: two equal windows would give
+    two values one name."""
+    if not isinstance(value, list) or not value:
+        raise ContractError(f"{name} must be a non-empty list of integer windows")
+    items = tuple(_window(name, item) for item in value)
+    if len(set(items)) != len(items):
+        raise ContractError(f"{name} must not repeat a window")
     return items
 
 

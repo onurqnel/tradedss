@@ -17,7 +17,7 @@ import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
@@ -28,17 +28,20 @@ from conftest import MIGRATIONS_DIR, fixed_run_context
 from golden_master import BASELINE_RESULT_HASH
 from psycopg import Connection, errors
 from test_daily_funnel import _inputs, _missing_benchmark, _switch_definition
+from test_momentum_breakout import AS_OF, SESSIONS, STOCKS, mb_inputs, move_and_base
 from test_reclaim import _minute_bars
 from test_setup_definition import CONTEXT, GATED, _with_definition_keys
 
 from swing.calculation.contracts import (
     ContractError,
     make_calculation_run_manifest,
+    make_dataset_manifest,
+    make_dataset_manifest_input,
     make_extraction_run,
     make_ingestion_attempt,
     make_setup_version,
 )
-from swing.calculation.funnel import RunIdentity, evaluate_daily
+from swing.calculation.funnel import RunIdentity, evaluate_daily, output_contract_version
 from swing.calculation.reasons import ReasonCode, ReclaimState, Stage, StageStatus
 from swing.calculation.reclaim import STAGE6_TRIPLES, evaluate_reclaim
 from swing.calculation.setup import SetupDefinition, setup_definition_from_document
@@ -56,7 +59,13 @@ from swing.calculation.types import (
     Timeframe,
 )
 from swing.infrastructure.archive import RawArchive
-from swing.infrastructure.database import StoredRecordConflict, connect, ensure_setup_version
+from swing.infrastructure.database import (
+    StoredRecordConflict,
+    connect,
+    ensure_instrument,
+    ensure_setup_version,
+    insert_dataset_manifest,
+)
 from swing.infrastructure.finality import derived_finality, stage6_finality
 from swing.infrastructure.migrations import (
     MigrationApplyError,
@@ -464,13 +473,21 @@ EXTRACTOR_TYPES = ["fixture", "llm"]
 UNMIRRORED = "claim.review_status"
 # 0005 created the finality CHECK with `interval_missing` still open; 0006 replaced it
 SUPERSEDED_FINAL_INVALID = FINAL_INVALID - {"interval_missing"}
-# 0007, 0008, 0009 and 0011 each replaced the funnel-reason CHECK with these codes added (the
-# stage-1 cut, the stage-2 EMA trend, the two stage-5 market legs, the two universe index
-# reasons), so each earlier immutable list is superseded
+# 0007, 0008, 0009, 0011 and 0012 each replaced the funnel-reason CHECK with these codes added
+# (the stage-1 cut, the stage-2 EMA trend, the two stage-5 market legs, the two universe index
+# reasons, the six of the gates `move_and_base`), so each earlier immutable list is superseded
 ADDED_BY_0007 = {"sector_cut_unknown"}
 ADDED_BY_0008 = {"trend_close_not_above_ema"}
 ADDED_BY_0009 = {"market_index_not_above_ema", "market_volatility_not_below_max"}
 ADDED_BY_0011 = {"universe_not_index_member", "index_membership_unknown"}
+ADDED_BY_0012 = {
+    "move_below_min",
+    "lows_not_higher",
+    "close_not_above_average",
+    "average_not_rising",
+    "stop_width_not_positive",
+    "stop_wider_than_adr",
+}
 
 _TABLE_STATEMENT = re.compile(r"\s*(?:CREATE|ALTER) TABLE (\w+)")
 _IN_LIST = re.compile(r"\b(\w+) IN \(([^()]*)\)")
@@ -485,7 +502,7 @@ type Vocabularies = list[tuple[str, list[str] | None]]
 
 def _statements(sql: str) -> list[str]:
     """The statements of a migration text without its `--` comments; no quoted literal of
-    0001-0011 holds `;`, `--`, a space or a comma (measured)."""
+    0001-0012 holds `;`, `--`, a space or a comma (measured)."""
     return re.sub(r"--[^\n]*", "", sql).split(";")
 
 
@@ -519,7 +536,7 @@ def _sorted_values(vocabulary: type[StrEnum]) -> list[str]:
 
 def _code_vocabularies() -> dict[str, Vocabularies]:
     """What each migration must list: the code vocabulary each column mirrors. The funnel list is
-    every `ReasonCode` that is not stage-6-only (0011; each earlier list lacks the `ADDED_BY_*`
+    every `ReasonCode` that is not stage-6-only (0012; each earlier list lacks the `ADDED_BY_*`
     codes of the later ones), the stage-6 list the eight codes of the hand-written triples."""
     statuses = _sorted_values(StageStatus)
     reasons = {code.value for code in ReasonCode}
@@ -549,6 +566,7 @@ def _code_vocabularies() -> dict[str, Vocabularies]:
                     - ADDED_BY_0008
                     - ADDED_BY_0009
                     - ADDED_BY_0011
+                    - ADDED_BY_0012
                 ),
             ),
             ("reclaim_evaluation.state", _sorted_values(ReclaimState)),
@@ -562,19 +580,32 @@ def _code_vocabularies() -> dict[str, Vocabularies]:
         "0007_sector_cut_unknown.sql": [
             (
                 "funnel_evaluation.reason_code",
-                sorted(reasons - STAGE_6_ONLY - ADDED_BY_0008 - ADDED_BY_0009 - ADDED_BY_0011),
+                sorted(
+                    reasons
+                    - STAGE_6_ONLY
+                    - ADDED_BY_0008
+                    - ADDED_BY_0009
+                    - ADDED_BY_0011
+                    - ADDED_BY_0012
+                ),
             ),
         ],
         "0008_trend_close_not_above_ema.sql": [
             (
                 "funnel_evaluation.reason_code",
-                sorted(reasons - STAGE_6_ONLY - ADDED_BY_0009 - ADDED_BY_0011),
+                sorted(reasons - STAGE_6_ONLY - ADDED_BY_0009 - ADDED_BY_0011 - ADDED_BY_0012),
             ),
         ],
         "0009_market_gate.sql": [
-            ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY - ADDED_BY_0011)),
+            (
+                "funnel_evaluation.reason_code",
+                sorted(reasons - STAGE_6_ONLY - ADDED_BY_0011 - ADDED_BY_0012),
+            ),
         ],
         "0011_index_membership.sql": [
+            ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY - ADDED_BY_0012)),
+        ],
+        "0012_move_and_base.sql": [
             ("funnel_evaluation.reason_code", sorted(reasons - STAGE_6_ONLY)),
         ],
     }
@@ -596,8 +627,8 @@ def test_every_migration_vocabulary_is_the_code_vocabulary_it_mirrors() -> None:
     expected = _code_vocabularies()
     names = [path.name for path in sorted(MIGRATIONS_DIR.glob("0*.sql"))]
     assert set(expected) <= set(names)
-    # 6 + 3 + 7 + 1 + 1 + 1 + 1 + 1 lists, counted by hand in the eight files
-    assert sum(len(lists) for lists in expected.values()) == 21
+    # 6 + 3 + 7 + 1 + 1 + 1 + 1 + 1 + 1 lists, counted by hand in the nine files
+    assert sum(len(lists) for lists in expected.values()) == 22
     for name in names:
         read = _sql_vocabularies((MIGRATIONS_DIR / name).read_text(encoding="utf-8"))
         assert read == expected.get(name, []), name
@@ -817,6 +848,163 @@ def test_0011_stores_the_universe_index_rows_the_0009_vocabulary_refuses(
             ).fetchall()
             assert stored == [row[1:]]
             raise _Rollback
+
+
+def _seven_stock_run() -> AttachedRun:
+    """test_momentum_breakout's seven stocks under its definition at its cutoff, attached to a
+    daily-only record built here over a hand dataset manifest naming them."""
+    setup = move_and_base()
+    dataset = make_dataset_manifest(
+        dataset_id="momentum-breakout-hand",
+        dataset_version="1",
+        coverage_start=SESSIONS[0].session_date,
+        coverage_end=SESSIONS[5].session_date,
+        feed="hand",
+        instrument_ids=sorted(STOCKS),
+        inputs=[
+            make_dataset_manifest_input(
+                input_kind="bar_file", input_ref="bars/hand.csv", content_hash=HEX
+            )
+        ],
+        numeric_policy_version="decimal-v1",
+        time_policy_version="utc-v1",
+    )
+    configuration = RunConfiguration(
+        snapshot_as_of=AS_OF,
+        feed="hand",
+        benchmark_instrument_id="BM",
+        sector_proxies={},
+        calendar_hash=HEX,
+        corporate_actions_hash=HEX,
+        reclaim=None,
+    )
+    started = AS_OF + timedelta(minutes=1)
+    record = make_run_record(
+        manifest=make_calculation_run_manifest(
+            run_mode=RunMode.ORIGINAL,
+            as_of=AS_OF,
+            dataset_manifest_hash=dataset.manifest_hash,
+            setup_id=setup.setup_id,
+            setup_version=setup.setup_version,
+            setup_definition_hash=setup.definition_hash,
+            code_revision=CODE_REVISION,
+            code_revision_dirty=False,
+            dependency_lock_hash=LOCK_HASH,
+            configuration_hash=run_configuration_hash(configuration),
+            numeric_policy_version="decimal-v1",
+            time_policy_version="utc-v1",
+            calendar_version="nyse-v1",
+            tzdata_version="2026c",
+            canonical_output_contract_version=output_contract_version(setup),
+        ),
+        execution=RunExecution(
+            calculation_run_id="run-seven", started_at=started, finished_at=None
+        ),
+        configuration=configuration,
+        dataset_manifest=dataset,
+        result_hash=None,
+    )
+    run = RunIdentity(
+        calculation_run_id="run-seven",
+        dataset_manifest_hash=dataset.manifest_hash,
+        created_at=started,
+    )
+    snapshot = evaluate_daily(mb_inputs(), setup, as_of=AS_OF, run=run)
+    return attach_result(
+        record,
+        EvaluationResult(snapshot=snapshot, reclaim=None),
+        setup,
+        finished_at=started + timedelta(minutes=1),
+    )
+
+
+@pytest.mark.postgres
+def test_0012_stores_a_move_and_base_run_and_the_form_s_reasons(
+    db_connection: Connection[tuple[Any, ...]],
+) -> None:
+    """At 0011 the seven-stock `canonical-output-v3` run's one transaction stores nothing: its
+    rows have no sector and no relative return, which 0005 holds NOT NULL. 0012 makes both
+    nullable and adds the form's six reasons, each refused at 0011 and stored at 0012 on a hand
+    row, read back and rolled back alone; the run then stores whole under its own hash, its rows
+    MB-1 and MB-2 (test_momentum_breakout's cases 1 and 2), its 42 evaluations the seven
+    stocks' universe and stages 1 to 5."""
+    migrations = discover_migrations(MIGRATIONS_DIR)
+    apply_migrations(db_connection, [m for m in migrations if m.version <= 11])
+    attached = _seven_stock_run()
+    with db_connection.transaction():
+        for instrument in mb_inputs().instruments:
+            ensure_instrument(db_connection, instrument)
+        insert_dataset_manifest(db_connection, attached.record.dataset_manifest)
+    with pytest.raises(errors.NotNullViolation, match='column "sector"'):
+        persist_run(db_connection, attached=attached)
+    by_run = "WHERE calculation_run_id = 'run-seven'"
+    with db_connection.transaction():
+        assert _count(db_connection, f"SELECT count(*) FROM calculation_run {by_run}") == 0
+    _hand_run(db_connection)
+    rows: list[tuple[str, str, str, list[str]]] = [
+        ("leader", "fail", "move_below_min", []),
+        ("consolidation", "fail", "lows_not_higher", []),
+        ("consolidation", "fail", "close_not_above_average", []),
+        ("consolidation", "fail", "average_not_rising", []),
+        ("setup", "fail", "stop_width_not_positive", []),
+        ("setup", "fail", "stop_wider_than_adr", []),
+    ]
+    assert {row[2] for row in rows} == ADDED_BY_0012
+    for row in rows:
+        with pytest.raises(errors.CheckViolation, match="funnel_evaluation_reason_code_check"):
+            with db_connection.transaction():
+                db_connection.execute(_FUNNEL_INSERT, row)
+    outcomes = apply_migrations(db_connection, migrations)
+    assert [(o.version, o.name, o.status) for o in outcomes[10:]] == [
+        (11, "index_membership", "skipped"),
+        (12, "move_and_base", "applied"),
+    ]
+    for row in rows:
+        with pytest.raises(_Rollback), db_connection.transaction():
+            db_connection.execute(_FUNNEL_INSERT, row)
+            stored = db_connection.execute(
+                "SELECT stage, status, reason_code, missing FROM funnel_evaluation "
+                "WHERE calculation_run_id = 'run-hand'"
+            ).fetchall()
+            assert stored == [row]
+            raise _Rollback
+    persist_run(db_connection, attached=attached)
+    with db_connection.transaction():
+        nullable = db_connection.execute(
+            "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = "
+            "'watchlist_row' AND column_name IN ('sector', 'relative_return') "
+            "ORDER BY column_name"
+        ).fetchall()
+        watchlist = db_connection.execute(
+            f"SELECT rank, instrument_id, sector, relative_return FROM watchlist_row {by_run} "
+            "ORDER BY rank"
+        ).fetchall()
+        reasons = db_connection.execute(
+            f"SELECT DISTINCT reason_code FROM funnel_evaluation {by_run} "
+            "AND reason_code = ANY(%s)",
+            (sorted(ADDED_BY_0012),),
+        ).fetchall()
+        evaluations = _count(db_connection, f"SELECT count(*) FROM funnel_evaluation {by_run}")
+        document = db_connection.execute(
+            f"SELECT result_document FROM calculation_result {by_run}"
+        ).fetchone()
+        run = db_connection.execute(
+            "SELECT canonical_output_contract_version, canonical_result_hash FROM calculation_run "
+            f"{by_run}"
+        ).fetchone()
+    assert nullable == [("relative_return", "YES"), ("sector", "YES")]
+    assert watchlist == [(1, "MB-1", None, None), (2, "MB-2", None, None)]
+    # MB-3 at the move, MB-4 and MB-5 at the base and trend, MB-6 at stage 5
+    assert {reason for (reason,) in reasons} == {
+        "move_below_min",
+        "lows_not_higher",
+        "close_not_above_average",
+        "stop_wider_than_adr",
+    }
+    assert evaluations == 42
+    assert document is not None
+    assert _plain_hash(document[0]) == attached.record.result_hash
+    assert run == ("canonical-output-v3", attached.record.result_hash)
 
 
 def _gated_run(

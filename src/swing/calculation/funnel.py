@@ -27,6 +27,7 @@ from typing import Final, final
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_CONTRACT_VERSION,
     CANONICAL_OUTPUT_V2_CONTRACT_VERSION,
+    CANONICAL_OUTPUT_V3_CONTRACT_VERSION,
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
@@ -41,10 +42,14 @@ from swing.calculation.features import (
     base_width,
     dollar_volumes,
     exponential_moving_average,
+    gain_ranks,
+    higher_lows,
     largest_return,
+    largest_rise,
     median,
     n_session_return,
     ratio,
+    rising_average,
     simple_moving_average,
 )
 from swing.calculation.numeric import (
@@ -73,6 +78,7 @@ from swing.calculation.setup import (
     Gates,
     LeaderCountRule,
     MarketRule,
+    MoveRule,
     SetupDefinition,
     check_gates_and_context,
 )
@@ -98,6 +104,7 @@ from swing.calculation.types import (
     CorporateActionType,
     FunnelCount,
     FunnelEvaluation,
+    GainRank,
     GateFunnel,
     IndexMembership,
     Instrument,
@@ -119,7 +126,7 @@ _DOLLAR: Final = PriceBasis.RAW
 
 MISSING_PRIOR_STAGES: Final = "prior_stages"
 """Named in `missing` when stage 5 inherits UNKNOWN from the prior stages it reads: stages 1-4,
-or stage 2 alone under the `gates` `leader_and_market`."""
+stage 2 alone under the `gates` `leader_and_market`, stages 2 and 3 under `move_and_base`."""
 MISSING_LEADER_STATUS: Final = "leader_status"
 """Named in `missing` when unknown members of the sector leave the cut band undecidable."""
 MISSING_SECTOR_SELECTION: Final = "sector_selection"
@@ -229,19 +236,22 @@ class LeaderVerdict:
 @final
 @dataclass(frozen=True, slots=True)
 class RankingRecord:
-    """A stage-5 survivor with its four ranking keys, all contract values.
+    """A stage-5 survivor with its ranking keys, all contract values.
 
     The sector relative strength and the base width are None only where stage 5 did not read
     stages 1 and 3, under the `gates` `leader_and_market`: there they are context, never ranked,
-    and may be unknown.
+    and may be unknown. Under `move_and_base` the sector is context and may be unknown, no
+    relative return exists, and `ranking_return`, the total return over the ranking window, is
+    the key; it is None under every other form.
     """
 
     instrument_id: str
-    sector: str
+    sector: str | None
     sector_relative_strength: Decimal | None
-    relative_return: Decimal
+    relative_return: Decimal | None
     base_width: Decimal | None
     median_dollar_volume: Decimal
+    ranking_return: Decimal | None = None
 
 
 @final
@@ -302,6 +312,7 @@ class _SetupValues:
     epsilon: Decimal
     expires_at: datetime
     previous_session_low: Decimal | None
+    ranking_return: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,14 +324,51 @@ class _Market:
     legs: MarketLegs
 
 
+@dataclass(frozen=True, slots=True)
+class _Breakout:
+    """The `gates` `move_and_base`'s windows (design 08), read once from a definition
+    `check_gates_and_context` passed."""
+
+    move: MoveRule
+    higher_low_parts: int
+    trend_windows: tuple[int, ...]
+    trend_lag: int
+    adr_window: int
+    return_window: int
+    gain_rank_windows: tuple[int, ...]
+
+
+def _breakout(setup: SetupDefinition) -> _Breakout | None:
+    if setup.gates is not Gates.MOVE_AND_BASE:
+        return None
+    consolidation, ranking = setup.consolidation, setup.ranking
+    # check_gates_and_context has refused a definition of the form missing any of these
+    assert isinstance(setup.leader, MoveRule)
+    assert consolidation.higher_low_parts is not None and consolidation.trend_windows is not None
+    assert consolidation.trend_lag is not None and setup.setup.adr_window is not None
+    assert ranking.return_window is not None and ranking.gain_rank_windows is not None
+    return _Breakout(
+        move=setup.leader,
+        higher_low_parts=consolidation.higher_low_parts,
+        trend_windows=consolidation.trend_windows,
+        trend_lag=consolidation.trend_lag,
+        adr_window=setup.setup.adr_window,
+        return_window=ranking.return_window,
+        gain_rank_windows=ranking.gain_rank_windows,
+    )
+
+
 # --- entry point -----------------------------------------------------------------------------
 
 
 def output_contract_version(setup: SetupDefinition) -> str:
     """The result form a definition's runs carry (design 07 "Output and data contracts"):
-    `canonical-output-v2` under the `gates` key, else `canonical-output-v1`."""
+    `canonical-output-v2` under the `gates` `leader_and_market`, `canonical-output-v3` under
+    `move_and_base` (design 08), else `canonical-output-v1`."""
     if setup.gates is None:
         return CANONICAL_OUTPUT_CONTRACT_VERSION
+    if setup.gates is Gates.MOVE_AND_BASE:
+        return CANONICAL_OUTPUT_V3_CONTRACT_VERSION
     return CANONICAL_OUTPUT_V2_CONTRACT_VERSION
 
 
@@ -333,7 +381,7 @@ def evaluate_daily(
             f"as_of {canonical_instant_text(cutoff)} is outside the setup's valid range"
         )
     # a definition built in code past the builder meets the builder's gates and context rules here
-    check_gates_and_context(setup.market, setup.context, setup.gates)
+    check_gates_and_context(setup)
     sessions = validate_sessions(inputs.sessions)
     index = cutoff_index(sessions, cutoff)
     if index is None:
@@ -425,13 +473,18 @@ def evaluate_daily(
         )
         market = _Market(setup.market, values, market_legs(values, setup.market))
 
-    leaders = _evaluate_leaders(members, proxy_returns, context)
+    breakout = _breakout(setup)
+    leaders = (
+        _evaluate_leaders(members, proxy_returns, context)
+        if breakout is None
+        else {stock.instrument_id: _evaluate_move(stock, breakout, context) for stock in members}
+    )
     records: list[RankingRecord] = []
     setup_values: dict[str, _SetupValues] = {}
     for stock in members:
         stage_one = _evaluate_membership(stock, sector_by_name, context)
         stage_two = leaders[stock.instrument_id]
-        stage_three = _evaluate_consolidation(stock, context)
+        stage_three = _evaluate_consolidation(stock, breakout, context)
         stage_four = _evaluate_accumulation(stock, context)
         prior = (stage_one.evaluation, stage_two.evaluation, stage_three.evaluation, stage_four)
         stage_five, frozen = _evaluate_setup(
@@ -442,20 +495,23 @@ def evaluate_daily(
             index,
             next_session,
             market,
+            breakout,
             context,
         )
         evaluations.extend((*prior, stage_five))
         if stage_five.status is not StageStatus.PASS:
             continue
-        setup_values[stock.instrument_id] = _known(frozen)
+        frozen_values = setup_values[stock.instrument_id] = _known(frozen)
         records.append(
             RankingRecord(
                 instrument_id=stock.instrument_id,
-                sector=_known(stock.sector),
+                # a sector only gates where stages 1 or 2 read it
+                sector=stock.sector if breakout is not None else _known(stock.sector),
                 sector_relative_strength=stage_one.ranking_key,
-                relative_return=_known(stage_two.ranking_key),
+                relative_return=None if breakout is not None else _known(stage_two.ranking_key),
                 base_width=stage_three.ranking_key,
                 median_dollar_volume=liquidity_of[stock.instrument_id],
+                ranking_return=frozen_values.ranking_return,
             )
         )
 
@@ -468,7 +524,7 @@ def evaluate_daily(
         index_returns = () if index_id is None else series(index_id, _RETURNS)
         for record in ranked:
             # a ranked row's sector has a proxy: without one stage 2 is UNKNOWN
-            proxy = _known(inputs.sector_proxies.get(record.sector))
+            proxy = _known(inputs.sector_proxies.get(_known(record.sector)))
             context_of[record.instrument_id] = _row_context(
                 member_of[record.instrument_id],
                 series(proxy, _LEVELS),
@@ -486,6 +542,7 @@ def evaluate_daily(
             relative_return=record.relative_return,
             base_width=record.base_width,
             median_dollar_volume=record.median_dollar_volume,
+            ranking_return=record.ranking_return,
             setup_instance=_freeze(
                 record.instrument_id, setup_values[record.instrument_id], context
             ),
@@ -514,9 +571,12 @@ def evaluate_daily(
         beyond_limit=tuple(record.instrument_id for record in beyond),
         canonical_output_contract_version=output_contract_version(setup),
         funnel=None
-        if setup.gates is None or market is None
-        else gate_funnel(ordered, market.legs.pair[0], gates=setup.gates),
+        if setup.gates is None
+        else gate_funnel(
+            ordered, None if market is None else market.legs.pair[0], gates=setup.gates
+        ),
         market=None if market is None else _market_gate(market, inputs, context),
+        gain_ranks=() if breakout is None else _gain_ranks(members, breakout.gain_rank_windows),
     )
 
 
@@ -568,6 +628,26 @@ def _evaluate_universe(stock: _Stock, context: _Context) -> _StageOutcome:
         Stage.UNIVERSE, stock, _status(fail, unknown), values, thresholds, missing
     )
     return _StageOutcome(evaluation, liquidity)
+
+
+def _gain_ranks(members: Sequence[_Stock], windows: Sequence[int]) -> tuple[GainRank, ...]:
+    """Each universe member's total return over each window ranked across the members (design
+    08 R1, `gain_ranks`): highest first, then instrument id, on the eight-decimal values; an
+    unknown return (a short or gapped window) is counted, never ranked. They gate nothing."""
+    ranked: list[GainRank] = []
+    for length in windows:
+        returns = {stock.instrument_id: _window_return(stock.returns, length) for stock in members}
+        ranks = gain_ranks(returns).ranks
+        ranked.extend(
+            GainRank(
+                instrument_id=instrument_id,
+                window=length,
+                value=_optional_contract_value(value),
+                rank=ranks.get(instrument_id),
+            )
+            for instrument_id, value in returns.items()
+        )
+    return tuple(ranked)
 
 
 # --- stage 1: sector ---------------------------------------------------------------------------
@@ -773,6 +853,8 @@ def evaluate_leaders(
     failing it is not replaced by the next member.
     """
     rule = setup.leader
+    if isinstance(rule, MoveRule):
+        raise ContractError("the leader section's move form has no leader cut: stage 2 is the move")
     members = tuple(values)
     relatives = {
         member.instrument_id: _optional_contract_value(member.relative_return) for member in members
@@ -833,6 +915,8 @@ def _evaluate_leaders(
     members: Sequence[_Stock], proxy_returns: Mapping[str, AlignedSeries], context: _Context
 ) -> dict[str, _StageOutcome]:
     rule = context.setup.leader
+    # evaluate_daily sends the move form to `_evaluate_move`
+    assert not isinstance(rule, MoveRule)
     return_name = f"return_{rule.return_window}"
     relative_name = f"relative_{return_name}"
     results: dict[str, _StageOutcome] = {}
@@ -921,10 +1005,37 @@ def _leader_count(share: Decimal, member_count: int, rounding: CountRounding) ->
         return int(product.to_integral_value(rounding=mode))
 
 
+def _evaluate_move(stock: _Stock, breakout: _Breakout, context: _Context) -> _StageOutcome:
+    """Stage 2 under the move form (design 08 R2): the largest rise over the `move_window`
+    split-adjusted bars ending at `d` is at least `min_move`, at its eight-decimal value. A short
+    or gapped window, or a rise with no value (a zero low), is UNKNOWN."""
+    rule = breakout.move
+    values, missing, record = _recorder(stock, context)
+    bars = window(stock.levels, rule.move_window)
+    found = None if bars is None else largest_rise(bars)
+    largest = None
+    if found is not None:
+        _, _, largest = found
+    rise = record(f"largest_rise_{rule.move_window}", largest, UNIT_RATIO)
+    fail = ReasonCode.MOVE_BELOW_MIN if rise is not None and rise < rule.min_move else None
+    unknown = ReasonCode.BARS_MISSING if missing else None
+    return _StageOutcome(
+        _evaluation(Stage.LEADER, stock, _status(fail, unknown), values, rule.thresholds(), missing)
+    )
+
+
 # --- stage 3: consolidation ---------------------------------------------------------------------
 
 
-def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
+def _evaluate_consolidation(
+    stock: _Stock, breakout: _Breakout | None, context: _Context
+) -> _StageOutcome:
+    """Stage 3: the base's width, the ATR ratio and the volume ratio against the setup's maxima,
+    the first failing check the reason. Under `move_and_base` (design 08 R11, R13) the volume
+    ratio is recorded when its windows are complete and never compared, so an unknown one is left
+    out rather than named missing; then the base window's lows rise part by part, `d`'s close is
+    above each simple average, and each average rises over `trend_lag` sessions, in that order,
+    each strict on the eight-decimal values."""
     rule = context.setup.consolidation
     values, missing, record = _recorder(stock, context)
     fail: ReasonCode | None = None
@@ -956,14 +1067,21 @@ def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
     volume_slow = (
         None if slow_bars is None else simple_moving_average([b.volume for b in slow_bars])
     )
-    volume_ratio = record(
-        f"volume_ratio_{rule.volume_fast}_{rule.volume_slow}",
-        None if volume_fast is None or volume_slow is None else ratio(volume_fast, volume_slow),
-        UNIT_RATIO,
+    volume_name = f"volume_ratio_{rule.volume_fast}_{rule.volume_slow}"
+    volume_value = (
+        None if volume_fast is None or volume_slow is None else ratio(volume_fast, volume_slow)
     )
-    if volume_ratio is not None and volume_ratio > rule.max_volume_ratio:
-        fail = fail or ReasonCode.VOLUME_RATIO_ABOVE_MAX
     thresholds = rule.thresholds()
+    if breakout is None:
+        volume_ratio = record(volume_name, volume_value, UNIT_RATIO)
+        if volume_ratio is not None and volume_ratio > rule.max_volume_ratio:
+            fail = fail or ReasonCode.VOLUME_RATIO_ABOVE_MAX
+    else:
+        if volume_value is not None:
+            record(volume_name, volume_value, UNIT_RATIO)
+        thresholds = tuple(t for t in thresholds if t.name != "max_volume_ratio")
+        trend = _base_and_trend(stock, base, rule.window, breakout, record)
+        fail = fail or trend
     unknown = ReasonCode.BARS_MISSING if missing else None
     return _StageOutcome(
         _evaluation(
@@ -971,6 +1089,43 @@ def _evaluate_consolidation(stock: _Stock, context: _Context) -> _StageOutcome:
         ),
         width,
     )
+
+
+def _base_and_trend(
+    stock: _Stock,
+    base: Sequence[BarRevision] | None,
+    length: int,
+    breakout: _Breakout,
+    record: _Recorder,
+) -> ReasonCode | None:
+    """The first failing check of stage 3's base and trend under `move_and_base`, recording each
+    value or naming it missing: higher lows over the base window, the close above each average,
+    each average rising."""
+    fail: ReasonCode | None = None
+    parts = breakout.higher_low_parts
+    higher = None if base is None else higher_lows(base, length, parts)
+    record(f"higher_lows_{parts}", None if higher is None else Decimal(int(higher)), UNIT_FLAG)
+    if higher is False:
+        fail = ReasonCode.LOWS_NOT_HIGHER
+    close = record("close", _last_close(stock.levels), UNIT_PRICE)
+    for length_n in breakout.trend_windows:
+        average = record(f"sma_{length_n}", _sma(stock.levels, length_n), UNIT_PRICE)
+        if close is not None and average is not None and close <= average:
+            fail = fail or ReasonCode.CLOSE_NOT_ABOVE_AVERAGE
+    lag = breakout.trend_lag
+    for length_n in breakout.trend_windows:
+        closes = window(stock.levels, length_n + lag)
+        rising = (
+            None if closes is None else rising_average([b.close for b in closes], length_n, lag)
+        )
+        record(
+            f"sma_{length_n}_rising_{lag}",
+            None if rising is None else Decimal(int(rising)),
+            UNIT_FLAG,
+        )
+        if rising is False:
+            fail = fail or ReasonCode.AVERAGE_NOT_RISING
+    return fail
 
 
 # --- stage 4: accumulation proxy ----------------------------------------------------------------
@@ -1160,6 +1315,8 @@ def setup_verdict(
     next_session_known: bool,
     setup: SetupDefinition,
     market: tuple[StageStatus, ReasonCode | None] | None = None,
+    stop_width: Decimal | None = None,
+    adr: Decimal | None = None,
 ) -> tuple[StageStatus, ReasonCode | None]:
     """Apply the stage-5 rule to computed values; the (status, reason) pair of one stock.
 
@@ -1180,6 +1337,12 @@ def setup_verdict(
     whose status and reason disagree, a market pair left out under a definition with the market
     section or passed under one without it. An unknown distance with no feature recorded missing
     still counts as a missing feature, so it is never PASS, under the gates too.
+
+    Under `move_and_base` (design 08 R24, R25) the prior stages read are stages 2 and 3, and
+    right after them `stop_width`, `(P - S) / P` with `S` `d`'s low, fails at or below 0
+    (`STOP_WIDTH_NOT_POSITIVE`, an entry with no risk) and above `adr`
+    (`STOP_WIDER_THAN_ADR`), both at their eight-decimal values; either unknown counts as a missing
+    feature. A stop width or ADR passed under another form raises `ContractError`.
     """
     if len(prior) != 4:
         raise ContractError(f"prior must hold the four statuses of stages 1-4, not {len(prior)}")
@@ -1200,6 +1363,12 @@ def setup_verdict(
             f"market verdict {market_status} with reason {market_reason}: "
             "a PASS carries no reason, a FAIL or UNKNOWN one"
         )
+    move_form = setup.gates is Gates.MOVE_AND_BASE
+    if not move_form and (stop_width is not None or adr is not None):
+        raise ContractError(
+            "a stop width or ADR is compared under the gates 'move_and_base' alone, but the "
+            f"definition names {'no gates key' if setup.gates is None else repr(setup.gates.value)}"
+        )
     fail: ReasonCode | None = None
     unknown: ReasonCode | None = None
     gating = _gating_statuses(prior, setup)
@@ -1211,6 +1380,13 @@ def setup_verdict(
         fail = fail or market_reason
     elif market_status is StageStatus.UNKNOWN:
         unknown = unknown or market_reason
+    width = _optional_contract_value(stop_width)
+    limit = _optional_contract_value(adr)
+    if width is not None and width <= 0:
+        fail = fail or ReasonCode.STOP_WIDTH_NOT_POSITIVE
+    elif width is not None and limit is not None and width > limit:
+        fail = fail or ReasonCode.STOP_WIDER_THAN_ADR
+    stop_unknown = move_form and (width is None or limit is None)
     quantized = _optional_contract_value(distance)
     if setup.gates is None and quantized is not None and quantized > setup.setup.max_pivot_distance:
         fail = fail or ReasonCode.CLOSE_TOO_FAR_BELOW_PIVOT
@@ -1220,7 +1396,7 @@ def setup_verdict(
         fail = fail or split.reason_code
     if not next_session_known:
         unknown = unknown or ReasonCode.NEXT_SESSION_UNKNOWN
-    if feature_missing or quantized is None:
+    if feature_missing or quantized is None or stop_unknown:
         unknown = unknown or ReasonCode.BARS_MISSING
     return _status(fail, unknown)
 
@@ -1233,6 +1409,7 @@ def _evaluate_setup(
     index: int,
     next_session: SessionWindow | None,
     market: _Market | None,
+    breakout: _Breakout | None,
     context: _Context,
 ) -> tuple[FunnelEvaluation, _SetupValues | None]:
     rule = context.setup.setup
@@ -1270,6 +1447,28 @@ def _evaluate_setup(
         with numeric_localcontext():
             distance_value = (pivot - close) / pivot
     distance = record(PIVOT_DISTANCE, distance_value, UNIT_RATIO)
+    stop_width = adr = ranking = None
+    if breakout is not None:
+        # the stop is `d`'s split-adjusted low; the trigger is the pivot (design 08 R19, R24)
+        last = stock.levels[-1] if stock.levels else None
+        stop = record("stop", None if last is None else last.low, UNIT_PRICE)
+        width_value = None
+        if pivot is not None and stop is not None and pivot != 0:
+            with numeric_localcontext():
+                width_value = (pivot - stop) / pivot
+        stop_width = record("stop_width", width_value, UNIT_RATIO)
+        ranges = window(stock.levels, breakout.adr_window)
+        adr = record(
+            f"adr_{breakout.adr_window}",
+            None if ranges is None else average_daily_range(ranges),
+            UNIT_RATIO,
+        )
+        # the row's ranking key, read here so that an unknown one never makes the move unknown
+        ranking = record(
+            f"return_{breakout.return_window}",
+            _window_return(stock.returns, breakout.return_window),
+            UNIT_RATIO,
+        )
     feature_missing = len(missing) > missing_before_features
 
     check = corporate_action_status(
@@ -1299,6 +1498,8 @@ def _evaluate_setup(
         next_session_known=next_session is not None,
         setup=context.setup,
         market=None if market is None else market.legs.pair,
+        stop_width=stop_width,
+        adr=adr,
     )
     thresholds = (
         rule.thresholds() if market is None else market.rule.thresholds() + rule.thresholds()
@@ -1323,14 +1524,17 @@ def _evaluate_setup(
             epsilon=epsilon,
             expires_at=next_session.close_at,
             previous_session_low=low,
+            ranking_return=ranking,
         )
     return evaluation, frozen
 
 
 def _gating_statuses(prior: Sequence[StageStatus], setup: SetupDefinition) -> Sequence[StageStatus]:
-    """The prior statuses stage 5 reads: stages 1-4, or stage 2's alone under the `gates`
-    `leader_and_market`."""
-    return prior if setup.gates is None else prior[1:2]
+    """The prior statuses stage 5 reads: stages 1-4, stage 2's alone under the `gates`
+    `leader_and_market`, stages 2 and 3 under `move_and_base`."""
+    if setup.gates is None:
+        return prior
+    return prior[1:3] if setup.gates is Gates.MOVE_AND_BASE else prior[1:2]
 
 
 def _freeze(instrument_id: str, values: _SetupValues, context: _Context) -> SetupInstance:
@@ -1361,7 +1565,8 @@ def rank_candidates(
     """Sector strength, relative return and liquidity descending, base width ascending, id.
 
     An unknown key is refused. Under the definition's `gates` `leader_and_market` (design 07
-    "Stage 5, ranking and stage 6") the order is relative return descending, then id: the other
+    "Stage 5, ranking and stage 6") the order is relative return descending, then id, and under
+    `move_and_base` (design 08) the ranking window's total return descending, then id: the other
     keys are context and never rank. Returns the displayed rows (at most `max_rows`) and the
     survivors beyond the limit.
     """
@@ -1372,14 +1577,16 @@ def rank_candidates(
             records,
             key=lambda r: (
                 -_known(r.sector_relative_strength),
-                -r.relative_return,
+                -_known(r.relative_return),
                 _known(r.base_width),
                 -r.median_dollar_volume,
                 r.instrument_id,
             ),
         )
+    elif gates is Gates.MOVE_AND_BASE:
+        ordered = sorted(records, key=lambda r: (-_known(r.ranking_return), r.instrument_id))
     else:
-        ordered = sorted(records, key=lambda r: (-r.relative_return, r.instrument_id))
+        ordered = sorted(records, key=lambda r: (-_known(r.relative_return), r.instrument_id))
     return tuple(ordered[:max_rows]), tuple(ordered[max_rows:])
 
 
@@ -1465,7 +1672,10 @@ def _relative_volume(series: AlignedSeries, length: int) -> Decimal | None:
 
 def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, CanonicalValue]:
     """The semantic content of a snapshot: no run id, instance id or execution clock time, and no
-    setup's `previous_session_low`, which only the reclaim event's document shows."""
+    setup's `previous_session_low`, which only the reclaim event's document shows, except under
+    `canonical-output-v3`, whose rows carry it as the stop beside the ranking return and whose
+    snapshot carries the gain ranks."""
+    v3 = snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_V3_CONTRACT_VERSION
     sectors: list[CanonicalValue] = [
         {
             "sector": s.sector,
@@ -1506,7 +1716,8 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
             "instrument_id": row.instrument_id,
             "sector": row.sector,
             "sector_relative_strength": _optional_text(row.sector_relative_strength),
-            "relative_return": canonical_numeric_text(row.relative_return),
+            "relative_return": _optional_text(row.relative_return),
+            **({"ranking_return": _optional_text(row.ranking_return)} if v3 else {}),
             "base_width": _optional_text(row.base_width),
             "median_dollar_volume": canonical_numeric_text(row.median_dollar_volume),
             "setup": {
@@ -1519,6 +1730,7 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
                 "epsilon": canonical_numeric_text(row.setup_instance.epsilon),
                 "as_of": canonical_instant_text(row.setup_instance.as_of),
                 "expires_at": canonical_instant_text(row.setup_instance.expires_at),
+                **({"stop": _optional_text(row.setup_instance.previous_session_low)} if v3 else {}),
             },
             # only a row with context writes the key, so v1 and gates-only rows keep their bytes
             **({} if row.context is None else {"context": _context_document(row.context)}),
@@ -1542,7 +1754,21 @@ def candidate_snapshot_document(snapshot: CandidateSnapshot) -> dict[str, Canoni
         "stage_counts": counts,
         "watchlist": watchlist,
         "beyond_limit": list(snapshot.beyond_limit),
+        **({"gain_ranks": _gain_ranks_document(snapshot.gain_ranks)} if v3 else {}),
     }
+
+
+def _gain_ranks_document(ranks: Sequence[GainRank]) -> dict[str, CanonicalValue]:
+    """Per window, each member's return text and rank, or both null with the return named
+    missing, never 0."""
+    document: dict[str, dict[str, CanonicalValue]] = {}
+    for item in ranks:
+        document.setdefault(str(item.window), {})[item.instrument_id] = {
+            "return": _optional_text(item.value),
+            "rank": item.rank,
+            "missing": [] if item.value is not None else [f"return_{item.window}"],
+        }
+    return dict(document)
 
 
 def candidate_snapshot_hash(snapshot: CandidateSnapshot) -> str:
@@ -1826,11 +2052,17 @@ _FUNNEL_STEPS: Final[Mapping[Gates, tuple[tuple[FunnelStep, Stage | None], ...]]
         (FunnelStep.MARKET, None),
         (FunnelStep.SETUP, Stage.SETUP),
     ),
+    Gates.MOVE_AND_BASE: (
+        (FunnelStep.UNIVERSE, Stage.UNIVERSE),
+        (FunnelStep.MOVE, Stage.LEADER),
+        (FunnelStep.BASE, Stage.CONSOLIDATION),
+        (FunnelStep.SETUP, Stage.SETUP),
+    ),
 }
 
 
 def gate_funnel(
-    evaluations: Iterable[FunnelEvaluation], market: StageStatus, *, gates: Gates
+    evaluations: Iterable[FunnelEvaluation], market: StageStatus | None, *, gates: Gates
 ) -> GateFunnel:
     """The gate funnel of a run under the definition's `gates`: per step in order, how many
     instruments reached it and how many of them passed, failed or were unknown there.
@@ -1840,7 +2072,8 @@ def gate_funnel(
     counts. An instrument reaches a later step only when it passed every earlier one, so an
     UNKNOWN stops it as a FAIL does and is counted apart. The market step has no evaluation of its
     own: `market`, the run's verdict, passes, fails or leaves unknown every instrument reaching it.
-    The stages no step reads (1, 3 and 4 under `leader_and_market`) are named as context. Unlike
+    The stages no step reads (1, 3 and 4 under `leader_and_market`, 1 and 4 under `move_and_base`,
+    which has no market step and takes `market` None) are named as context. Unlike
     `stage_counts`, which counts each stage over the whole universe, the funnel is not part of the
     canonical output. A repeated (stage, instrument) evaluation, or an instrument past a step
     without the next step's evaluation, raises `ContractError`."""
@@ -1861,6 +2094,11 @@ def gate_funnel(
             )
         return found.status
 
+    if (market is None) != all(stage is not None for _, stage in _FUNNEL_STEPS[gates]):
+        raise ContractError(
+            f"gates {gates.value!r} takes the run's market verdict exactly when it has a market "
+            f"step, not {market}"
+        )
     reached = [
         instrument
         for (stage, instrument), evaluation in evaluation_of.items()
@@ -1869,7 +2107,7 @@ def gate_funnel(
     ]
     steps = []
     for step, stage in _FUNNEL_STEPS[gates]:
-        statuses = [market if stage is None else status_at(stage, i) for i in reached]
+        statuses = [_known(market) if stage is None else status_at(stage, i) for i in reached]
         steps.append(
             FunnelCount(
                 step=step,

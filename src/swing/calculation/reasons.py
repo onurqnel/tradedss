@@ -20,11 +20,14 @@ class Stage(StrEnum):
 class FunnelStep(StrEnum):
     """A step of the gate funnel: a gating stage, or the market gate a run decides once
     between the leader stage and stage 5. The market is a step here, never a `Stage` member, which
-    `_counts` would walk (design 07 "Market gate")."""
+    `_counts` would walk (design 07 "Market gate"). The move and the base are the leader stage and
+    stage 3 under the `gates` `move_and_base` (design 08), named for what they gate there."""
 
     UNIVERSE = "universe"
     LEADER = "leader"
     MARKET = "market"
+    MOVE = "move"
+    BASE = "base"
     SETUP = "setup"
 
 
@@ -66,10 +69,18 @@ class ReasonCode(StrEnum):
     TREND_SMA50_NOT_ABOVE_SMA200 = "trend_sma50_not_above_sma200"
     # The count form's one trend leg, `C > EMA_n` (design 07 "Leaders and trend").
     TREND_CLOSE_NOT_ABOVE_EMA = "trend_close_not_above_ema"
+    # The move form (design 08 R2): the largest rise in the window is below the setup's minimum.
+    MOVE_BELOW_MIN = "move_below_min"
     # Stage 3, consolidation.
     BASE_TOO_WIDE = "base_too_wide"
     ATR_RATIO_ABOVE_MAX = "atr_ratio_above_max"
     VOLUME_RATIO_ABOVE_MAX = "volume_ratio_above_max"
+    # Stage 3 under `move_and_base` (design 08 R11, R13): a part's lowest low not above the part's
+    # before it, `d`'s close not above a simple average, an average not above its value `k`
+    # sessions earlier.
+    LOWS_NOT_HIGHER = "lows_not_higher"
+    CLOSE_NOT_ABOVE_AVERAGE = "close_not_above_average"
+    AVERAGE_NOT_RISING = "average_not_rising"
     # Stage 4, price/volume accumulation proxy.
     ACCUMULATION_BELOW_MIN = "accumulation_below_min"
     ACCUMULATION_NO_DIRECTIONAL_VOLUME = "accumulation_no_directional_volume"
@@ -81,6 +92,10 @@ class ReasonCode(StrEnum):
     MARKET_INDEX_NOT_ABOVE_EMA = "market_index_not_above_ema"
     MARKET_VOLATILITY_NOT_BELOW_MAX = "market_volatility_not_below_max"
     CLOSE_TOO_FAR_BELOW_PIVOT = "close_too_far_below_pivot"
+    # Stage 5 under `move_and_base` (design 08 R24, R25): `d`'s low at the trigger, an entry with
+    # no risk, or a stop width above the ADR.
+    STOP_WIDTH_NOT_POSITIVE = "stop_width_not_positive"
+    STOP_WIDER_THAN_ADR = "stop_wider_than_adr"
     SPLIT_UNRESOLVED = "split_unresolved"
     SPLIT_PENDING = "split_pending"
     CORPORATE_ACTIONS_UNKNOWN = "corporate_actions_unknown"

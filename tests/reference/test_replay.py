@@ -93,7 +93,8 @@ from swing.replay.record import (
     run_record_from_document,
     start_run_record,
 )
-from swing.runs import ReplayResult, run_replay
+from swing.reporting.model import Provenance, build_original_report
+from swing.runs import ReplayResult, run_replay, run_verify
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_DIR = ROOT / "fixtures" / "demo"
@@ -1801,3 +1802,91 @@ def test_a_record_file_with_a_text_that_is_not_valid_unicode_is_a_record_error(
         load_run_record(path)
     assert str(path) in str(caught.value)
     str(caught.value).encode("utf-8")
+
+
+# --- a move_and_base run replayed ------------------------------------------------------------
+
+
+def _move_and_base_definition() -> SetupDefinition:
+    """`base_reclaim_v1` under the gates `move_and_base`, with windows the demo dataset fills:
+    the move over 60 sessions at least 0, the base's 20 sessions in 2 parts, SMA10 and SMA20 each
+    rising over one session, the ADR over 20, ranked by R60, gain ranks over 20 and 60."""
+    shipped = json.loads((SETUP_FILE).read_text(encoding="utf-8"))["definition"]
+    return _shipped_with(
+        {
+            "gates": "move_and_base",
+            "leader": {"move_window": 60, "min_move": "0"},
+            "consolidation": {
+                **shipped["consolidation"],
+                "higher_low_parts": 2,
+                "trend_windows": [10, 20],
+                "trend_lag": 1,
+            },
+            "setup": {**shipped["setup"], "adr_window": 20},
+            "ranking": {**shipped["ranking"], "return_window": 60, "gain_rank_windows": [20, 60]},
+        }
+    )
+
+
+def test_a_move_and_base_run_replays_reproduced_and_verifies_equal(
+    archive: RawArchive, dataset: DatasetManifest, tmp_path: Path
+) -> None:
+    """A daily-only `canonical-output-v3` run over the demo dataset replays `reproduced` under
+    another run id, a row's stop and the gain ranks inside the compared bytes; its result and the
+    replayed one verify `equal: canonical-output-v3 <hash>`. A stage-6 configuration is refused:
+    the form has no stage 6."""
+    definition = _move_and_base_definition()
+    draft = _start(
+        dataset,
+        as_of=DAILY_AS_OF,
+        configuration=_configuration(reclaim=None),
+        setup_definition_hash=definition.definition_hash,
+        contract_version=output_contract_version(definition),
+    )
+    inputs = resolve_recorded_inputs(draft, read_object=archive.read)
+    result = evaluate_recorded_inputs(
+        inputs, draft, setup=definition, run=_run("run-original", STARTED_AT)
+    )
+    record = _attach(draft, result, definition).record
+    assert record.manifest.canonical_output_contract_version == "canonical-output-v3"
+    outcome = _replay(record, archive, definition)
+    assert outcome.status is ReplayStatus.REPRODUCED and outcome.problems == ()
+    assert outcome.result is not None and outcome.result_hash == record.result_hash
+    replayed: Any = canonical_result_document(outcome.result)
+    assert replayed["canonical_output_contract_version"] == "canonical-output-v3"
+    assert replayed["snapshot"]["watchlist"], "the demo dataset gives the form a row"
+    assert all("stop" in row["setup"] for row in replayed["snapshot"]["watchlist"])
+    assert set(replayed["snapshot"]["gain_ranks"]) == {"20", "60"}
+    for name, evaluated in (("original", result), ("replayed", outcome.result)):
+        directory = tmp_path / name
+        directory.mkdir()
+        (directory / "run.json").write_bytes(canonical_json_bytes(run_record_document(record)))
+        (directory / "result.json").write_bytes(
+            canonical_json_bytes(canonical_result_document(evaluated))
+        )
+    verified = run_verify(tmp_path / "original", tmp_path / "replayed")
+    assert verified.equal is True
+    assert verified.lines[-1] == f"equal: canonical-output-v3 {record.result_hash}"
+    # its report is a later form's: no report renders the v3 result yet
+    with pytest.raises(
+        ContractError, match="^no report form renders a canonical-output-v3 result$"
+    ):
+        build_original_report(
+            record=record,
+            result=result,
+            setup=definition,
+            provenance=Provenance(raw_inputs={}, finality={}, finality_stored=False, events={}),
+            note=None,
+        )
+    staged = _start(
+        dataset,
+        setup_definition_hash=definition.definition_hash,
+        contract_version=output_contract_version(definition),
+    )
+    with pytest.raises(ContractError, match="canonical-output-v3 snapshot has no stage 6"):
+        evaluate_recorded_inputs(
+            resolve_recorded_inputs(staged, read_object=archive.read),
+            staged,
+            setup=definition,
+            run=_run("run-original", STARTED_AT),
+        )

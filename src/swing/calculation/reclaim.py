@@ -28,6 +28,7 @@ from typing import Final
 
 from swing.calculation.aggregation import MINUTE, interval_bars_from_minutes
 from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_V3_CONTRACT_VERSION,
     CanonicalValue,
     ContractError,
     canonical_json_bytes,
@@ -101,6 +102,11 @@ def evaluate_reclaim(
 ) -> ReclaimSnapshot:
     cutoff = to_utc_instant(as_of)
     snapshot = inputs.snapshot
+    if snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_V3_CONTRACT_VERSION:
+        raise ContractError(
+            "a canonical-output-v3 snapshot has no stage 6: its entry is the next session's "
+            "daily trigger (design 08)"
+        )
     if cutoff < snapshot.as_of:
         raise ContractError(
             f"the stage-6 cutoff {canonical_instant_text(cutoff)} precedes the snapshot's as_of "

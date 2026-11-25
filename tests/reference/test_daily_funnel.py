@@ -498,6 +498,7 @@ def test_ranking_keys_of_the_watchlist(snapshot: CandidateSnapshot) -> None:
     # both keys are known on every base_reclaim_v1 row; only the `gates` key leaves them unknown
     assert a1.sector_relative_strength is not None and a1.base_width is not None
     assert canonical_numeric_text(a1.sector_relative_strength) == "0.01813104"
+    assert a1.relative_return is not None and a2.relative_return is not None
     assert canonical_numeric_text(a1.relative_return) == "0.02391239"
     assert canonical_numeric_text(a2.relative_return) == "0.00835147"
     assert canonical_numeric_text(a1.base_width) == "0.03012048"
@@ -3065,8 +3066,10 @@ def test_a_missing_benchmark_leaves_rows_ranked_by_relative_return_with_a_null_s
             (),
         ), instrument_id
     a1, a2 = snapshot.watchlist
+    assert a1.relative_return is not None and a2.relative_return is not None
     assert [
-        (r.rank, r.instrument_id, canonical_numeric_text(r.relative_return)) for r in (a1, a2)
+        (a1.rank, a1.instrument_id, canonical_numeric_text(a1.relative_return)),
+        (a2.rank, a2.instrument_id, canonical_numeric_text(a2.relative_return)),
     ] == [
         (1, "SYN-A1", "0.02391239"),
         (2, "SYN-A2", "0.00835147"),

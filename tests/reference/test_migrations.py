@@ -58,6 +58,8 @@ NULLABLE_WATCHLIST_VALUES_CHECKSUM = (
 )
 # `sha256sum migrations/0011_index_membership.sql`, worklog 2026-10-14.
 INDEX_MEMBERSHIP_CHECKSUM = "03b2704b0719143d3b5b4eb1e10792e5a87a47bf8054752c3bd311ddda8171d9"
+# `sha256sum migrations/0012_move_and_base.sql`.
+MOVE_AND_BASE_CHECKSUM = "e61d925d6f921da681adbc2df196e1626d2e6f9e430aca45d40f4cbb6a3e571d"
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -70,6 +72,7 @@ REPOSITORY_MIGRATIONS = [
     (9, "market_gate", MARKET_GATE_CHECKSUM),
     (10, "nullable_watchlist_values", NULLABLE_WATCHLIST_VALUES_CHECKSUM),
     (11, "index_membership", INDEX_MEMBERSHIP_CHECKSUM),
+    (12, "move_and_base", MOVE_AND_BASE_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`

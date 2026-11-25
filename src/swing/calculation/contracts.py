@@ -64,6 +64,10 @@ CANONICAL_OUTPUT_V2_CONTRACT_VERSION: Final = "canonical-output-v2"
 """The result form under the `gates` `leader_and_market` (design 07 "Output and data contracts"):
 v1's document with nullable watchlist values, the reference levels beside each event and, under
 the context section, a context block on each row; `evaluate_daily` names it on the snapshot."""
+CANONICAL_OUTPUT_V3_CONTRACT_VERSION: Final = "canonical-output-v3"
+"""The result form under the `gates` `move_and_base` (design 08): v2's document with a nullable
+sector and relative return, each row's ranking return and its setup's stop, and the snapshot's
+gain ranks; it has no stage-6 part."""
 
 type CanonicalValue = str | int | bool | None | list[CanonicalValue] | dict[str, CanonicalValue]
 
