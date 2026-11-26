@@ -1,8 +1,9 @@
 """The simulated trade of a `momentum_breakout` signal on stored bars: no order, fill or account.
 
 A run at `d` freezes each signal's trigger `P` and stop `S`; the session after `d`, read from a
-later dataset, says whether the stock traded through `P`. Bars are raw: `P` and `S` are in `d`'s
-share unit, and so is a raw bar until a split. No clock, file or network.
+later dataset, says whether the stock traded through `P`, and the sessions after it how the
+position left under the setup's exits. Bars are raw: `P` and `S` are in `d`'s share unit, and
+so is a raw bar until a split. No clock, file or network.
 """
 
 import bisect
@@ -12,7 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, DecimalException
 from enum import StrEnum
-from typing import final
+from typing import assert_never, final
 
 from swing.calculation.contracts import (
     CANONICAL_OUTPUT_V3_CONTRACT_VERSION,
@@ -20,6 +21,7 @@ from swing.calculation.contracts import (
     ContractError,
     require_contract_decimals,
 )
+from swing.calculation.features import simple_moving_average
 from swing.calculation.numeric import (
     MarketDecimalText,
     NumericPolicyError,
@@ -28,6 +30,7 @@ from swing.calculation.numeric import (
     to_policy_decimal,
 )
 from swing.calculation.series import SelectedBars, validate_sessions
+from swing.calculation.setup import SetupDefinition, check_gates_and_context
 from swing.calculation.types import (
     BarRevision,
     CorporateActionRevision,
@@ -74,6 +77,36 @@ class EntrySession:
     entry_price: Decimal | None = None
     risk: Decimal | None = None
     exit_price: Decimal | None = None
+    result: Decimal | None = None
+
+
+class TradeStatus(StrEnum):
+    NOT_TRIGGERED = "not_triggered"
+    OPEN = "open"
+    CLOSED = "closed"
+    PENDING = "pending"
+    UNKNOWN = "unknown"
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class TradeExit:
+    """A part of the position leaving: its session, its fraction of the whole and its price."""
+
+    session_date: date
+    fraction: Decimal
+    price: Decimal
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class TradeOutcome:
+    """A signal after its entry session: the parts that left so far, and the result in multiples
+    of the initial risk once all of it has (closed); None while open, pending or unknown."""
+
+    entry: EntrySession
+    status: TradeStatus
+    exits: tuple[TradeExit, ...] = ()
     result: Decimal | None = None
 
 
@@ -137,17 +170,138 @@ def entry_sessions(
             entries.append(EntrySession(signal, day, EntryStatus.PENDING))
             continue
         bar = bars.get((signal.instrument_id, PriceBasis.RAW), {}).get(session.open_at)
-        split = any(
-            action.instrument_id == signal.instrument_id
-            and action.action_type is CorporateActionType.SPLIT
-            and signal.session_date < action.effective_date <= day
-            for action in actions
-        )
-        if bar is None or split:
+        if bar is None or _split(actions, signal.instrument_id, signal.session_date, day):
             entries.append(EntrySession(signal, day, EntryStatus.UNKNOWN))
         else:
             entries.append(_entry_session(signal, day, bar))
     return tuple(entries)
+
+
+def trade_outcomes(
+    entries: Sequence[EntrySession],
+    *,
+    setup: SetupDefinition,
+    sessions: Sequence[SessionWindow],
+    bars: SelectedBars,
+    actions: Sequence[CorporateActionRevision],
+    last_session: date,
+) -> tuple[TradeOutcome, ...]:
+    """Each signal's outcome, in the entries' order, under the exits `setup` names: one stopped
+    on its entry session is closed at -1; one entered is walked (`_walk`); a signal not
+    triggered, pending or unknown stays so. A walk is pending while the sale's session or a
+    decided exit's open lies after the later dataset's last final session, open when it holds
+    the rest there after the sale, and unknown at a missing bar or a split effective after the
+    oldest close it reads through the session it reads, whenever learned; nothing is filled or
+    rescaled."""
+    check_gates_and_context(setup)
+    rule = setup.setup
+    sale, fraction, window = rule.sale_session, rule.sale_fraction, rule.trail_window
+    if sale is None or fraction is None or window is None:
+        raise ContractError(
+            f"only a definition under the gates 'move_and_base' names the exits, not "
+            f"{setup.setup_id} {setup.setup_version}"
+        )
+    ordered = validate_sessions(sessions)
+    outcomes: list[TradeOutcome] = []
+    for entry in entries:
+        match entry.status:
+            case EntryStatus.ENTERED:
+                walk = (sale, fraction, window)
+                outcomes.append(_walk(entry, ordered, bars, actions, last_session, walk))
+            case EntryStatus.STOPPED:
+                if entry.exit_price is None:
+                    raise ContractError("a stopped signal carries its exit price")
+                exits = (_part(entry.entry_session, Decimal(1), entry.exit_price),)
+                outcomes.append(TradeOutcome(entry, TradeStatus.CLOSED, exits, entry.result))
+            case EntryStatus.NOT_TRIGGERED:
+                outcomes.append(TradeOutcome(entry, TradeStatus.NOT_TRIGGERED))
+            case EntryStatus.PENDING:
+                outcomes.append(TradeOutcome(entry, TradeStatus.PENDING))
+            case EntryStatus.UNKNOWN:
+                outcomes.append(TradeOutcome(entry, TradeStatus.UNKNOWN))
+            case unreachable:
+                assert_never(unreachable)
+    return tuple(outcomes)
+
+
+def _split(
+    actions: Sequence[CorporateActionRevision], instrument_id: str, after: date, through: date
+) -> bool:
+    """A split of the stock effective after `after` through `through`: bars on either side of
+    it are in different share units."""
+    return any(
+        action.instrument_id == instrument_id
+        and action.action_type is CorporateActionType.SPLIT
+        and after < action.effective_date <= through
+        for action in actions
+    )
+
+
+def _walk(
+    entry: EntrySession,
+    ordered: Sequence[SessionWindow],
+    bars: SelectedBars,
+    actions: Sequence[CorporateActionRevision],
+    last_session: date,
+    rule: tuple[int, Decimal, int],
+) -> TradeOutcome:
+    """Each session from the entry's on, read in this order: a decided trail exit leaves at its
+    open; the stop takes all that is held, at the open when it opens at or below the stop, else
+    at the stop when its low reaches it; at the sale session's close the fraction leaves and
+    the stop moves to the entry price; from that close on, a close below the average decides
+    the trail exit. A daily bar cannot show whether its low or its close came first."""
+    (sale, fraction, window), signal = rule, entry.signal
+    entered, risk = entry.entry_price, entry.risk
+    if entered is None or risk is None:
+        raise ContractError("an entered signal carries its entry price and risk")
+    raw = bars.get((signal.instrument_id, PriceBasis.RAW), {})
+    start = bisect.bisect_left([s.session_date for s in ordered], entry.entry_session)
+    if start == len(ordered) or ordered[start].session_date != entry.entry_session:
+        raise ContractError(f"the sessions must cover the entry session {entry.entry_session}")
+    exits: list[TradeExit] = []
+    held, stop, leave = Decimal(1), signal.stop, False
+    for index in range(start, len(ordered)):
+        session, number = ordered[index], index - start + 1
+        day, bar = session.session_date, raw.get(session.open_at)
+        if day > last_session:
+            # the sale's session and a decided exit's open are known dates to wait for; the
+            # trail after the sale has none, so a trade held there is open
+            waiting = leave or number <= sale
+            status = TradeStatus.PENDING if waiting else TradeStatus.OPEN
+            return TradeOutcome(entry, status, tuple(exits))
+        if bar is None or _split(actions, signal.instrument_id, signal.session_date, day):
+            return TradeOutcome(entry, TradeStatus.UNKNOWN, tuple(exits))
+        if leave or bar.low <= stop:
+            exits.append(_part(day, held, bar.open if leave else min(bar.open, stop)))
+            return _closed(entry, exits, entered, risk)
+        if number == sale:
+            exits.append(_part(day, fraction, bar.close))
+            with _policy():
+                held, stop = held - fraction, entered
+        if number >= sale:
+            if index + 1 < window:
+                raise ContractError(f"the sessions must cover the {window} closes ending {day}")
+            averaged = ordered[index + 1 - window : index + 1]
+            closes = [raw.get(s.open_at) for s in averaged]
+            oldest = averaged[0].session_date
+            if None in closes or _split(actions, signal.instrument_id, oldest, day):
+                return TradeOutcome(entry, TradeStatus.UNKNOWN, tuple(exits))
+            average = simple_moving_average([c.close for c in closes if c is not None])
+            leave = average is not None and bar.close < quantize_contract_value(average)
+    raise ContractError(f"the sessions must cover the session after {last_session}")
+
+
+def _part(day: date, fraction: Decimal, price: Decimal) -> TradeExit:
+    return TradeExit(day, quantize_contract_value(fraction), quantize_contract_value(price))
+
+
+def _closed(
+    entry: EntrySession, exits: Sequence[TradeExit], entered: Decimal, risk: Decimal
+) -> TradeOutcome:
+    """The result, `Σ fraction × (exit − entry) / risk`, quantized once after the sum."""
+    with _policy():
+        result = sum((e.fraction * (e.price - entered) for e in exits), Decimal(0)) / risk
+    return TradeOutcome(entry, TradeStatus.CLOSED, tuple(exits), quantize_contract_value(result))
 
 
 def _entry_session(signal: Signal, day: date, bar: BarRevision) -> EntrySession:

@@ -278,7 +278,8 @@ validation of external values is `contracts.py`, which reads market numbers only
   by the ranking window's total return, then id, read at stage 5 so that an unknown one never
   makes the move unknown; the gain ranks sit beside the snapshot, never in a stage's `missing`, as
   they gate nothing. The form's keys sit in the section of the stage
-  reading them, are refused under another form, and the market and context sections are refused
+  reading them, the exits' in stage 5's `setup` (2026-11-26: stage 5 freezes the signal they
+  close), are refused under another form, and the market and context sections are refused
   under it. It has no stage 6 (its entry is the daily trigger).
 - **Gate funnel.** Under the `gates` key `gate_funnel` counts, per step of `leader_and_market`
   (universe, leader, market, stage 5) or of `move_and_base` (universe, move, base, stage 5;
@@ -348,10 +349,25 @@ validation of external values is `contracts.py`, which reads market numbers only
   risk, when its low is at or below `S`, as a daily bar cannot show which came first. That session
   after the later dataset's last final session is pending; without its raw bar, or with a split
   effective after `d` through it whenever learned, unknown; both counted, never filled or
-  rescaled. A forward return from a fixed reference price is a measurement, not a simulated trade
-  ([Forward measurement](#forward-measurement)) (2026-11-25: the owner's method enters on the daily
-  trigger; the owner's four answers, each the recommended one: one session as the frozen setup's
-  expiry, a high strictly above, raw bars, a stop touched at or below).
+  rescaled. **Exits** (`trade_outcomes`, under the setup section's `sale_session`,
+  `sale_fraction` and `trail_window`, keys of `move_and_base` alone): each session from the
+  entry's, in this order: a decided trail exit leaves at its open; the stop takes all that is
+  held, at the open when it opens at or below the stop, else at the stop when its low reaches it;
+  at the close of the `sale_session`-th session, the entry session the first, `sale_fraction`
+  leaves and the stop moves to the entry price; from that close on, a close strictly below the
+  simple average of the last `trail_window` raw closes, compared at eight decimals, decides the
+  exit at the next session's open. The result is `Σ fraction × (exit − entry) / (entry − S)`,
+  quantized once after the sum. Closed when all has left; pending while the sale's session or a
+  decided exit's open lies after the last final session; open when the rest is held there after
+  the sale; unknown at a missing bar or a split effective after the oldest close read through a
+  session read; each counted, never filled. A forward return from a fixed reference price is a
+  measurement, not a simulated trade ([Forward measurement](#forward-measurement)) (2026-11-25:
+  the owner's method enters on the daily trigger; the owner's four answers, each the recommended
+  one: one session as the frozen setup's expiry, a high strictly above, raw bars, a stop touched
+  at or below; 2026-11-26: the owner's method sells half at the third session's close and trails
+  the rest on the 10-session average; the owner's four answers, each the recommended one: the
+  entry session counts as the first, the trail exit at the next open, a split among the averaged
+  closes before the entry unknown too, pending before the sale and open after it).
 - **Reference levels**: design 07's
   [Stop reference levels](design/07-leader-reclaim.md#stop-reference-levels) and its session VWAP
   to the signal ([Notation](design/07-leader-reclaim.md#notation)), null without volume.

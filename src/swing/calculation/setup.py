@@ -201,14 +201,20 @@ MAX_PIVOT_DISTANCE: Final = "max_pivot_distance"
 @final
 @dataclass(frozen=True, slots=True)
 class SetupRule:
-    """`adr_window`, the window of the ADR the stop width is compared with, is the `gates`
-    `move_and_base`'s, None under any other form."""
+    """The last four fields are the `gates` `move_and_base`'s, None under any other form:
+    `adr_window`, the window of the ADR the stop width is compared with, and a simulated trade's
+    exits (design 08 R26 to R31): `sale_fraction` of the position sold at the close of session
+    `sale_session`, the entry session the first, then the rest out after a close below the
+    simple average of `trail_window` closes."""
 
     base_window: int
     atr_window: int
     epsilon_atr_multiple: Decimal
     max_pivot_distance: Decimal
     adr_window: int | None = None
+    sale_session: int | None = None
+    sale_fraction: Decimal | None = None
+    trail_window: int | None = None
 
     def thresholds(self) -> tuple[ThresholdValue, ...]:
         return (
@@ -367,10 +373,11 @@ _LEADER_FORMS: Final = {
     "count": tuple(key for key in _LEADER_COUNT_KEYS if key not in _SECTIONS["leader"]),
     "move": _LEADER_MOVE_KEYS,
 }
-# the keys only the `gates` `move_and_base` names, each in the section of the stage reading it
+# the keys only the `gates` `move_and_base` names, each in the section of the stage reading it;
+# the exits' in stage 5's, which freezes the signal they close
 _MOVE_AND_BASE_KEYS: Final = {
     "consolidation": ("higher_low_parts", "trend_windows", "trend_lag"),
-    "setup": ("adr_window",),
+    "setup": ("adr_window", "sale_session", "sale_fraction", "trail_window"),
     "ranking": ("return_window", "gain_rank_windows"),
 }
 _WINDOW_LISTS: Final = frozenset(
@@ -383,6 +390,7 @@ _INTEGERS: Final = (
         | {(section, key) for section, keys in _MOVE_AND_BASE_KEYS.items() for key in keys}
     )
     - _WINDOW_LISTS
+    - {("setup", "sale_fraction")}
 )
 _FIXED_TEXT: Final = {
     ("sector", "tie_breaker"): "sector",
@@ -610,6 +618,9 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             epsilon_atr_multiple=decimals["setup", "epsilon_atr_multiple"],
             max_pivot_distance=decimals["setup", "max_pivot_distance"],
             adr_window=windows.get(("setup", "adr_window")),
+            sale_session=windows.get(("setup", "sale_session")),
+            sale_fraction=decimals.get(("setup", "sale_fraction")),
+            trail_window=windows.get(("setup", "trail_window")),
         ),
         ranking=RankingRule(
             max_rows=windows["ranking", "max_rows"],
@@ -631,24 +642,29 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
 
 
 def check_gates_and_context(setup: SetupDefinition) -> None:
-    """The gates and context rules, which the builder applies and `evaluate_daily` applies again
-    to a definition built in code. `leader_and_market` needs the market section, stage 5's gate.
-    `move_and_base` reads no market or context section; it needs the leader section's move form
-    and its own keys (the higher-lows parts, at least 2 and dividing the base window; distinct
-    trend and gain-rank windows; the lag, the ADR and the ranking return windows), which no other
-    form names. The context section requires `leader_and_market`, each window is an integer of at
-    least 1, and `ema_fast` is shorter than `ema_slow`, so no two values share a name."""
+    """The gates and context rules, which the builder applies and `evaluate_daily` and
+    `trade_outcomes` apply again to a definition built in code. `leader_and_market` needs the
+    market section, stage 5's gate. `move_and_base` reads no market or context section; it needs
+    the leader section's move form and its own keys (the higher-lows parts, at least 2 and
+    dividing the base window; distinct trend and gain-rank windows; the lag, the ADR, the
+    ranking return, the sale's session and the trail windows; a sale fraction above 0 and below
+    1), which no other form names. The context section requires `leader_and_market`, each window
+    is an integer of at least 1, and `ema_fast` is shorter than `ema_slow`, so no two values
+    share a name."""
     gates, market, context, leader = setup.gates, setup.market, setup.context, setup.leader
     if gates is Gates.LEADER_AND_MARKET and market is None:
         raise ContractError(
             f"gates {gates.value!r} names the market as a gate of stage 5, but the definition "
             "has no market section"
         )
-    form_keys: dict[str, int | tuple[int, ...] | None] = {
+    form_keys: dict[str, int | tuple[int, ...] | Decimal | None] = {
         "consolidation.higher_low_parts": setup.consolidation.higher_low_parts,
         "consolidation.trend_windows": setup.consolidation.trend_windows,
         "consolidation.trend_lag": setup.consolidation.trend_lag,
         "setup.adr_window": setup.setup.adr_window,
+        "setup.sale_session": setup.setup.sale_session,
+        "setup.sale_fraction": setup.setup.sale_fraction,
+        "setup.trail_window": setup.setup.trail_window,
         "ranking.return_window": setup.ranking.return_window,
         "ranking.gain_rank_windows": setup.ranking.gain_rank_windows,
     }
@@ -669,6 +685,9 @@ def check_gates_and_context(setup: SetupDefinition) -> None:
                 raise ContractError(f"gates 'move_and_base' needs {name}")
             if isinstance(value, tuple):
                 _window_tuple(name, list(value))
+            elif isinstance(value, Decimal):
+                if not 0 < value < 1:
+                    raise ContractError(f"{name} must be above 0 and below 1, not {value}")
             else:
                 _window(name, value)
         parts, base = setup.consolidation.higher_low_parts, setup.consolidation.window

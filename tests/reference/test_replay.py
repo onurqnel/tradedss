@@ -1810,7 +1810,8 @@ def test_a_record_file_with_a_text_that_is_not_valid_unicode_is_a_record_error(
 def _move_and_base_definition() -> SetupDefinition:
     """`base_reclaim_v1` under the gates `move_and_base`, with windows the demo dataset fills:
     the move over 60 sessions at least 0, the base's 20 sessions in 2 parts, SMA10 and SMA20 each
-    rising over one session, the ADR over 20, ranked by R60, gain ranks over 20 and 60."""
+    rising over one session, the ADR over 20, half sold at the third session and the rest trailed
+    on 10 closes, ranked by R60, gain ranks over 20 and 60."""
     shipped = json.loads((SETUP_FILE).read_text(encoding="utf-8"))["definition"]
     return _shipped_with(
         {
@@ -1822,7 +1823,13 @@ def _move_and_base_definition() -> SetupDefinition:
                 "trend_windows": [10, 20],
                 "trend_lag": 1,
             },
-            "setup": {**shipped["setup"], "adr_window": 20},
+            "setup": {
+                **shipped["setup"],
+                "adr_window": 20,
+                "sale_session": 3,
+                "sale_fraction": "0.5",
+                "trail_window": 10,
+            },
             "ranking": {**shipped["ranking"], "return_window": 60, "gain_rank_windows": [20, 60]},
         }
     )

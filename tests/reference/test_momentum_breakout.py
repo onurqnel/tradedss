@@ -96,6 +96,9 @@ MOVE_AND_BASE: dict[str, Any] = {
         "epsilon_atr_multiple": "0.1",
         "max_pivot_distance": "0.03",
         "adr_window": 3,
+        "sale_session": 3,
+        "sale_fraction": "0.5",
+        "trail_window": 3,
     },
     "ranking": {
         "max_rows": 2,
@@ -137,6 +140,11 @@ def test_the_form_builds_without_a_market_section_and_reads_each_key() -> None:
     rule = built.consolidation
     assert (rule.higher_low_parts, rule.trend_windows, rule.trend_lag) == (3, (2, 3), 1)
     assert built.setup.adr_window == 3
+    assert (built.setup.sale_session, built.setup.sale_fraction, built.setup.trail_window) == (
+        3,
+        Decimal("0.5"),
+        3,
+    )
     assert (built.ranking.return_window, built.ranking.gain_rank_windows) == (5, (5,))
 
 
@@ -170,6 +178,14 @@ COUNT_FORM: dict[str, Any] = {
 
 def _consolidation(**keys: Any) -> dict[str, Any]:
     return {"consolidation": {**MOVE_AND_BASE["consolidation"], **keys}}
+
+
+def _setup(**keys: Any) -> dict[str, Any]:
+    return {"setup": {**MOVE_AND_BASE["setup"], **keys}}
+
+
+# the setup section's keys only the form names
+FORM_SETUP_KEYS = ("adr_window", "sale_session", "sale_fraction", "trail_window")
 
 
 @pytest.mark.parametrize(
@@ -238,6 +254,30 @@ def _consolidation(**keys: Any) -> dict[str, Any]:
             r"consolidation\.window \(2 parts of a window of 3\)$",
             id="parts-not-dividing-the-window",
         ),
+        pytest.param(
+            _setup(sale_fraction="0"),
+            True,
+            r"^setup\.sale_fraction must be above 0 and below 1, not 0$",
+            id="nothing-sold",
+        ),
+        pytest.param(
+            _setup(sale_fraction="1"),
+            True,
+            r"^setup\.sale_fraction must be above 0 and below 1, not 1$",
+            id="everything-sold",
+        ),
+        pytest.param(
+            _setup(sale_session="3"),
+            False,
+            r"^setup\.sale_session must be an integer",
+            id="sale-session-as-text",
+        ),
+        pytest.param(
+            {"setup": {k: v for k, v in MOVE_AND_BASE["setup"].items() if k != "trail_window"}},
+            False,
+            r"^setup has missing keys: trail_window$",
+            id="no-trail-window",
+        ),
     ],
 )
 def test_a_malformed_form_is_refused_by_name(
@@ -256,8 +296,9 @@ def test_the_form_s_keys_under_another_form_are_refused_by_name() -> None:
     """The move form under `leader_and_market`, and a form key in a definition without the gates
     key, each refused by the schema and the builder."""
     document = move_and_base_document(gates="leader_and_market", market=MARKET)
-    for section, key in (("consolidation", "higher_low_parts"), ("setup", "adr_window")):
-        del document["definition"][section][key]
+    del document["definition"]["consolidation"]["higher_low_parts"]
+    for key in FORM_SETUP_KEYS:
+        del document["definition"]["setup"][key]
     with_form_keys = json.loads(json.dumps(document))
     for section, keys in (
         ("consolidation", ("trend_windows", "trend_lag")),
@@ -294,11 +335,23 @@ def test_a_definition_built_in_code_meets_the_builder_s_rules() -> None:
         ContractError, match=r"^gates 'move_and_base' needs ranking\.return_window$"
     ):
         check_gates_and_context(without)
+    for setup, message in (
+        (replace(built.setup, trail_window=None), r"needs setup\.trail_window$"),
+        (replace(built.setup, sale_fraction=None), r"needs setup\.sale_fraction$"),
+        (replace(built.setup, sale_session=0), r"^setup\.sale_session must be at least 1, not 0$"),
+        (
+            replace(built.setup, sale_fraction=Decimal("1.5")),
+            r"^setup\.sale_fraction must be above 0 and below 1, not 1\.5$",
+        ),
+    ):
+        with pytest.raises(ContractError, match=message):
+            check_gates_and_context(replace(built, setup=setup))
     other = replace(built, gates=None, leader=LeaderCountRule(60, 3, 50))
     with pytest.raises(
         ContractError,
         match=r"^consolidation\.higher_low_parts, consolidation\.trend_windows, "
-        r"consolidation\.trend_lag, setup\.adr_window, ranking\.return_window, "
+        r"consolidation\.trend_lag, setup\.adr_window, setup\.sale_session, "
+        r"setup\.sale_fraction, setup\.trail_window, ranking\.return_window, "
         r"ranking\.gain_rank_windows belong to gates 'move_and_base' only, but the definition "
         r"names no gates key$",
     ):
@@ -740,21 +793,39 @@ def test_stage_5_compares_the_stop_width_with_the_adr(
     assert _stage_5(stop_width, adr) == expected
 
 
-def test_a_stop_width_under_another_form_is_refused() -> None:
-    other = setup_definition_from_document(
-        move_and_base_document(
-            gates="leader_and_market",
-            market=MARKET,
-            leader=COUNT_FORM,
-            consolidation={
+def _leader_and_market_document(**sections: Any) -> dict[str, Any]:
+    """The document above under `leader_and_market`, without the form's keys."""
+    return move_and_base_document(
+        **{
+            "gates": "leader_and_market",
+            "market": MARKET,
+            "leader": COUNT_FORM,
+            "consolidation": {
                 key: value
                 for key, value in MOVE_AND_BASE["consolidation"].items()
                 if key not in ("higher_low_parts", "trend_windows", "trend_lag")
             },
-            setup={k: v for k, v in MOVE_AND_BASE["setup"].items() if k != "adr_window"},
-            ranking={"max_rows": 2, "tie_breaker": "instrument_id"},
-        )
+            "setup": {k: v for k, v in MOVE_AND_BASE["setup"].items() if k not in FORM_SETUP_KEYS},
+            "ranking": {"max_rows": 2, "tie_breaker": "instrument_id"},
+            **sections,
+        }
     )
+
+
+@pytest.mark.parametrize("key", ["sale_session", "sale_fraction", "trail_window"])
+def test_an_exit_key_under_another_form_is_refused_by_name(key: str) -> None:
+    """Each of the form's exit keys under `leader_and_market`, refused by the schema and the
+    builder; the same document without it passes both."""
+    assert _schema_errors(_leader_and_market_document()) == []
+    setup = _leader_and_market_document()["definition"]["setup"]
+    document = _leader_and_market_document(setup={**setup, key: MOVE_AND_BASE["setup"][key]})
+    assert _schema_errors(document) != []
+    with pytest.raises(ContractError, match=rf"^setup has unknown keys: {key}$"):
+        setup_definition_from_document(document)
+
+
+def test_a_stop_width_under_another_form_is_refused() -> None:
+    other = setup_definition_from_document(_leader_and_market_document())
     with pytest.raises(ContractError, match=r"^a stop width or ADR is compared under the gates"):
         setup_verdict(
             (StageStatus.PASS,) * 4,

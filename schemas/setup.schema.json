@@ -86,7 +86,7 @@
               "context": false,
               "leader": {"required": ["move_window", "min_move"]},
               "consolidation": {"required": ["higher_low_parts", "trend_windows", "trend_lag"]},
-              "setup": {"required": ["adr_window"]},
+              "setup": {"required": ["adr_window", "sale_session", "sale_fraction", "trail_window"]},
               "ranking": {"required": ["return_window", "gain_rank_windows"]}
             }
           },
@@ -96,7 +96,14 @@
               "consolidation": {
                 "properties": {"higher_low_parts": false, "trend_windows": false, "trend_lag": false}
               },
-              "setup": {"properties": {"adr_window": false}},
+              "setup": {
+                "properties": {
+                  "adr_window": false,
+                  "sale_session": false,
+                  "sale_fraction": false,
+                  "trail_window": false
+                }
+              },
               "ranking": {"properties": {"return_window": false, "gain_rank_windows": false}}
             }
           }
@@ -242,7 +249,10 @@
             "atr_window": {"$ref": "#/$defs/window"},
             "epsilon_atr_multiple": {"$ref": "#/$defs/decimal"},
             "max_pivot_distance": {"$ref": "#/$defs/decimal"},
-            "adr_window": {"$ref": "#/$defs/window"}
+            "adr_window": {"$ref": "#/$defs/window"},
+            "sale_session": {"$ref": "#/$defs/window"},
+            "sale_fraction": {"$ref": "#/$defs/decimal"},
+            "trail_window": {"$ref": "#/$defs/window"}
           }
         },
         "ranking": {
