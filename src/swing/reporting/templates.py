@@ -96,11 +96,10 @@ REASON_TEXT: Final[Mapping[ReasonCode, str]] = {
         "The close is further below the pivot than the setup allows."
     ),
     ReasonCode.STOP_WIDTH_NOT_POSITIVE: (
-        "The cutoff session's low is at the trigger, so the entry would carry no risk."
+        "The cutoff session's low is not below the base's highest high, so the stop width is not "
+        "positive."
     ),
-    ReasonCode.STOP_WIDER_THAN_ADR: (
-        "The stop lies further below the trigger than the average daily range."
-    ),
+    ReasonCode.STOP_WIDER_THAN_ADR: "The stop width is larger than the average daily range.",
     ReasonCode.SPLIT_UNRESOLVED: (
         "A split affects the frozen levels and the adjusted series does not reconcile with it."
     ),

@@ -1,13 +1,13 @@
 """Deterministic JSON and HTML renderings of a `Report`.
 
-The JSON form is the `report-v2` document, or for a run recorded as `canonical-output-v2` the
-`report-v5` one (whose gate funnel the HTML page leaves out), in the canonical JSON (sorted keys,
-no whitespace, ASCII escapes): computed values are decimal-v1 text and a missing value is null
-beside its names. The HTML page
-is built by one escaping element builder: every text that enters it passes `html.escape` with
-quotes, tag names and class names are constants of this module, the style is inline, and the
-page carries no script, link, image, source or hyperlink, so nothing it shows can run or fetch
-anything. The same report renders to the same bytes.
+The JSON form is the `report-v2` document, for a run recorded as `canonical-output-v2` the
+`report-v5` one (whose gate funnel the HTML page leaves out) and for one recorded as
+`canonical-output-v3` the `report-v6` one, in the canonical JSON (sorted keys, no whitespace,
+ASCII escapes): computed values are decimal-v1 text and a missing value is null beside its names.
+The HTML page is built by one escaping element builder: every text that enters it passes
+`html.escape` with quotes, tag names and class names are constants of this module, the style is
+inline, and the page carries no script, link, image, source or hyperlink, so nothing it shows can
+run or fetch anything. The same report renders to the same bytes.
 """
 
 import html
@@ -19,12 +19,15 @@ from swing.calculation.timebase import canonical_instant_text
 from swing.calculation.types import GateFunnel
 from swing.reporting.model import (
     REPORT_V5_VERSION,
+    REPORT_V6_VERSION,
     BeyondLimitRow,
+    BreakoutRow,
     CandidateRow,
     ClaimSection,
     ComputedBy,
     ContextBlock,
     EventCell,
+    GainRankWindow,
     InstrumentRow,
     LevelsCell,
     MarketLeg,
@@ -60,9 +63,11 @@ _STYLE: Final = (
 
 
 def report_document(report: Report) -> dict[str, CanonicalValue]:
-    """The `report-v2` document, or for a run recorded as `canonical-output-v2` the `report-v5`
-    one, the same document plus report-v3's keys, `funnel` and each market leg's `status`; the
-    renderer adds no value the report does not hold."""
+    """The `report-v2` document; for a run recorded as `canonical-output-v2` the `report-v5` one,
+    the same document plus report-v3's keys, `funnel` and each market leg's `status`; for one
+    recorded as `canonical-output-v3` the `report-v6` one, report-v2's document with `funnel` and
+    `gain_ranks` and its candidates' ranking return in place of the setup's levels. The renderer
+    adds no value the report does not hold."""
     document: dict[str, CanonicalValue] = {
         "report_version": report.version,
         "kind": report.kind.value,
@@ -97,11 +102,26 @@ def report_document(report: Report) -> dict[str, CanonicalValue]:
         "stage_6": None if report.stage_6 is None else _reclaim_document(report.stage_6),
         "source_note": _note_document(report.source_note),
     }
+    # a report-v2 writes none of these keys, so its bytes stay
     if report.version == REPORT_V5_VERSION:
-        # a report-v2 writes none of report-v5's keys, so its bytes stay
         document["market"] = None if report.market is None else _market_document(report.market)
+    if report.version in (REPORT_V5_VERSION, REPORT_V6_VERSION):
         document["funnel"] = None if report.funnel is None else _funnel_document(report.funnel)
+    if report.version == REPORT_V6_VERSION:
+        document["gain_ranks"] = [_gain_rank_document(window) for window in report.gain_ranks or ()]
     return document
+
+
+def _gain_rank_document(window: GainRankWindow) -> dict[str, CanonicalValue]:
+    return {
+        "window": window.window,
+        "ranked": window.ranked,
+        "unknown": window.unknown,
+        "ranks": [
+            {"instrument_id": cell.instrument_id, "value": cell.value, "rank": cell.rank}
+            for cell in window.ranks
+        ],
+    }
 
 
 def _funnel_document(funnel: GateFunnel) -> dict[str, CanonicalValue]:
@@ -234,7 +254,20 @@ def _context_block_document(block: ContextBlock) -> dict[str, CanonicalValue]:
     return {"label": block.label, "values": values}
 
 
-def _candidate_document(row: CandidateRow) -> dict[str, CanonicalValue]:
+def _candidate_document(row: CandidateRow | BreakoutRow) -> dict[str, CanonicalValue]:
+    if isinstance(row, BreakoutRow):
+        return {
+            "rank": row.rank,
+            "instrument_id": row.instrument_id,
+            "ranking": {"ranking_return": row.ranking_return},
+            "setup": {
+                "setup_instance_id": row.setup_instance_id,
+                "as_of": row.setup_as_of,
+                "expires_at": row.expires_at,
+            },
+            "stages": [_stage_document(cell) for cell in row.stages],
+            "provenance": _provenance_document(row.provenance),
+        }
     ranking: dict[str, CanonicalValue] = {
         "sector_relative_strength": row.sector_relative_strength,
         "relative_return": row.relative_return,
@@ -636,7 +669,22 @@ def _context_block_markup(block: ContextBlock | None) -> Markup:
     )
 
 
-def _candidate_markup(row: CandidateRow) -> Markup:
+def _candidate_markup(row: CandidateRow | BreakoutRow) -> Markup:
+    if isinstance(row, BreakoutRow):
+        return _el(
+            "article",
+            _el("h3", _text(f"#{row.rank} {row.instrument_id}")),
+            _pairs(
+                (
+                    ("ranking return", _text(row.ranking_return)),
+                    ("setup instance", _code(row.setup_instance_id)),
+                    ("frozen at", _code(row.setup_as_of)),
+                    ("expires at", _code(row.expires_at)),
+                )
+            ),
+            _stages_table(row.stages),
+            _provenance_markup(row.provenance),
+        )
     return _el(
         "article",
         _el("h3", _text(f"#{row.rank} {row.instrument_id} ({row.sector})")),
@@ -973,6 +1021,57 @@ def _market_markup(market: MarketSection) -> Markup:
     return _el("section", *parts)
 
 
+def _funnel_markup(funnel: GateFunnel) -> Markup:
+    parts: list[Markup] = [
+        _el("h2", _text("Gate funnel")),
+        _table(
+            ("step", "reached", "pass", "fail", "unknown"),
+            (
+                (
+                    _text(step.step.value),
+                    _optional(step.reached),
+                    _optional(step.passed),
+                    _optional(step.failed),
+                    _optional(step.unknown),
+                )
+                for step in funnel.steps
+            ),
+        ),
+    ]
+    if funnel.context:
+        names = ", ".join(stage.value for stage in funnel.context)
+        parts.append(_el("p", _text(f"Context stages, read by no step: {names}")))
+    return _el("section", *parts)
+
+
+def _gain_ranks_markup(windows: Iterable[GainRankWindow]) -> Markup:
+    return _el(
+        "section",
+        _el("h2", _text("Gain ranks (recorded; they gate nothing)")),
+        _join(
+            _join(
+                (
+                    _el(
+                        "p",
+                        _text(
+                            f"{window.window}-session total return: {window.ranked} ranked, "
+                            f"{window.unknown} unknown"
+                        ),
+                    ),
+                    _table(
+                        ("instrument", "return", "rank"),
+                        (
+                            (_text(cell.instrument_id), _optional(cell.value), _optional(cell.rank))
+                            for cell in window.ranks
+                        ),
+                    ),
+                )
+            )
+            for window in windows
+        ),
+    )
+
+
 def _replay_markup(replay: ReplaySection) -> Markup:
     execution = replay.execution
     return _el(
@@ -1031,6 +1130,8 @@ def _page(report: Report) -> str:
             _el("ul", *(_el("li", _text(notice)) for notice in report.outcome.notices)),
         )
     )
+    if report.version == REPORT_V6_VERSION and report.funnel is not None:
+        body.append(_funnel_markup(report.funnel))
     body.append(_run_markup(report.run))
     if report.replay is not None:
         body.append(_replay_markup(report.replay))
@@ -1047,6 +1148,8 @@ def _page(report: Report) -> str:
         body.append(_beyond_markup(report.beyond_limit))
     if report.stage_6 is not None:
         body.append(_reclaim_markup(report.stage_6))
+    if report.gain_ranks is not None:
+        body.append(_gain_ranks_markup(report.gain_ranks))
     body.append(_el("section", _el("h2", _text("Stage counts")), counts))
     body.append(_sectors_markup(report.sectors))
     body.append(_instruments_markup(report.instruments))

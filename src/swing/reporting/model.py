@@ -16,7 +16,9 @@ only once the claim and its extraction were, and a claim's text never becomes a 
 observation, never a live entry signal, and a data failure is never an empty result.
 
 The market gate, the gate funnel and each market leg's verdict are shown as the run's snapshot
-carries them; no comparison is made here.
+carries them; no comparison is made here. The report of a `canonical-output-v3` run stays at fact
+level: what passed and failed and why, with the ratios its checks compared, never the trigger, the
+stop or another level of the base.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -51,6 +53,7 @@ from swing.calculation.types import (
     ContextValue,
     EvaluationResult,
     FunnelEvaluation,
+    GainRank,
     GateFunnel,
     LLMExtractedRawData,
     ReclaimSnapshot,
@@ -78,6 +81,18 @@ REPORT_VERSION: Final = "report-v2"
 # the report of a run recorded as `canonical-output-v2`: report-v2's document plus report-v3's
 # keys, the gate funnel and each market leg's verdict
 REPORT_V5_VERSION: Final = "report-v5"
+# the report of a run recorded as `canonical-output-v3` (`move_and_base`), at fact level:
+# report-v2's document with the gate funnel and the gain ranks, and no trigger, stop or other level
+REPORT_V6_VERSION: Final = "report-v6"
+# what report-v6 shows of stage 5: the ratios its checks compared, the ranking window's return
+# and the split check. The pivot, the base's lowest low, epsilon, the ATR, the close and the stop
+# are prices, and the pivot distance beside the close gives the pivot back.
+_FACT_SETUP_VALUES: Final = frozenset(
+    {"stop_width", "split_resolved", "splits_checked", "splits_before_window"}
+)
+_FACT_SETUP_PREFIXES: Final = ("adr_", "return_")
+# stage 3 records the volume ratio under `move_and_base` and never compares it (design 08 R11)
+_VOLUME_RATIO_PREFIX: Final = "volume_ratio_"
 # what a v2 run computes as zero-weight context (design 07): stages 1, 3 and 4, and in stage 5 the
 # pivot distance with its v1 reference (`PIVOT_DISTANCE`, `MAX_PIVOT_DISTANCE`, the setup module's)
 _CONTEXT_STAGES: Final = frozenset({Stage.SECTOR, Stage.CONSOLIDATION, Stage.ACCUMULATION})
@@ -294,6 +309,42 @@ class CandidateRow:
     expires_at: str
     stages: tuple[StageCell, ...]
     provenance: RowProvenance
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class BreakoutRow:
+    """A report-v6 watchlist row: its rank, the ranking window's return it ranks by and the frozen
+    setup's identity and times, never the setup's levels."""
+
+    rank: int
+    instrument_id: str
+    ranking_return: ComputedText
+    setup_instance_id: str
+    setup_as_of: str
+    expires_at: str
+    stages: tuple[StageCell, ...]
+    provenance: RowProvenance
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class GainRankCell:
+    instrument_id: str
+    value: ComputedText | None
+    rank: int | None
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class GainRankWindow:
+    """The gain ranks over one window as the snapshot records them, by instrument id, beside how
+    many members are ranked and how many have an unknown return; they gate nothing."""
+
+    window: int
+    ranked: int
+    unknown: int
+    ranks: tuple[GainRankCell, ...]
 
 
 @final
@@ -559,12 +610,15 @@ class Report:
     # the engine's gate funnel; None also in a report-v5 whose snapshot carries none
     funnel: GateFunnel | None
     stage_counts: tuple[StageCountCell, ...]
-    candidates: tuple[CandidateRow, ...]
+    # `BreakoutRow`s in a report-v6 alone
+    candidates: tuple[CandidateRow | BreakoutRow, ...]
     beyond_limit: tuple[BeyondLimitRow, ...]
     instruments: tuple[InstrumentRow, ...]
     sectors: tuple[SectorRow, ...]
     stage_6: ReclaimSection | None
     source_note: SourceNoteSection
+    # a report-v6's gain ranks, else None
+    gain_ranks: tuple[GainRankWindow, ...] | None = None
 
 
 # --- builders ------------------------------------------------------------------------------
@@ -712,17 +766,21 @@ def _instant(value: datetime) -> str:
 
 
 def _ranked_key[T](row: WatchlistRow, name: str, value: T | None) -> T:
-    """A key every v1 and v2 row holds; only a v3 row, which no report renders, may lack it."""
+    """A key every v1 and v2 row holds, and a v3 row its ranking return; only a v3 row lacks a
+    sector or a relative return, and report-v6 reads neither."""
     if value is None:
         raise ContractError(f"the row {row.instrument_id} has no {name}")
     return value
 
 
 def _report_version(run: RunSection) -> str:
-    """`report-v5` for a run recorded as `canonical-output-v2`, else `report-v2`: the layout
-    follows the recorded contract version, never the setup's id."""
+    """`report-v5` for a run recorded as `canonical-output-v2`, `report-v6` for one recorded as
+    `canonical-output-v3`, else `report-v2`: the layout follows the recorded contract version,
+    never the setup's id."""
     if run.canonical_output_contract_version == CANONICAL_OUTPUT_V2_CONTRACT_VERSION:
         return REPORT_V5_VERSION
+    if run.canonical_output_contract_version == CANONICAL_OUTPUT_V3_CONTRACT_VERSION:
+        return REPORT_V6_VERSION
     return REPORT_VERSION
 
 
@@ -892,11 +950,12 @@ class _ResultParts(TypedDict):
     market: MarketSection | None
     funnel: GateFunnel | None
     stage_counts: tuple[StageCountCell, ...]
-    candidates: tuple[CandidateRow, ...]
+    candidates: tuple[CandidateRow | BreakoutRow, ...]
     beyond_limit: tuple[BeyondLimitRow, ...]
     instruments: tuple[InstrumentRow, ...]
     sectors: tuple[SectorRow, ...]
     stage_6: ReclaimSection | None
+    gain_ranks: tuple[GainRankWindow, ...] | None
 
 
 def _result_parts(
@@ -907,17 +966,34 @@ def _result_parts(
     *,
     computed_by: ComputedBy | None,
 ) -> _ResultParts:
-    """Build the shared sections from the result and the provenance, computing nothing. No
-    report form renders a `canonical-output-v3` result yet, so one is refused by name."""
+    """Build the shared sections from the result and the provenance, computing nothing. Only
+    report-v6 renders a `canonical-output-v3` result, and it renders no other."""
     snapshot = result.snapshot
-    if snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_V3_CONTRACT_VERSION:
+    version = _report_version(run)
+    v3_output = snapshot.canonical_output_contract_version == CANONICAL_OUTPUT_V3_CONTRACT_VERSION
+    if version == REPORT_V6_VERSION and not v3_output:
         raise ContractError(
-            f"no report form renders a {CANONICAL_OUTPUT_V3_CONTRACT_VERSION} result"
+            f"{version} renders only a {CANONICAL_OUTPUT_V3_CONTRACT_VERSION} result, not a "
+            f"{snapshot.canonical_output_contract_version} one"
         )
-    v3 = _report_version(run) == REPORT_V5_VERSION  # report-v3's keys, which report-v5 keeps
+    if version != REPORT_V6_VERSION and v3_output:
+        raise ContractError(f"{version} renders no {CANONICAL_OUTPUT_V3_CONTRACT_VERSION} result")
+    v6 = version == REPORT_V6_VERSION
+    v3 = version == REPORT_V5_VERSION  # report-v3's keys, which report-v5 keeps
+    funnel = snapshot.funnel if v3 or v6 else None
+    # report-v6's context stages are the ones the funnel names; report-v5's are design 07's
+    context_stages: frozenset[Stage] = (
+        frozenset(() if funnel is None else funnel.context)
+        if v6
+        else _CONTEXT_STAGES
+        if v3
+        else frozenset()
+    )
     stages_of: dict[str, list[StageCell]] = {}
     for evaluation in snapshot.evaluations:  # already in stage order, then instrument id
-        stages_of.setdefault(evaluation.instrument_id, []).append(_stage_cell(evaluation, v3=v3))
+        stages_of.setdefault(evaluation.instrument_id, []).append(
+            _fact_stage_cell(evaluation, context_stages) if v6 else _stage_cell(evaluation, v3=v3)
+        )
 
     def row_provenance(instrument_id: str) -> RowProvenance:
         return _row_provenance(run, provenance.raw_inputs.get(instrument_id, ()), computed_by)
@@ -932,8 +1008,19 @@ def _result_parts(
             )
         return None if value is None else computed_text(value)
 
-    candidates = tuple(
-        CandidateRow(
+    candidates: tuple[CandidateRow | BreakoutRow, ...] = tuple(
+        BreakoutRow(
+            rank=row.rank,
+            instrument_id=row.instrument_id,
+            ranking_return=computed_text(_ranked_key(row, "ranking_return", row.ranking_return)),
+            setup_instance_id=row.setup_instance.setup_instance_id,
+            setup_as_of=_instant(row.setup_instance.as_of),
+            expires_at=_instant(row.setup_instance.expires_at),
+            stages=tuple(stages_of.get(row.instrument_id, ())),
+            provenance=row_provenance(row.instrument_id),
+        )
+        if v6
+        else CandidateRow(
             rank=row.rank,
             instrument_id=row.instrument_id,
             sector=_ranked_key(row, "sector", row.sector),
@@ -982,7 +1069,7 @@ def _result_parts(
         for instrument_id, stages in sorted(stages_of.items())
     )
     sectors = tuple(
-        _sector_row(sector, run, provenance, computed_by, v3=v3)
+        _sector_row(sector, run, provenance, computed_by, v3=Stage.SECTOR in context_stages)
         for sector in sorted(snapshot.sectors, key=lambda s: s.sector)
     )
     counts = tuple(
@@ -991,7 +1078,7 @@ def _result_parts(
             count.passed,
             count.failed,
             count.unknown,
-            CONTEXT_LABEL if v3 and count.stage in _CONTEXT_STAGES else None,
+            CONTEXT_LABEL if count.stage in context_stages else None,
         )
         for count in snapshot.stage_counts
     )
@@ -1005,14 +1092,68 @@ def _result_parts(
     )
     return {
         "market": _market_section(snapshot) if v3 else None,
-        "funnel": snapshot.funnel if v3 else None,
+        "funnel": funnel,
         "stage_counts": counts,
         "candidates": candidates,
         "beyond_limit": beyond_limit,
         "instruments": instruments,
         "sectors": sectors,
         "stage_6": stage_6,
+        "gain_ranks": _gain_ranks(snapshot) if v6 else None,
     }
+
+
+def _fact_stage_cell(evaluation: FunnelEvaluation, context: frozenset[Stage]) -> StageCell:
+    """One stage of one instrument in a report-v6: of stage 5 only the values `_FACT_SETUP_VALUES`
+    and `_FACT_SETUP_PREFIXES` name and no threshold, as none of its checks under `move_and_base`
+    compares one; stage 3's volume ratio carries the context label, and a context stage the
+    context label, its thresholds the reference label."""
+    setup = evaluation.stage is Stage.SETUP
+    in_context = evaluation.stage in context
+    return StageCell(
+        stage=evaluation.stage.value,
+        status=evaluation.status.value,
+        reason_code=None if evaluation.reason_code is None else evaluation.reason_code.value,
+        reason_text=reason_text(evaluation.reason_code),
+        values=tuple(
+            ValueCell(
+                value.feature_name,
+                computed_text(value),
+                value.unit,
+                CONTEXT_LABEL if value.feature_name.startswith(_VOLUME_RATIO_PREFIX) else None,
+            )
+            for value in evaluation.values
+            if not setup
+            or value.feature_name in _FACT_SETUP_VALUES
+            or value.feature_name.startswith(_FACT_SETUP_PREFIXES)
+        ),
+        thresholds=() if setup else _thresholds(evaluation.thresholds, lambda _: in_context),
+        missing=evaluation.missing,
+        context=CONTEXT_LABEL if in_context else None,
+    )
+
+
+def _gain_ranks(snapshot: CandidateSnapshot) -> tuple[GainRankWindow, ...]:
+    """The snapshot's gain ranks per window, in its order (window, then instrument id)."""
+    windows: dict[int, list[GainRank]] = {}
+    for item in snapshot.gain_ranks:
+        windows.setdefault(item.window, []).append(item)
+    return tuple(
+        GainRankWindow(
+            window=window,
+            ranked=sum(1 for item in items if item.rank is not None),
+            unknown=sum(1 for item in items if item.rank is None),
+            ranks=tuple(
+                GainRankCell(
+                    instrument_id=item.instrument_id,
+                    value=None if item.value is None else computed_text(item.value),
+                    rank=item.rank,
+                )
+                for item in items
+            ),
+        )
+        for window, items in windows.items()
+    )
 
 
 def _context_block(values: tuple[ContextValue, ...]) -> ContextBlock:

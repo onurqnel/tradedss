@@ -94,6 +94,7 @@ from swing.replay.record import (
     start_run_record,
 )
 from swing.reporting.model import Provenance, build_original_report
+from swing.reporting.render import report_json_bytes
 from swing.runs import ReplayResult, run_replay, run_verify
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1840,8 +1841,9 @@ def test_a_move_and_base_run_replays_reproduced_and_verifies_equal(
 ) -> None:
     """A daily-only `canonical-output-v3` run over the demo dataset replays `reproduced` under
     another run id, a row's stop and the gain ranks inside the compared bytes; its result and the
-    replayed one verify `equal: canonical-output-v3 <hash>`. A stage-6 configuration is refused:
-    the form has no stage 6."""
+    replayed one verify `equal: canonical-output-v3 <hash>`; its report is `report-v6`, the gain
+    ranks of both windows and no level of a row's setup. A stage-6 configuration is refused: the
+    form has no stage 6."""
     definition = _move_and_base_definition()
     draft = _start(
         dataset,
@@ -1874,17 +1876,22 @@ def test_a_move_and_base_run_replays_reproduced_and_verifies_equal(
     verified = run_verify(tmp_path / "original", tmp_path / "replayed")
     assert verified.equal is True
     assert verified.lines[-1] == f"equal: canonical-output-v3 {record.result_hash}"
-    # its report is a later form's: no report renders the v3 result yet
-    with pytest.raises(
-        ContractError, match="^no report form renders a canonical-output-v3 result$"
-    ):
-        build_original_report(
-            record=record,
-            result=result,
-            setup=definition,
-            provenance=Provenance(raw_inputs={}, finality={}, finality_stored=False, events={}),
-            note=None,
+    report: Any = json.loads(
+        report_json_bytes(
+            build_original_report(
+                record=record,
+                result=result,
+                setup=definition,
+                provenance=Provenance(raw_inputs={}, finality={}, finality_stored=False, events={}),
+                note=None,
+            )
         )
+    )
+    assert report["report_version"] == "report-v6"
+    assert [window["window"] for window in report["gain_ranks"]] == [20, 60]
+    assert report["candidates"], "the watchlist's rows"
+    for row in report["candidates"]:
+        assert set(row["setup"]) == {"setup_instance_id", "as_of", "expires_at"}
     staged = _start(
         dataset,
         setup_definition_hash=definition.definition_hash,

@@ -380,8 +380,8 @@ validation of external values is `contracts.py`, which reads market numbers only
   as `diverged`. Replay and verify accept each output version against its setup
   ([design 07](design/07-leader-reclaim.md)). `canonical-output-v3` (2026-11-24: the signal and
   the gain ranks are new fields) is `move_and_base`'s: v2's document with a nullable sector and
-  relative return, each row's ranking return and stop, and the snapshot's gain ranks; no report
-  renders it yet.
+  relative return, each row's ranking return and stop, and the snapshot's gain ranks; `report-v6`
+  renders it ([Reporting](#reporting-and-artifacts)).
 - **Run record.** `run-record-v3`, refusing v1 and v2 by name. `RunConfiguration` (`snapshot_as_of`,
   feed, benchmark, proxies, `calendar_hash`, the corporate-action hash, the stage-6 constants, and
   the index and volatility ids only when set) gives the `configuration_hash` (fixture: 406 bytes,
@@ -421,7 +421,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   changes nothing; 2026-10-20: HOME keeps the developer's own ignore rules).
   `swing demo` takes the market ids from the fixture block.
 - **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`/`-v3`, `replay-v1`,
-  `report-v2`/`-v5`, `forward-measure-v1`
+  `report-v2`/`-v5`/`-v6`, `forward-measure-v1`
   ([Artifact contract](development.md#artifact-contract)). An output directory holds one set of one
   kind, written only through `commit_demo_set` and `commit_replay_set`, which refuse an incomplete
   set and a result that does not hash to its record, and `commit_measure_set` (2026-10-19: the
@@ -446,6 +446,16 @@ validation of external values is `contracts.py`, which reads market numbers only
   and a status column of the legs table); older sets keep report-v4 or report-v3. The market section
   is built from the gate the snapshot carries, never a stage-5 row; a v2 snapshot without a gate
   reads "The run recorded no market values."; the reason row reads "reason of the market gate".
+  For v3 runs `report-v6`, at fact level: report-v2's document plus `funnel` (in the HTML too) and
+  `gain_ranks` (per window each member's recorded return and rank, the ranked and unknown
+  counts); a candidate's `ranking` holds its ranking return and its `setup` no level; stage 5
+  shows only the stop width, the ADR, the ranking return and the split check, and no threshold;
+  stage 3's volume ratio and the stages the funnel names as context carry the context label, and
+  their thresholds the reference label
+  (2026-11-26: until a lawyer's opinion the output is passed or failed and why, never a trigger,
+  stop, entry, exit or outcome; the owner's two answers, each the recommended one: the stop width
+  as a ratio, without the pivot distance, which beside the close gives the trigger back, and the
+  two stop reasons in fact words).
 - **Evening sets.** `make evening` writes the demo of `leader_reclaim_v1` on a fetch (by default the
   newest under `.local/alpaca`) to `owner-evening/<fetch instant>`: one evening per fetch, a re-run
   replacing its set while the database keeps every run. Fetches and the raw archive are kept; after
