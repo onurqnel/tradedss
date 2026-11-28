@@ -108,7 +108,11 @@ def report_document(report: Report) -> dict[str, CanonicalValue]:
     if report.version in (REPORT_V5_VERSION, REPORT_V6_VERSION):
         document["funnel"] = None if report.funnel is None else _funnel_document(report.funnel)
     if report.version == REPORT_V6_VERSION:
-        document["gain_ranks"] = [_gain_rank_document(window) for window in report.gain_ranks or ()]
+        document["gain_ranks"] = (
+            None
+            if report.gain_ranks is None
+            else [_gain_rank_document(window) for window in report.gain_ranks]
+        )
     return document
 
 

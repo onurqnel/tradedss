@@ -3,7 +3,7 @@
 The run is `test_momentum_breakout.py`'s seven stocks under `move_and_base` (`MB-1` to `MB-7`,
 `d` the sixth session), whose values that module's docstrings derive by hand from its bars; the
 run record around it is hand-written here. The expected texts are those values in decimal-v1
-text, the owner's sentences, and relations the issue fixes: the funnel's counts, no trigger,
+text, the owner's sentences, and these relations: the funnel's counts, no trigger,
 stop or other level of the base in either rendering, the layout by the recorded contract
 version, the same bytes twice.
 """
@@ -120,16 +120,18 @@ def _original(snapshot: CandidateSnapshot | None = None, record: RunRecord | Non
     )
 
 
-def _replay(snapshot: CandidateSnapshot | None = None) -> Report:
+def _replay(snapshot: CandidateSnapshot | None = None, *, with_result: bool = True) -> Report:
     record = _record()
     outcome = ReplayOutcome(
-        status=ReplayStatus.REPRODUCED,
+        status=ReplayStatus.REPRODUCED if with_result else ReplayStatus.NON_REPRODUCIBLE,
         record=record,
-        result=EvaluationResult(
-            snapshot=evaluate() if snapshot is None else snapshot, reclaim=None
+        result=(
+            EvaluationResult(snapshot=evaluate() if snapshot is None else snapshot, reclaim=None)
+            if with_result
+            else None
         ),
-        result_hash=RESULT_HASH,
-        problems=(),
+        result_hash=RESULT_HASH if with_result else None,
+        problems=() if with_result else ("raw object of MB-1 missing",),
         resolved_inputs=7,
         code_revision_matches=True,
         dependency_lock_matches=True,
@@ -150,7 +152,7 @@ def _document(report: Report) -> dict[str, Any]:
 
 @pytest.mark.parametrize("build", [_original, _replay], ids=["original", "replay"])
 def test_a_v3_run_reports_report_v6_with_the_funnel_of_its_steps(build: Any) -> None:
-    """Case 1's funnel: universe 7 of 7; move 7 reached, 5 pass,
+    """The funnel: universe 7 of 7; move 7 reached, 5 pass,
     1 fail (MB-3), 1 unknown (MB-7); base 5 reached, 3 pass, 2 fail (MB-4, MB-5); stage 5 3
     reached, 2 pass, 1 fail (MB-6); the sector and accumulation stages context. Both renderings
     show it, as no web view draws this setup's funnel."""
@@ -316,7 +318,7 @@ def _values(stage: dict[str, Any]) -> dict[str, str]:
 
 
 def test_mb_1_shows_the_values_each_check_compared() -> None:
-    """Case 1's hand values: the move 14.0/10.0 - 1; the base (14.0 - 13.0)/13.9 wide, ATR2
+    """MB-1's hand values: the move 14.0/10.0 - 1; the base (14.0 - 13.0)/13.9 wide, ATR2
     1.3/2 over ATR4 4.5/4, its higher lows a flag; the close 13.9 above SMA2 13.75 and SMA3
     13.63333333, each rising; the volume ratio recorded as context. Stage 5 shows its two ratios,
     the stop width 0.6/14 and ADR3, the ranking return and the split check, and no threshold:
@@ -393,14 +395,14 @@ def test_the_context_stages_carry_the_label_the_funnel_names() -> None:
     }
 
 
-# Case 2's texts: MB-1's trigger and stop and MB-2's, which no value the report shows takes (MB-6's
+# MB-1's trigger and stop and MB-2's, which no value the report shows takes (MB-6's
 # stop 13.5 would not do: it is MB-5's close and SMA3, both shown)
 SIGNAL_TEXTS = (b"14.00000000", b"28.00000000", b"13.40000000", b"26.80000000")
 
 
 @pytest.mark.parametrize("build", [_original, _replay], ids=["original", "replay"])
 def test_neither_rendering_holds_a_trigger_or_a_stop(build: Any) -> None:
-    """Case 2: a byte search over both renderings finds none of the four texts."""
+    """A byte search over both renderings finds none of the four texts."""
     report = build()
     for rendering in (report_json_bytes(report), report_html_bytes(report)):
         assert [text for text in SIGNAL_TEXTS if text in rendering] == []
@@ -474,6 +476,20 @@ def test_the_gain_ranks_show_their_recorded_values_and_counts() -> None:
     assert "<p>5-session total return: 6 ranked, 1 unknown</p>" in page
     assert "<tr><td>MB-6</td><td>0.33137255</td><td>4</td></tr>" in page
     assert "<tr><td>MB-7</td><td>null</td><td>null</td></tr>" in page
+
+
+def test_a_replay_with_no_result_leaves_the_funnel_and_the_gain_ranks_unknown() -> None:
+    """A data failure produced no ranking: `gain_ranks` is null like `funnel`, never an empty list
+    that reads as a run with nothing ranked, and the page draws neither section."""
+    failure = _replay(with_result=False)
+    document = _document(failure)
+    assert (document["outcome"]["kind"], document["funnel"], document["gain_ranks"]) == (
+        "data_failure",
+        None,
+        None,
+    )
+    page = report_html_bytes(failure).decode()
+    assert "Gate funnel" not in page and "Gain ranks" not in page
 
 
 def test_two_renders_of_one_v3_run_are_byte_identical() -> None:
