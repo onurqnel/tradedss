@@ -1,0 +1,11 @@
+instrument_id,instrument_type,currency,issuer_name
+BENCH,etf,USD,Synthetic Benchmark Trust
+PROXY-T,etf,USD,Synthetic Sector T Proxy Trust
+MB-1,common_stock,USD,Synthetic Breakout One Inc.
+MB-2,common_stock,USD,Synthetic Breakout Two Inc.
+MB-3,common_stock,USD,Synthetic Breakout Three Inc.
+MB-4,common_stock,USD,Synthetic Breakout Four Inc.
+MB-5,common_stock,USD,Synthetic Breakout Five Inc.
+MB-6,common_stock,USD,Synthetic Breakout Six Inc.
+MB-7,common_stock,USD,Synthetic Breakout Seven Inc.
+MB-X,common_stock,USD,Synthetic Breakout X Inc.

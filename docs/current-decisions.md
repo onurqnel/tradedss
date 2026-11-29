@@ -281,6 +281,13 @@ validation of external values is `contracts.py`, which reads market numbers only
   reading them, the exits' in stage 5's `setup` (2026-11-26: stage 5 freezes the signal they
   close), are refused under another form, and the market and context sections are refused
   under it. It has no stage 6 (its entry is the daily trigger).
+- **Sizing.** An optional `sizing` section of the definition, a nominal `account_size`, the
+  `risk_per_trade` fraction and the `max_position` fraction, enters the definition hash and is read
+  by no stage; the builder refuses an account at 0, a risk at 0 or the whole account and a position
+  at 0 or above the whole account, as it bounds `sale_fraction`. `momentum_breakout_v1`'s numbers
+  and the source of each are its file's approval note; the keys design 08 names no number for take
+  `leader_reclaim_v1`'s values (2026-11-28: the owner's round, each answer the recommended one; the
+  track record stamps the sizing from its first evening, and the computation comes later).
 - **Gate funnel.** Under the `gates` key `gate_funnel` counts, per step of `leader_and_market`
   (universe, leader, market, stage 5) or of `move_and_base` (universe, move, base, stage 5;
   2026-11-24: named for what they gate; `FunnelStep`, never a `Stage`), the instruments that passed
@@ -396,7 +403,8 @@ validation of external values is `contracts.py`, which reads market numbers only
   renderer-produced ones: a new value comes only in its own change, after the owner has reviewed
   the `compare_documents` difference. The demo dataset (`fixtures/demo/`,
   manifest hash `de0b542f…50b8`, reproduced byte for byte by `scripts/generate_demo_fixtures.py`)
-  and `base_reclaim_v1` stay frozen for them.
+  and `base_reclaim_v1` stay frozen for them. **Open:** a `momentum_breakout` pin waits for the
+  owner's `compare_documents` review of its first end-to-end result.
 
 ## CLI, runs and result persistence
 
@@ -419,7 +427,10 @@ validation of external values is `contracts.py`, which reads market numbers only
   run is refused; `provenance.run_context` builds the context of `swing demo`, `swing replay` and
   the evening job (2026-10-19: a deployed bundle has no git, and a baked file left in a checkout
   changes nothing; 2026-10-20: HOME keeps the developer's own ignore rules).
-  `swing demo` takes the market ids from the fixture block.
+  `swing demo` takes the market ids from the fixture block. A setup whose output is
+  `canonical-output-v3` runs daily-only, with no stage-6 configuration and its daily cutoff as the
+  run's `as_of`, and refuses an explicit `--as-of` by name (2026-11-28: the form has no stage 6
+  and stage 6 refuses its snapshot, so every such demo failed).
 - **Artifacts.** Contracts: `run-record-v3`, `canonical-output-v1`/`-v2`/`-v3`, `replay-v1`,
   `report-v2`/`-v5`/`-v6`, `forward-measure-v1`
   ([Artifact contract](development.md#artifact-contract)). An output directory holds one set of one

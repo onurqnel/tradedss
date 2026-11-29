@@ -260,6 +260,18 @@ class MarketRule:
         return (_threshold_value(MAX_VOLATILITY_CLOSE, self.max_volatility_close, UNIT_PRICE),)
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class SizingRule:
+    """The optional sizing section: a nominal account, the fraction of it a trade risks and the
+    largest fraction of it in one position. No stage reads it; the definition hash stamps it on
+    every run."""
+
+    account_size: Decimal
+    risk_per_trade: Decimal
+    max_position: Decimal
+
+
 # the context block's name for the sector proxy's up-volume share (funnel `_row_context`), its
 # window appended
 PROXY_SHARE_PREFIX: Final = "sector_proxy_up_volume_share_"
@@ -306,6 +318,7 @@ class SetupDefinition:
     market: MarketRule | None = None
     gates: Gates | None = None
     context: ContextRule | None = None
+    sizing: SizingRule | None = None
 
 
 _TOP_KEYS: Final = frozenset(
@@ -355,6 +368,7 @@ _SECTIONS: Final = {
     "price_bases": ("levels", "returns", "dollar_volume"),
 }
 _MARKET_KEYS: Final = ("index_ema_window", "max_volatility_close")
+_SIZING_KEYS: Final = ("account_size", "risk_per_trade", "max_position")
 _CONTEXT_KEYS: Final = (
     "ema_fast",
     "ema_slow",
@@ -435,11 +449,12 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
     definition = document["definition"]
     if not isinstance(definition, Mapping):
         raise ContractError("definition must be an object")
-    # the market section, the gates key and the context section are optional
+    # the market section, the gates key, the context section and the sizing section are optional
     _require_keys(
         "definition",
         definition,
-        frozenset(_SECTIONS) | (frozenset({"market", "gates", "context"}) & set(definition)),
+        frozenset(_SECTIONS)
+        | (frozenset({"market", "gates", "context", "sizing"}) & set(definition)),
     )
     canonical: dict[str, CanonicalValue] = {}
     decimals: dict[tuple[str, str], Decimal] = {}
@@ -561,6 +576,31 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
             "index_ema_window": index_ema_window,
             "max_volatility_close": maximum,
         }
+    sizing: SizingRule | None = None
+    if "sizing" in definition:
+        raw_sizing = _section(definition, "sizing", _SIZING_KEYS)
+        amounts: dict[str, Decimal] = {}
+        canonical_sizing: dict[str, CanonicalValue] = {}
+        for key in _SIZING_KEYS:
+            text = raw_sizing[key]
+            if not isinstance(text, str):
+                raise ContractError(
+                    f"sizing.{key} must be decimal text, never a JSON number; got {text!r}"
+                )
+            amounts[key] = _decimal(f"sizing.{key}", text)
+            canonical_sizing[key] = text
+        sizing = SizingRule(**amounts)
+        if not sizing.account_size > 0:
+            raise ContractError(f"sizing.account_size must be above 0, not {sizing.account_size}")
+        if not 0 < sizing.risk_per_trade < 1:
+            raise ContractError(
+                f"sizing.risk_per_trade must be above 0 and below 1, not {sizing.risk_per_trade}"
+            )
+        if not 0 < sizing.max_position <= 1:
+            raise ContractError(
+                f"sizing.max_position must be above 0 and at most 1, not {sizing.max_position}"
+            )
+        canonical["sizing"] = canonical_sizing
     gates: Gates | None = None
     if "gates" in definition:
         named = definition["gates"]
@@ -630,6 +670,7 @@ def setup_definition_from_document(document: Mapping[str, object]) -> SetupDefin
         market=market,
         gates=gates,
         context=context,
+        sizing=sizing,
     )
     check_gates_and_context(built)
     recorded = document["definition_hash"]

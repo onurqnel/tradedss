@@ -1,0 +1,84 @@
+{
+  "setup_id": "momentum_breakout",
+  "setup_version": "v1",
+  "title": "Momentum breakout (Qullamaggie-style)",
+  "status": "hypothesis",
+  "description": "The breakout setup of docs/design/08-momentum-breakout.md, which follows the rules Qullamaggie published on qullamaggie.com: a Nasdaq-100 universe; a rise of at least 30% within 60 sessions; a 20-session base no wider than 12%, its ATR5 at most 0.75 of its ATR20, its lows higher in each of 4 parts, and the close above the rising 10- and 20-session simple averages; the base's high as the trigger and the cutoff session's low as the stop, no wider than the 20-session ADR; rows ranked by the 60-session return. Stages 1 and 4, the volume ratio and the pivot distance are recorded as zero-weight context; the sizing numbers are stamped, never computed with. Each number is his (H) or ours (O), named one by one in the approval note. A reading of his published rules, unverified, not endorsed by him and no guarantee of profit; a changed value is a new definition hash and, with a changed rule, a new setup version.",
+  "approval": {
+    "approved_by": null,
+    "approved_at": null,
+    "note": "Authored for issue #83 on 2026-11-28 as an unreviewed hypothesis; the owner sets approved_by and approved_at after review. Sources (H = his rule, R<n> its row in docs/design/08-momentum-breakout.md, S2 or S3 his page there; O = ours; O inside H = a value of ours inside a range he states): universe.instrument_types common_stock (O); universe.min_raw_close 5 (O); universe.dollar_volume_window 20 (O); universe.min_median_dollar_volume 0 (O); universe.min_history_sessions 250 (O); universe.index_ids nasdaq-100 (O); sector.return_window 20 (O); sector.max_sectors 3 (O); sector.min_relative_strength 0 (O); sector.min_breadth_share 0.55 (O); sector.breadth_sma_window 50 (O); sector.tie_breaker sector (O); leader.move_window 60 (O inside H R2, S2); leader.min_move 0.30 (H R2, S2); consolidation.window 20 (O inside H R12, S2); consolidation.max_width 0.12 (O); consolidation.atr_fast 5 (O); consolidation.atr_slow 20 (O); consolidation.max_atr_ratio 0.75 (O); consolidation.volume_fast 5 (O); consolidation.volume_slow 20 (O); consolidation.max_volume_ratio 0.8 (O); consolidation.higher_low_parts 4 (O); consolidation.trend_windows 10, 20 (H R13, S2); consolidation.trend_lag 1 (O); accumulation.window 20 (O); accumulation.min_ratio 0.55 (O); setup.base_window 20 (O inside H R12, S2); setup.atr_window 20 (O); setup.epsilon_atr_multiple 0.1 (O); setup.max_pivot_distance 0.03 (O); setup.adr_window 20 (H R8, S3; R25, S2); setup.sale_session 3 (O inside H R26, R29, S2); setup.sale_fraction 0.5 (O inside H R26, R29, S2); setup.trail_window 10 (H R30, R31, S2); ranking.max_rows 20 (O); ranking.tie_breaker instrument_id (O); ranking.return_window 60 (O); ranking.gain_rank_windows 20, 60, 120 (O inside H R1, S2); price_bases.levels split_adjusted (O); price_bases.returns total_return (O); price_bases.dollar_volume raw (O); gates move_and_base (O); sizing.account_size 100000 (O); sizing.risk_per_trade 0.005 (O inside H R38, S2; R39, S3); sizing.max_position 0.2 (O inside H R35, R36, S2). The universe, sector and accumulation sections, the volume windows and their maximum, and the context references of stage 5 are leader_reclaim_v1's values; the sale numbers and the sizing numbers are the owner's choices; the account size is nominal, in USD."
+  },
+  "validity": {
+    "valid_from": "2025-08-15T00:00:00.000000Z",
+    "valid_to": null
+  },
+  "numeric_policy_version": "decimal-v1",
+  "definition": {
+    "universe": {
+      "instrument_types": ["common_stock"],
+      "min_raw_close": "5",
+      "dollar_volume_window": 20,
+      "min_median_dollar_volume": "0",
+      "min_history_sessions": 250,
+      "index_ids": ["nasdaq-100"]
+    },
+    "sector": {
+      "return_window": 20,
+      "max_sectors": 3,
+      "min_relative_strength": "0",
+      "min_breadth_share": "0.55",
+      "breadth_sma_window": 50,
+      "tie_breaker": "sector"
+    },
+    "leader": {
+      "move_window": 60,
+      "min_move": "0.30"
+    },
+    "consolidation": {
+      "window": 20,
+      "max_width": "0.12",
+      "atr_fast": 5,
+      "atr_slow": 20,
+      "max_atr_ratio": "0.75",
+      "volume_fast": 5,
+      "volume_slow": 20,
+      "max_volume_ratio": "0.8",
+      "higher_low_parts": 4,
+      "trend_windows": [10, 20],
+      "trend_lag": 1
+    },
+    "accumulation": {
+      "window": 20,
+      "min_ratio": "0.55"
+    },
+    "setup": {
+      "base_window": 20,
+      "atr_window": 20,
+      "epsilon_atr_multiple": "0.1",
+      "max_pivot_distance": "0.03",
+      "adr_window": 20,
+      "sale_session": 3,
+      "sale_fraction": "0.5",
+      "trail_window": 10
+    },
+    "ranking": {
+      "max_rows": 20,
+      "tie_breaker": "instrument_id",
+      "return_window": 60,
+      "gain_rank_windows": [20, 60, 120]
+    },
+    "price_bases": {
+      "levels": "split_adjusted",
+      "returns": "total_return",
+      "dollar_volume": "raw"
+    },
+    "gates": "move_and_base",
+    "sizing": {
+      "account_size": "100000",
+      "risk_per_trade": "0.005",
+      "max_position": "0.2"
+    }
+  },
+  "definition_hash": "ab6e0db1db21526071795c204550489c6fe75f68bb910c6824d0703932d73e2f"
+}

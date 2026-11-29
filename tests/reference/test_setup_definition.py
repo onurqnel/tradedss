@@ -6,6 +6,7 @@ starting hypotheses from docs/design/03-funnel-and-reclaim.md.
 """
 
 import hashlib
+import importlib.util
 import json
 import re
 from datetime import UTC, datetime
@@ -28,10 +29,12 @@ from swing.calculation.setup import (
     LeaderCountRule,
     LeaderRule,
     MarketRule,
+    MoveRule,
     RankingRule,
     SectorRule,
     SetupDefinition,
     SetupRule,
+    SizingRule,
     UniverseRule,
     setup_definition_from_document,
 )
@@ -765,6 +768,97 @@ def test_a_malformed_universe_key_is_refused_by_name(
         setup_definition_from_document(misspelled)
 
 
+# The optional sizing section: a nominal account of 100,000, half a percent of it risked per trade
+# and at most a fifth of it in one position, as decimal text. No stage reads it; the hash covers it.
+SIZING: dict[str, Any] = {
+    "account_size": "100000",
+    "risk_per_trade": "0.005",
+    "max_position": "0.2",
+}
+
+
+def test_the_sizing_section_builds_into_its_rule_and_enters_the_hash(
+    document: dict[str, Any],
+) -> None:
+    """A definition may carry `sizing`, three decimal texts read into `SizingRule`, part of the
+    hashed definition; the shipped file has none and builds with `sizing` None under its pinned
+    hash."""
+    changed = _with_definition_keys(document, {"sizing": SIZING})
+    assert _schema_errors(changed) == []
+    built = setup_definition_from_document(changed)
+    assert built.sizing == SizingRule(
+        account_size=Decimal("100000"), risk_per_trade=Decimal("0.005"), max_position=Decimal("0.2")
+    )
+    stale = json.loads(json.dumps(changed))
+    stale["definition_hash"] = DEFINITION_HASH
+    with pytest.raises(ContractError, match="does not match the definition's canonical hash"):
+        setup_definition_from_document(stale)
+    shipped = setup_definition_from_document(document)
+    assert (shipped.sizing, shipped.definition_hash) == (None, DEFINITION_HASH)
+
+
+@pytest.mark.parametrize(
+    ("section", "schema_refuses", "message"),
+    [
+        pytest.param(
+            {"account_size": "100000", "risk_per_trade": "0.005"},
+            True,
+            r"^sizing has missing keys: max_position$",
+            id="no-max-position",
+        ),
+        pytest.param(
+            {**SIZING, "extra": "1"}, True, r"^sizing has unknown keys: extra$", id="unknown-key"
+        ),
+        pytest.param(
+            {**SIZING, "account_size": 100000},
+            True,
+            r"^sizing\.account_size must be decimal text, never a JSON number; got 100000$",
+            id="a-json-number",
+        ),
+        pytest.param(
+            {**SIZING, "account_size": "0"},
+            False,
+            r"^sizing\.account_size must be above 0, not 0$",
+            id="no-account",
+        ),
+        pytest.param(
+            {**SIZING, "risk_per_trade": "0"},
+            False,
+            r"^sizing\.risk_per_trade must be above 0 and below 1, not 0$",
+            id="no-risk",
+        ),
+        pytest.param(
+            {**SIZING, "risk_per_trade": "1"},
+            False,
+            r"^sizing\.risk_per_trade must be above 0 and below 1, not 1$",
+            id="the-whole-account-at-risk",
+        ),
+        pytest.param(
+            {**SIZING, "max_position": "1"}, False, None, id="the-whole-account-in-one-position"
+        ),
+        pytest.param(
+            {**SIZING, "max_position": "1.5"},
+            False,
+            r"^sizing\.max_position must be above 0 and at most 1, not 1\.5$",
+            id="more-than-the-account",
+        ),
+    ],
+)
+def test_a_malformed_sizing_section_is_refused_by_name(
+    document: dict[str, Any], section: dict[str, Any], schema_refuses: bool, message: str | None
+) -> None:
+    """The schema refuses a missing or unknown key and a JSON number; the builder refuses those
+    and each value out of range, naming the field: an account above 0, a risk above 0 and below
+    the whole account, a position above 0 and at most the whole account (1 builds)."""
+    changed = _with_definition_keys(document, {"sizing": section})
+    assert (_schema_errors(changed) != []) is schema_refuses
+    if message is None:
+        assert setup_definition_from_document(changed).sizing is not None
+        return
+    with pytest.raises(ContractError, match=message):
+        setup_definition_from_document(changed)
+
+
 def test_loader_rejects_a_file_outside_the_schema(tmp_path: Path) -> None:
     broken = tmp_path / "broken.json"
     broken.write_text('{"setup_id": "x"}', encoding="utf-8")
@@ -961,3 +1055,244 @@ def test_the_approval_note_names_a_source_for_every_number(
     note = leader_reclaim_document["approval"]["note"]
     for path, value, source in LEADER_RECLAIM_SOURCES:
         assert f"{path} {value} ({source})" in note, path
+
+
+# --- setups/momentum_breakout_v1.json, design 08's method -----------------------------------------
+
+MOMENTUM_BREAKOUT_SETUP = ROOT / "setups" / "momentum_breakout_v1.json"
+# sha256sum of the hand-written canonical definition bytes (1113 bytes)
+MOMENTUM_BREAKOUT_DEFINITION_HASH = (
+    "ab6e0db1db21526071795c204550489c6fe75f68bb910c6824d0703932d73e2f"
+)
+# sha256sum of setups/leader_reclaim_v1.json itself: the file stays byte-identical
+LEADER_RECLAIM_FILE_SHA256 = "afe1089e029b3f00c4b7fd2b717d5d5da644cc3ae215677068051079b9b077e9"
+# Every key of the definition with its value and its source as the approval note writes them, by
+# hand from design 08's rows and the setup's chosen values: H his rule (R<n> design 08's row, S2
+# or S3 his page), O ours, "O inside H" a value of ours inside a range he states. A list is
+# written with its items joined by ", ".
+MOMENTUM_BREAKOUT_SOURCES = (
+    ("universe.instrument_types", "common_stock", "O"),
+    ("universe.min_raw_close", "5", "O"),
+    ("universe.dollar_volume_window", "20", "O"),
+    ("universe.min_median_dollar_volume", "0", "O"),
+    ("universe.min_history_sessions", "250", "O"),
+    ("universe.index_ids", "nasdaq-100", "O"),
+    ("sector.return_window", "20", "O"),
+    ("sector.max_sectors", "3", "O"),
+    ("sector.min_relative_strength", "0", "O"),
+    ("sector.min_breadth_share", "0.55", "O"),
+    ("sector.breadth_sma_window", "50", "O"),
+    ("sector.tie_breaker", "sector", "O"),
+    ("leader.move_window", "60", "O inside H R2, S2"),
+    ("leader.min_move", "0.30", "H R2, S2"),
+    ("consolidation.window", "20", "O inside H R12, S2"),
+    ("consolidation.max_width", "0.12", "O"),
+    ("consolidation.atr_fast", "5", "O"),
+    ("consolidation.atr_slow", "20", "O"),
+    ("consolidation.max_atr_ratio", "0.75", "O"),
+    ("consolidation.volume_fast", "5", "O"),
+    ("consolidation.volume_slow", "20", "O"),
+    ("consolidation.max_volume_ratio", "0.8", "O"),
+    ("consolidation.higher_low_parts", "4", "O"),
+    ("consolidation.trend_windows", "10, 20", "H R13, S2"),
+    ("consolidation.trend_lag", "1", "O"),
+    ("accumulation.window", "20", "O"),
+    ("accumulation.min_ratio", "0.55", "O"),
+    ("setup.base_window", "20", "O inside H R12, S2"),
+    ("setup.atr_window", "20", "O"),
+    ("setup.epsilon_atr_multiple", "0.1", "O"),
+    ("setup.max_pivot_distance", "0.03", "O"),
+    ("setup.adr_window", "20", "H R8, S3; R25, S2"),
+    ("setup.sale_session", "3", "O inside H R26, R29, S2"),
+    ("setup.sale_fraction", "0.5", "O inside H R26, R29, S2"),
+    ("setup.trail_window", "10", "H R30, R31, S2"),
+    ("ranking.max_rows", "20", "O"),
+    ("ranking.tie_breaker", "instrument_id", "O"),
+    ("ranking.return_window", "60", "O"),
+    ("ranking.gain_rank_windows", "20, 60, 120", "O inside H R1, S2"),
+    ("price_bases.levels", "split_adjusted", "O"),
+    ("price_bases.returns", "total_return", "O"),
+    ("price_bases.dollar_volume", "raw", "O"),
+    ("gates", "move_and_base", "O"),
+    ("sizing.account_size", "100000", "O"),
+    ("sizing.risk_per_trade", "0.005", "O inside H R38, S2; R39, S3"),
+    ("sizing.max_position", "0.2", "O inside H R35, R36, S2"),
+)
+
+
+@pytest.fixture(scope="module")
+def momentum_breakout_document() -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads(MOMENTUM_BREAKOUT_SETUP.read_text(encoding="utf-8"))
+    return loaded
+
+
+def test_the_shipped_leader_reclaim_file_stays_byte_identical() -> None:
+    assert hashlib.sha256(LEADER_RECLAIM_SETUP.read_bytes()).hexdigest() == (
+        LEADER_RECLAIM_FILE_SHA256
+    )
+
+
+def test_momentum_breakout_v1_loads_as_an_unapproved_hypothesis_under_its_hand_hash(
+    momentum_breakout_document: dict[str, Any],
+) -> None:
+    """The file carries the `sha256sum` of the hand-written canonical definition, which the
+    loader recomputes; it is a `hypothesis` with no approval, valid from v1's start, titled and
+    described with its source and its disclaimers."""
+    assert _schema_errors(momentum_breakout_document) == []
+    setup = load_setup_file(MOMENTUM_BREAKOUT_SETUP, schema_dir=SCHEMA_DIR)
+    assert (setup.setup_id, setup.setup_version) == ("momentum_breakout", "v1")
+    assert setup.title == "Momentum breakout (Qullamaggie-style)"
+    assert setup.definition_hash == MOMENTUM_BREAKOUT_DEFINITION_HASH
+    assert momentum_breakout_document["definition_hash"] == MOMENTUM_BREAKOUT_DEFINITION_HASH
+    assert (setup.status, setup.approved_by, setup.approved_at) == ("hypothesis", None, None)
+    assert (setup.valid_from, setup.valid_to) == (datetime(2025, 8, 15, tzinfo=UTC), None)
+    description = momentum_breakout_document["description"]
+    for words in ("qullamaggie.com", "unverified", "no guarantee of profit"):
+        assert words in description, words
+
+
+def test_momentum_breakout_v1_holds_its_numbers(
+    momentum_breakout_document: dict[str, Any],
+) -> None:
+    """The values read into each rule: leader_reclaim_v1's universe, sector, accumulation and
+    stage-5 context references; the move of 0.30 over 60 sessions; the base of 20 at most 0.12
+    wide, ATR5 over ATR20 at most 0.75, in 4 parts, above the rising 10- and 20-session averages;
+    the ADR over 20, half sold at the third session's close, the trail on 10; 20 rows by the
+    60-session return, gain ranks over 20, 60 and 120; the sizing section."""
+    setup = setup_definition_from_document(momentum_breakout_document)
+    assert setup.universe == UniverseRule(
+        instrument_types=("common_stock",),
+        min_raw_close=Decimal("5"),
+        dollar_volume_window=20,
+        min_median_dollar_volume=Decimal("0"),
+        min_history_sessions=250,
+        index_ids=("nasdaq-100",),
+    )
+    assert setup.sector == SectorRule(
+        return_window=20,
+        max_sectors=3,
+        min_relative_strength=Decimal("0"),
+        min_breadth_share=Decimal("0.55"),
+        breadth_sma_window=50,
+    )
+    assert setup.leader == MoveRule(move_window=60, min_move=Decimal("0.30"))
+    assert setup.consolidation == ConsolidationRule(
+        window=20,
+        max_width=Decimal("0.12"),
+        atr_fast=5,
+        atr_slow=20,
+        max_atr_ratio=Decimal("0.75"),
+        volume_fast=5,
+        volume_slow=20,
+        max_volume_ratio=Decimal("0.8"),
+        higher_low_parts=4,
+        trend_windows=(10, 20),
+        trend_lag=1,
+    )
+    assert setup.accumulation == AccumulationRule(window=20, min_ratio=Decimal("0.55"))
+    assert setup.setup == SetupRule(
+        base_window=20,
+        atr_window=20,
+        epsilon_atr_multiple=Decimal("0.1"),
+        max_pivot_distance=Decimal("0.03"),
+        adr_window=20,
+        sale_session=3,
+        sale_fraction=Decimal("0.5"),
+        trail_window=10,
+    )
+    assert setup.ranking == RankingRule(
+        max_rows=20, return_window=60, gain_rank_windows=(20, 60, 120)
+    )
+    assert (setup.market, setup.context, setup.gates) == (None, None, Gates.MOVE_AND_BASE)
+    assert setup.sizing == SizingRule(
+        account_size=Decimal("100000"), risk_per_trade=Decimal("0.005"), max_position=Decimal("0.2")
+    )
+
+
+def _leaves(definition: dict[str, Any]) -> set[tuple[str, str]]:
+    """Every key of the definition as (path, value text), a list's items joined by ", "."""
+
+    def text(value: object) -> str:
+        return ", ".join(str(item) for item in value) if isinstance(value, list) else str(value)
+
+    return {
+        (f"{section}.{key}", text(value))
+        for section, body in definition.items()
+        if isinstance(body, dict)
+        for key, value in body.items()
+    } | {(section, body) for section, body in definition.items() if isinstance(body, str)}
+
+
+def test_the_momentum_breakout_note_names_a_source_for_every_key(
+    momentum_breakout_document: dict[str, Any],
+) -> None:
+    """Every key of the definition, with the file's value, is in the hand list, and the approval
+    note writes each entry of it as `<key> <value> (<source>)`."""
+    leaves = _leaves(momentum_breakout_document["definition"])
+    assert leaves == {(path, value) for path, value, _ in MOMENTUM_BREAKOUT_SOURCES}
+    note = momentum_breakout_document["approval"]["note"]
+    for path, value, source in MOMENTUM_BREAKOUT_SOURCES:
+        assert f"{path} {value} ({source})" in note, path
+
+
+@pytest.mark.parametrize(
+    ("change", "schema_error"),
+    [
+        pytest.param(
+            lambda definition: definition["leader"].pop("min_move"),
+            "'min_move' is a required property",
+            id="a-required-key-removed",
+        ),
+        pytest.param(
+            lambda definition: definition["sizing"].update(extra="1"),
+            "Additional properties are not allowed ('extra' was unexpected)",
+            id="an-unknown-key",
+        ),
+    ],
+)
+def test_the_schema_refuses_the_momentum_breakout_file_changed_in_shape(
+    momentum_breakout_document: dict[str, Any], change: Any, schema_error: str
+) -> None:
+    changed = json.loads(json.dumps(momentum_breakout_document))
+    change(changed["definition"])
+    assert schema_error in _schema_errors(changed)
+
+
+def test_one_changed_sizing_number_is_another_definition(
+    momentum_breakout_document: dict[str, Any],
+) -> None:
+    """Risking 0.3% instead of 0.5% changes the canonical hash, so the file's recorded hash
+    refuses it: the sizing numbers are stamped on every run through the definition hash."""
+    changed = json.loads(json.dumps(momentum_breakout_document))
+    changed["definition"]["sizing"]["risk_per_trade"] = "0.003"
+    assert sha256_hex(canonical_json_bytes(changed["definition"])) != (
+        MOMENTUM_BREAKOUT_DEFINITION_HASH
+    )
+    with pytest.raises(ContractError, match="does not match the definition's canonical hash"):
+        setup_definition_from_document(changed)
+
+
+def test_every_shipped_setup_and_fixture_dataset_is_a_scaffold_payload() -> None:
+    """`make config-check` validates only the files `scripts/check_scaffold.py` names, so each
+    setup file, each fixture manifest and each fixture claim is named there under its schema."""
+    spec = importlib.util.spec_from_file_location(
+        "check_scaffold", ROOT / "scripts" / "check_scaffold.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    named = set(module.PAYLOAD_PATHS)
+    shipped = {
+        *((f"setups/{path.name}", "setup.schema.json") for path in ROOT.glob("setups/*.json")),
+        *(
+            (str(path.relative_to(ROOT)), "dataset-manifest.schema.json")
+            for path in ROOT.glob("fixtures/*/manifest.json")
+        ),
+        *(
+            (str(path.relative_to(ROOT)), "extraction.schema.json")
+            for path in ROOT.glob("fixtures/*/text/*.claim.json")
+        ),
+    }
+    assert ("setups/momentum_breakout_v1.json", "setup.schema.json") in shipped
+    assert ("fixtures/momentum_breakout/manifest.json", "dataset-manifest.schema.json") in shipped
+    assert shipped <= named

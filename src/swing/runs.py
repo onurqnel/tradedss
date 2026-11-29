@@ -15,7 +15,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Final, final
 
-from swing.calculation.contracts import ContractError, canonical_json_bytes
+from swing.calculation.contracts import (
+    CANONICAL_OUTPUT_V3_CONTRACT_VERSION,
+    ContractError,
+    canonical_json_bytes,
+)
 from swing.calculation.forward import (
     HORIZONS,
     PRIMARY_HORIZON,
@@ -25,7 +29,7 @@ from swing.calculation.forward import (
     measurement_document,
     watchlist_run_from_document,
 )
-from swing.calculation.funnel import RunIdentity
+from swing.calculation.funnel import RunIdentity, output_contract_version
 from swing.calculation.numeric import NumericPolicyError, canonical_numeric_text
 from swing.calculation.result import canonical_result_document
 from swing.calculation.series import select_daily_bars
@@ -197,7 +201,19 @@ def _demo(
     daily_cutoff = (
         defaults.snapshot_as_of if snapshot_as_of is None else to_utc_instant(snapshot_as_of)
     )
-    cutoff = defaults.reclaim_as_of if as_of is None else to_utc_instant(as_of)
+    # a canonical-output-v3 setup has no stage 6 (its entry is the next session's daily trigger),
+    # so its run is daily-only, at the daily cutoff
+    has_stage_6 = output_contract_version(setup) != CANONICAL_OUTPUT_V3_CONTRACT_VERSION
+    if not has_stage_6 and as_of is not None:
+        raise CommandError(
+            (
+                f"setup {setup.setup_id} {setup.setup_version} has no stage 6, so a run takes no "
+                "stage-6 cutoff (--as-of)",
+            )
+        )
+    cutoff = daily_cutoff
+    if has_stage_6:
+        cutoff = defaults.reclaim_as_of if as_of is None else to_utc_instant(as_of)
     if cutoff < daily_cutoff:
         raise CommandError(
             (
@@ -213,7 +229,7 @@ def _demo(
         sector_proxies=dict(defaults.sector_proxies),
         calendar_hash=hashlib.sha256(calendar_bytes).hexdigest(),
         corporate_actions_hash=defaults.corporate_actions.content_hash,
-        reclaim=ReclaimConfiguration(),
+        reclaim=ReclaimConfiguration() if has_stage_6 else None,
         index_instrument_id=defaults.index_instrument_id,
         volatility_instrument_id=defaults.volatility_instrument_id,
     )

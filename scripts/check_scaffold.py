@@ -28,8 +28,11 @@ PAYLOAD_PATHS = (
     ("fixtures/demo/text/note-0001.claim.json", "extraction.schema.json"),
     ("fixtures/leader_reclaim/manifest.json", "dataset-manifest.schema.json"),
     ("fixtures/leader_reclaim/text/note-0001.claim.json", "extraction.schema.json"),
+    ("fixtures/momentum_breakout/manifest.json", "dataset-manifest.schema.json"),
+    ("fixtures/momentum_breakout/text/note-0001.claim.json", "extraction.schema.json"),
     ("setups/base_reclaim_v1.json", "setup.schema.json"),
     ("setups/leader_reclaim_v1.json", "setup.schema.json"),
+    ("setups/momentum_breakout_v1.json", "setup.schema.json"),
     ("calendars/nyse-v1.json", "calendar.schema.json"),
 )
 

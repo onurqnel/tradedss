@@ -33,6 +33,7 @@ from conftest import (
     plain_manifest_hash,
 )
 from golden_master import BASELINE_RESULT_HASH, LEADER_RECLAIM_RESULT_HASH
+from test_breakout_report import FORBIDDEN_KEY_PARTS, FORBIDDEN_KEYS, _keys
 from test_replay import MARKET_CONFIGURATION_HASH, _index_membership_file, _market_files
 from test_setup_definition import GATED, _with_definition_keys
 
@@ -964,6 +965,114 @@ def test_the_demo_returns_the_engine_s_session_and_market_gate(
         None,
     )
     assert (result.candidates, result.events_recorded_here) == (2, 1)
+
+
+# --- the shipped momentum_breakout file on its own dataset, end to end ---------------------------
+
+MOMENTUM_BREAKOUT_MANIFEST = ROOT / "fixtures" / "momentum_breakout" / "manifest.json"
+MOMENTUM_BREAKOUT_SETUP = ROOT / "setups" / "momentum_breakout_v1.json"
+# fixtures/momentum_breakout/README.md's gate funnel: eight stocks reach the universe (the two etf
+# rows reach no step), MB-X fails there; MB-3 fails the move, MB-7 is unknown on its gap; MB-4 and
+# MB-5 fail the base; MB-6's stop is wider than its ADR
+MOMENTUM_BREAKOUT_FUNNEL = {
+    "steps": [
+        {"step": "universe", "reached": 8, "passed": 7, "failed": 1, "unknown": 0},
+        {"step": "move", "reached": 7, "passed": 5, "failed": 1, "unknown": 1},
+        {"step": "base", "reached": 5, "passed": 3, "failed": 2, "unknown": 0},
+        {"step": "setup", "reached": 3, "passed": 2, "failed": 1, "unknown": 0},
+    ],
+    "context": ["sector", "accumulation"],
+}
+# the README's trigger and stop of the two passing stocks, MB-2 and MB-1
+MOMENTUM_BREAKOUT_SIGNAL_TEXTS = (b"137.50000000", b"136.50000000")
+
+
+@pytest.mark.postgres
+def test_the_momentum_breakout_file_runs_on_its_dataset_from_demo_to_verify(
+    isolated_database: DatabaseSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`swing demo` on the momentum_breakout file and dataset stores a daily-only
+    `canonical-output-v3` run (no stage 6: no reclaim configuration, its as_of the daily cutoff);
+    `swing replay` reproduces it from the frozen setup.json and `swing verify` prints `equal` with
+    the sha256 of result.json. Both reports are `report-v6` with the README's funnel, the watchlist
+    MB-2 then MB-1 and the README's gain-rank counts (MB-2 first over 60 sessions at 42.2/95 - 1);
+    neither rendering holds their trigger or stop text, nor the JSON a key named for a level or a
+    trade, on real-sized windows."""
+    _configure(monkeypatch, isolated_database)
+    monkeypatch.setattr(swing.cli, "run_context", fixed_run_context)
+    demo = _demo(tmp_path / "demo", tmp_path / "raw", MOMENTUM_BREAKOUT_MANIFEST)
+    demo[demo.index("--setup") + 1] = str(MOMENTUM_BREAKOUT_SETUP)
+    assert swing.cli.main(["db", "upgrade", "--migrations-dir", str(MIGRATIONS_DIR)]) == 0
+    assert swing.cli.main(demo) == 0
+    record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
+    result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
+    result_hash = _sha256(tmp_path / "demo" / "result.json")
+    assert record["result_hash"] == result_hash
+    assert record["manifest"]["canonical_output_contract_version"] == "canonical-output-v3"
+    assert record["manifest"]["as_of"] == "2026-08-27T20:05:00.000000Z"
+    assert record["configuration"]["reclaim"] is None
+    assert (result["canonical_output_contract_version"], result["reclaim"]) == (
+        "canonical-output-v3",
+        None,
+    )
+    assert [row["instrument_id"] for row in result["snapshot"]["watchlist"]] == ["MB-2", "MB-1"]
+    setup_bytes = (tmp_path / "demo" / "setup.json").read_bytes()
+    assert setup_bytes == MOMENTUM_BREAKOUT_SETUP.read_bytes()
+    with connect(isolated_database) as connection:
+        stored = connection.execute(
+            "SELECT setup_id, canonical_output_contract_version, canonical_result_hash "
+            "FROM calculation_run"
+        ).fetchall()
+    assert stored == [("momentum_breakout", "canonical-output-v3", result_hash)]
+    replay_arguments = _replay(
+        tmp_path / "demo" / "run.json", tmp_path / "replay", tmp_path / "raw", setup=False
+    )
+    assert swing.cli.main(replay_arguments) == 0
+    replay = json.loads((tmp_path / "replay" / "replay.json").read_text(encoding="utf-8"))
+    assert (replay["status"], replay["result_hash"]) == ("reproduced", result_hash)
+    for side, kind in (("demo", "original"), ("replay", "replay")):
+        report = json.loads((tmp_path / side / "report.json").read_text(encoding="utf-8"))
+        assert (report["report_version"], report["kind"]) == ("report-v6", kind)
+        assert report["funnel"] == MOMENTUM_BREAKOUT_FUNNEL
+        assert [row["instrument_id"] for row in report["candidates"]] == ["MB-2", "MB-1"]
+        ranks = report["gain_ranks"]
+        assert [(w["window"], w["ranked"], w["unknown"]) for w in ranks] == [
+            (20, 7, 0),
+            (60, 6, 1),
+            (120, 6, 1),
+        ]
+        assert {"instrument_id": "MB-2", "value": "0.44421053", "rank": 1} in ranks[1]["ranks"]
+        names = [key.rsplit("/", 1)[1] for key in _keys(report)]
+        assert [n for n in names if any(part in n for part in FORBIDDEN_KEY_PARTS)] == []
+        assert [n for n in names if n in FORBIDDEN_KEYS] == []
+        for name in ("report.json", "report.html"):
+            rendering = (tmp_path / side / name).read_bytes()
+            assert [t for t in MOMENTUM_BREAKOUT_SIGNAL_TEXTS if t in rendering] == [], name
+    capsys.readouterr()
+    assert swing.cli.main(_verify(tmp_path / "demo", tmp_path / "replay")) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-1] == f"equal: canonical-output-v3 {result_hash}"
+
+
+def test_a_stage_6_cutoff_is_refused_for_a_setup_without_stage_6_before_any_database_work(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The momentum_breakout file has no stage 6, so an explicit `--as-of` names a cutoff no
+    stage reads: exit 1 naming it, no connection, no output set."""
+    _configure(monkeypatch, DatabaseSettings("127.0.0.1", 1, "probe", "probe", "not-a-real-secret"))
+    _no_connection(monkeypatch)
+    demo = _demo(tmp_path / "demo", tmp_path / "raw", MOMENTUM_BREAKOUT_MANIFEST)
+    demo[demo.index("--setup") + 1] = str(MOMENTUM_BREAKOUT_SETUP)
+    assert swing.cli.main([*demo, "--as-of", "2026-08-28T20:05:00Z"]) == 1
+    error = capsys.readouterr().err
+    assert error == (
+        "swing: setup momentum_breakout v1 has no stage 6, so a run takes no stage-6 cutoff "
+        "(--as-of)\n"
+    )
+    assert not (tmp_path / "demo").exists()
 
 
 # --- verify: differences and missing evidence ------------------------------------------------

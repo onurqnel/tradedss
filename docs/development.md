@@ -52,9 +52,12 @@ uv run --frozen --offline swing ingest --manifest fixtures/demo/manifest.json --
 `swing ingest` validates everything before the first write, stores each file under its sha256 in the
 raw archive (`--raw-dir`, else `$SWING_RAW_DIR`, else `.local/raw`) and loads each input in one
 transaction. A second run of identical bytes inserts nothing; a file at fault is rejected whole and
-the run exits 1. The datasets are described in [`fixtures/demo/README.md`](../fixtures/demo/README.md)
-and [`fixtures/leader_reclaim/README.md`](../fixtures/leader_reclaim/README.md); their generators
-are `scripts/generate_demo_fixtures.py` and `scripts/generate_leader_reclaim_fixtures.py`.
+the run exits 1. The datasets are described in
+[`fixtures/demo/README.md`](../fixtures/demo/README.md),
+[`fixtures/leader_reclaim/README.md`](../fixtures/leader_reclaim/README.md) and
+[`fixtures/momentum_breakout/README.md`](../fixtures/momentum_breakout/README.md); their generators
+are `scripts/generate_demo_fixtures.py`, `scripts/generate_leader_reclaim_fixtures.py` and
+`scripts/generate_momentum_breakout_fixtures.py`.
 
 ## Fetching real data
 
@@ -112,17 +115,21 @@ uv run --frozen --offline swing verify --left artifacts/demo --right artifacts/r
 make report-preview                                    # http://127.0.0.1:8000/report.html
 ```
 
-The main setup runs on its own dataset:
+The main setup and `momentum_breakout` each run on their own dataset:
 
 ```sh
 uv run --frozen --offline swing demo --setup setups/leader_reclaim_v1.json \
   --manifest fixtures/leader_reclaim/manifest.json --output artifacts/leader_reclaim
+uv run --frozen --offline swing demo --setup setups/momentum_breakout_v1.json \
+  --manifest fixtures/momentum_breakout/manifest.json --output artifacts/momentum_breakout
 ```
 
 `swing demo` checks the output directory first, loads the session calendar (`--calendar`, default
 `calendars/nyse-v1.json`), ingests, evaluates stages 1–6, stores the run and writes the set; the
 cutoffs default to the manifest's `fixture.cutoff` block (`--snapshot-as-of`, `--as-of` override
-them). `swing replay` writes its set in every status. `make report-preview`
+them). A `canonical-output-v3` setup has no stage 6: its run evaluates stages 1–5 daily-only and
+refuses `--as-of`.
+`swing replay` writes its set in every status. `make report-preview`
 (`REPORT_DIR`, default `artifacts/demo`; `REPORT_PORT`, default 8000) serves one complete set on
 127.0.0.1 only.
 

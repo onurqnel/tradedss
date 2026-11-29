@@ -286,6 +286,17 @@
             "max_volatility_close": {"$ref": "#/$defs/decimal"}
           }
         },
+        "sizing": {
+          "description": "Optional: a nominal account size, the fraction of it one trade risks and the largest fraction of it in one position. No stage reads it; the definition hash covers it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["account_size", "risk_per_trade", "max_position"],
+          "properties": {
+            "account_size": {"$ref": "#/$defs/decimal"},
+            "risk_per_trade": {"$ref": "#/$defs/decimal"},
+            "max_position": {"$ref": "#/$defs/decimal"}
+          }
+        },
         "gates": {
           "description": "Optional: what gates stage 5. leader_and_market (design 07): the leader stage and the market section, which it requires; stages 1, 3 and 4 and the pivot distance are zero-weight context, the watchlist is ranked by relative return and the result is canonical-output-v2. move_and_base (design 08): the leader section's move form, then stage 3's base and trend, with its own keys in the consolidation, setup and ranking sections and no market or context section; stages 1 and 4 are context, stage 5 compares the stop width with the ADR, the watchlist is ranked by the ranking window's total return and the result is canonical-output-v3. A definition without it keeps the gates and the ranking of base_reclaim_v1.",
           "type": "string",

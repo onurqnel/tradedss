@@ -1,0 +1,9 @@
+instrument_id,sector,valid_from,valid_to,known_at,source,mapping_version
+MB-1,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-2,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-3,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-4,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-5,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-6,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-7,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1
+MB-X,T,2025-01-01T00:00:00Z,,2025-01-01T00:00:00-05:00,fixture,fixture-v1

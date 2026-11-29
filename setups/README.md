@@ -1,8 +1,10 @@
 # Versioned setups
 
-`base_reclaim_v1.json` ([design 03](../docs/design/03-funnel-and-reclaim.md)) and
+`base_reclaim_v1.json` ([design 03](../docs/design/03-funnel-and-reclaim.md)),
 `leader_reclaim_v1.json`, the main setup ([design 07](../docs/design/07-leader-reclaim.md), dataset
-`fixtures/leader_reclaim/`). Every tunable number of the universe and stages 1-5 lives in these
+`fixtures/leader_reclaim/`), and `momentum_breakout_v1.json`
+([design 08](../docs/design/08-momentum-breakout.md), dataset `fixtures/momentum_breakout/`).
+Every tunable number of the universe and stages 1-5 lives in these
 files, never in code, a prompt or an instruction file. `swing.infrastructure.setups.load_setup_file`
 validates a file against [`schemas/setup.schema.json`](../schemas/setup.schema.json), then
 `swing.calculation.setup.setup_definition_from_document` reads every threshold under decimal-v1 and
@@ -22,7 +24,10 @@ completion wait are contract constants in `swing.calculation.reclaim`.
 - `definition`: the hashed rule set, one object per stage (`universe`, `sector`, `leader`,
   `consolidation`, `accumulation`, `setup`, `ranking`, `price_bases`), and the optional keys:
   `market` (`index_ema_window`, `max_volatility_close`), `gates` (`leader_and_market`, requires
-  `market`), `context` (eight windows, requires `gates`) and `universe.index_ids`. A file without
+  `market`; `move_and_base`, design 08), `context` (eight windows, requires `gates`),
+  `universe.index_ids` and `sizing` (`account_size`, `risk_per_trade`, `max_position`: decimal
+  text, read by no stage; an account above 0, a risk above 0 and below 1, a position above 0 and at
+  most 1). A file without
   an optional key keeps its behaviour and its hash.
 - Thresholds are decimal text with at most eight decimals (`"0.55"`, never a JSON number), windows
   are integers ≥ 1, `leader.count_rounding` is `ceil` or `floor` (or a leader section names a fixed
