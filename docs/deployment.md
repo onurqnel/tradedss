@@ -27,8 +27,8 @@ Turn on two-factor authentication for the Vercel and the Supabase account first.
 4. **Connect** → Session pooler: note the host (`aws-…-<region>.pooler.supabase.com`) and the
    user (`postgres.<ref>`). Project Settings → API Keys: note the project URL
    (`https://<ref>.supabase.co`) and the publishable key (`sb_publishable_…`).
-5. Storage: three **private** buckets, `evenings`, `raw` and `inputs`. Upload the fetch's seven
-   files to the root of `inputs`: `instruments.csv`, `identifier_history.csv`,
+5. Storage: four **private** buckets, `evenings`, `raw`, `inputs` and `track`. Upload the fetch's
+   seven files to the root of `inputs`: `instruments.csv`, `identifier_history.csv`,
    `sector_membership.csv`, `index_membership.csv`, `note.md`, `claim.json`, `config.json`
    ([Fetching real data](development.md#fetching-real-data)); replace a file there to change it.
 6. Authentication → Users → Add user: the job user, an email you control, a generated password,
@@ -39,6 +39,16 @@ Turn on two-factor authentication for the Vercel and the Supabase account first.
      with check (bucket_id in ('evenings', 'raw') and (select auth.uid()) = '<job user id>');
    create policy "job reads objects" on storage.objects for select to authenticated
      using (bucket_id in ('evenings', 'raw', 'inputs') and (select auth.uid()) = '<job user id>');
+   ```
+
+   The track record's bucket `track` ([decisions](current-decisions.md#storage-settings-and-migrations))
+   has its own two, which a project made before it adds alone:
+
+   ```sql
+   create policy "job adds track entries" on storage.objects for insert to authenticated
+     with check (bucket_id = 'track' and (select auth.uid()) = '<job user id>');
+   create policy "job reads track entries" on storage.objects for select to authenticated
+     using (bucket_id = 'track' and (select auth.uid()) = '<job user id>');
    ```
 
    No policy grants UPDATE or DELETE. The secret key bypasses every policy and is never the job's.

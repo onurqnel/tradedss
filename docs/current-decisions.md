@@ -133,7 +133,7 @@ validation of external values is `contracts.py`, which reads market numbers only
   raising `StoredRecordConflict` if the stored row differs. `raw_object` compares size and media
   type, `bar_revision` its `interval_end`, `quality_status` and values, never receipt metadata;
   `claim` and `signal_event` compare nothing; identity rows compare every non-key column,
-  `setup_version` only `definition_hash`. A dataset identity known under another hash is refused
+  `setup_version` only `definition_hash`, `track_record_entry` its bytes. A dataset identity known under another hash is refused
   before writing. Revisions are selected by `series.select_bars`'s rule, never by id.
   `index_membership` keys on `known_at` too, so a later row is a revision.
 - **Results.** `persist_run` writes one run in one transaction and re-hashes the stored document,
@@ -176,6 +176,27 @@ validation of external values is `contracts.py`, which reads market numbers only
   only after the server's own wait, each up to the 60 s socket timeout, can carry a fire past its
   300 s, and the deadline then alarms without its status line (2026-11-22: the owner accepted it;
   none has been seen).
+- **Track record** (`calculation/track.py`, `infrastructure/track.py`). One `track-record-v1` entry
+  per evening and setup version, canonical JSON: the run (`d`, setup id and version, definition
+  hash, result hash), the evening's signals (rank, instrument, trigger, stop), the outcome of each
+  signal the entry before it follows (status, entry price, exits, result), and the sha256 of the
+  entry before it in the setup's one chain, whatever its version, null for the first. An open,
+  pending or unknown outcome is stated again in every entry, a closed or not-triggered one once; the
+  chain's order is the session, then the version's name as text (`v10` before `v2`). An entry is
+  written once by setup, session and version (equal bytes count as present, other bytes are refused,
+  nothing is replaced), as its exact bytes, in the table `track_record_entry` and in the private
+  bucket `track` as `<setup>/<d>.<version>.json`, which only the job user may INSERT and SELECT; an
+  entry written later for a missed evening forks the chain. `swing track verify` checks one setup's
+  chain from a directory or the table: each entry canonical, on a calendar session, held once,
+  naming the entry before it, stating the outcome of each signal that entry follows, in order, and
+  no other. It prints counts, or names the first failing entry by setup, session and version, never
+  an instrument or a price; a link to no entry there names the entry before it as changed or one
+  between them as missing, which a chain cannot tell apart. A missed evening shows as a gap once a later entry exists; a removed last entry
+  shows only as an earlier last session. **Open:** the secret key can rewrite and relink every
+  entry, until each entry carries a time stamp (2026-11-29: the owner wants each method's record
+  kept from its first evening, losers included, shown to nobody and provably unchanged; the owner's
+  four answers, each the recommended one: the bucket `track`, the command beside `swing verify`, an
+  open outcome stated every evening, two versions of one evening in their names' text order).
 
 ## Market-data ingestion (file-only boundary)
 
@@ -408,11 +429,11 @@ validation of external values is `contracts.py`, which reads market numbers only
 
 ## CLI, runs and result persistence
 
-- **Commands.** `swing db upgrade | ingest | demo | replay | verify | measure`: exit 2 for usage or
-  a bad `POSTGRES_*` setting, 1 for any other failure, never a traceback; `cli.exit_code` gives a
-  failure the same status for the evening job, and `run_demo` returns the engine's `d` and its
-  market gate beside the counts and stored hashes (2026-10-19: the job's status line parses no
-  text and recomputes no gate).
+- **Commands.** `swing db upgrade | ingest | demo | replay | verify | measure | track verify`: exit
+  2 for usage or a bad `POSTGRES_*` setting, 1 for any other failure, never a traceback;
+  `cli.exit_code` gives a failure the same status for the evening job, and `run_demo` returns
+  the engine's `d` and its market gate beside the counts and stored hashes (2026-10-19: the job's
+  status line parses no text and recomputes no gate).
 - **Runs.** `replay.original.record_original_run` is the original run in one call through the
   replay's own calls: it mints the run id, reads the clock at the start and the finish, and derives
   the setup's identity, output contract and tzdata release; its `RunContext` holds the code revision

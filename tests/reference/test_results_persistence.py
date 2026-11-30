@@ -954,7 +954,7 @@ def test_0012_stores_a_move_and_base_run_and_the_form_s_reasons(
         with pytest.raises(errors.CheckViolation, match="funnel_evaluation_reason_code_check"):
             with db_connection.transaction():
                 db_connection.execute(_FUNNEL_INSERT, row)
-    outcomes = apply_migrations(db_connection, migrations)
+    outcomes = apply_migrations(db_connection, [m for m in migrations if m.version <= 12])
     assert [(o.version, o.name, o.status) for o in outcomes[10:]] == [
         (11, "index_membership", "skipped"),
         (12, "move_and_base", "applied"),

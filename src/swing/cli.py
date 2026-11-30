@@ -18,8 +18,9 @@ import psycopg
 from swing.calculation.contracts import ContractError
 from swing.calculation.numeric import NumericPolicyError
 from swing.calculation.timebase import TimePolicyError, parse_instant_text
+from swing.calculation.track import verify_chain
 from swing.infrastructure.archive import RawArchive, RawArchiveError
-from swing.infrastructure.calendars import CalendarFileError
+from swing.infrastructure.calendars import CalendarFileError, load_calendar_file
 from swing.infrastructure.database import DatabaseSessionError, StoredRecordConflict, connect
 from swing.infrastructure.migrations import (
     MigrationError,
@@ -36,6 +37,7 @@ from swing.infrastructure.settings import (
     DatabaseSettings,
 )
 from swing.infrastructure.setups import SetupFileError
+from swing.infrastructure.track import DatabaseTrack, directory_entries
 from swing.ingestion.dataset import IngestionError, ingest_dataset, load_manifest
 from swing.replay.original import ReplayStatus
 from swing.replay.record import RecordError
@@ -64,7 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="swing",
         description=(
             "Swing-trade decision support: the database, ingestion, the offline demo "
-            "(demo, replay, verify) and the forward-return measurement (measure)."
+            "(demo, replay, verify), the forward-return measurement (measure) and the track "
+            "record's check (track verify)."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
@@ -129,7 +132,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.set_defaults(handler=_verify)
     _measure_parser(commands)
+    _track_parser(commands)
     return parser
+
+
+def _track_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    track = commands.add_parser("track", help="track record commands")
+    track_commands = track.add_subparsers(dest="track_command", required=True, metavar="subcommand")
+    verify = track_commands.add_parser(
+        "verify",
+        help="check one setup's track record chain and print its counts",
+        description=(
+            "Read the setup's track record entries from a directory (each *.json, and each "
+            "*.json.gz as the bucket's download gives it) or from the database (POSTGRES_*), "
+            "recompute each entry's hash and check each link in the order of session, then "
+            "version. Print the counts (entries, first and last session, the calendar's "
+            "sessions without an entry, signals, each signal's last stated outcome) or name the "
+            "first entry that fails, never an instrument or a price. Exit 0 only for an intact "
+            "chain of at least one entry; with none, print 'no entries' and exit 1."
+        ),
+    )
+    verify.add_argument("--setup-id", required=True, help="the setup whose chain is checked")
+    source = verify.add_mutually_exclusive_group(required=True)
+    source.add_argument("--dir", type=Path, help="a directory holding the setup's entries")
+    source.add_argument(
+        "--database", action="store_true", help="the database's entries, through POSTGRES_*"
+    )
+    verify.add_argument(
+        "--calendar",
+        type=Path,
+        default=DEFAULT_CALENDAR,
+        help=f"versioned session calendar file (default: {DEFAULT_CALENDAR})",
+    )
+    verify.add_argument(
+        "--schema-dir",
+        type=Path,
+        default=DEFAULT_SCHEMA_DIR,
+        help="directory of the calendar schema (default: ./schemas)",
+    )
+    verify.set_defaults(handler=_track_verify)
 
 
 def _measure_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -376,6 +417,18 @@ def _measure(arguments: argparse.Namespace) -> int:
         print(line)
     print(f"artifacts {printable_text(str(result.output))}")
     return 0
+
+
+def _track_verify(arguments: argparse.Namespace) -> int:
+    calendar = load_calendar_file(arguments.calendar, schema_dir=arguments.schema_dir)
+    if arguments.database:
+        with connect(DatabaseSettings.from_environment(os.environ)) as connection:
+            entries = DatabaseTrack(connection).entries(arguments.setup_id)
+    else:
+        entries = directory_entries(arguments.dir)
+    check = verify_chain(arguments.setup_id, entries, calendar)
+    print(printable_text(check.line))
+    return 0 if check.intact else 1
 
 
 # the failures a command reports as exit 1; a missing or malformed setting is its exit 2

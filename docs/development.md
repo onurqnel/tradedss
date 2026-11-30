@@ -134,7 +134,8 @@ refuses `--as-of`.
 127.0.0.1 only.
 
 Exit codes: `db upgrade`, `ingest` and `demo` 0 when done; `replay` 0 only for `reproduced`;
-`verify` 0 for equal results; `measure` 0 when it wrote its set; 2 for a usage error or a missing
+`verify` 0 for equal results; `measure` 0 when it wrote its set; `track verify` 0 for an intact
+chain, 1 for a broken one or `no entries`; 2 for a usage error or a missing
 or malformed `POSTGRES_*` setting (named, never its value); 1 for anything else, printed as one
 `swing: …` line, never a traceback.
 
@@ -164,6 +165,21 @@ total-return bars carry the windows after each run's `d`. It prints each horizon
 control (known, pending and unknown rows, sessions, mean excess) and the verdict, `insufficient`,
 `no_evidence` or `evidence_of_edge`, with its bound
 ([rule and what a real measurement records](current-decisions.md#forward-measurement)).
+
+## The track record
+
+```sh
+uv run --frozen --offline swing track verify --setup-id momentum_breakout --dir <entries>
+```
+
+`--dir` reads each `*.json` and `*.json.gz` (a `track` object as the dashboard downloads it)
+directly in the directory; `--database` reads the table through `POSTGRES_*` instead. An intact
+chain prints one line, `<setup>: entries=… first=… last=… gaps=… signals=…` and each signal's last
+stated outcome (`not_triggered`, `open`, `closed`, `pending`, `unknown`; `unstated` before any),
+`gaps` the calendar's sessions between the first and the last entry that hold none. Otherwise it
+prints the first failing entry ([rules](current-decisions.md#storage-settings-and-migrations)).
+`build_entry` makes an entry from a stored result; `DatabaseTrack(connection)` and
+`BucketTrack(SupabaseStorage(…))` store one (`put`) and list a setup's (`entries`).
 
 ## The API and the web app
 

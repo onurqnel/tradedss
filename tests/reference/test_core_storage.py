@@ -310,6 +310,8 @@ COMPARED_COLUMNS = {
     # the approval and the validity lie outside the hashed definition and the owner approves a
     # version in place, so only the hash is compared
     "setup_version": ("definition_hash",),
+    # an entry is written once: other bytes under its setup, session and version are refused
+    "track_record_entry": ("entry",),
 }
 KEY_COLUMNS = {
     "raw_object": ("content_hash",),
@@ -321,6 +323,7 @@ KEY_COLUMNS = {
     "content_revision": ("content_revision_id",),
     "extraction_run": ("extraction_run_id",),
     "setup_version": ("setup_id", "setup_version"),
+    "track_record_entry": ("setup_id", "session_date", "setup_version"),
 }
 KNOWN_AT = datetime(2025, 1, 1, tzinfo=UTC)
 

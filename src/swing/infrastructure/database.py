@@ -7,6 +7,7 @@ it with the session zone silently (measured).
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Final, final
 
 import psycopg
@@ -188,6 +189,13 @@ _ENSURED_TABLES: Final = (
         ("definition_hash",),
         "(setup_id, setup_version)",
         extra=("approved_by", "effective_from"),
+    ),
+    # an entry's exact bytes, whose hash the next entry holds
+    EnsuredTable(
+        "track_record_entry",
+        ("setup_id", "session_date", "setup_version"),
+        ("entry",),
+        "(setup_id, session_date, setup_version)",
     ),
 )
 ENSURED: Final[Mapping[str, EnsuredTable]] = {spec.table: spec for spec in _ENSURED_TABLES}
@@ -596,6 +604,23 @@ def ensure_setup_version(connection: Connection[tuple[Any, ...]], version: Setup
         key=(version.setup_id, version.setup_version),
         content=(version.definition_hash,),
         extra=(version.approved_by, to_utc_instant(version.effective_from)),
+    )
+
+
+def ensure_track_record_entry(
+    connection: Connection[tuple[Any, ...]],
+    *,
+    setup_id: str,
+    session_date: date,
+    setup_version: str,
+    entry: bytes,
+) -> bool:
+    """Other bytes under the same setup, session and version are a conflict."""
+    return _ensure(
+        connection,
+        ENSURED["track_record_entry"],
+        key=(setup_id, session_date, setup_version),
+        content=(entry,),
     )
 
 
