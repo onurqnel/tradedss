@@ -461,12 +461,14 @@ validation of external values is `contracts.py`, which reads market numbers only
   `gain_ranks` (per window each member's recorded return and rank, the ranked and unknown
   counts); a candidate's `ranking` holds its ranking return and its `setup` no level; stage 5
   shows only the stop width, the ADR, the ranking return and the split check, and no threshold;
-  stage 3's volume ratio and the stages the funnel names as context carry the context label, and
-  their thresholds the reference label
+  stage 3 shows all its values, its ATRs, close and averages in price units included; stage 3's
+  volume ratio and the stages the funnel names as context carry the context label, and their
+  thresholds the reference label
   (2026-11-26: until a lawyer's opinion the output is passed or failed and why, never a trigger,
   stop, entry, exit or outcome; the owner's two answers, each the recommended one: the stop width
   as a ratio, without the pivot distance, which beside the close gives the trigger back, and the
-  two stop reasons in fact words).
+  two stop reasons in fact words; 2026-11-29: stage 3's ATRs stay, as the epsilon their slow one
+  gives back is no part of `momentum_breakout`'s trigger or stop).
 - **Evening sets.** `make evening` writes the demo of `leader_reclaim_v1` on a fetch (by default the
   newest under `.local/alpaca`) to `owner-evening/<fetch instant>`: one evening per fetch, a re-run
   replacing its set while the database keeps every run. Fetches and the raw archive are kept; after

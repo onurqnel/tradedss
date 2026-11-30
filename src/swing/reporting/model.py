@@ -85,8 +85,9 @@ REPORT_V5_VERSION: Final = "report-v5"
 # report-v2's document with the gate funnel and the gain ranks, and no trigger, stop or other level
 REPORT_V6_VERSION: Final = "report-v6"
 # what report-v6 shows of stage 5: the ratios its checks compared, the ranking window's return
-# and the split check. The pivot, the base's lowest low, epsilon, the ATR, the close and the stop
-# are prices, and the pivot distance beside the close gives the pivot back.
+# and the split check. Its prices stay hidden: the pivot and the stop are the signal, and the
+# pivot distance beside the close gives the pivot back. Stage 3's prices, its ATRs included, are
+# shown: its slow ATR gives epsilon back, which this form's signal never uses.
 _FACT_SETUP_VALUES: Final = frozenset(
     {"stop_width", "split_resolved", "splits_checked", "splits_before_window"}
 )
