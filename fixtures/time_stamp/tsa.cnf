@@ -1,0 +1,26 @@
+# The throwaway test authority of `openssl ts -reply`; its keys are not kept.
+[ tsa ]
+default_tsa = test_tsa
+
+[ test_tsa ]
+serial = ./tsaserial
+crypto_device = builtin
+signer_cert = ./tsa.crt
+certs = ./ca.crt
+signer_key = ./tsa.key
+signer_digest = sha256
+default_policy = 1.2.3.4.1
+digests = sha256, sha512
+accuracy = secs:1
+clock_precision_digits = 3
+ordering = no
+tsa_name = yes
+ess_cert_id_chain = no
+ess_cert_id_alg = sha256
+
+[ tsa_ext ]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,timeStamping
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid

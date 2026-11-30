@@ -184,7 +184,7 @@ E2_CHANGED = E2.replace(b'"entry_price":"10.00000000"', b'"entry_price":"11.0000
 
 CASE_1_LINE = (
     "momentum_breakout: entries=3 first=2026-01-09 last=2026-01-13 gaps=0 signals=2 "
-    "not_triggered=0 open=0 closed=1 pending=0 unknown=0 unstated=1"
+    "not_triggered=0 open=0 closed=1 pending=0 unknown=0 unstated=1 stamped=0 unstamped=3"
 )
 # what no printed line may hold: the entries' instruments and prices
 PRIVATE = (
@@ -297,7 +297,7 @@ def test_case_4_a_session_without_an_entry_is_one_gap_and_a_holiday_none(
     assert (code, printed) == (
         0,
         "momentum_breakout: entries=3 first=2026-01-15 last=2026-01-21 gaps=1 signals=0 "
-        "not_triggered=0 open=0 closed=0 pending=0 unknown=0 unstated=0\n",
+        "not_triggered=0 open=0 closed=0 pending=0 unknown=0 unstated=0 stamped=0 unstamped=3\n",
     )
 
 
@@ -309,7 +309,7 @@ def test_case_6_an_evening_without_a_signal_hashes_and_links_like_any_other(
     assert (code, printed) == (
         0,
         "momentum_breakout: entries=2 first=2026-01-09 last=2026-01-12 gaps=0 signals=1 "
-        "not_triggered=0 open=0 closed=0 pending=1 unknown=0 unstated=0\n",
+        "not_triggered=0 open=0 closed=0 pending=1 unknown=0 unstated=0 stamped=0 unstamped=2\n",
     )
     assert build_entry(_result(R2), previous=E1, outcomes=(A_PENDING,)) == E2
 
@@ -329,7 +329,7 @@ def test_case_9_every_version_of_a_setup_is_in_one_chain(
     assert (code, printed) == (
         0,
         "momentum_breakout: entries=3 first=2026-01-09 last=2026-01-13 gaps=0 signals=1 "
-        "not_triggered=0 open=0 closed=1 pending=0 unknown=0 unstated=0\n",
+        "not_triggered=0 open=0 closed=1 pending=0 unknown=0 unstated=0 stamped=0 unstamped=3\n",
     )
     code, printed = _verify(tmp_path / "b", {"e1.json": E1, "g2.json": G2X}, capsys)
     assert (code, printed) == (
@@ -347,7 +347,7 @@ def test_two_versions_on_one_evening_follow_their_names_text_order(
     assert (code, printed) == (
         0,
         "momentum_breakout: entries=3 first=2026-01-09 last=2026-01-12 gaps=0 signals=1 "
-        "not_triggered=0 open=0 closed=0 pending=1 unknown=0 unstated=0\n",
+        "not_triggered=0 open=0 closed=0 pending=1 unknown=0 unstated=0 stamped=0 unstamped=3\n",
     )
 
 

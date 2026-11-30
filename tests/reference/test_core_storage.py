@@ -312,6 +312,8 @@ COMPARED_COLUMNS = {
     "setup_version": ("definition_hash",),
     # an entry is written once: other bytes under its setup, session and version are refused
     "track_record_entry": ("entry",),
+    # a token is written once: another token for the same entry is refused
+    "track_record_time_stamp": ("token",),
 }
 KEY_COLUMNS = {
     "raw_object": ("content_hash",),
@@ -324,6 +326,7 @@ KEY_COLUMNS = {
     "extraction_run": ("extraction_run_id",),
     "setup_version": ("setup_id", "setup_version"),
     "track_record_entry": ("setup_id", "session_date", "setup_version"),
+    "track_record_time_stamp": ("setup_id", "session_date", "setup_version"),
 }
 KNOWN_AT = datetime(2025, 1, 1, tzinfo=UTC)
 

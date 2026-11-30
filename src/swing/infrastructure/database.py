@@ -197,6 +197,12 @@ _ENSURED_TABLES: Final = (
         ("entry",),
         "(setup_id, session_date, setup_version)",
     ),
+    EnsuredTable(
+        "track_record_time_stamp",
+        ("setup_id", "session_date", "setup_version"),
+        ("token",),
+        "(setup_id, session_date, setup_version)",
+    ),
 )
 ENSURED: Final[Mapping[str, EnsuredTable]] = {spec.table: spec for spec in _ENSURED_TABLES}
 
@@ -621,6 +627,23 @@ def ensure_track_record_entry(
         ENSURED["track_record_entry"],
         key=(setup_id, session_date, setup_version),
         content=(entry,),
+    )
+
+
+def ensure_track_record_time_stamp(
+    connection: Connection[tuple[Any, ...]],
+    *,
+    setup_id: str,
+    session_date: date,
+    setup_version: str,
+    token: bytes,
+) -> bool:
+    """Another token for the same entry is a conflict."""
+    return _ensure(
+        connection,
+        ENSURED["track_record_time_stamp"],
+        key=(setup_id, session_date, setup_version),
+        content=(token,),
     )
 
 

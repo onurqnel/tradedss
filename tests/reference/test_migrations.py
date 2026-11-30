@@ -62,6 +62,10 @@ INDEX_MEMBERSHIP_CHECKSUM = "03b2704b0719143d3b5b4eb1e10792e5a87a47bf8054752c3bd
 MOVE_AND_BASE_CHECKSUM = "e61d925d6f921da681adbc2df196e1626d2e6f9e430aca45d40f4cbb6a3e571d"
 # `sha256sum migrations/0013_track_record.sql`.
 TRACK_RECORD_CHECKSUM = "badde44c83ed7df08aec5ac31691584f8ec267a71920425f16ef93adf59bd395"
+# `sha256sum migrations/0014_track_record_time_stamp.sql`.
+TRACK_RECORD_TIME_STAMP_CHECKSUM = (
+    "7dc225dcc06cde415c278c072fc2f041a75c185fb2108ab983d95fc99b637514"
+)
 REPOSITORY_MIGRATIONS = [
     (1, "core", CORE_CHECKSUM),
     (2, "ingestion_text", INGESTION_TEXT_CHECKSUM),
@@ -76,6 +80,7 @@ REPOSITORY_MIGRATIONS = [
     (11, "index_membership", INDEX_MEMBERSHIP_CHECKSUM),
     (12, "move_and_base", MOVE_AND_BASE_CHECKSUM),
     (13, "track_record", TRACK_RECORD_CHECKSUM),
+    (14, "track_record_time_stamp", TRACK_RECORD_TIME_STAMP_CHECKSUM),
 ]
 # The specification of "files contain no transaction control": a transaction-control
 # statement at statement position (the file start or after a `;`), with `--` and `/* */`
@@ -127,6 +132,9 @@ INDEX_MEMBERSHIP_TABLES = {"index_membership"}
 
 # migrations/0013_track_record.sql: the track record's entries.
 TRACK_RECORD_TABLES = {"track_record_entry"}
+
+# migrations/0014_track_record_time_stamp.sql: each entry's time stamp token.
+TRACK_RECORD_TIME_STAMP_TABLES = {"track_record_time_stamp"}
 
 
 def _without_comments_and_literals(sql: str) -> str:
@@ -299,6 +307,7 @@ def test_upgrade_creates_the_core_tables(db_connection: Connection[tuple[Any, ..
         | RUN_RESULTS_TABLES
         | INDEX_MEMBERSHIP_TABLES
         | TRACK_RECORD_TABLES
+        | TRACK_RECORD_TIME_STAMP_TABLES
         | {"schema_migration"}
     )
     assert _applied(db_connection) == REPOSITORY_MIGRATIONS
@@ -313,7 +322,24 @@ def test_the_track_record_table_is_applied_over_0012(
     apply_migrations(db_connection, discover_migrations(tmp_path))
     assert "track_record_entry" not in _tables(db_connection)
     outcomes = apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
-    assert [(o.version, o.status) for o in outcomes][-2:] == [(12, "skipped"), (13, "applied")]
+    assert [(o.version, o.status) for o in outcomes][-3:] == [
+        (12, "skipped"),
+        (13, "applied"),
+        (14, "applied"),
+    ]
+    assert _applied(db_connection) == REPOSITORY_MIGRATIONS
+
+
+@pytest.mark.postgres
+def test_the_time_stamp_table_is_applied_over_0013(
+    db_connection: Connection[tuple[Any, ...]], tmp_path: Path
+) -> None:
+    applied = [f"{v:04d}_{name}.sql" for v, name, _ in REPOSITORY_MIGRATIONS[:13]]
+    _copy_repository_migrations(tmp_path, *applied)
+    apply_migrations(db_connection, discover_migrations(tmp_path))
+    assert "track_record_time_stamp" not in _tables(db_connection)
+    outcomes = apply_migrations(db_connection, discover_migrations(MIGRATIONS_DIR))
+    assert [(o.version, o.status) for o in outcomes][-2:] == [(13, "skipped"), (14, "applied")]
     assert _applied(db_connection) == REPOSITORY_MIGRATIONS
 
 

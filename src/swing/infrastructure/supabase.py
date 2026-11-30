@@ -102,7 +102,7 @@ def sign_in(
     request.add_unredirected_header("apikey", apikey)
     request.add_unredirected_header("Content-Type", "application/json")
     try:
-        with _opener(transport).open(request, timeout=TIMEOUT_SECONDS) as reply:
+        with https_opener(transport).open(request, timeout=TIMEOUT_SECONDS) as reply:
             document = json.loads(reply.read())
     except HTTPError as error:
         with error:
@@ -136,7 +136,7 @@ class SupabaseStorage:
         self._base = f"https://{host}/storage/v1"
         self._secrets = (apikey, token)
         self._headers = (("apikey", apikey), ("Authorization", f"Bearer {token}"))
-        self._opener = _opener(transport)
+        self._opener = https_opener(transport)
         self._sleep = sleep
         self._in_flight = threading.BoundedSemaphore(IN_FLIGHT)
 
@@ -280,7 +280,7 @@ class SupabaseAuth:
             raise StorageError("Auth needs the publishable key")
         self._base = f"https://{host}/auth/v1"
         self._apikey = apikey
-        self._opener = _opener(transport)
+        self._opener = https_opener(transport)
 
     def sign_in(self, email: str, password: str) -> AuthSession:
         """The password grant."""
@@ -457,7 +457,7 @@ def _project_host(url: str) -> str:
     return parts.hostname
 
 
-def _opener(transport: urllib.request.BaseHandler | None) -> urllib.request.OpenerDirector:
+def https_opener(transport: urllib.request.BaseHandler | None) -> urllib.request.OpenerDirector:
     """Exactly three handlers, as the fetch's: HTTPS (or the tests' transport), the default error
     handler and the error processor; with no redirect handler a 3xx is an error."""
     opener = urllib.request.OpenerDirector()

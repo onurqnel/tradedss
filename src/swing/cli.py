@@ -37,7 +37,7 @@ from swing.infrastructure.settings import (
     DatabaseSettings,
 )
 from swing.infrastructure.setups import SetupFileError
-from swing.infrastructure.track import DatabaseTrack, directory_entries
+from swing.infrastructure.track import DatabaseTrack, directory_entries, directory_time_stamps
 from swing.ingestion.dataset import IngestionError, ingest_dataset, load_manifest
 from swing.replay.original import ReplayStatus
 from swing.replay.record import RecordError
@@ -143,13 +143,16 @@ def _track_parser(commands: argparse._SubParsersAction[argparse.ArgumentParser])
         "verify",
         help="check one setup's track record chain and print its counts",
         description=(
-            "Read the setup's track record entries from a directory (each *.json, and each "
-            "*.json.gz as the bucket's download gives it) or from the database (POSTGRES_*), "
-            "recompute each entry's hash and check each link in the order of session, then "
-            "version. Print the counts (entries, first and last session, the calendar's "
-            "sessions without an entry, signals, each signal's last stated outcome) or name the "
-            "first entry that fails, never an instrument or a price. Exit 0 only for an intact "
-            "chain of at least one entry; with none, print 'no entries' and exit 1."
+            "Read the setup's track record entries and the time stamp tokens beside them from a "
+            "directory (each *.json and *.tst, and each *.json.gz and *.tst.gz as the bucket's "
+            "download gives it) or from the database (POSTGRES_*), recompute each entry's hash "
+            "and check each link in the order of session, then version, and each token's "
+            "imprint against its entry's hash. Print each token's time, then the counts "
+            "(entries, first and last session, the calendar's sessions without an entry, "
+            "signals, each signal's last stated outcome, entries with and without a token), or "
+            "name the first entry that fails, never an instrument or a price. The token's "
+            "signature is not checked here (openssl ts -verify). Exit 0 only for an intact chain "
+            "of at least one entry; with none, print 'no entries' and exit 1."
         ),
     )
     verify.add_argument("--setup-id", required=True, help="the setup whose chain is checked")
@@ -423,11 +426,15 @@ def _track_verify(arguments: argparse.Namespace) -> int:
     calendar = load_calendar_file(arguments.calendar, schema_dir=arguments.schema_dir)
     if arguments.database:
         with connect(DatabaseSettings.from_environment(os.environ)) as connection:
-            entries = DatabaseTrack(connection).entries(arguments.setup_id)
+            track = DatabaseTrack(connection)
+            entries = track.entries(arguments.setup_id)
+            tokens = track.time_stamps(arguments.setup_id)
     else:
         entries = directory_entries(arguments.dir)
-    check = verify_chain(arguments.setup_id, entries, calendar)
-    print(printable_text(check.line))
+        tokens = directory_time_stamps(arguments.dir)
+    check = verify_chain(arguments.setup_id, entries, calendar, tokens)
+    for line in check.lines:
+        print(printable_text(line))
     return 0 if check.intact else 1
 
 

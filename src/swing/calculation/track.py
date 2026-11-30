@@ -6,7 +6,9 @@ An entry names its run (`d`, the setup, its version and definition hash, the res
 evening's signals and the outcome of every signal the entry before it follows: that entry's own
 signals and each outcome it states that is not final. A closed or not-triggered outcome is
 final, so stated once; an open, pending or unknown one is stated again every evening. The
-chain's order is the session, then the version's name as text, so `v10` comes before `v2`.
+chain's order is the session, then the version's name as text, so `v10` comes before `v2`. An
+entry's RFC 3161 time stamp token, kept beside it under the same name, shows that the entry
+existed at the token's time, which the chain alone cannot: the secret key could relink it.
 """
 
 import json
@@ -31,6 +33,8 @@ from swing.calculation.numeric import (
     to_policy_decimal,
 )
 from swing.calculation.session_calendar import SessionCalendar, session_windows
+from swing.calculation.timebase import canonical_instant_text
+from swing.calculation.timestamp import read_token
 from swing.calculation.trade import Signal, TradeOutcome, TradeStatus, signals_from_document
 
 TRACK_RECORD_VERSION: Final = "track-record-v1"
@@ -100,10 +104,10 @@ class TrackEntry:
 @final
 @dataclass(frozen=True, slots=True)
 class ChainCheck:
-    """The line `swing track verify` prints, counts or a name only, and whether the chain
+    """The lines `swing track verify` prints, counts or a name only, and whether the chain
     holds."""
 
-    line: str
+    lines: tuple[str, ...]
     intact: bool
 
 
@@ -204,19 +208,31 @@ def read_entry(data: bytes) -> TrackEntry:
 
 
 def verify_chain(
-    setup_id: str, stored: Sequence[tuple[str, bytes]], calendar: SessionCalendar
+    setup_id: str,
+    stored: Sequence[tuple[str, bytes]],
+    calendar: SessionCalendar,
+    tokens: Sequence[tuple[str, bytes]],
 ) -> ChainCheck:
-    """The chain of `setup_id`'s entries, each given with the name it is stored under: intact
+    """The chain of `setup_id`'s entries, each given with the name it is stored under, and the
+    time stamp tokens beside them, each under its entry's name with `.tst` for `.json`: intact
     when it holds an entry and each entry reads, sits on a session of the calendar, is held
-    once, names the entry before it (the first none) and states the outcome of each signal that
-    entry follows, in order, as `build_entry` writes it. Else the first entry that fails is
-    named, by its setup, session and
-    version, or by its name when it does not read. Intact, the line counts the entries, the
-    calendar's sessions between the first and the last that hold none (gaps), the signals, and
-    each signal's last stated outcome, `unstated` for one with none yet."""
+    once, names the entry before it (the first none), states the outcome of each signal that
+    entry follows, in order, as `build_entry` writes it, and has at most one token, which reads
+    and stamps the entry's sha256; and when every token sits beside an entry. Else the first
+    entry that fails is named, by its setup, session and version, or a file by its name. Intact,
+    a line per stamped entry gives the token's time, then a line counts the entries, the
+    calendar's sessions between the first and the last that hold none (gaps), the signals, each
+    signal's last stated outcome (`unstated` for one with none yet), and the entries with and
+    without a token."""
     if not stored:
-        return ChainCheck("no entries", False)
+        return ChainCheck(("no entries",), False)
+    beside: dict[str, tuple[str, bytes]] = {}
+    for name, data in sorted(tokens):
+        if _stem(name) in beside:
+            return _broken(f"{name}: a second time stamp beside one entry")
+        beside[_stem(name)] = (name, data)
     entries: list[TrackEntry] = []
+    stems: dict[str, str] = {}
     for name, data in sorted(stored):
         try:
             entry = read_entry(data)
@@ -225,6 +241,7 @@ def verify_chain(
         if entry.setup_id != setup_id:
             return _broken(f"{name}: an entry of {entry.setup_id}, not of {setup_id}")
         entries.append(entry)
+        stems[entry.entry_hash] = _stem(name)
     entries.sort(key=lambda entry: entry.order)
     first, last = entries[0].session_date, entries[-1].session_date
     sessions = {window.session_date for window in session_windows(calendar, first, last)}
@@ -232,6 +249,7 @@ def verify_chain(
     held: set[tuple[date, str, str]] = set()
     stated: dict[tuple[date, str, str], TradeStatus] = {}
     before: TrackEntry | None = None
+    stamped: list[str] = []
     for entry in entries:
         if entry.session_date not in sessions:
             return _broken(
@@ -247,16 +265,33 @@ def verify_chain(
                 f"{entry.label}: its outcomes are not those of the signals the entry before it "
                 "follows, in order"
             )
+        token = beside.pop(stems[entry.entry_hash], None)
+        if token is not None:
+            try:
+                stamp = read_token(token[1])
+            except ContractError as error:
+                return _broken(f"{entry.label}: its time stamp does not read: {error}")
+            line = f"{entry.label}: time stamp {canonical_instant_text(stamp.time)}"
+            if stamp.imprint.hex() != entry.entry_hash:
+                return _broken(f"{line}, imprint mismatch")
+            stamped.append(f"{line}, imprint matches")
         for followed, status in entry.outcomes:
             stated[followed.key] = status
         held.update(FollowedSignal(entry.setup_version, s).key for s in entry.signals)
         before = entry
+    if beside:
+        return _broken(f"{min(name for name, _ in beside.values())}: a time stamp beside no entry")
     counts = Counter(stated.values())
     gaps = len(sessions - {entry.session_date for entry in entries})
     by_status = " ".join(f"{status.value}={counts[status]}" for status in TradeStatus)
     return ChainCheck(
-        f"{setup_id}: entries={len(entries)} first={first.isoformat()} last={last.isoformat()} "
-        f"gaps={gaps} signals={len(held)} {by_status} unstated={len(held) - len(stated)}",
+        (
+            *stamped,
+            f"{setup_id}: entries={len(entries)} first={first.isoformat()} "
+            f"last={last.isoformat()} gaps={gaps} signals={len(held)} {by_status} "
+            f"unstated={len(held) - len(stated)} stamped={len(stamped)} "
+            f"unstamped={len(entries) - len(stamped)}",
+        ),
         True,
     )
 
@@ -288,7 +323,13 @@ def _link_failure(
 
 
 def _broken(line: str) -> ChainCheck:
-    return ChainCheck(line, False)
+    return ChainCheck((line,), False)
+
+
+def _stem(name: str) -> str:
+    """A stored name without `.gz` and `.json` or `.tst`: an entry's and its token's are one."""
+    plain = name.removesuffix(".gz")
+    return plain.removesuffix(".json") if plain.endswith(".json") else plain.removesuffix(".tst")
 
 
 def _followed(entry: TrackEntry | None) -> tuple[FollowedSignal, ...]:

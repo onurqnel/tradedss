@@ -173,13 +173,36 @@ uv run --frozen --offline swing track verify --setup-id momentum_breakout --dir 
 ```
 
 `--dir` reads each `*.json` and `*.json.gz` (a `track` object as the dashboard downloads it)
-directly in the directory; `--database` reads the table through `POSTGRES_*` instead. An intact
-chain prints one line, `<setup>: entries=… first=… last=… gaps=… signals=…` and each signal's last
-stated outcome (`not_triggered`, `open`, `closed`, `pending`, `unknown`; `unstated` before any),
-`gaps` the calendar's sessions between the first and the last entry that hold none. Otherwise it
-prints the first failing entry ([rules](current-decisions.md#storage-settings-and-migrations)).
-`build_entry` makes an entry from a stored result; `DatabaseTrack(connection)` and
-`BucketTrack(SupabaseStorage(…))` store one (`put`) and list a setup's (`entries`).
+directly in the directory, and each time stamp token beside one, `*.tst` and `*.tst.gz`;
+`--database` reads the tables through `POSTGRES_*` instead. An intact chain prints, for each entry
+with a token, `<setup> <d> <version>: time stamp <UTC time>, imprint matches`, then one line,
+`<setup>: entries=… first=… last=… gaps=… signals=…`, each signal's last stated outcome
+(`not_triggered`, `open`, `closed`, `pending`, `unknown`; `unstated` before any), `stamped=…` and
+`unstamped=…`, `gaps` the calendar's sessions between the first and the last entry that hold none.
+Otherwise it prints the first failing entry or file
+([rules](current-decisions.md#storage-settings-and-migrations)). `build_entry` makes an entry from
+a stored result; `DatabaseTrack(connection)` and `BucketTrack(SupabaseStorage(…))` store one
+(`put`) and its token (`put_time_stamp`, the token from `request_time_stamp`) and list a setup's
+(`entries`, `time_stamps`).
+
+A token's signature is the owner's check, `openssl` against FreeTSA's two committed certificates,
+the entry and its token gunzipped side by side; it prints `Verification: OK` and exits 0:
+
+```sh
+openssl ts -verify -data <entries>/<d>.<version>.json -in <entries>/<d>.<version>.tst -token_in -CAfile certs/freetsa-cacert.crt -untrusted certs/freetsa-tsa.crt
+```
+
+The certificates are FreeTSA's `https://freetsa.org/files/cacert.pem` (its root, until
+2041-03-07) and `https://freetsa.org/files/tsa.crt` (its signer, until 2040-02-02);
+`openssl x509 -in <file> -noout -fingerprint -sha256` prints for each:
+
+- `certs/freetsa-cacert.crt`:
+  `A6:37:9E:7C:EC:C0:5F:AA:3C:BF:07:60:13:D7:45:E3:27:BB:BA:A3:8C:0B:9A:F2:24:69:D4:70:1D:18:AA:BC`
+- `certs/freetsa-tsa.crt`:
+  `32:E8:41:A9:5C:C1:16:41:01:FF:DE:41:29:8E:F2:FC:75:C1:C4:37:2E:F0:95:E8:8A:6B:BD:47:DF:B1:91:FC`
+
+[`fixtures/time_stamp/README.md`](../fixtures/time_stamp/README.md) holds the same check on the
+tests' token, issued by a throwaway authority.
 
 ## The API and the web app
 

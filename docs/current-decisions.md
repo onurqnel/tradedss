@@ -36,7 +36,9 @@ Every module under `src/swing/` holds working code; a package `__init__.py` hold
   historical fetch and the read-only evening routes (2026-10-16), the evening job on Vercel
   (2026-10-20: the evening scan runs unattended), the evening views on tradedss.com for those two
   accounts (2026-10-22: Fuat sees the results in his own browser), the
-  [evening job's alarm](#evening-job) (2026-10-31). Broker orders are outside the product.
+  [evening job's alarm](#evening-job) (2026-10-31), the track record's
+  [time stamp request](#storage-settings-and-migrations) (2026-11-30: a public authority's signed
+  time proves to anyone that an entry existed then). Broker orders are outside the product.
 - The `universe_snapshot` and `corporate_action_revision` tables and the as-of read adapters for bars
   and memberships: the stored canonical document holds the universe evaluations, the raw archive
   pinned by the run configuration the corporate actions; the original run reads the archive.
@@ -133,7 +135,8 @@ validation of external values is `contracts.py`, which reads market numbers only
   raising `StoredRecordConflict` if the stored row differs. `raw_object` compares size and media
   type, `bar_revision` its `interval_end`, `quality_status` and values, never receipt metadata;
   `claim` and `signal_event` compare nothing; identity rows compare every non-key column,
-  `setup_version` only `definition_hash`, `track_record_entry` its bytes. A dataset identity known under another hash is refused
+  `setup_version` only `definition_hash`, `track_record_entry` its bytes, `track_record_time_stamp`
+  its token. A dataset identity known under another hash is refused
   before writing. Revisions are selected by `series.select_bars`'s rule, never by id.
   `index_membership` keys on `known_at` too, so a later row is a revision.
 - **Results.** `persist_run` writes one run in one transaction and re-hashes the stored document,
@@ -185,18 +188,35 @@ validation of external values is `contracts.py`, which reads market numbers only
   chain's order is the session, then the version's name as text (`v10` before `v2`). An entry is
   written once by setup, session and version (equal bytes count as present, other bytes are refused,
   nothing is replaced), as its exact bytes, in the table `track_record_entry` and in the private
-  bucket `track` as `<setup>/<d>.<version>.json`, which only the job user may INSERT and SELECT; an
+  bucket `track` as `<setup>/<d>.<version>.json`, which only the job user may INSERT and SELECT,
+  each beside its [time stamp](#storage-settings-and-migrations) token once granted; an
   entry written later for a missed evening forks the chain. `swing track verify` checks one setup's
   chain from a directory or the table: each entry canonical, on a calendar session, held once,
   naming the entry before it, stating the outcome of each signal that entry follows, in order, and
   no other. It prints counts, or names the first failing entry by setup, session and version, never
   an instrument or a price; a link to no entry there names the entry before it as changed or one
   between them as missing, which a chain cannot tell apart. A missed evening shows as a gap once a later entry exists; a removed last entry
-  shows only as an earlier last session. **Open:** the secret key can rewrite and relink every
-  entry, until each entry carries a time stamp (2026-11-29: the owner wants each method's record
-  kept from its first evening, losers included, shown to nobody and provably unchanged; the owner's
-  four answers, each the recommended one: the bucket `track`, the command beside `swing verify`, an
-  open outcome stated every evening, two versions of one evening in their names' text order).
+  shows as an earlier last session, or by the token it left (2026-11-29: the owner wants each
+  method's record kept from its first evening, losers included, shown to nobody and provably
+  unchanged; the owner's four answers, each the recommended one: the bucket `track`, the command
+  beside `swing verify`, an open outcome stated every evening, two versions of one evening in their
+  names' text order).
+- **Time stamp** (`calculation/timestamp.py`, `infrastructure/track.request_time_stamp`). An
+  entry's sha256 goes as a DER `TimeStampReq` (version 1, SHA-256, the certificate requested, no
+  nonce) in one POST to exactly `https://freetsa.org/tsr`, a constant, through stdlib `urllib`
+  with no redirect followed and a 10 s socket timeout; another address sends nothing. A granted
+  reply's token stamping that sha256 is kept as the authority's bytes beside its entry, written
+  once as the entry is: the table `track_record_time_stamp` and `<setup>/<d>.<version>.tst` in the
+  bucket. Any failure is one printed line `time stamp: <reason>`, no token and no retry; a later
+  entry's token covers the entry through the chain. The package reads a token's time and imprint,
+  never its signature, which the owner's `openssl ts -verify` checks against FreeTSA's
+  certificates in `certs/` ([development](development.md#the-track-record)). `swing track verify`
+  prints each token's time and imprint match before the counts, which gain `stamped` and
+  `unstamped`, and names an imprint mismatch, a token that does not read, a second token beside one
+  entry and a token beside no entry (2026-11-30: the secret key could rewrite and relink every
+  entry; the owner's eight answers, each the recommended one: FreeTSA at a constant address, a
+  minimal DER reader, no nonce, 10 s, its certificates committed, a table of its own, a token
+  beside no entry named, the four test seams).
 
 ## Market-data ingestion (file-only boundary)
 
