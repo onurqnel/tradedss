@@ -419,13 +419,14 @@ validation of external values is `contracts.py`, which reads market numbers only
 - **Outcomes.** `incompatible`, `non_reproducible` (a missing or damaged object, a parse or contract
   error, another calendar or tzdata release; nothing substituted), `reproduced`, `diverged`,
   `unverified`. A dirty tree matches no revision.
-- **Golden masters.** `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`) and `LEADER_RECLAIM_RESULT_HASH`
-  (`7a16b632…0c3b`) are engine-produced pins, and the demo report bytes in `test_reporting.py`
-  renderer-produced ones: a new value comes only in its own change, after the owner has reviewed
-  the `compare_documents` difference. The demo dataset (`fixtures/demo/`,
-  manifest hash `de0b542f…50b8`, reproduced byte for byte by `scripts/generate_demo_fixtures.py`)
-  and `base_reclaim_v1` stay frozen for them. **Open:** a `momentum_breakout` pin waits for the
-  owner's `compare_documents` review of its first end-to-end result.
+- **Golden masters.** `BASELINE_RESULT_HASH` (`aafd5feb…eaca5`), `LEADER_RECLAIM_RESULT_HASH`
+  (`7a16b632…0c3b`) and `MOMENTUM_BREAKOUT_RESULT_HASH` (`f350be22…061e`) are engine-produced
+  pins, and the demo report bytes in `test_reporting.py` renderer-produced ones: a new value comes
+  only in its own change, after the owner has reviewed the `compare_documents` difference. The
+  demo dataset (`fixtures/demo/`, manifest hash `de0b542f…50b8`, reproduced byte for byte by
+  `scripts/generate_demo_fixtures.py`) and `base_reclaim_v1` stay frozen for them (2026-11-30:
+  the owner reviewed `momentum_breakout`'s first end-to-end result, two runs equal under
+  `compare_documents` and each stock where its README's hand table puts it, before its pin).
 
 ## CLI, runs and result persistence
 

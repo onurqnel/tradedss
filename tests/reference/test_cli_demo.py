@@ -32,7 +32,11 @@ from conftest import (
     fixed_run_context,
     plain_manifest_hash,
 )
-from golden_master import BASELINE_RESULT_HASH, LEADER_RECLAIM_RESULT_HASH
+from golden_master import (
+    BASELINE_RESULT_HASH,
+    LEADER_RECLAIM_RESULT_HASH,
+    MOMENTUM_BREAKOUT_RESULT_HASH,
+)
 from test_breakout_report import FORBIDDEN_KEY_PARTS, FORBIDDEN_KEYS, _keys
 from test_replay import MARKET_CONFIGURATION_HASH, _index_membership_file, _market_files
 from test_setup_definition import GATED, _with_definition_keys
@@ -995,10 +999,11 @@ def test_the_momentum_breakout_file_runs_on_its_dataset_from_demo_to_verify(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """`swing demo` on the momentum_breakout file and dataset stores a daily-only
-    `canonical-output-v3` run (no stage 6: no reclaim configuration, its as_of the daily cutoff);
-    `swing replay` reproduces it from the frozen setup.json and `swing verify` prints `equal` with
-    the sha256 of result.json. Both reports are `report-v6` with the README's funnel, the watchlist
-    MB-2 then MB-1 and the README's gain-rank counts (MB-2 first over 60 sessions at 42.2/95 - 1);
+    `canonical-output-v3` run (no stage 6: no reclaim configuration, its as_of the daily cutoff)
+    whose result.json hashes to the pinned `MOMENTUM_BREAKOUT_RESULT_HASH`; `swing replay`
+    reproduces it from the frozen setup.json and `swing verify` prints `equal` with that sha256.
+    Both reports are `report-v6` with the README's funnel, the watchlist MB-2 then MB-1 and the
+    README's gain-rank counts (MB-2 first over 60 sessions at 42.2/95 - 1);
     neither rendering holds their trigger or stop text, nor the JSON a key named for a level or a
     trade, on real-sized windows."""
     _configure(monkeypatch, isolated_database)
@@ -1010,6 +1015,7 @@ def test_the_momentum_breakout_file_runs_on_its_dataset_from_demo_to_verify(
     record = json.loads((tmp_path / "demo" / "run.json").read_text(encoding="utf-8"))
     result = json.loads((tmp_path / "demo" / "result.json").read_text(encoding="utf-8"))
     result_hash = _sha256(tmp_path / "demo" / "result.json")
+    assert result_hash == MOMENTUM_BREAKOUT_RESULT_HASH
     assert record["result_hash"] == result_hash
     assert record["manifest"]["canonical_output_contract_version"] == "canonical-output-v3"
     assert record["manifest"]["as_of"] == "2026-08-27T20:05:00.000000Z"

@@ -22,8 +22,10 @@ from typing import Any
 
 import pytest
 from conftest import fixed_run_context
+from golden_master import MOMENTUM_BREAKOUT_RESULT_HASH
 from test_demo_fixture_generator import _tree
 
+from swing.calculation.contracts import canonical_json_bytes
 from swing.calculation.result import canonical_result_document
 from swing.calculation.session_calendar import session_windows
 from swing.calculation.timebase import canonical_instant_text, parse_instant_text
@@ -247,6 +249,12 @@ def _outcomes(result: dict[str, Any], stage: str) -> dict[str, tuple[str, str | 
 def _values(result: dict[str, Any], stage: str, instrument_id: str) -> dict[str, str]:
     values = _evaluation(result, stage, instrument_id)["values"]
     return {name: value["value"] for name, value in values.items()}
+
+
+def test_the_offline_document_is_the_pinned_end_to_end_result(result: dict[str, Any]) -> None:
+    """The offline run writes the bytes `swing demo` stores; `MOMENTUM_BREAKOUT_RESULT_HASH` is an
+    engine-produced regression pin, never an independent derivation."""
+    assert hashlib.sha256(canonical_json_bytes(result)).hexdigest() == MOMENTUM_BREAKOUT_RESULT_HASH
 
 
 def test_the_run_is_a_daily_only_canonical_output_v3(result: dict[str, Any]) -> None:
