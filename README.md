@@ -21,17 +21,6 @@ It is decision support, not investment advice. The site is <https://tradedss.com
   React/TypeScript web app. The evening job runs on Vercel, with the database, storage and sign-in
   in Supabase.
 
-## How it is built
-
-- Test-first: over 2,000 pytest reference tests with hand-computed expected values
-  ([`tests/reference/`](tests/reference/README.md)), Playwright browser tests, Ruff and strict mypy.
-  CI runs `make check` and `make test` on every push.
-- Work goes issue by issue in the order of the
-  [work-order table](docs/design/06-mvp-scope.md#work-order); the decisions in force are in
-  [`docs/current-decisions.md`](docs/current-decisions.md).
-- Built with Claude Code under the rules in [`CLAUDE.md`](CLAUDE.md); `.claude/settings.json` keeps
-  secrets, the production deploy and the market-data fetch out of the agent's reach.
-
 ## Setup
 
 Needs the Python, uv and Node.js (with npm) that [Toolchain](docs/development.md#toolchain) points
@@ -49,13 +38,8 @@ make install
 make app
 ```
 
-Open <http://127.0.0.1:5173/>; Ctrl-C stops the web app and the API.
-
-The page shows the evening scans under `artifacts/owner-evening/` and says so when there are none.
-The database, the demo on the synthetic fixtures, the data fetch, the evening scan and other ports
-are in [docs/development.md](docs/development.md).
+Open <http://127.0.0.1:5173/>
 
 ## Licence
 
-Copyright © 2026 Onur Onel. All rights reserved. The third-party code under `web/` keeps its own
-licence ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Copyright © 2026 Onur Onel. All rights reserved.
