@@ -5,8 +5,8 @@
 Fuat's answer to section 4 of the
 [2026-10-06 questionnaire](2026-10-06-dr-fuat-toplanti.pdf). The owner records
 his closing sentence ("bizim detaylarımız bunlar, bunlara göre devam edelim") as
-his consent to encode these rules in this repository. This record and every
-rule derived from it enter git and GitHub only while the repository is private
+his consent to encode these rules in this repository. He also agreed to this
+record and every rule derived from it being public
 ([current decisions](../current-decisions.md#agent-tooling-docs-ci-and-checks)).
 The rules derived from it are in
 [design 07](../design/07-leader-reclaim.md). No trade record was shared, and

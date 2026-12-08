@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues for this repo live as GitHub issues in `onurqnel/tradedss` (private). Use the `gh` CLI
+Issues for this repo live as GitHub issues in `onurqnel/tradedss` (public). Use the `gh` CLI
 directly; the root `CLAUDE.md` rules out a GitHub MCP server and binds everything below.
 
 ## Conventions
@@ -14,9 +14,9 @@ directly; the root `CLAUDE.md` rules out a GitHub MCP server and binds everythin
 - **Blockers**: GitHub's native issue dependencies. `gh issue view` keeps a closed blocker under
   `blocked-by`; read the open count from GraphQL (`issue.issueDependenciesSummary.blockedBy`).
 - **Create, comment, edit or close**: `gh issue create`, `gh issue comment <number>`,
-  `gh issue edit <number>`, `gh issue close <number> --comment …`, each only on the owner's ask
-  and after `gh repo view onurqnel/tradedss --json visibility` reads `PRIVATE`. No secret, local
-  path or database detail goes into an issue or a comment. Right before editing an issue's body
+  `gh issue edit <number>`, `gh issue close <number> --comment …`, each only on the owner's ask.
+  Everyone can read them: no secret, local path, database detail or licensed market data goes
+  into an issue or a comment. Right before editing an issue's body
   (`--body`/`--body-file` replace it whole), read the issue again, body and comments, and edit the
   body just read.
 

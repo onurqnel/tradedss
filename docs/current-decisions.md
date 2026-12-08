@@ -604,6 +604,10 @@ token is good).
   `web/src/components/evilcharts/` change only for `react/no-danger`, the strict TypeScript
   options and the sankey node label's `space` and `fontSize` props (2026-11-14: the owner wanted
   the funnel's labels on a phone).
+- `web/src/menu.tsx` follows Tailwind Plus's Studio template under the owner's Tailwind Plus
+  licence, and the parts after 21st.dev and Aceternity UI components stay as their headers name
+  them; `THIRD_PARTY_NOTICES.md` carries the MIT notices of the shadcn and evilcharts files
+  (2026-12-08: the repository goes public, and the owner keeps the pasted UI code).
 - The rules panel (`web/src/rules.tsx`) is static text, not a result; its setup and definition hash
   (`data-rules`) are held by `web/tests/rules.spec.ts` to the one `leader_reclaim` file in `setups/`,
   so a changed definition or a new version rewrites it. Where the owner's text and the setup or
@@ -750,7 +754,8 @@ token is good).
   mattpocock-skills follow this repo's layout: terms, the work order and labels as root
   `CLAUDE.md` and [`agents/issue-tracker.md`](agents/issue-tracker.md) bind them (2026-11-15: by
   default they add a second glossary, labels and issues outside the work order).
-- **Visibility.** Fuat's rules need a private repository; no trade record enters it.
+- **Visibility.** The repository is public; no trade record enters it (2026-12-08: Fuat agreed to
+  his rules, his answer and his name being public, and the owner's job applications cite the code).
 
 ### Local infrastructure and agent tooling
 
